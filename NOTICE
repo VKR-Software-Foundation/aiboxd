@@ -1,0 +1,61 @@
+aiboxd
+======
+
+Copyright (C) 2026 VKR Foundation LLC
+
+Author: Valentin Kostuykovskiy Ramanovich
+
+This project is `aiboxd`, published at aiboxd.dev. The work as a whole is
+licensed under the GNU Affero General Public License, version 3 only
+(AGPL-3.0-only). The full licence text is in the `LICENSE` file at the root of
+this repository.
+
+
+Third-party material
+--------------------
+
+The kata-agent protobuf/gRPC bindings vendored into this repository are not
+part of this project's AGPL-3.0-only grant. They remain under the Apache
+License, Version 2.0 (Apache-2.0), and copyright in them belongs to their
+respective authors.
+
+They are present in exactly two directories, thirteen files in total:
+
+  aiboxd/internal/adapters/kata/protocols/           6 files
+    types.pb.go
+    grpc/agent.pb.go
+    grpc/csi.pb.go
+    grpc/health.pb.go
+    grpc/oci.pb.go
+    grpc/version.go
+
+  demo/agent-probe/internal/kata/protocols/          7 files
+    types.pb.go
+    grpc/agent.pb.go
+    grpc/csi.pb.go
+    grpc/health.pb.go
+    grpc/oci.pb.go
+    grpc/utils.go
+    grpc/version.go
+
+Every one of those files carries the header line:
+
+  SPDX-License-Identifier: Apache-2.0
+
+and a copyright line naming its holder. Across the set the holders named are
+`Intel Corporation`, `HyperHQ Inc.`, `Ant Group` and `Databricks Inc.`, with
+the years recorded in each file's own header. Those headers are reproduced
+here as they appear in the files; they were not written by this project.
+
+The aiboxd copy was generated from kata-containers 4.4.0 and copied from the
+demo's copy, with only the Go import path edited (see
+`aiboxd/internal/adapters/kata/protocols/doc.go`).
+
+
+Go module dependencies
+----------------------
+
+The Go module dependencies declared in `aiboxd/go.mod` are not vendored into
+this repository: there is no `vendor/` directory. They are resolved from their
+respective module sources at build time, each under its own licence, and no
+attribution is reproduced here for them.

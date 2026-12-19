@@ -1,0 +1,1 @@
+{"sandbox":{"name":"golden-sandbox","persistent":false,"createdAt":1700000000000,"updatedAt":1700000000000,"currentSessionId":"sess_golden","status":"running"},"session":{"id":"sess_golden","memory":4096,"vcpus":2,"region":"iad1","timeout":60000,"status":"running","requestedAt":1700000000000,"createdAt":1700000000000,"cwd":"/vercel/sandbox","updatedAt":1700000000000},"routes":[]}

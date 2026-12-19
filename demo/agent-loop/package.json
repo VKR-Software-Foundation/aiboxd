@@ -1,0 +1,15 @@
+{
+  "name": "aiboxd-agent-loop",
+  "version": "0.0.1",
+  "description": "AI SDK generateText -> tool -> @vercel/sandbox against aiboxd",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node main.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.108",
+    "@vercel/sandbox": "^5.4.0",
+    "ai": "7.1.12"
+  }
+}

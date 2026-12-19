@@ -1,0 +1,174 @@
+{
+  "_comment": "Iteratively completed fixture. Every leaf is traceable to a zod error or a captured request; see FINDINGS.md.",
+  "responses": {
+    "POST /v3/sandboxes": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "sandbox": {
+          "name": "golden-sandbox",
+          "persistent": false,
+          "createdAt": 1700000000000,
+          "updatedAt": 1700000000000,
+          "currentSessionId": "sess_golden",
+          "status": "running"
+        },
+        "session": {
+          "id": "sess_golden",
+          "memory": 4096,
+          "vcpus": 2,
+          "region": "iad1",
+          "timeout": 60000,
+          "status": "running",
+          "requestedAt": 1700000000000,
+          "createdAt": 1700000000000,
+          "cwd": "/vercel/sandbox",
+          "updatedAt": 1700000000000
+        },
+        "routes": []
+      }
+    },
+    "POST /v2/sandboxes/sessions/*/cmd": {
+      "byBody": [
+        {
+          "when": { "wait": true },
+          "status": 200,
+          "headers": { "content-type": "application/x-ndjson" },
+          "ndjson": [
+            { "command": { "id": "cmd_golden", "name": "echo", "args": ["hello"], "cwd": "/vercel/sandbox", "sessionId": "sess_golden", "exitCode": null, "startedAt": 1700000000000 } },
+            { "stream": "stdout", "data": "hello\n" },
+            { "stream": "stderr", "data": "warn\n" },
+            { "command": { "id": "cmd_golden", "name": "echo", "args": ["hello"], "cwd": "/vercel/sandbox", "sessionId": "sess_golden", "exitCode": 0, "startedAt": 1700000000000 } }
+          ]
+        },
+        {
+          "when": {},
+          "status": 200,
+          "headers": { "content-type": "application/json" },
+          "body": {
+            "command": {
+              "id": "cmd_detached",
+              "name": "sleep",
+              "args": ["1"],
+              "cwd": "/vercel/sandbox",
+              "sessionId": "sess_golden",
+              "exitCode": null,
+              "startedAt": 1700000000000
+            }
+          }
+        }
+      ]
+    },
+    "POST /v2/sandboxes/sessions/*/fs/read": {
+      "status": 200,
+      "headers": { "content-type": "application/octet-stream" },
+      "rawUtf8": "hello world\n"
+    },
+    "POST /v2/sandboxes/sessions/*/stop": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "session": {
+          "id": "sess_golden",
+          "memory": 4096,
+          "vcpus": 2,
+          "region": "iad1",
+          "timeout": 60000,
+          "status": "stopped",
+          "requestedAt": 1700000000000,
+          "createdAt": 1700000000000,
+          "cwd": "/vercel/sandbox",
+          "updatedAt": 1700000000000
+        }
+      }
+    },
+    "POST /v2/sandboxes/sessions/*/cmd/*/stdin": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "command": {
+          "id": "cmd_detached",
+          "name": "cat",
+          "args": [],
+          "cwd": "/vercel/sandbox",
+          "sessionId": "sess_golden",
+          "exitCode": null,
+          "startedAt": 1700000000000
+        },
+        "bytesWritten": 0
+      }
+    },
+    "GET /v2/sandboxes/golden-sandbox": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "sandbox": {
+          "name": "golden-sandbox",
+          "persistent": false,
+          "createdAt": 1700000000000,
+          "updatedAt": 1700000000000,
+          "currentSessionId": "sess_golden",
+          "status": "running"
+        },
+        "session": {
+          "id": "sess_golden",
+          "memory": 4096,
+          "vcpus": 2,
+          "region": "iad1",
+          "timeout": 60000,
+          "status": "running",
+          "requestedAt": 1700000000000,
+          "createdAt": 1700000000000,
+          "cwd": "/vercel/sandbox",
+          "updatedAt": 1700000000000
+        },
+        "routes": []
+      }
+    },
+    "GET /v2/sandboxes": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": { "sandboxes": [], "pagination": { "count": 0, "next": null } }
+    },
+    "POST /v2/sandboxes/sessions/*/fs/write": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {}
+    },
+    "POST /v2/sandboxes/sessions/*/fs/mkdir": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {}
+    },
+    "POST *": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {}
+    },
+    "* POST": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {}
+    },
+    "* GET": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {}
+    },
+    "GET *": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {}
+    },
+    "DELETE *": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {}
+    },
+    "PUT *": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {}
+    }
+  }
+}

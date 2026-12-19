@@ -1,0 +1,225 @@
+package main
+
+import (
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// The `make install` target is the deployment's other half: a unit file is only
+// as true as the tree the install puts beside it. This test pins the ONE defect
+// class the project cares about most — a unit that points somewhere else — by
+// reading the unit's own directives and checking each absolute path against the
+// paths the install target names.
+//
+// It reads the Makefile as TEXT, deliberately: the question is what the target
+// installs, and a Makefile is not importable. `make -n install` is the
+// behavioural check, run by hand; this is the drift guard that catches the edit
+// nobody re-ran.
+func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	mk := string(readFile(t, filepath.Join(root, "Makefile")))
+	unit := string(readFile(t, filepath.Join(root, "aiboxd", "contrib", "aiboxd.service")))
+
+	// 1. The unit's ExecStart is a placeholder plus a config path and an
+	//    -assets-dir. Both must be what the install target writes, or the
+	//    installed unit starts a binary that is not there or reads a config that
+	//    is not there.
+	//
+	//    THE PATHS ARE PLACEHOLDERS NOW. They used to be literal /etc/aiboxd and
+	//    /usr/share/aiboxd/assets strings in the template, which meant a
+	//    --configdir or --assets-prefix install wrote a unit naming somewhere
+	//    else entirely. The template carries <CONFIG_PATH> and <ASSETS_DIR> and
+	//    install.go fills them from the options it was given, so the guard is
+	//    that the placeholders exist AND that the substitution reads the options.
+	exec := directiveValue(unit, "ExecStart=")
+	if exec == "" {
+		t.Fatal("contrib/aiboxd.service has no ExecStart= directive")
+	}
+	for _, placeholder := range []string{"<BINARY>", "<CONFIG_PATH>", "<ASSETS_DIR>"} {
+		if !strings.Contains(exec, placeholder) {
+			t.Fatalf("ExecStart = %q does not carry %s; install.go cannot substitute a "+
+				"path it was not given a placeholder for", exec, placeholder)
+		}
+	}
+
+	// 2. The three install roots the unit depends on must be DEFINED by the
+	//    Makefile with defaults that put the file where the unit looks for it.
+	//    A literal string match would pass on a comment; reading the variable's
+	//    actual default is the thing a later edit can break.
+	for _, want := range []struct{ name, want string }{
+		{"PREFIX", "/usr/local"},
+		{"ASSETS_PREFIX", "/usr/share/aiboxd/assets"},
+		{"UNITDIR", "$(PREFIX)/lib/systemd/system"},
+		{"CONFIGDIR", "/etc/aiboxd"},
+	} {
+		got := makeVariable(mk, want.name)
+		if got == "" {
+			t.Errorf("the Makefile does not define %s; the install target and "+
+				"contrib/aiboxd.service then have no shared source for the path",
+				want.name)
+			continue
+		}
+		if !strings.Contains(got, want.want) {
+			t.Errorf("%s = %q, want it to contain %q; contrib/aiboxd.service "+
+				"looks for its config and assets under those paths", want.name, got, want.want)
+		}
+	}
+
+	// 2b. The installed unit must be generated from the shipped one rather than
+	//    copied, or systemd would see a literal <ABS_PATH>.
+	//
+	//    THE SUBSTITUTION MOVED: it used to be a node -e line in the recipe and is
+	//    now in install.go. The guard follows it rather than being dropped, because
+	//    the failure it exists to stop is unchanged — a unit installed with the
+	//    placeholder still in it, or with a relative path where systemd needs an
+	//    absolute one. So the expectation is checked against the code that performs
+	//    it, and the recipe is checked only for delegating there.
+	installGo := string(readFile(t, "install.go"))
+	for _, want := range []struct{ literal, why string }{
+		{"<BINARY>", "install.go no longer knows the placeholder, so it cannot dial " +
+			"it out of the installed unit"},
+		{`filepath.Join(opts.Prefix, "bin", "aiboxd")`, "the unit's ExecStart is not built " +
+			"from the prefix and bin/aiboxd, so it may not name the binary this command installs"},
+		// The two paths must come from the OPTIONS. A literal "/etc/aiboxd" or
+		// "/usr/share/aiboxd/assets" written into install.go would pass every
+		// other check and still produce the drift this substitution exists to
+		// remove: assets installed under --assets-prefix, unit naming /usr/share.
+		{`"<ASSETS_DIR>", opts.AssetsPrefix`, "the unit's " +
+			"-assets-dir is not substituted from --assets-prefix, so a relocated asset " +
+			"tree leaves the unit pointing at the default"},
+		{`"<CONFIG_PATH>", configPath`, "the unit's -config " +
+			"is not substituted from --configdir, so a relocated config leaves the unit " +
+			"reading /etc/aiboxd"},
+	} {
+		if !strings.Contains(installGo, want.literal) {
+			t.Errorf("%s", want.why)
+		}
+	}
+	unitRecipe := strings.Join(installRecipeLines(mk), "\n")
+	if !strings.Contains(unitRecipe, "install") {
+		t.Error("the install recipe does not invoke the installer; the unit, config " +
+			"example and assets are then never put on disk")
+	}
+
+	// 3. The install target must NOT copy the input archives. They are 1 GB, are
+	//    not read by the daemon, and derivePaths/inputArchives in cmd/assets
+	//    distinguish them for exactly this reason.
+	for _, forbidden := range []string{
+		"kata-static-",
+		"rootfs-extracted",
+		"assets-clean",
+	} {
+		for _, line := range installRecipeLines(mk) {
+			if strings.Contains(line, forbidden) {
+				t.Errorf("the install recipe names %q: %s\n"+
+					"the archives and the extracted tree are INPUTS to cmd/assets, "+
+					"not assets the daemon reads", forbidden, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+// TestInstallAssetsAreTheDaemonsDefaults pins the set of asset files the
+// install target copies. It is exactly the five outputs of the cmd/assets plan
+// (main.go assetPlan), which are also the daemon's four defaults plus the
+// kernel's symlink. Installing a superset ships the 1 GB archive tree to
+// /usr/share; installing a subset gives a unit that cannot start.
+func TestInstallAssetsAreTheDaemonsDefaults(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	mk := string(readFile(t, filepath.Join(root, "Makefile")))
+
+	// The install target's recipe names the five outputs relative to the asset
+	// tree. Naming them as a make VARIABLE list is what makes the set checkable,
+	// so the test asserts on the variable's contents rather than scraping a
+	// shell glob.
+	vars := makeVariable(mk, "INSTALL_ASSETS")
+	if vars == "" {
+		t.Fatal("the Makefile has no INSTALL_ASSETS variable; the set of files " +
+			"installed under the asset root is then invisible to a reader and to " +
+			"this test")
+	}
+	for _, want := range []string{
+		"firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64",
+		"firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64",
+		"kata/root/opt/kata/share/kata-containers/vmlinux-6.18.62-211",
+		"kata/root/opt/kata/share/kata-containers/vmlinux.container",
+		"kata/p1.erofs",
+	} {
+		if !strings.Contains(vars, want) {
+			t.Errorf("INSTALL_ASSETS does not name %q, one of the five outputs of "+
+				"cmd/assets' assetPlan; the daemon resolves it under -assets-dir and "+
+				"would report it missing at startup", want)
+		}
+	}
+	if strings.Contains(vars, "kata-static-") || strings.Contains(vars, "rootfs-extracted") {
+		t.Errorf("INSTALL_ASSETS names an INPUT of cmd/assets (%q); the archives and "+
+			"the extracted tree are not read by the daemon", vars)
+	}
+}
+
+// directiveValue returns the value of the first directive starting with prefix,
+// with trailing whitespace trimmed. systemd comments are skipped because a
+// header line that MENTIONS a directive is not one.
+func directiveValue(src, prefix string) string {
+	for _, line := range strings.Split(src, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
+		}
+	}
+	return ""
+}
+
+// makeVariable returns the right-hand side of a `NAME = value`, `NAME := value`
+// or `NAME ?= value` assignment with line continuations JOINED, or "" when the
+// name is absent. Joining matters: a multi-line list is otherwise invisible, and
+// the set of installed files IS a multi-line list.
+func makeVariable(mk, name string) string {
+	lines := strings.Split(mk, "\n")
+	re := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `\s*[:?]?=\s*(.*)$`)
+	for i, line := range lines {
+		m := re.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		value := m[1]
+		for strings.HasSuffix(value, "\\") && i+1 < len(lines) {
+			i++
+			value = strings.TrimSuffix(value, "\\") + " " + strings.TrimSpace(lines[i])
+		}
+		return value
+	}
+	return ""
+}
+
+// installRecipeLines returns the tab-indented lines of the install rule.
+func installRecipeLines(mk string) []string {
+	var (
+		out    []string
+		inRule bool
+	)
+	for _, line := range strings.Split(mk, "\n") {
+		if strings.HasPrefix(line, "install:") || strings.HasPrefix(line, "uninstall:") {
+			inRule = true
+			continue
+		}
+		if !inRule {
+			continue
+		}
+		if strings.HasPrefix(line, "\t") {
+			out = append(out, line)
+			continue
+		}
+		// A non-tab line at column 0 ends the rule; a blank or comment line
+		// between recipe lines does not.
+		if line != "" && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, " ") {
+			inRule = false
+		}
+	}
+	return out
+}

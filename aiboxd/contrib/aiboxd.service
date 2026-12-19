@@ -1,0 +1,134 @@
+# aiboxd — the Firecracker/Kata agent sandbox control plane.
+#
+# WHY THIS FILE IS THIS SHORT. `aiboxd run` is a FOREGROUND process: it does not
+# fork, does not call setsid, does not write a pid file and does not daemonise. It
+# logs its startup report to the `[log] file` its config names (or to its inherited
+# stderr when there is none) and it exits only on a signal or a startup failure.
+#
+# So NOTHING here needs `nohup`, `setsid`, `&`, a pid file, a start-stop script or a
+# log redirect: systemd is the supervisor, `Type=simple` is the truth about the
+# process, and `journalctl -u aiboxd` is the log. A unit that adds those is
+# reimplementing what this process deliberately does not do.
+#
+# The path in ExecStart is absolute on purpose (`systemd` does not inherit a login
+# PATH) — the binary placeholder is replaced at install time with the path the
+# binary was written to. The config file is the ONLY thing that carries the
+# daemon's settings; see `aiboxd run -h` for every key, and `aiboxd help` for the
+# flag > env > config > default precedence.
+#
+# NOT ENABLED. This file is a template; install it and `systemctl enable` it
+# yourself. Nothing in the repository installs, enables or starts it.
+#
+# THE PRIVILEGES ARE READ FROM THE CODE, not guessed:
+#
+#   * `User=root`. `-backend=real` creates network namespaces (`ip netns add`), TAP
+#     devices (`ip tuntap add`, internal/adapters/network/network.go:521), chowns a
+#     TAP to the VMM's uid so an unprivileged Firecracker can attach to it
+#     (`CAP_CHOWN`, network.go:236), and launches the jailer that chroots and drops
+#     privileges (cmd/aiboxd/main.go). None of that is available to an ordinary
+#     uid.
+#   * `AmbientCapabilities` is listed explicitly anyway, which is not redundant:
+#     it is the contract a future hardening pass would have to satisfy if this unit
+#     ever moves off root. The set is the one the code paths above exercise —
+#     CAP_NET_ADMIN (netns/TAP), CAP_SYS_ADMIN (namespace + mount setup for the
+#     jail), CAP_CHOWN (the TAP's owner), CAP_MKNOD (FIFOs/devices inside the jail),
+#     CAP_SETUID/CAP_SETGID (the jailer's --uid/--gid drop), CAP_DAC_OVERRIDE
+#     (writing into a jail tree whose files may be other-owned), and CAP_SETFCAP.
+#
+#     CAP_SETFCAP is NOT optional and was MISSING here: the ingest pipeline
+#     removes the security.capability xattr from every image file
+#     (internal/adapters/artifacts/sanitise.go:208, the operator's own decision
+#     that a file capability is a grant the sandbox must not inherit), and
+#     removexattr on that attribute requires CAP_SETFCAP. Without it every
+#     materialize fails with
+#       remove security.capability from <rootfs>: operation not permitted
+#     The omission was INVISIBLE until the bounding set below started being
+#     honoured: with the restriction ignored, the process kept every capability
+#     and the strip silently worked. A bounded process is a process whose missing
+#     capabilities are FOUND.
+#
+#     `CapabilityBoundingSet=` pre-empts the systemd default: without it a hardening
+#     policy on the host can silently remove one and the failure arrives as
+#     `EPERM` from `ip`, three layers down. Called `CapabilityBoundingSet`, not
+#     `capabilityBoundingSet`: systemd matches directive names case-sensitively and
+#     IGNORES an unknown key with only a warning, so the lower-case form this unit
+#     carried made the whole restriction a no-op on systemd 262 while
+#     `systemctl status` stayed green.
+#
+# A DEPLOYMENT THAT IS UNSURE should run `-backend=fake` first (no root, no
+# Firecracker, no network) to prove the unit and the config file, then switch the
+# config's `backend = "real"`.
+
+[Unit]
+Description=aiboxd — Firecracker/Kata agent sandbox control plane
+Documentation=file:/usr/share/doc/aiboxd/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+
+# THE WORKING DIRECTORY IS PINNED. `systemd` starts a unit in / unless the unit
+# says otherwise, and the daemon's asset paths are resolved against -assets-dir
+# (an absolute root) rather than the working directory. Both halves are stated
+# here: WorkingDirectory= is where a RELATIVE operand in this file resolves, and
+# the absolute -assets-dir in ExecStart is what makes the assets independent of
+# it. Without them `systemctl start` would look for /assets and refuse.
+WorkingDirectory=/
+
+# A placeholder for the install path. `systemd` does not inherit a login PATH, so
+# this must be absolute. The config file is what carries every setting.
+#
+# -assets-dir is passed ABSOLUTELY and on the command line, so the unit does not
+# depend on the config file being present for the root to be right: set
+# assets-dir = "..." in the config file instead if you prefer, but then delete
+# the flag (a flag wins over the config file). The assets placeholder is
+# substituted at install time with the directory the five assets were actually
+# written to, so a relocated install cannot produce a unit pointing somewhere
+# else. The default root is /usr/share/aiboxd/assets, where `make install` puts
+# the tree.
+ExecStart=<BINARY> -config <CONFIG_PATH> run -assets-dir=<ASSETS_DIR>
+
+# The generated bearer token lives here. StateDirectory creates it root-owned
+# (0755) before ExecStart, which is what makes a token generated on first start
+# persist across restarts (mode 0600 inside it). It is the same directory
+# -chroot-base is usually pointed at in the config file.
+StateDirectory=aiboxd
+StateDirectoryMode=0755
+
+# Restart on a FAILURE, not on a clean stop. `run` exits non-zero only for a startup
+# failure (a missing asset, a refused bind, a bad config) and 0 on SIGTERM, so a
+# `systemctl stop` stays stopped and a crash comes back.
+Restart=on-failure
+RestartSec=2
+
+# THE DAEMON HOLDS ONE DESCRIPTOR BUDGET FOR EVERY JAILED VMM, and systemd's
+# default of 1024 is BELOW the 4096 the jailer is handed by default: the daemon
+# would accept a config it cannot serve and fail on the first create. This is the
+# budget the preflight checks the configuration against, not a ceiling the
+# process enforces itself.
+#
+# The value is larger than any realistic sandbox count because the limit is
+# per-PROCESS: each VMM child inherits the count it is given by the jailer's
+# --resource-limit, and the parent also holds the jailer/TAP/netns fds for every
+# sandbox it manages. 65536 holds ~1000 sandboxes at the 4096-per-VMM ceiling
+# with room for the parent's own descriptors; -max-sandboxes is what actually
+# bounds the count. Raise this before raising -max-sandboxes past a few hundred.
+LimitNOFILE=65536
+
+# --- privileges, read from the code (see the header) --------------------------
+User=root
+Group=root
+AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_KILL
+
+# The jailer needs a process namespace to chroot into, and the netns/TAP setup
+# needs the network namespace. `systemd` gives each `User=` unit its own by default;
+# the empty lists make it explicit that this is REQUIRED, not incidental.
+PrivateTmp=false
+ProtectSystem=false
+ProtectHome=true
+NoNewPrivileges=false
+
+[Install]
+WantedBy=multi-user.target

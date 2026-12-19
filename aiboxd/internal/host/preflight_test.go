@@ -1,0 +1,185 @@
+package host
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// stubHost is the whole host surface preflight reads, with every value the test
+// sets. No test in this package performs a real syscall or reads a real /proc: the
+// injection is what makes the assertions about MESSAGES rather than about this
+// runner's kernel.
+type stubHost struct {
+	hard      uint64
+	err       error
+	memMiB    uint64
+	thresh    Thresholds
+	threshErr error
+	called    []string
+}
+
+func (s *stubHost) host() Host {
+	return Host{
+		NoFileHard: func() (uint64, error) {
+			s.called = append(s.called, "NoFileHard")
+			return s.hard, s.err
+		},
+		MemAvailableMiB: func() (uint64, error) {
+			s.called = append(s.called, "MemAvailableMiB")
+			return s.memMiB, nil
+		},
+		NeighbourThresholds: func() (Thresholds, error) {
+			s.called = append(s.called, "NeighbourThresholds")
+			return s.thresh, s.threshErr
+		},
+	}
+}
+
+// TestPreflightRefusesWhenTheHardLimitIsBelowRequired is the ONE error case: a
+// prerequisite that cannot be met. The message must name LimitNOFILE= and the
+// number, because that is the remedy an operator applies.
+//
+// MUTATION: Required drops the *perVM term -> the requirement collapses to `capacity`
+// (8), the stub's 20 now suffices, and this case goes GREEN: the test reds.
+func TestPreflightRefusesWhenTheHardLimitIsBelowRequired(t *testing.T) {
+	s := &stubHost{hard: 20, memMiB: 1 << 20, thresh: Thresholds{1, 2, 3}}
+	cfg := Config{Capacity: 8, PerSandboxFds: 3, MemoryMiBPerVM: 256}
+
+	advisories, err := Check(s.host(), cfg)
+	if err == nil {
+		t.Fatalf("Check accepted hard=20 for 8 sandboxes at 3 fds each (needs 24); advisories=%v",
+			advisories)
+	}
+	if !errors.Is(err, ErrInsufficientFds) {
+		t.Errorf("err = %v, not ErrInsufficientFds", err)
+	}
+	for _, want := range []string{"LimitNOFILE", "24", "20", "ulimit -Hn"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not contain %q, so the remedy is not stated:\n%v", want, err)
+		}
+	}
+}
+
+// TestPreflightIsSatisfiedAtExactlyRequired: the boundary is inclusive. A hard limit
+// of exactly the requirement is sufficient — refusing it would be off by one in the
+// direction that blocks a correctly sized host.
+//
+// MUTATION: `<` becomes `<=` in the refusal -> red here.
+func TestPreflightIsSatisfiedAtExactlyRequired(t *testing.T) {
+	s := &stubHost{hard: 24, memMiB: 1 << 20, thresh: Thresholds{1, 2, 3}}
+	if _, err := Check(s.host(), Config{Capacity: 8, PerSandboxFds: 3, MemoryMiBPerVM: 256}); err != nil {
+		t.Fatalf("hard=24 for a requirement of 24 refused: %v", err)
+	}
+}
+
+// TestPreflightNeverRefusesWhenUncapped is the inertness rule at the fd level: with
+// capacity 0 there is nothing to size against, so no requirement is computed and
+// nothing is refused, whatever the host's limit is.
+//
+// MUTATION: treat 0 as a capacity -> red, the tiny-stub case refuses.
+func TestPreflightNeverRefusesWhenUncapped(t *testing.T) {
+	for _, hard := range []uint64{0, 1, 5} {
+		s := &stubHost{hard: hard, memMiB: 1024, thresh: Thresholds{1, 2, 3}}
+		advisories, err := Check(s.host(), Config{Capacity: 0, PerSandboxFds: 3, MemoryMiBPerVM: 256})
+		if err != nil {
+			t.Fatalf("uncapped preflight refused on hard=%d: %v", hard, err)
+		}
+		for _, a := range advisories {
+			if a.Kind == AdvisoryFds {
+				t.Errorf("uncapped preflight emitted an fd requirement: %+v", a)
+			}
+		}
+	}
+}
+
+// TestPreflightAdvisoriesNeverRefuse: the ARP shortfall is ADVISORY. A host with a
+// tiny neighbour table must still start, with a warning that names the exact
+// sysctl line and labels the entry count an estimate.
+//
+// MUTATION: turn the ARP advisory into an error -> red here ("starts regardless").
+func TestPreflightAdvisoriesNeverRefuse(t *testing.T) {
+	s := &stubHost{hard: 100000, memMiB: 1 << 20, thresh: Thresholds{1, 2, 3}}
+	advisories, err := Check(s.host(), Config{Capacity: 100, PerSandboxFds: 3, MemoryMiBPerVM: 256})
+	if err != nil {
+		t.Fatalf("a neighbour-table shortfall refused startup: %v", err)
+	}
+	var arp *Advisory
+	for i := range advisories {
+		if advisories[i].Kind == AdvisoryARP {
+			arp = &advisories[i]
+		}
+	}
+	if arp == nil {
+		t.Fatalf("no ARP advisory for a table of 3 entries and 100 sandboxes: %+v", advisories)
+	}
+	if !strings.Contains(arp.Message, "estimate") {
+		t.Errorf("the ARP advisory does not label its per-sandbox count an estimate:\n%s", arp.Message)
+	}
+	if !strings.Contains(arp.Message, "sysctl -w net.ipv4.neigh.default.gc_thresh") {
+		t.Errorf("the ARP advisory does not give the exact sysctl line:\n%s", arp.Message)
+	}
+	// The remedy must name all three, since the kernel requires them ordered.
+	for _, n := range []string{"gc_thresh1=", "gc_thresh2=", "gc_thresh3="} {
+		if !strings.Contains(arp.Message, n) {
+			t.Errorf("the ARP advisory omits %s:\n%s", n, arp.Message)
+		}
+	}
+}
+
+// TestPreflightReportsAMissingPrerequisiteRead: when the hard limit cannot be read
+// at all, preflight FAILS CLOSED — it cannot prove the prerequisite, so it does not
+// claim to have.
+//
+// MUTATION: ignore the read error and continue with 0 -> red, either it refuses for
+// the wrong reason or it passes silently.
+func TestPreflightReportsAMissingPrerequisiteRead(t *testing.T) {
+	s := &stubHost{err: errors.New("getrlimit: operation not permitted"), thresh: Thresholds{1, 2, 3}}
+	_, err := Check(s.host(), Config{Capacity: 4, PerSandboxFds: 3, MemoryMiBPerVM: 256})
+	if err == nil {
+		t.Fatal("Check ignored an unreadable hard limit and claimed the prerequisite was met")
+	}
+	if !strings.Contains(err.Error(), "operation not permitted") {
+		t.Errorf("the error hides the cause: %v", err)
+	}
+}
+
+// TestPreflightAdvisoryOnShortMemory: RAM is advisory too. A capacity the host's
+// available memory cannot hold is a warning naming the numbers, never a refusal —
+// the number is a snapshot and the guest's real footprint is workload-dependent.
+func TestPreflightAdvisoryOnShortMemory(t *testing.T) {
+	s := &stubHost{hard: 100000, memMiB: 512, thresh: Thresholds{1, 2, 3}}
+	advisories, err := Check(s.host(), Config{Capacity: 100, PerSandboxFds: 3, MemoryMiBPerVM: 256})
+	if err != nil {
+		t.Fatalf("a memory shortfall refused startup: %v", err)
+	}
+	var found bool
+	for _, a := range advisories {
+		if a.Kind == AdvisoryMemory {
+			found = true
+			for _, want := range []string{"512", "25600"} {
+				if !strings.Contains(a.Message, want) {
+					t.Errorf("the memory advisory omits %q:\n%s", want, a.Message)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no memory advisory for 512 MiB available and 100 x 256 MiB: %+v", advisories)
+	}
+}
+
+// TestCheckTouchesNoHostWhenUncapped is the "-backend=fake never probes" rule at
+// this layer: an uncapped configuration reads NOTHING, so the fake path cannot fail
+// on a host fact.
+//
+// MUTATION: read all three unconditionally -> red, s.called is non-empty.
+func TestCheckTouchesNoHostWhenUncapped(t *testing.T) {
+	s := &stubHost{}
+	if _, err := Check(s.host(), Config{Capacity: 0}); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if len(s.called) != 0 {
+		t.Errorf("uncapped Check read the host: %v; there is nothing to size against", s.called)
+	}
+}
