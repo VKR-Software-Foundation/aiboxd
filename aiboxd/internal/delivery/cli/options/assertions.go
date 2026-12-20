@@ -12,28 +12,28 @@ package options
 
 // AuthTokenValue is the resolved credential's string, or "" when none was
 // supplied. It is the string a request carries, and no command ever prints it.
-func (o *Options) AuthTokenValue() string { return o.authToken.value }
+func (o *Options) AuthTokenValue() string { return o.Options.AuthToken.Value }
 
 // GIDPolicyRaw is the -gid-policy spelling as resolved: a uid:gid pair, a name,
 // or the domain default's own spelling.
-func (o *Options) GIDPolicyRaw() string { return o.gidPolicy.raw }
+func (o *Options) GIDPolicyRaw() string { return o.Options.GIDPolicy.Raw }
 
 // DNSList is the resolved guest resolvers as one comma-joined string, which is
 // what an error message quotes.
-func (o *Options) DNSList() string { return o.dns.String() }
+func (o *Options) DNSList() string { return o.Options.DNS.String() }
 
 // AssetsDirValue is the resolved asset root, as the four asset paths were made
 // absolute against it.
-func (o *Options) AssetsDirValue() string { return o.assetsDir.value }
+func (o *Options) AssetsDirValue() string { return o.Options.AssetsDir.Value }
 
 // ResolvedAssets maps each asset flag's name to the path the chain resolved for
 // it. A default install resolves all four under -assets-dir; one that does not
 // says which flag the operator still has to pass.
 func (o *Options) ResolvedAssets() map[string]string {
 	return map[string]string{
-		"jailer":      o.jailerPath.value,
-		"firecracker": o.execPath.value,
-		"kernel":      o.kernelPath.value,
-		"rootfs":      o.rootFSPath.value,
+		"jailer":      o.Options.JailerPath.Value,
+		"firecracker": o.Options.ExecPath.Value,
+		"kernel":      o.Options.KernelPath.Value,
+		"rootfs":      o.Options.RootFSPath.Value,
 	}
 }

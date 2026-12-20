@@ -1,4 +1,4 @@
-package options
+package model
 
 import (
 	"fmt"
@@ -6,13 +6,15 @@ import (
 	"aiboxd/internal/contexts/sandbox"
 )
 
-// Validate rejects a -memory or -vcpus value the operator typed but the command
-// cannot honour.
-//
-// -memory and -vcpus are checked for POSITIVITY here rather than left to the
-// domain, because the domain reads 0 as "use the default": `create -memory=0`
-// then silently became a 256 MiB guest. A number that was typed is either used
-// or refused.
+// SandboxCreateOptions is what `create`'s own flags parse into.
+type SandboxCreateOptions struct {
+	Image  string
+	Memory int
+	VCPUs  int
+	Quiet  bool
+}
+
+// Validate rejects a -memory or -vcpus value the operator typed but the command cannot honour.
 func (c *SandboxCreateOptions) Validate() error {
 	if c.Memory <= 0 {
 		return UsageErr(fmt.Errorf("-memory=%d: guest memory must be a positive number of MiB "+

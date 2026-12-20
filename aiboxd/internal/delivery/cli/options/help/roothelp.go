@@ -1,47 +1,39 @@
-package options
+package help
 
 import (
 	"flag"
+	"fmt"
+	"io"
 
+	"aiboxd/internal/delivery/cli/options/flags"
+	"aiboxd/internal/delivery/cli/options/model"
 	cliui "aiboxd/internal/delivery/cli/ui"
 )
 
-// This file is the TOP-LEVEL manual page and the flag sets it is rendered from.
-// It lives in options because the root dispatcher and the help command both
-// render it, and neither may import the other.
-
-// RootFlagSet is the ROOT's own flag set: -config and nothing else. It is the
-// set SplitRootArgs consumes, and the one the root page's OPTIONS describes.
+// RootFlagSet is the ROOT's own flag set: -config and nothing else.
 func RootFlagSet() *flag.FlagSet {
-	fs := NewFlagSet()
-	fs.String(configFlag, "", "TOML settings file; precedes the command")
+	fs := flags.NewFlagSet()
+	fs.String(model.ConfigFlag, "", "TOML settings file; precedes the command")
 	return fs
 }
 
-// RunFlagSet is `run`'s own flag set, as the binary builds it. It is the ONE
-// place `run`'s page takes its settings from.
+// RunFlagSet is `run`'s own flag set, as the binary builds it.
 func RunFlagSet() *flag.FlagSet {
-	fs := NewFlagSet()
-	RegisterFlags(fs)
+	fs := flags.NewFlagSet()
+	flags.RegisterFlags(fs)
 	return fs
 }
 
-// UsageText is the top-level manual page, rendered from the command table and
-// the flag sets the binary actually parses, so none of them can drift from it.
+// UsageText is the top-level manual page.
 func UsageText() string {
 	return RootHelp()
 }
 
-// rootSummary is the root page's DESCRIPTION.
 const rootSummary = "Firecracker/Kata sandbox daemon serving the Vercel Sandbox API."
 
-// RootSummary is the root page's DESCRIPTION, exported so the root package's own
-// page and this one cannot say two different things about the binary.
+// RootSummary is the root page's DESCRIPTION.
 const RootSummary = rootSummary
 
-// rootExamples orders the examples by what a NEW operator can run: the fake
-// backend first, because -backend=real refuses to start without -chroot-base
-// and -cache-dir and a fresh host has neither.
 func rootExamples() []string {
 	return []string{
 		"  aiboxd run -backend=fake",
@@ -52,20 +44,18 @@ func rootExamples() []string {
 	}
 }
 
-// RootHelp is the binary's own manual page, given the command table's summaries.
+// RootHelp is the binary's own manual page.
 func RootHelp() string {
 	return RenderRootHelp(RootFlagSet(), RunFlagSet(), nil)
 }
 
 // RootHelpWithTable is RootHelp with the dispatch table's command names and
-// one-line summaries, which only the root package can name.
+// one-line summaries.
 func RootHelpWithTable(table func() (names, descs []string)) string {
 	return RenderRootHelp(RootFlagSet(), RunFlagSet(), table)
 }
 
-// renderRootHelp renders the root page. cmdNames/cmdDescs are the dispatch
-// table's, passed in because the table (and therefore "which verbs exist") is
-// the root's, and a page must not name a command the binary does not dispatch.
+// RenderRootHelp renders the root page.
 func RenderRootHelp(root, runSet *flag.FlagSet, table func() (names, descs []string)) string {
 	var cmdLabels, cmdDescs []string
 	if table != nil {
@@ -87,14 +77,14 @@ func RenderRootHelp(root, runSet *flag.FlagSet, table func() (names, descs []str
 	)
 }
 
-// RunUsage is `run -h`: the command's own page, with `run`'s flags and no other.
+// RunUsage is `run -h`.
 func RunUsage() string {
 	return CommandPage("run",
 		"Run the daemon in the foreground; it does not fork or detach.",
 		RunFlagSet(), nil, []Section{RealBackendSection(), DNSSection()})
 }
 
-// HelpUsage is `help -h`: how to ask for help, and nothing else.
+// HelpUsage is `help -h`.
 func HelpUsage() string {
 	return ManualPage(
 		Section{Header: "USAGE", Lines: []string{"  aiboxd help [COMMAND]"}},
@@ -108,5 +98,18 @@ func HelpUsage() string {
 	)
 }
 
-// RootUsageLine is the root page's USAGE line, kept exported for the dispatcher.
+// RootUsageLine is the root page's USAGE line.
 const RootUsageLine = "  aiboxd [OPTIONS] COMMAND [ARGS]"
+
+// UsageError prints the usage refusal and returns the usage exit code.
+func UsageError(stderr io.Writer, what, why string) int {
+	if what != "" {
+		if why != "" {
+			fmt.Fprintf(stderr, "aiboxd: %s: %s\n\n", what, why)
+		} else {
+			fmt.Fprintf(stderr, "aiboxd: no such command %q\n\n", what)
+		}
+	}
+	fmt.Fprint(stderr, UsageText())
+	return model.ExitUsage
+}
