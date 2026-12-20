@@ -116,6 +116,17 @@ The layout rule the restructure is built on:
 - NO `*_test.go` directly in `internal/kernel/` or `internal/image/`.
 - At most one `export_test.go` per slice, and only if a test genuinely cannot be
   written against the exported API.
+- Thin slice roots: a slice root holds at most 4 production files and 600
+  production lines; no production file exceeds 350 lines (generated `*.pb.go`
+  and test-only `testkit/` trees are exempt from the line cap and thin-root
+  rule).
+- Banned generic bucket basenames under `internal/`: `support.go`,
+  `support_shared.go`, `*_support.go`, `*_shared.go`, `helpers.go`,
+  `*_helpers.go`, `common.go`, `util.go`, `*_util.go`, `shared.go`, `misc.go`,
+  `other.go`, `miscellaneous.go`, `*_bodies.go`, `*_paths.go`, non-generated
+  `types.go`, `for_tests.go`, `assertions.go`; `doc.go`, `errors.go`, root-only
+  `dispatch.go`/`exports.go` and generated `*.pb.go` are allowed.
+- No subpackage imports its slice root.
 
 **Command:** `cd aiboxd && gofmt -l . && go test ./... -count=1` plus a listing of
 the slice roots.
@@ -125,9 +136,13 @@ the slice roots.
   both find nothing.
 - The `tests` packages pass.
 
-**CI job:** the pass/fail half is covered by `make test`. The structural half
-(no `*_test.go` in the slice roots) is **not gated in CI** — no test asserts it
-yet. Check it manually:
+**CI job:** gated by `make test` (`go test ./...`). The structural half is
+asserted by `aiboxd/internal/tools/layout/tests/layout_test.go` — repo-wide
+checks `TestSliceRootsStayThin`, `TestNoRootTestFiles`,
+`TestNoGenericBucketFileNames`, `TestNoSubpackageImportsItsSliceRoot` and the
+non-vacuity check `TestLayoutGuardInspectedSlices` — plus each slice's
+`tests/imports_test.go` guard. The repo-wide guard's legacy exemption lists are
+closed and shrink per wave; `*.pb.go` and test-only `testkit/` trees are exempt.
 
 ```
 ls aiboxd/internal/shared/kernel/*_test.go aiboxd/internal/shared/image/*_test.go
@@ -194,5 +209,5 @@ raise here.
 | conformance | `make conformance` | yes |
 | fmt | `make fmt` | yes |
 | import boundaries | `go vet ./...` + architecture tests | `go vet`: **no**; architecture tests: yes (inside `make test`) |
-| test layout | `ls` slice roots | **no** |
+| test layout | `go test ./...` layout guard (`aiboxd/internal/tools/layout/tests/layout_test.go`) + per-slice `tests/imports_test.go` guards | yes |
 | coverage | `go test ./... -cover` | **no** |
