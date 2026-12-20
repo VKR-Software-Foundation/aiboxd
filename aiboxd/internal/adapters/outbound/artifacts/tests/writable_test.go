@@ -1,7 +1,6 @@
-package artifacts
+package tests
 
 import (
-	"aiboxd/internal/domain/sandbox"
 	"context"
 	"errors"
 	"os"
@@ -9,25 +8,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/artifacts"
+	"aiboxd/internal/domain/sandbox"
 )
-
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The materialisation tests drive the store through package-private helpers
-// (newTestStore, newFixtureSource, layerBlob, applyLayers) and assert the exact
-// on-disk layout, including the mknod/chown paths that cannot be reached from
-// an exported API.
-// They are grouped by behaviour, not by source file.
-
-// ==== from artifacts_test.go ====
-// ---------------------------------------------------------------------------
-// Fixtures
-//
-// Layers are built in-process with archive/tar, so no test needs a registry or
-// the network. The demo drives the same pipeline from a directory of tars
-// (demo/cmd/ingest/main.go:103-104, applyFromDir :169-222); these fixtures are
-// that shape: an ordered list of layer tars applied in sequence.
-// ---------------------------------------------------------------------------
 
 // The store binds the host kernel/rootfs paths, and the per-sandbox writable is minted by Writable and removed by Discard.
 
@@ -41,7 +25,7 @@ import (
 // ("no kernel path") instead of at startup, where the flag that caused it is
 // still in scope.
 func TestArtifactsRejectsAnEmptyKernel(t *testing.T) {
-	_, err := New(Config{
+	_, err := artifacts.New(artifacts.Config{
 		Root:            reflinkTempDir(t),
 		GuestRootFSPath: testGuestRootFSPath,
 	})
@@ -57,7 +41,7 @@ func TestArtifactsRejectsAnEmptyKernel(t *testing.T) {
 // a store that cannot name it would either leave the rootfs empty (rejected by
 // the runtime) or substitute the image (break 2).
 func TestArtifactsRejectsAnEmptyGuestRootFS(t *testing.T) {
-	_, err := New(Config{
+	_, err := artifacts.New(artifacts.Config{
 		Root:       reflinkTempDir(t),
 		KernelPath: testKernelPath,
 	})
@@ -131,7 +115,7 @@ func TestWritableIsPerSandbox(t *testing.T) {
 	// The runner seam: cp is asserted, not executed, so the argv is evidence
 	// even on a filesystem that cannot reflink.
 	src := newFixtureSource(t, fixtureLayers(), representableUser(t, fixtureImageConfig()))
-	store, err := New(Config{
+	store, err := artifacts.New(artifacts.Config{
 		Root:            root,
 		KernelPath:      testKernelPath,
 		GuestRootFSPath: testGuestRootFSPath,
@@ -218,7 +202,7 @@ func TestWritableIsPerSandbox(t *testing.T) {
 func TestDiscardRemovesTheSandboxWritable(t *testing.T) {
 	root := reflinkTempDir(t)
 	var cpDst string
-	store, err := New(Config{
+	store, err := artifacts.New(artifacts.Config{
 		Root:            root,
 		KernelPath:      testKernelPath,
 		GuestRootFSPath: testGuestRootFSPath,

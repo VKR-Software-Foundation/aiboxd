@@ -1,4 +1,4 @@
-package artifacts
+package tests
 
 import (
 	"aiboxd/internal/domain/sandbox"
@@ -7,22 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 )
-
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The snapshot, resolvconf, sweep and privileged-metadata tests drive the store
-// through package-private constructors (newSnapshotTestStore, seedSnapshotTree,
-// newStoreWithResolvers) and assert the exact tree and xattr state left behind.
-// They are grouped by behaviour, not by source file.
-
-// ==== from snapshot_test.go ====
-// snapshotTestStore wires a store whose cp is EMULATED (regular files at the
-// destination), so the layout assertions run on any filesystem: Preserve is a
-// rename and DiscardWritable is one unlink, while Reopen is the only part that
-// needs the cloner seam.
-//
-// The emulated cp is also the seam that proves Reopen goes through the Cloner: a
-// Reopen that copied by hand would leave cpCalls at zero.
 
 // Preserve renames the writable to a snapshot; Reopen reflinks it back; DiscardWritable unwinds only the clone.
 
@@ -42,7 +26,7 @@ func TestPreserveRenamesAndReplacesExistingSnapshot(t *testing.T) {
 	ctx := context.Background()
 
 	artifactPath := h.seedWritable(t, "sb-1", "first generation")
-	snapshotPath := filepath.Join(h.store.sandboxDir("sb-1"), "snapshot.ext4")
+	snapshotPath := filepath.Join(h.sandboxDir("sb-1"), "snapshot.ext4")
 	if err := os.WriteFile(snapshotPath, []byte("older snapshot that must be replaced"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +76,8 @@ func TestReopenReflinksPreservedToWritable(t *testing.T) {
 	if _, err := h.store.Preserve(ctx, "sb-1"); err != nil {
 		t.Fatalf("Preserve: %v", err)
 	}
-	snapshotPath := filepath.Join(h.store.sandboxDir("sb-1"), "snapshot.ext4")
-	artifactPath := filepath.Join(h.store.sandboxDir("sb-1"), "artifact.ext4")
+	snapshotPath := filepath.Join(h.sandboxDir("sb-1"), "snapshot.ext4")
+	artifactPath := filepath.Join(h.sandboxDir("sb-1"), "artifact.ext4")
 
 	art := sandbox.Artifact{ImagePath: "/cache/alpine/rootfs.ext4"}
 	got, err := h.store.Reopen(ctx, art, "sb-1")
@@ -140,8 +124,8 @@ func TestDiscardWritableLeavesPreserved(t *testing.T) {
 	if _, err := h.store.Preserve(ctx, "sb-1"); err != nil {
 		t.Fatalf("Preserve: %v", err)
 	}
-	snapshotPath := filepath.Join(h.store.sandboxDir("sb-1"), "snapshot.ext4")
-	artifactPath := filepath.Join(h.store.sandboxDir("sb-1"), "artifact.ext4")
+	snapshotPath := filepath.Join(h.sandboxDir("sb-1"), "snapshot.ext4")
+	artifactPath := filepath.Join(h.sandboxDir("sb-1"), "artifact.ext4")
 
 	// A partial resume creates the writable and then fails before the guest is
 	// provisioned.

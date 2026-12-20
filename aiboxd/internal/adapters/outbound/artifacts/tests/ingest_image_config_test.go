@@ -1,32 +1,15 @@
-package artifacts
+package tests
 
 import (
 	"context"
 	"sync"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/artifacts"
 	"aiboxd/internal/adapters/outbound/artifacts/registry"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
 )
-
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The materialisation tests drive the store through package-private helpers
-// (newTestStore, newFixtureSource, layerBlob, applyLayers) and assert the exact
-// on-disk layout, including the mknod/chown paths that cannot be reached from
-// an exported API.
-// They are grouped by behaviour, not by source file.
-
-// ==== from artifacts_test.go ====
-// ---------------------------------------------------------------------------
-// Fixtures
-//
-// Layers are built in-process with archive/tar, so no test needs a registry or
-// the network. The demo drives the same pipeline from a directory of tars
-// (demo/cmd/ingest/main.go:103-104, applyFromDir :169-222); these fixtures are
-// that shape: an ordered list of layer tars applied in sequence.
-// ---------------------------------------------------------------------------
 
 // The artifact carries the image's User/Env/WorkingDir/Entrypoint/Cmd without aliasing the cache.
 
@@ -101,9 +84,7 @@ func TestWaiterCannotMutateTheCachedMaterializeResult(t *testing.T) {
 		gate:          make(chan struct{}),
 		release:       make(chan struct{}),
 	}
-	store := newTestStore(t, src.fixtureSource)
-	// Point the store at the gating wrapper; the real runner and root stay.
-	store.source = src
+	store := newTestStoreWithConfig(t, artifacts.Config{Source: src})
 
 	ref := mustRef(t, "fixture.test/gated:1")
 
@@ -171,12 +152,12 @@ type gatedSource struct {
 	once    sync.Once
 }
 
-func (g *gatedSource) pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
+func (g *gatedSource) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
 	g.once.Do(func() { close(g.gate) })
 	select {
 	case <-g.release:
 	case <-ctx.Done():
 		return image.ImageConfig{}, nil, ctx.Err()
 	}
-	return g.fixtureSource.pull(ctx, ref)
+	return g.fixtureSource.Pull(ctx, ref)
 }

@@ -45,14 +45,6 @@ var (
 	StripPrivilegedMetadata = ingest.StripPrivilegedMetadata
 )
 
-// imageSource fetches an image's config blob and its layer blobs in manifest
-// order. It exists so the pipeline can be exercised without a registry: the
-// production implementation is registry.Source, and tests supply a local
-// fixture.
-type imageSource interface {
-	pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error)
-}
-
 // Config is the adapter's wiring.
 type Config struct {
 	// Root is the directory artifacts are cached under. Required.
@@ -82,7 +74,7 @@ type Config struct {
 	Resolvers []string
 	// Source supplies image configs and layers. Defaults to a registry source
 	// over HTTP.
-	Source imageSource
+	Source registry.Puller
 	// Run executes external commands (mkfs.ext4, cp). Defaults to runner.Exec.
 	// A test substitutes it to assert argv.
 	Run runner.Runner
@@ -95,6 +87,10 @@ type Config struct {
 	// the directory's owner and the container's process user cannot disagree.
 	// Zero value is kernel.DefaultUserGroupPolicy.
 	UserGroupPolicy kernel.UserGroupPolicy
+	// Strip is the sanitiser run on the finished tree before it is packed.
+	// Defaults to ingest.StripPrivilegedMetadata. A test injects a refusal to
+	// observe that a failed sanitise publishes nothing.
+	Strip func(tree string) error
 }
 
 // Store is the production sandbox.ArtifactStore.
@@ -103,7 +99,7 @@ type Store struct {
 	kernel    string
 	guestFS   string
 	sizeBytes int64
-	source    imageSource
+	source    registry.Puller
 	run       runner.Runner
 	// cloner is the reflink step Writable uses. It shares run, so the argv
 	// assertion a test makes through Config.Run also covers the clone.
@@ -119,7 +115,7 @@ type Store struct {
 	// build writes.
 	resolvers []string
 	// strip is the sanitiser step build calls on the finished tree, before it
-	// is packed. It is a field so a test can inject a refusal and observe that a
+	// is packed. Config.Strip injects a refusal so a test can observe that a
 	// failed sanitise publishes nothing (TestIngestRefusesCharDeviceThroughTheBuild):
 	// no device node can be created on a host whose SELinux is Enforcing, so the
 	// build's failure handling would otherwise be untestable here. Production
@@ -175,7 +171,7 @@ func New(cfg Config) (*Store, error) {
 		s.sizeBytes = ingest.DefaultSizeBytes
 	}
 	if s.source == nil {
-		s.source = registryAdapter{registry.NewSource()}
+		s.source = registry.NewSource()
 	}
 	if s.run == nil {
 		s.run = runner.Exec
@@ -183,7 +179,10 @@ func New(cfg Config) (*Store, error) {
 	// The production sanitiser. A nil field is NOT tolerated: a store that
 	// silently skipped the strip would cache privileged metadata, which is the
 	// defect this step exists to prevent.
-	s.strip = ingest.StripPrivilegedMetadata
+	s.strip = cfg.Strip
+	if s.strip == nil {
+		s.strip = ingest.StripPrivilegedMetadata
+	}
 	// Constructed FROM s.run, so the clone and the pack are observed by the same
 	// seam: a test that swaps the runner sees both mkfs.ext4 and cp argv.
 	s.cloner = disk.NewCloner(s.run)
@@ -196,6 +195,10 @@ func New(cfg Config) (*Store, error) {
 }
 
 var _ sandbox.ArtifactStore = (*Store)(nil)
+
+// InUserNS reports whether the store's injected predicate says this process
+// runs in a user namespace. It observes the default New wires for Config.InUserNS.
+func (s *Store) InUserNS() bool { return s.runInUserNS() }
 
 // Materialize returns the cached artifact for ref, building it on first use.
 //

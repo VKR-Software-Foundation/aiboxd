@@ -1,4 +1,4 @@
-package artifacts
+package tests
 
 import (
 	"context"
@@ -12,33 +12,17 @@ import (
 	"aiboxd/internal/adapters/outbound/artifacts/testkit"
 )
 
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The snapshot, resolvconf, sweep and privileged-metadata tests drive the store
-// through package-private constructors (newSnapshotTestStore, seedSnapshotTree,
-// newStoreWithResolvers) and assert the exact tree and xattr state left behind.
-// They are grouped by behaviour, not by source file.
-
-// ==== from snapshot_test.go ====
-// snapshotTestStore wires a store whose cp is EMULATED (regular files at the
-// destination), so the layout assertions run on any filesystem: Preserve is a
-// rename and DiscardWritable is one unlink, while Reopen is the only part that
-// needs the cloner seam.
-//
-// The emulated cp is also the seam that proves Reopen goes through the Cloner: a
-// Reopen that copied by hand would leave cpCalls at zero.
-
 // The snapshot store's Create/Restore/Delete/Meta contract, including the name validator every snapshot path is built through.
 
 // seedPreserved writes sandboxID's preserved disk (snapshot.ext4), which is the
 // source Create reflinks. It mirrors what StopSandbox's Preserve leaves behind.
-// copyCloner emulates cp by copying the source BYTES to the destination, so a
+// copyRun emulates cp by copying the source BYTES to the destination, so a
 // test can assert on the content of what was reflinked. It is NOT the default:
-// the shared snapshotTestStore cloner writes a placeholder, which is enough for
+// the shared snapshotTestStore run writes a placeholder, which is enough for
 // argv assertions and would silently pass a broken size claim.
-func copyCloner(t *testing.T) *Cloner {
+func copyRun(t *testing.T) runner.Runner {
 	t.Helper()
-	return NewCloner(func(_ context.Context, name string, args ...string) error {
+	return func(_ context.Context, name string, args ...string) error {
 		if name != "cp" {
 			return nil
 		}
@@ -51,26 +35,26 @@ func copyCloner(t *testing.T) *Cloner {
 			return err
 		}
 		return os.WriteFile(dst, b, 0o644)
-	})
+	}
 }
 
-// recordingCopyCloner is copyCloner that also appends to calls, so the argv
+// recordingCopyRun is copyRun that also appends to calls, so the argv
 // assertion and the content assertion can be made in one test without swapping
 // the seam between them.
-func recordingCopyCloner(t *testing.T, h *snapshotTestStore) *Cloner {
+func recordingCopyRun(t *testing.T, h *snapshotTestStore) runner.Runner {
 	t.Helper()
-	inner := copyCloner(t)
-	return NewCloner(func(ctx context.Context, name string, args ...string) error {
+	inner := copyRun(t)
+	return func(ctx context.Context, name string, args ...string) error {
 		if name == "cp" {
 			h.cpCalls = append(h.cpCalls, append([]string{name}, args...))
 		}
-		return inner.Clone(ctx, args[len(args)-2], args[len(args)-1])
-	})
+		return inner(ctx, name, args...)
+	}
 }
 
 func (h *snapshotTestStore) seedPreserved(t *testing.T, sandboxID, content string) string {
 	t.Helper()
-	p := filepath.Join(h.store.sandboxDir(sandboxID), "snapshot.ext4")
+	p := filepath.Join(h.sandboxDir(sandboxID), "snapshot.ext4")
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatalf("seed %s: %v", p, err)
 	}
@@ -89,10 +73,10 @@ func TestSnapshotStoreCreateReflinksWritesMetaLastAndCleansPartial(t *testing.T)
 	src := h.seedPreserved(t, "sb-1", "sandbox one disk")
 	meta := []byte(`{"sourceSessionId":"sess_sb-1"}`)
 
-	// Copy-through cloner for this test: the SIZE and the content claims are
+	// Copy-through run for this test: the SIZE and the content claims are
 	// about the file a client will boot, so the emulated cp must reproduce the
 	// source rather than write a placeholder.
-	h.store.cloner = recordingCopyCloner(t, h)
+	h.setRun(t, recordingCopyRun(t, h))
 
 	size, err := h.store.Create(ctx, "snap-1", "sb-1", meta)
 	if err != nil {
@@ -102,8 +86,8 @@ func TestSnapshotStoreCreateReflinksWritesMetaLastAndCleansPartial(t *testing.T)
 		t.Errorf("Create size = %d, want %d: the size describes the snapshot rootfs", size, want)
 	}
 
-	rootfs := filepath.Join(h.store.snapshotDir("snap-1"), "rootfs.ext4")
-	metaPath := filepath.Join(h.store.snapshotDir("snap-1"), "meta.json")
+	rootfs := filepath.Join(h.snapshotDir("snap-1"), "rootfs.ext4")
+	metaPath := filepath.Join(h.snapshotDir("snap-1"), "meta.json")
 
 	if len(h.cpCalls) != 1 {
 		t.Fatalf("cp invocations = %d (%v), want exactly one reflink through the Cloner",
@@ -130,9 +114,9 @@ func TestSnapshotStoreCreateReflinksWritesMetaLastAndCleansPartial(t *testing.T)
 	// snapshot directory AT THAT MOMENT: a meta.json present there means it was
 	// written before the disk finished. It inspects snap-2's OWN directory,
 	// because snap-1's manifest is already legitimately there.
-	snap2Dir := h.store.snapshotDir("snap-2")
+	snap2Dir := h.snapshotDir("snap-2")
 	var metaDuringClone bool
-	h.store.cloner = NewCloner(func(_ context.Context, name string, args ...string) error {
+	h.setRun(t, func(_ context.Context, name string, args ...string) error {
 		if name != "cp" {
 			return nil
 		}
@@ -152,7 +136,7 @@ func TestSnapshotStoreCreateReflinksWritesMetaLastAndCleansPartial(t *testing.T)
 		t.Error("meta.json existed while the rootfs was still being cloned: the manifest " +
 			"must be renamed into place AFTER the disk is complete")
 	}
-	if !fileExists(t, filepath.Join(h.store.snapshotDir("snap-2"), "meta.json")) {
+	if !fileExists(t, filepath.Join(h.snapshotDir("snap-2"), "meta.json")) {
 		t.Error("meta.json was not written after a successful clone")
 	}
 
@@ -160,7 +144,7 @@ func TestSnapshotStoreCreateReflinksWritesMetaLastAndCleansPartial(t *testing.T)
 	// all — not an empty one, and not a rootfs with no manifest. The clone here
 	// writes part of the destination and THEN fails, which is the shape that
 	// leaves a file behind if Create does not clean up.
-	h.store.cloner = NewCloner(func(_ context.Context, name string, args ...string) error {
+	h.setRun(t, func(_ context.Context, name string, args ...string) error {
 		if name != "cp" {
 			return nil
 		}
@@ -176,14 +160,13 @@ func TestSnapshotStoreCreateReflinksWritesMetaLastAndCleansPartial(t *testing.T)
 	if _, err := h.store.Create(ctx, "snap-3", "sb-1", meta); err == nil {
 		t.Fatal("Create with a failing clone = nil error, want the clone's failure")
 	}
-	if fileExists(t, h.store.snapshotDir("snap-3")) {
+	if fileExists(t, h.snapshotDir("snap-3")) {
 		t.Errorf("%q survived a failed Create: a partial snapshot is a directory a client "+
-			"can name and a restore would boot", h.store.snapshotDir("snap-3"))
+			"can name and a restore would boot", h.snapshotDir("snap-3"))
 	}
 
 	// A source that does not exist is refused, and leaves nothing behind.
-	h.store.cloner = NewCloner(nil)
-	h.store.cloner = NewCloner(func(_ context.Context, name string, args ...string) error {
+	h.setRun(t, func(_ context.Context, name string, args ...string) error {
 		dst := args[len(args)-1]
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
@@ -193,8 +176,8 @@ func TestSnapshotStoreCreateReflinksWritesMetaLastAndCleansPartial(t *testing.T)
 	if _, err := h.store.Create(ctx, "snap-4", "sb-no-disk", meta); err == nil {
 		t.Fatal("Create for a sandbox with no preserved disk = nil error, want a refusal")
 	}
-	if fileExists(t, h.store.snapshotDir("snap-4")) {
-		t.Errorf("%q survived a Create whose source was missing", h.store.snapshotDir("snap-4"))
+	if fileExists(t, h.snapshotDir("snap-4")) {
+		t.Errorf("%q survived a Create whose source was missing", h.snapshotDir("snap-4"))
 	}
 
 	// The ids are path components: an escaping one is refused by name.
@@ -212,17 +195,17 @@ func TestSnapshotStoreRestoreCreatesWritable(t *testing.T) {
 	if _, err := h.store.Create(ctx, "snap-1", "sb-1", []byte(`{}`)); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	// The content the placeholder cloner wrote, which the immutability assertion
+	// The content the placeholder run wrote, which the immutability assertion
 	// below compares against.
 	const snapshotContent = "clone"
 	h.cpCalls = nil
-	// A copy-through cloner, so the immutability claim is about CONTENT (a
+	// A copy-through run, so the immutability claim is about CONTENT (a
 	// Restore that rewrote the snapshot would change the bytes) and not only
 	// about the file's existence.
-	h.store.cloner = recordingCopyCloner(t, h)
+	h.setRun(t, recordingCopyRun(t, h))
 
-	src := filepath.Join(h.store.snapshotDir("snap-1"), "rootfs.ext4")
-	want := filepath.Join(h.store.sandboxDir("sb-2"), "artifact.ext4")
+	src := filepath.Join(h.snapshotDir("snap-1"), "rootfs.ext4")
+	want := filepath.Join(h.sandboxDir("sb-2"), "artifact.ext4")
 
 	if got := readPreservedFile(t, src); got != snapshotContent {
 		t.Fatalf("setup: snapshot content = %q, want %q", got, snapshotContent)
@@ -261,7 +244,7 @@ func TestSnapshotStoreRestoreCreatesWritable(t *testing.T) {
 
 	// Reflink-unsupported propagates through Restore unchanged: the app (and
 	// the HTTP layer) must be able to see the cause.
-	h.store.cloner = NewCloner(func(_ context.Context, _ string, _ ...string) error {
+	h.setRun(t, func(_ context.Context, _ string, _ ...string) error {
 		return &runner.CommandError{Name: "cp", Stderr: "Operation not supported", Err: testkit.ErrFakeExit1}
 	})
 	if _, err := h.store.Restore(ctx, "snap-1", "sb-4"); !errorsIsReflink(err) {
@@ -269,7 +252,7 @@ func TestSnapshotStoreRestoreCreatesWritable(t *testing.T) {
 	}
 
 	// A missing snapshot is refused rather than cloning nothing.
-	h.store.cloner = NewCloner(nil)
+	h.setRun(t, nil)
 	if _, err := h.store.Restore(ctx, "snap-missing", "sb-5"); err == nil {
 		t.Fatal("Restore of a missing snapshot = nil error, want a refusal")
 	}
@@ -297,7 +280,7 @@ func TestSnapshotStoreDeleteRemovesTree(t *testing.T) {
 	if _, err := h.store.Create(ctx, "snap-2", "sb-1", []byte(`{}`)); err != nil {
 		t.Fatalf("Create(snap-2): %v", err)
 	}
-	dir := h.store.snapshotDir("snap-1")
+	dir := h.snapshotDir("snap-1")
 
 	if err := h.store.Delete(ctx, "snap-1"); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -305,10 +288,10 @@ func TestSnapshotStoreDeleteRemovesTree(t *testing.T) {
 	if fileExists(t, dir) {
 		t.Errorf("%q survived Delete", dir)
 	}
-	if !fileExists(t, h.store.snapshotDir("snap-2")) {
+	if !fileExists(t, h.snapshotDir("snap-2")) {
 		t.Error("Delete(snap-1) removed snap-2: a delete must name one snapshot")
 	}
-	if !fileExists(t, filepath.Join(h.store.sandboxDir("sb-1"), "snapshot.ext4")) {
+	if !fileExists(t, filepath.Join(h.sandboxDir("sb-1"), "snapshot.ext4")) {
 		t.Error("Delete removed the sandbox's own preserved disk: deleting a snapshot must not " +
 			"break a resume of the sandbox it came from")
 	}
@@ -341,7 +324,7 @@ func TestSnapshotStoreMetaIsJSONDocumented(t *testing.T) {
 	if _, err := h.store.Create(ctx, "snap-1", "sb-1", meta); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	raw, err := os.ReadFile(filepath.Join(h.store.snapshotDir("snap-1"), "meta.json"))
+	raw, err := os.ReadFile(filepath.Join(h.snapshotDir("snap-1"), "meta.json"))
 	if err != nil {
 		t.Fatalf("read meta.json: %v", err)
 	}
@@ -391,29 +374,22 @@ func TestSnapshotStoreMetaIsJSONDocumented(t *testing.T) {
 // and a separator escapes the subtree entirely. The accepted control proves the
 // validator is not refusing everything.
 func TestSnapshotDirNameRefusesEscapingIDs(t *testing.T) {
-	store, err := New(Config{
-		Root:            reflinkTempDir(t),
-		KernelPath:      testKernelPath,
-		GuestRootFSPath: testGuestRootFSPath,
-	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	root := reflinkTempDir(t)
 
 	for _, id := range []string{"", ".", "..", "a/b", `a\b`, "snap one", "snap\x00x"} {
-		if _, err := store.snapshotPath(id); err == nil {
+		if _, err := layout.SnapshotPath(root, id); err == nil {
 			t.Errorf("snapshotPath(%q) = nil error, want a refusal", id)
 		}
 	}
 	// The generator's own output must pass: the validator cannot be so strict
 	// that the ids this store is handed are unusable.
 	for _, id := range []string{"snap-1", "sb-a7f3c2", "snapshot_2.1"} {
-		got, err := store.snapshotPath(id)
+		got, err := layout.SnapshotPath(root, id)
 		if err != nil {
 			t.Errorf("snapshotPath(%q) = %v, want the named snapshot", id, err)
 			continue
 		}
-		if want := filepath.Join(store.root, layout.SnapshotTreeName, id); got != want {
+		if want := filepath.Join(root, layout.SnapshotTreeName, id); got != want {
 			t.Errorf("snapshotPath(%q) = %q, want %q", id, got, want)
 		}
 	}

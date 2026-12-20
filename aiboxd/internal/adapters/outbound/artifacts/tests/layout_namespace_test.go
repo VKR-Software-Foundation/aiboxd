@@ -1,4 +1,4 @@
-package artifacts
+package tests
 
 import (
 	"context"
@@ -9,36 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/artifacts"
+	"aiboxd/internal/adapters/outbound/artifacts/layout"
 	"aiboxd/internal/adapters/outbound/artifacts/registry"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
 )
 
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The materialisation tests drive the store through package-private helpers
-// (newTestStore, newFixtureSource, layerBlob, applyLayers) and assert the exact
-// on-disk layout, including the mknod/chown paths that cannot be reached from
-// an exported API.
-// They are grouped by behaviour, not by source file.
-
-// ==== from artifacts_test.go ====
-// ---------------------------------------------------------------------------
-// Fixtures
-//
-// Layers are built in-process with archive/tar, so no test needs a registry or
-// the network. The demo drives the same pipeline from a directory of tars
-// (demo/cmd/ingest/main.go:103-104, applyFromDir :169-222); these fixtures are
-// that shape: an ordered list of layer tars applied in sequence.
-// ---------------------------------------------------------------------------
-
 // Images and sandboxes live in two disjoint subtrees, so no client-chosen sandbox id can reach or destroy a cached image.
-
-// imageTreeRoot is <Root>/images: the ONLY place a cached image lives.
-func imageTreeRoot(store *Store) string { return filepath.Join(store.root, "images") }
-
-// sandboxTreeRoot is <Root>/sandboxes: the ONLY place a per-sandbox clone lives.
-func sandboxTreeRoot(store *Store) string { return filepath.Join(store.root, "sandboxes") }
 
 // escapes reports whether a filepath.Rel result leaves its parent: it is ".." or
 // starts with "../". Testing for a ".." PREFIX instead would reject a legal
@@ -87,6 +65,7 @@ func assertInside(t *testing.T, child, parent, what string) {
 func TestSandboxNameCannotCollideWithTheImageCache(t *testing.T) {
 	root := reflinkTempDir(t)
 	store := newStoreForLayoutTest(t, root)
+	sandboxRoot := layout.SandboxRoot(root)
 
 	ref := mustRef(t, "alpine:3.20")
 
@@ -95,7 +74,7 @@ func TestSandboxNameCannotCollideWithTheImageCache(t *testing.T) {
 	// in the plain `go test ./...` that gates the repo. The only thing the
 	// collision needs is a populated cache directory at the location Materialize
 	// would have used, with byte-identifiable content.
-	imageDir := store.artifactDir(ref)
+	imageDir := store.ArtifactDir(ref)
 	refRootFS := filepath.Join(imageDir, "rootfs.ext4")
 	if err := os.MkdirAll(filepath.Join(imageDir, "rootfs", "vercel", "sandbox"), 0o755); err != nil {
 		t.Fatalf("seed cache dir: %v", err)
@@ -161,9 +140,9 @@ func TestSandboxNameCannotCollideWithTheImageCache(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Writable(sb-bystander): %v", err)
 			}
-			if rel, relErr := filepath.Rel(sandboxTreeRoot(store), innocent.WritablePath); relErr != nil ||
+			if rel, relErr := filepath.Rel(sandboxRoot, innocent.WritablePath); relErr != nil ||
 				rel == "." || escapes(rel) {
-				t.Errorf("bystander WritablePath %q is not under %q", innocent.WritablePath, sandboxTreeRoot(store))
+				t.Errorf("bystander WritablePath %q is not under %q", innocent.WritablePath, sandboxRoot)
 			}
 
 			got, err := store.Writable(context.Background(), art, tc.id)
@@ -174,15 +153,15 @@ func TestSandboxNameCannotCollideWithTheImageCache(t *testing.T) {
 			// 1. The clone is under sandboxes/, in its own directory, nowhere
 			// near the cache. Reported non-fatally so the destructive assertions
 			// below still run under a mutation.
-			if rel, relErr := filepath.Rel(sandboxTreeRoot(store), got.WritablePath); relErr != nil ||
+			if rel, relErr := filepath.Rel(sandboxRoot, got.WritablePath); relErr != nil ||
 				rel == "." || escapes(rel) {
 				t.Errorf("WritablePath for %q = %q is not under %q; a sandbox id must not be able "+
-					"to place a clone in the image tree (%s)", tc.id, got.WritablePath, sandboxTreeRoot(store), tc.why)
+					"to place a clone in the image tree (%s)", tc.id, got.WritablePath, sandboxRoot, tc.why)
 			}
-			if rel, relErr := filepath.Rel(filepath.Join(sandboxTreeRoot(store), tc.id), got.WritablePath); relErr != nil ||
+			if rel, relErr := filepath.Rel(filepath.Join(sandboxRoot, tc.id), got.WritablePath); relErr != nil ||
 				rel == "." || escapes(rel) {
 				t.Errorf("WritablePath for %q = %q is not inside its own subtree %q",
-					tc.id, got.WritablePath, filepath.Join(sandboxTreeRoot(store), tc.id))
+					tc.id, got.WritablePath, filepath.Join(sandboxRoot, tc.id))
 			}
 
 			// 2. Creating it added nothing to the cache directory.
@@ -257,8 +236,8 @@ func TestTwoRefsThatSanitiseAlikeGetSeparateTrees(t *testing.T) {
 			"suffix is what makes the key injective", sanitiseSlug(first))
 	}
 
-	dirA := store.artifactDir(first)
-	dirB := store.artifactDir(second)
+	dirA := store.ArtifactDir(first)
+	dirB := store.ArtifactDir(second)
 	if filepath.Base(dirA) == filepath.Base(dirB) {
 		t.Fatalf("refs %q and %q share the cache key %q: the key is not injective, so one "+
 			"rootfs serves both images and a sandbox can boot another image's filesystem",
@@ -267,13 +246,13 @@ func TestTwoRefsThatSanitiseAlikeGetSeparateTrees(t *testing.T) {
 	if dirA == dirB {
 		t.Fatalf("both refs map to the artifact directory %q", dirA)
 	}
-	assertInside(t, dirA, imageTreeRoot(store), "artifact dir of "+first.String())
-	assertInside(t, dirB, imageTreeRoot(store), "artifact dir of "+second.String())
+	assertInside(t, dirA, store.ImageRoot(), "artifact dir of "+first.String())
+	assertInside(t, dirB, store.ImageRoot(), "artifact dir of "+second.String())
 
 	// The SAME ref must always produce the SAME key: the cache lookup and the
 	// on-disk directory both depend on it, so a per-call random component would
 	// re-flatten the image for every caller.
-	if again := store.artifactDir(first); again != dirA {
+	if again := store.ArtifactDir(first); again != dirA {
 		t.Fatalf("artifactDir(%q) is not deterministic: %q then %q", first, dirA, again)
 	}
 
@@ -303,10 +282,7 @@ func TestTwoRefsThatSanitiseAlikeGetSeparateTrees(t *testing.T) {
 func TestAFailedBuildLeavesNoTreeBehind(t *testing.T) {
 	requireApplyCapable(t)
 	root := reflinkTempDir(t)
-	store := newStoreForLayoutTest(t, root)
-
 	ref := mustRef(t, "fixture.test/partial:1")
-	dir := store.artifactDir(ref)
 
 	// First build: the second layer fails, so the build stops after the first
 	// layer has been applied.
@@ -314,10 +290,8 @@ func TestAFailedBuildLeavesNoTreeBehind(t *testing.T) {
 		{{name: "stale.txt", mode: 0o644, body: "from the failed build"}},
 		{{name: "never.txt", mode: 0o644, body: "x"}},
 	}, representableUser(t, fixtureImageConfig()))
-	store.source = failing
-	if err := store.failLayer(failing, 1); err != nil {
-		t.Fatalf("install failure hook: %v", err)
-	}
+	store := newStoreForLayoutTestWithSource(t, root, &layerFailures{inner: failing, fail: 1})
+	dir := store.ArtifactDir(ref)
 	if _, err := store.Materialize(context.Background(), ref); err == nil {
 		t.Fatal("Materialize with a failing layer = nil error, want the layer failure")
 	}
@@ -333,10 +307,9 @@ func TestAFailedBuildLeavesNoTreeBehind(t *testing.T) {
 	// Second build of the SAME ref, now succeeding: it must not see the stale
 	// file the failed build wrote. mkfs is stubbed in this store, so the
 	// evidence is the staging tree the pack step is handed, not an ext4.
-	store.source = newFixtureSource(t, [][]tarEntry{
+	store = newStoreForLayoutTestWithSource(t, root, newFixtureSource(t, [][]tarEntry{
 		{{name: "fresh.txt", mode: 0o644, body: "from the good build"}},
-	}, representableUser(t, fixtureImageConfig()))
-	store.clearFailLayer()
+	}, representableUser(t, fixtureImageConfig())))
 	if _, err := store.Materialize(context.Background(), ref); err != nil {
 		t.Fatalf("Materialize after a failed build: %v", err)
 	}
@@ -391,7 +364,7 @@ func TestDiscardAndReleaseStayInTheirOwnNamespace(t *testing.T) {
 	// The cached image is SEEDED rather than built, for the same reason as in
 	// TestSandboxNameCannotCollideWithTheImageCache: building needs a user
 	// namespace, and this test is about which subtree each operation touches.
-	imageDir := store.artifactDir(ref)
+	imageDir := store.ArtifactDir(ref)
 	if err := os.MkdirAll(imageDir, 0o755); err != nil {
 		t.Fatalf("seed cache dir: %v", err)
 	}
@@ -447,34 +420,36 @@ func TestDiscardAndReleaseStayInTheirOwnNamespace(t *testing.T) {
 	}
 }
 
-// newStoreForLayoutTest builds a store over root with the real runner, so the
-// mkfs/cp steps are observed rather than executed.
-func newStoreForLayoutTest(t *testing.T, root string) *Store {
+// newStoreForLayoutTest builds a store over root with the mkfs/cp runner stubbed
+// so the layout assertions are independent of mkfs.ext4's presence while cp
+// still writes the clone.
+func newStoreForLayoutTest(t *testing.T, root string) *artifacts.Store {
 	t.Helper()
-	store, err := New(Config{
-		Root:            root,
-		KernelPath:      testKernelPath,
-		GuestRootFSPath: testGuestRootFSPath,
-		Source:          newFixtureSource(t, fixtureLayers(), representableUser(t, fixtureImageConfig())),
+	return newStoreForLayoutTestWithSource(t, root,
+		newFixtureSource(t, fixtureLayers(), representableUser(t, fixtureImageConfig())))
+}
+
+// newStoreForLayoutTestWithSource is newStoreForLayoutTest with a chosen image
+// source, for tests that inject layer failures.
+func newStoreForLayoutTestWithSource(t *testing.T, root string, source registry.Puller) *artifacts.Store {
+	t.Helper()
+	return newTestStoreWithConfig(t, artifacts.Config{
+		Root:   root,
+		Source: source,
+		// The layout tests are about WHERE things land, so they do not need mkfs
+		// to succeed; a no-op runner keeps them independent of mkfs.ext4's
+		// presence while cp still writes the clone.
+		Run: func(_ context.Context, name string, args ...string) error {
+			if name != "cp" {
+				return nil
+			}
+			dst := args[len(args)-1]
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(dst, []byte("clone"), 0o644)
+		},
 	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	// The layout tests are about WHERE things land, so they do not need mkfs to
-	// succeed; a no-op runner keeps them independent of mkfs.ext4's presence
-	// while cp still writes the clone.
-	store.run = func(_ context.Context, name string, args ...string) error {
-		if name != "cp" {
-			return nil
-		}
-		dst := args[len(args)-1]
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(dst, []byte("clone"), 0o644)
-	}
-	store.cloner = NewCloner(store.run)
-	return store
 }
 
 // ==== from build_failure_test.go ====
@@ -489,8 +464,8 @@ type layerFailures struct {
 	fail  int
 }
 
-func (l *layerFailures) pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
-	cfg, blobs, err := l.inner.pull(ctx, ref)
+func (l *layerFailures) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
+	cfg, blobs, err := l.inner.Pull(ctx, ref)
 	if err != nil {
 		return cfg, nil, err
 	}
@@ -506,20 +481,6 @@ func (l *layerFailures) pull(ctx context.Context, ref image.ImageRef) (image.Ima
 	}
 	return cfg, out, nil
 }
-
-// failLayer makes every later build of this store fail layer index. It must be
-// installed through store.source; the store reads that field once per build.
-func (s *Store) failLayer(src *fixtureSource, index int) error {
-	if s == nil || src == nil {
-		return errors.New("failLayer: nil store or source")
-	}
-	s.source = &layerFailures{inner: src, fail: index}
-	return nil
-}
-
-// clearFailLayer documents that the source was already replaced: installing a
-// plain fixture source through store.source is what removes the failure.
-func (s *Store) clearFailLayer() {}
 
 // ==== from layout_test.go ====
 // This file pins the artifact root's NAMESPACE LAYOUT.

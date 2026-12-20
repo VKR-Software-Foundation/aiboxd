@@ -77,7 +77,6 @@ var legacyRootTestDirs = map[string]bool{
 	"internal/adapters/inbound/cli/statuscmd":                true,
 	"internal/adapters/inbound/cli/ui":                       true,
 	"internal/shared/config":                                 true,
-	"internal/adapters/outbound/artifacts":                   true,
 	"internal/adapters/outbound/artifacts/disk":              true,
 	"internal/adapters/outbound/artifacts/ingest":            true,
 	"internal/adapters/outbound/artifacts/registry":          true,

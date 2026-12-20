@@ -1,4 +1,4 @@
-package artifacts
+package tests
 
 import (
 	"archive/tar"
@@ -12,25 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/artifacts"
 	"aiboxd/internal/adapters/outbound/artifacts/ingest"
 	"aiboxd/internal/shared/image"
 )
-
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The snapshot, resolvconf, sweep and privileged-metadata tests drive the store
-// through package-private constructors (newSnapshotTestStore, seedSnapshotTree,
-// newStoreWithResolvers) and assert the exact tree and xattr state left behind.
-// They are grouped by behaviour, not by source file.
-
-// ==== from snapshot_test.go ====
-// snapshotTestStore wires a store whose cp is EMULATED (regular files at the
-// destination), so the layout assertions run on any filesystem: Preserve is a
-// rename and DiscardWritable is one unlink, while Reopen is the only part that
-// needs the cloner seam.
-//
-// The emulated cp is also the seam that proves Reopen goes through the Cloner: a
-// Reopen that copied by hand would leave cpCalls at zero.
 
 // Ingest strips setuid/setgid and security capabilities from the cached tree and refuses device nodes.
 
@@ -132,30 +117,30 @@ func poisonCharDeviceLayer(t *testing.T) []tarEntryWith {
 // with the mkfs step stubbed out. The stub matters: these tests assert the CACHED
 // RE, not an ext4, so mkfs.ext4's presence must not decide whether they run.
 //
-// The stub is the existing layout-test seam (store.run), used the same way
-// newStoreForLayoutTest uses it; it does not bypass any pipeline stage other
-// than invoking mke2fs.
-func storeForPoisoned(t *testing.T, entries []tarEntryWith) (*Store, *fixtureSource) {
+// The stub is the Config.Run seam, the same runner the layout tests use; it does
+// not bypass any pipeline stage other than invoking mke2fs.
+func storeForPoisoned(t *testing.T, entries []tarEntryWith, strip func(string) error) (*artifacts.Store, *fixtureSource) {
 	t.Helper()
 	root := reflinkTempDir(t)
 	src := newFixtureSource(t, [][]tarEntry{{}}, representableUser(t, fixtureImageConfig()))
 	src.layers = [][]byte{buildTarWith(t, entries)}
 
-	store, err := New(Config{
+	store, err := artifacts.New(artifacts.Config{
 		Root:            root,
 		KernelPath:      testKernelPath,
 		GuestRootFSPath: testGuestRootFSPath,
 		Source:          src,
+		Strip:           strip,
+		Run: func(_ context.Context, name string, args ...string) error {
+			if name != "mkfs.ext4" {
+				return nil
+			}
+			out := args[len(args)-1]
+			return os.WriteFile(out, []byte("stub ext4"), 0o644)
+		},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	store.run = func(_ context.Context, name string, args ...string) error {
-		if name != "mkfs.ext4" {
-			return nil
-		}
-		out := args[len(args)-1]
-		return os.WriteFile(out, []byte("stub ext4"), 0o644)
 	}
 	return store, src
 }
@@ -163,9 +148,9 @@ func storeForPoisoned(t *testing.T, entries []tarEntryWith) (*Store, *fixtureSou
 // cachedTree is the tree the cache HOLDS for ref: <Root>/images/<key>/rootfs.
 // Reading it back — rather than reading the staging tree the build happened to
 // use — is what makes a "sanitise the wrong tree" implementation fail.
-func cachedTree(t *testing.T, store *Store, ref image.ImageRef) string {
+func cachedTree(t *testing.T, store *artifacts.Store, ref image.ImageRef) string {
 	t.Helper()
-	tree := filepath.Join(store.artifactDir(ref), "rootfs")
+	tree := filepath.Join(store.ArtifactDir(ref), "rootfs")
 	if _, err := os.Lstat(tree); err != nil {
 		t.Fatalf("the cache holds no tree at %q: %v", tree, err)
 	}
@@ -225,7 +210,7 @@ func readXattr(t *testing.T, path, name string) (string, bool) {
 // this and the capability test together.
 func TestIngestStripsSetuidAndSetgid(t *testing.T) {
 	requireApplyCapable(t)
-	store, _ := storeForPoisoned(t, poisonedLayer(t))
+	store, _ := storeForPoisoned(t, poisonedLayer(t), nil)
 	ref := mustRef(t, "fixture.test/poison:1")
 
 	if _, err := store.Materialize(context.Background(), ref); err != nil {
@@ -288,7 +273,7 @@ func TestIngestStripsSetuidAndSetgid(t *testing.T) {
 // it" is not the fix — "refuse it" is.
 func TestIngestDropsSecurityCapabilityXattr(t *testing.T) {
 	requireApplyCapable(t)
-	store, _ := storeForPoisoned(t, poisonedLayer(t))
+	store, _ := storeForPoisoned(t, poisonedLayer(t), nil)
 	ref := mustRef(t, "fixture.test/poison:1")
 
 	if _, err := store.Materialize(context.Background(), ref); err != nil {
@@ -362,7 +347,7 @@ func TestIngestRefusesCharDevice(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ingest.SanitiseEntry(ingest.PathEntry{Path: "/rootfs/dev/x", Mode: tc.mode, Rdev: tc.rdev})
-			if !errors.Is(err, ErrDeviceNodeInImage) {
+			if !errors.Is(err, artifacts.ErrDeviceNodeInImage) {
 				t.Fatalf("SanitiseEntry(%s) = %v, want it to wrap ErrDeviceNodeInImage so a "+
 					"caller can tell a refused image from a registry or mkfs failure",
 					tc.name, err)
@@ -380,7 +365,7 @@ func TestIngestRefusesCharDevice(t *testing.T) {
 // contract that this host CAN reach: when the sanitiser returns a device
 // refusal, build() fails and publishes nothing.
 //
-// It injects the refusal through store.strip (the seam build uses) rather than
+// It injects the refusal through Config.Strip (the seam build uses) rather than
 // through a device node, because no node can exist here. That means the test
 // pins build()'s failure handling — removeStaging on a sanitiser error — and not
 // the sanitiser's own device detection, which
@@ -391,14 +376,12 @@ func TestIngestRefusesCharDevice(t *testing.T) {
 // build of the same ref adopts a half-applied, unsanitised tree).
 func TestIngestRefusesCharDeviceThroughTheBuild(t *testing.T) {
 	requireApplyCapable(t)
-	store, _ := storeForPoisoned(t, poisonCharDeviceLayer(t))
+	refusal := fmt.Errorf("%w: /rootfs/dev/null (character device, rdev 1:3)", artifacts.ErrDeviceNodeInImage)
+	store, _ := storeForPoisoned(t, poisonCharDeviceLayer(t), func(string) error { return refusal })
 	ref := mustRef(t, "fixture.test/devnode:1")
 
-	refusal := fmt.Errorf("%w: /rootfs/dev/null (character device, rdev 1:3)", ErrDeviceNodeInImage)
-	store.strip = func(string) error { return refusal }
-
 	_, err := store.Materialize(context.Background(), ref)
-	if !errors.Is(err, ErrDeviceNodeInImage) {
+	if !errors.Is(err, artifacts.ErrDeviceNodeInImage) {
 		t.Fatalf("Materialize with a refusing sanitiser = %v, want the refusal to propagate so "+
 			"the operator sees an unacceptable image rather than a broken build", err)
 	}
@@ -412,9 +395,9 @@ func TestIngestRefusesCharDeviceThroughTheBuild(t *testing.T) {
 // It lists the parent instead of using filepath.Walk so a permission error on a
 // device node inside a leftover staging tree cannot turn "the tree is still there"
 // into a pass.
-func assertNoCachedArtifact(t *testing.T, store *Store, ref image.ImageRef) {
+func assertNoCachedArtifact(t *testing.T, store *artifacts.Store, ref image.ImageRef) {
 	t.Helper()
-	dir := store.artifactDir(ref)
+	dir := store.ArtifactDir(ref)
 	if _, err := os.Lstat(dir); err == nil {
 		t.Fatalf("the refused build left the published artifact directory %q behind; the "+
 			"cache must hold no artifact for an image that was refused", dir)
@@ -422,12 +405,12 @@ func assertNoCachedArtifact(t *testing.T, store *Store, ref image.ImageRef) {
 		t.Fatalf("stat %q: %v", dir, err)
 	}
 
-	entries, err := os.ReadDir(store.imageRoot())
+	entries, err := os.ReadDir(store.ImageRoot())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return
 		}
-		t.Fatalf("read %q: %v", store.imageRoot(), err)
+		t.Fatalf("read %q: %v", store.ImageRoot(), err)
 	}
 	if len(entries) != 0 {
 		var names []string
@@ -435,6 +418,6 @@ func assertNoCachedArtifact(t *testing.T, store *Store, ref image.ImageRef) {
 			names = append(names, e.Name())
 		}
 		t.Fatalf("the refused build left %d entries under %q: %v; staging must be removed on "+
-			"every failure path", len(entries), store.imageRoot(), names)
+			"every failure path", len(entries), store.ImageRoot(), names)
 	}
 }

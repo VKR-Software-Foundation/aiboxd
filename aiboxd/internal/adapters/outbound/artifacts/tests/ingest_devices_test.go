@@ -1,29 +1,15 @@
-package artifacts
+package tests
 
 import (
 	"archive/tar"
 	"context"
 	"errors"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/artifacts"
+
+	"github.com/moby/sys/userns"
 )
-
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The materialisation tests drive the store through package-private helpers
-// (newTestStore, newFixtureSource, layerBlob, applyLayers) and assert the exact
-// on-disk layout, including the mknod/chown paths that cannot be reached from
-// an exported API.
-// They are grouped by behaviour, not by source file.
-
-// ==== from artifacts_test.go ====
-// ---------------------------------------------------------------------------
-// Fixtures
-//
-// Layers are built in-process with archive/tar, so no test needs a registry or
-// the network. The demo drives the same pipeline from a directory of tars
-// (demo/cmd/ingest/main.go:103-104, applyFromDir :169-222); these fixtures are
-// that shape: an ordered list of layer tars applied in sequence.
-// ---------------------------------------------------------------------------
 
 // A layer carrying a device node is refused, in or out of a user namespace, never silently dropped.
 
@@ -55,15 +41,17 @@ func TestIngestRefusesDeviceEntriesInOrOutOfAUserNamespace(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			requireApplyCapable(t)
 			src := newFixtureSource(t, [][]tarEntry{deviceLayer(t)}, representableUser(t, fixtureImageConfig()))
-			store := newTestStore(t, src)
-			store.runInUserNS = func() bool { return inUserNS }
+			store := newTestStoreWithConfig(t, artifacts.Config{
+				Source:   &recordingSource{fixtureSource: src},
+				InUserNS: func() bool { return inUserNS },
+			})
 
 			art, err := store.Materialize(context.Background(), mustRef(t, "fixture.test/devices:1"))
 			if err == nil {
 				t.Fatalf("Materialize of a layer with a char device = nil error, want a refusal; "+
 					"the artifact %+v would be cached and booted by every sandbox from that ref", art)
 			}
-			if !errors.Is(err, ErrDeviceNodeInImage) {
+			if !errors.Is(err, artifacts.ErrDeviceNodeInImage) {
 				t.Fatalf("error = %v, want it to wrap ErrDeviceNodeInImage so a caller can tell "+
 					"a refused image from a registry or mkfs failure", err)
 			}
@@ -97,7 +85,8 @@ func deviceLayer(t *testing.T) []tarEntry {
 // predicate: a nil default would turn the silent drop back into a silent drop.
 func TestStoreDefaultsTheUserNSPredicate(t *testing.T) {
 	store := newTestStore(t, newFixtureSource(t, fixtureLayers(), fixtureImageConfig()))
-	if store.runInUserNS == nil {
-		t.Fatal("runInUserNS is nil; New must default it to userns.RunningInUserNS")
+	if got, want := store.InUserNS(), userns.RunningInUserNS(); got != want {
+		t.Fatalf("store.InUserNS() = %v, want userns.RunningInUserNS() = %v; New must "+
+			"default the predicate to the real one", got, want)
 	}
 }

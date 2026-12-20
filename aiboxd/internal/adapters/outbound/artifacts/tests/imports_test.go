@@ -289,25 +289,127 @@ func TestTestkitIsNotProduction(t *testing.T) {
 }
 
 // TestEveryProductionDirIsGuarded fails when a new production directory appears
-// without being added to prodDirs: an unlisted directory is an unchecked one.
+// without being added to prodDirs, when a directory expected to hold tests or
+// fixtures is missing, or when the thin-root caps are exceeded: an unlisted
+// directory is an unchecked one and a fat root is the split's reason to exist.
 func TestEveryProductionDirIsGuarded(t *testing.T) {
+	// The expected directory set is CLOSED: every production directory in
+	// prodDirs plus the two test-only trees. A new subpackage must be added
+	// deliberately, with its own closed allow-list in allowed.
+	expectedDirs := map[string]bool{
+		"tests":   true,
+		"testkit": true,
+	}
+	for _, dir := range prodDirs {
+		if dir != "" {
+			expectedDirs[dir] = true
+		}
+	}
 	entries, err := os.ReadDir(artifactsRoot)
 	if err != nil {
 		t.Fatalf("read %s: %v", artifactsRoot, err)
 	}
-	guarded := map[string]bool{}
-	for _, dir := range prodDirs {
-		if dir != "" {
-			guarded[dir] = true
-		}
-	}
+	seenDirs := map[string]bool{}
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == "tests" || e.Name() == "testkit" {
+		if !e.IsDir() {
 			continue
 		}
-		if !guarded[e.Name()] {
-			t.Errorf("production directory %q is not in prodDirs, so its imports are "+
-				"unchecked; add it with a closed allow-list", e.Name())
+		name := e.Name()
+		seenDirs[name] = true
+		if !expectedDirs[name] {
+			t.Errorf("directory %q under the artifacts root is not in the expected set; "+
+				"add it to prodDirs with a closed allow-list deliberately", name)
 		}
 	}
+	for name := range expectedDirs {
+		if !seenDirs[name] {
+			t.Errorf("expected directory %q is missing from %s; the guard would check a "+
+				"package that no longer exists", name, artifactsRoot)
+		}
+	}
+
+	// No test file may live in the slice root: tests belong under tests/ as
+	// package tests. Subpackage root tests are scheduled for a later wave, so
+	// only the slice root is checked here.
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
+			t.Errorf("%s/%s is a test file in the artifacts root; move it to tests/ as "+
+				"package tests", artifactsRoot, e.Name())
+		}
+	}
+
+	// The slice root stays thin: at most four production files and 600 lines.
+	rootFiles := productionFiles(t, artifactsRoot)
+	if len(rootFiles) == 0 {
+		t.Fatal("artifacts root has no production files: the thin-root check would pass vacuously")
+	}
+	if len(rootFiles) > 4 {
+		t.Errorf("artifacts root has %d production files %v, want <= 4", len(rootFiles), rootFiles)
+	}
+	if lines := productionLines(t, artifactsRoot, rootFiles); lines > 600 {
+		t.Errorf("artifacts root has %d production lines, want <= 600", lines)
+	}
+
+	// No single production file may grow past the 350-line cap, in the root or
+	// any production subpackage.
+	scannedFiles := 0
+	for _, dir := range prodDirs {
+		full := filepath.Join(artifactsRoot, dir)
+		for _, name := range productionFiles(t, full) {
+			scannedFiles++
+			if n := countLines(t, filepath.Join(full, name)); n > 350 {
+				t.Errorf("%s/%s is %d lines, want <= 350", dirName(dir), name, n)
+			}
+		}
+	}
+	if scannedFiles == 0 {
+		t.Fatal("scanned no production files: the line cap would pass vacuously")
+	}
+}
+
+// productionFiles lists the non-test Go files in dir, sorted.
+func productionFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read package dir %s: %v", dir, err)
+	}
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// productionLines is the total line count of files in dir.
+func productionLines(t *testing.T, dir string, files []string) int {
+	t.Helper()
+	total := 0
+	for _, name := range files {
+		total += countLines(t, filepath.Join(dir, name))
+	}
+	return total
+}
+
+// countLines counts the lines in path the way an editor does: a trailing
+// newline ends the last line rather than starting an empty one.
+func countLines(t *testing.T, path string) int {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if len(data) == 0 {
+		return 0
+	}
+	n := strings.Count(string(data), "\n")
+	if !strings.HasSuffix(string(data), "\n") {
+		n++
+	}
+	return n
 }

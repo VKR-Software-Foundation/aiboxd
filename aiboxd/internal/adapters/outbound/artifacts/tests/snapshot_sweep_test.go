@@ -1,4 +1,4 @@
-package artifacts
+package tests
 
 import (
 	"context"
@@ -8,22 +8,6 @@ import (
 
 	"aiboxd/internal/adapters/outbound/artifacts/layout"
 )
-
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The snapshot, resolvconf, sweep and privileged-metadata tests drive the store
-// through package-private constructors (newSnapshotTestStore, seedSnapshotTree,
-// newStoreWithResolvers) and assert the exact tree and xattr state left behind.
-// They are grouped by behaviour, not by source file.
-
-// ==== from snapshot_test.go ====
-// snapshotTestStore wires a store whose cp is EMULATED (regular files at the
-// destination), so the layout assertions run on any filesystem: Preserve is a
-// rename and DiscardWritable is one unlink, while Reopen is the only part that
-// needs the cloner seam.
-//
-// The emulated cp is also the seam that proves Reopen goes through the Cloner: a
-// Reopen that copied by hand would leave cpCalls at zero.
 
 // SweepTransient reclaims orphaned sandbox and snapshot trees while keeping images, live ids and each tree's own id alphabet apart.
 
@@ -44,7 +28,7 @@ func TestSweepTransientKeepsImagesAndLiveIDs(t *testing.T) {
 	h := newSnapshotTestStore(t)
 	ctx := context.Background()
 
-	imageDir := filepath.Join(h.store.imageRoot(), "alpine_3.20-0123456789abcdef")
+	imageDir := filepath.Join(layout.ImageRoot(h.root), "alpine_3.20-0123456789abcdef")
 	if err := os.MkdirAll(filepath.Join(imageDir, "rootfs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +47,7 @@ func TestSweepTransientKeepsImagesAndLiveIDs(t *testing.T) {
 	kept := []string{
 		imagePath,
 		liveArtifact,
-		filepath.Join(h.store.sandboxDir("sb-preserved"), "snapshot.ext4"),
+		filepath.Join(h.sandboxDir("sb-preserved"), "snapshot.ext4"),
 	}
 
 	removed, err := h.store.SweepTransient(ctx, []string{"sb-live", "sb-preserved"}, nil)
@@ -78,9 +62,9 @@ func TestSweepTransientKeepsImagesAndLiveIDs(t *testing.T) {
 			t.Errorf("%q was removed by the sweep: only entries no live id owns may be removed", p)
 		}
 	}
-	if fileExists(t, h.store.sandboxDir("sb-orphan")) {
+	if fileExists(t, h.sandboxDir("sb-orphan")) {
 		t.Errorf("%q survived the sweep: an orphaned writable leaks its disk for the life of "+
-			"the deployment", h.store.sandboxDir("sb-orphan"))
+			"the deployment", h.sandboxDir("sb-orphan"))
 	}
 
 	// With NO live ids, everything transient goes — and the image stays. It is
@@ -94,7 +78,7 @@ func TestSweepTransientKeepsImagesAndLiveIDs(t *testing.T) {
 		t.Errorf("SweepTransient(nil, nil) removed %d entries, want 2 (sb-live and sb-preserved's "+
 			"snapshot)", removed)
 	}
-	if fileExists(t, h.store.sandboxDir("sb-live")) || fileExists(t, h.store.sandboxDir("sb-preserved")) {
+	if fileExists(t, h.sandboxDir("sb-live")) || fileExists(t, h.sandboxDir("sb-preserved")) {
 		t.Error("a sandbox directory with no live id survived the sweep")
 	}
 	if !fileExists(t, imagePath) {
@@ -145,14 +129,14 @@ func TestSweepTransientKeepsTheIdSpacesApart(t *testing.T) {
 	if !fileExists(t, sandboxLive) {
 		t.Errorf("%q was removed: %q is a LIVE sandbox id", sandboxLive, shared)
 	}
-	if fileExists(t, filepath.Join(h.store.snapshotDir(shared), "rootfs.ext4")) {
+	if fileExists(t, filepath.Join(h.snapshotDir(shared), "rootfs.ext4")) {
 		t.Errorf("snapshots/%s survived because %q is a live SANDBOX id: a snapshot keep set does "+
 			"not name sandboxes", shared, shared)
 	}
 	if !fileExists(t, snapshotTreeKeep) {
 		t.Errorf("%q was removed: %q is a LIVE snapshot id", snapshotTreeKeep, snapshotOnly)
 	}
-	if fileExists(t, h.store.sandboxDir(snapshotOnly)) {
+	if fileExists(t, h.sandboxDir(snapshotOnly)) {
 		t.Errorf("sandboxes/%s survived because %q is a live SNAPSHOT id", snapshotOnly, snapshotOnly)
 	}
 }
@@ -171,10 +155,10 @@ func TestSweepTransientValidatesEachTreeWithItsOwnRule(t *testing.T) {
 	// `snapshot_1 contains '_'` instead, which is a rule the snapshot tree does
 	// not have.
 	dead := "snapshot_1"
-	if err := os.MkdirAll(h.store.snapshotDir(dead), 0o755); err != nil {
+	if err := os.MkdirAll(h.snapshotDir(dead), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(h.store.sandboxDir(dead), 0o755); err != nil {
+	if err := os.MkdirAll(h.sandboxDir(dead), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -193,7 +177,7 @@ func TestSweepTransientValidatesEachTreeWithItsOwnRule(t *testing.T) {
 	if _, err := h.store.SweepTransient(ctx, nil, []string{keep}); err != nil {
 		t.Fatalf("SweepTransient keeping %q: %v", keep, err)
 	}
-	if !fileExists(t, filepath.Join(h.store.snapshotDir(keep), "rootfs.ext4")) {
+	if !fileExists(t, filepath.Join(h.snapshotDir(keep), "rootfs.ext4")) {
 		t.Fatalf("%q was removed although it is live", keep)
 	}
 }

@@ -1,7 +1,6 @@
-package artifacts
+package tests
 
 import (
-	"aiboxd/internal/shared/image"
 	"archive/tar"
 	"context"
 	"os"
@@ -9,14 +8,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-)
 
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The snapshot, resolvconf, sweep and privileged-metadata tests drive the store
-// through package-private constructors (newSnapshotTestStore, seedSnapshotTree,
-// newStoreWithResolvers) and assert the exact tree and xattr state left behind.
-// They are grouped by behaviour, not by source file.
+	"aiboxd/internal/adapters/outbound/artifacts"
+	"aiboxd/internal/shared/image"
+)
 
 // ==== from snapshot_test.go ====
 // snapshotTestStore wires a store whose cp is EMULATED (regular files at the
@@ -66,20 +61,12 @@ func mustLinkTarget(t *testing.T, tree string) string {
 // newStoreWithResolvers is newTestStore with the resolver list the composition
 // root passes: the SAME []string that reaches GuestSpec.DNS and hence
 // CreateSandboxRequest.dns, not a second spelling of the addresses.
-func newStoreWithResolvers(t *testing.T, src *fixtureSource, resolvers []string) *Store {
+func newStoreWithResolvers(t *testing.T, src *fixtureSource, resolvers []string) *artifacts.Store {
 	t.Helper()
-	root := reflinkTempDir(t)
-	store, err := New(Config{
-		Root:            root,
-		KernelPath:      testKernelPath,
-		GuestRootFSPath: testGuestRootFSPath,
-		Source:          src,
-		Resolvers:       resolvers,
+	return newTestStoreWithConfig(t, artifacts.Config{
+		Source:    src,
+		Resolvers: resolvers,
 	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	return store
 }
 
 // buildTree returns the assembled rootfs directory of a built artifact.
@@ -87,12 +74,12 @@ func newStoreWithResolvers(t *testing.T, src *fixtureSource, resolvers []string)
 // It reaches the tree the only way a test can: the store publishes
 // <Root>/images/<name>/rootfs beside the packed ext4 (artifacts.go:304, :379),
 // so reading it is reading the exact tree mkfs.ext4 was handed.
-func buildTree(t *testing.T, store *Store, ref image.ImageRef) string {
+func buildTree(t *testing.T, store *artifacts.Store, ref image.ImageRef) string {
 	t.Helper()
 	if _, err := store.Materialize(context.Background(), ref); err != nil {
 		t.Fatalf("Materialize: %v", err)
 	}
-	return filepath.Join(store.artifactDir(ref), "rootfs")
+	return filepath.Join(store.ArtifactDir(ref), "rootfs")
 }
 
 // readResolvconf returns the file's bytes and its lstat, failing when the path
@@ -360,7 +347,7 @@ func TestTheGuestSideKataWriteNeedsNothingFromTheArtifact(t *testing.T) {
 	if err := os.WriteFile(guestFS, []byte("read-only guest rootfs"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	store, err := New(Config{
+	store, err := artifacts.New(artifacts.Config{
 		Root:            filepath.Join(root, "cache"),
 		KernelPath:      testKernelPath,
 		GuestRootFSPath: guestFS,

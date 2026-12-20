@@ -1,29 +1,13 @@
-package artifacts
+package tests
 
 import (
-	"aiboxd/internal/shared/image"
-	"aiboxd/internal/shared/kernel"
 	"context"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/artifacts"
+	"aiboxd/internal/shared/image"
+	"aiboxd/internal/shared/kernel"
 )
-
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The materialisation tests drive the store through package-private helpers
-// (newTestStore, newFixtureSource, layerBlob, applyLayers) and assert the exact
-// on-disk layout, including the mknod/chown paths that cannot be reached from
-// an exported API.
-// They are grouped by behaviour, not by source file.
-
-// ==== from artifacts_test.go ====
-// ---------------------------------------------------------------------------
-// Fixtures
-//
-// Layers are built in-process with archive/tar, so no test needs a registry or
-// the network. The demo drives the same pipeline from a directory of tars
-// (demo/cmd/ingest/main.go:103-104, applyFromDir :169-222); these fixtures are
-// that shape: an ordered list of layer tars applied in sequence.
-// ---------------------------------------------------------------------------
 
 // The default working directory is opened during ingest and owned by the image's user, idempotently.
 
@@ -74,7 +58,7 @@ func TestArtifactContainsTheDefaultWorkingDirectory(t *testing.T) {
 	// artifact's directory entries without mounting it, so this proves the
 	// directory survived mkfs.ext4 -d rather than only existing beforehand.
 	// The built image is ImagePath: the ext4 packed from the OCI image (vdb).
-	assertInImage(t, art.ImagePath, InGuestWorkingDir)
+	assertInImage(t, art.ImagePath, artifacts.InGuestWorkingDir)
 }
 
 func TestDefaultWorkingDirectoryIsOwnedByTheImageUser(t *testing.T) {
@@ -125,10 +109,10 @@ func TestDefaultWorkingDirectoryIsOwnedByTheImageUser(t *testing.T) {
 				t.Fatalf("Materialize: %v", err)
 			}
 
-			uid, gid := inImageOwner(t, art.ImagePath, InGuestWorkingDir)
+			uid, gid := inImageOwner(t, art.ImagePath, artifacts.InGuestWorkingDir)
 			if uid != tc.wantUID || gid != tc.wantGID {
 				t.Errorf("%s owned by %d:%d in the image, want %d:%d under policy %v",
-					InGuestWorkingDir, uid, gid, tc.wantUID, tc.wantGID, tc.policy)
+					artifacts.InGuestWorkingDir, uid, gid, tc.wantUID, tc.wantGID, tc.policy)
 			}
 		})
 	}
@@ -154,7 +138,7 @@ func TestIngestIsIdempotentForTheDefaultWorkingDirectory(t *testing.T) {
 	}
 	// Present exactly once: debugfs's stat shows one directory entry, and a
 	// duplicate creation would have failed the ingest above with EEXIST.
-	assertInImage(t, second.ImagePath, InGuestWorkingDir)
+	assertInImage(t, second.ImagePath, artifacts.InGuestWorkingDir)
 }
 
 // ---------------------------------------------------------------------------

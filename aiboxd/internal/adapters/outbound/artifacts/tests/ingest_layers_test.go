@@ -1,45 +1,30 @@
-package artifacts
+package tests
 
 import (
 	"context"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/artifacts"
 )
-
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The materialisation tests drive the store through package-private helpers
-// (newTestStore, newFixtureSource, layerBlob, applyLayers) and assert the exact
-// on-disk layout, including the mknod/chown paths that cannot be reached from
-// an exported API.
-// They are grouped by behaviour, not by source file.
-
-// ==== from artifacts_test.go ====
-// ---------------------------------------------------------------------------
-// Fixtures
-//
-// Layers are built in-process with archive/tar, so no test needs a registry or
-// the network. The demo drives the same pipeline from a directory of tars
-// (demo/cmd/ingest/main.go:103-104, applyFromDir :169-222); these fixtures are
-// that shape: an ordered list of layer tars applied in sequence.
-// ---------------------------------------------------------------------------
 
 // Applying an image's layers in manifest order produces one raw ext4, cached by ref.
 
 func TestIngestAppliesLayersInOrder(t *testing.T) {
 	requireApplyCapable(t)
 	src := newFixtureSource(t, fixtureLayers(), representableUser(t, fixtureImageConfig()))
-	store := newTestStore(t, src)
+	rec := &recordingSource{fixtureSource: src}
+	store := newTestStoreWithConfig(t, artifacts.Config{Source: rec})
 	tree := t.TempDir()
 
 	// Pull through the source so the ordered layer list is the one the store
 	// actually applies, then apply it.
-	_, layers, err := store.source.pull(context.Background(), mustRef(t, "fixture.test/ordered:1"))
+	_, layers, err := rec.Pull(context.Background(), mustRef(t, "fixture.test/ordered:1"))
 	if err != nil {
 		t.Fatalf("pull: %v", err)
 	}
-	if err := store.applyLayers(context.Background(), tree, layers); err != nil {
+	if err := store.ApplyLayers(context.Background(), tree, layers); err != nil {
 		t.Fatalf("applyLayers: %v", err)
 	}
 

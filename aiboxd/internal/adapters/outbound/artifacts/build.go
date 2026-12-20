@@ -19,20 +19,11 @@ import (
 // sees build noise separately.
 const stagingPrefix = ".building-"
 
-// registryAdapter adapts registry.Source (whose Pull is exported) to the
-// in-package imageSource seam (whose pull is package-private, so a test fixture
-// is not forced to export one).
-type registryAdapter struct{ src *registry.Source }
+// ArtifactDir is the cached artifact's directory for ref.
+func (s *Store) ArtifactDir(ref image.ImageRef) string { return layout.ArtifactDir(s.root, ref) }
 
-func (a registryAdapter) pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
-	return a.src.Pull(ctx, ref)
-}
-
-// artifactDir is the cached artifact's directory for ref.
-func (s *Store) artifactDir(ref image.ImageRef) string { return layout.ArtifactDir(s.root, ref) }
-
-// imageRoot is the ONLY directory a cached image is written under.
-func (s *Store) imageRoot() string { return layout.ImageRoot(s.root) }
+// ImageRoot is the ONLY directory a cached image is written under.
+func (s *Store) ImageRoot() string { return layout.ImageRoot(s.root) }
 
 // sandboxRoot is the ONLY directory a per-sandbox clone is written under.
 func (s *Store) sandboxRoot() string { return layout.SandboxRoot(s.root) }
@@ -60,8 +51,8 @@ func (s *Store) preservedPath(sandboxID string) string {
 	return layout.PreservedPath(s.root, sandboxID)
 }
 
-// applyLayers is the seam the layer-order test drives directly.
-func (s *Store) applyLayers(ctx context.Context, tree string, layers []registry.LayerBlob) error {
+// ApplyLayers is the seam the layer-order test drives directly.
+func (s *Store) ApplyLayers(ctx context.Context, tree string, layers []registry.LayerBlob) error {
 	return ingest.ApplyLayers(ctx, tree, layers)
 }
 
@@ -72,9 +63,9 @@ func (s *Store) applyLayers(ctx context.Context, tree string, layers []registry.
 // directory into place only once every stage has succeeded, so a failure leaves
 // nothing under the final path and a concurrent reader never sees a partial tree.
 func (s *Store) build(ctx context.Context, ref image.ImageRef) (sandbox.Artifact, error) {
-	final := s.artifactDir(ref)
+	final := s.ArtifactDir(ref)
 
-	cfg, layers, err := s.source.pull(ctx, ref)
+	cfg, layers, err := s.source.Pull(ctx, ref)
 	if err != nil {
 		return sandbox.Artifact{}, fmt.Errorf("artifacts: pull %s: %w", ref, err)
 	}
@@ -83,12 +74,12 @@ func (s *Store) build(ctx context.Context, ref image.ImageRef) (sandbox.Artifact
 		return s.artifact(ref, cfg, final)
 	}
 
-	if err := os.MkdirAll(s.imageRoot(), 0o755); err != nil {
-		return sandbox.Artifact{}, fmt.Errorf("artifacts: create %s: %w", s.imageRoot(), err)
+	if err := os.MkdirAll(s.ImageRoot(), 0o755); err != nil {
+		return sandbox.Artifact{}, fmt.Errorf("artifacts: create %s: %w", s.ImageRoot(), err)
 	}
-	staging, err := os.MkdirTemp(s.imageRoot(), stagingPrefix)
+	staging, err := os.MkdirTemp(s.ImageRoot(), stagingPrefix)
 	if err != nil {
-		return sandbox.Artifact{}, fmt.Errorf("artifacts: create staging under %s: %w", s.imageRoot(), err)
+		return sandbox.Artifact{}, fmt.Errorf("artifacts: create staging under %s: %w", s.ImageRoot(), err)
 	}
 	// A successful build renames the staging directory away; this removes it on
 	// every early return (and is a no-op once the rename has happened).

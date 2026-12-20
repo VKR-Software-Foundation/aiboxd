@@ -1,18 +1,15 @@
-package artifacts
+package tests
 
 import (
 	"context"
 	"os"
 	"path/filepath"
 	"testing"
-)
 
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The snapshot, resolvconf, sweep and privileged-metadata tests drive the store
-// through package-private constructors (newSnapshotTestStore, seedSnapshotTree,
-// newStoreWithResolvers) and assert the exact tree and xattr state left behind.
-// They are grouped by behaviour, not by source file.
+	"aiboxd/internal/adapters/outbound/artifacts"
+	"aiboxd/internal/adapters/outbound/artifacts/layout"
+	"aiboxd/internal/adapters/outbound/artifacts/runner"
+)
 
 // ==== from snapshot_test.go ====
 // snapshotTestStore wires a store whose cp is EMULATED (regular files at the
@@ -26,7 +23,8 @@ import (
 // Shared fixtures for the snapshot, sweep and privileged-metadata suites: a store whose cp is emulated, and the seeding helpers.
 
 type snapshotTestStore struct {
-	store *Store
+	store *artifacts.Store
+	root  string
 	// cpCalls records each cp argv, so the reflink claim is asserted rather
 	// than inferred from a file's existence.
 	cpCalls [][]string
@@ -34,9 +32,10 @@ type snapshotTestStore struct {
 
 func newSnapshotTestStore(t *testing.T) *snapshotTestStore {
 	t.Helper()
-	h := &snapshotTestStore{}
-	store, err := New(Config{
-		Root:            reflinkTempDir(t),
+	root := reflinkTempDir(t)
+	h := &snapshotTestStore{root: root}
+	store, err := artifacts.New(artifacts.Config{
+		Root:            root,
 		KernelPath:      testKernelPath,
 		GuestRootFSPath: testGuestRootFSPath,
 		Source:          newFixtureSource(t, fixtureLayers(), representableUser(t, fixtureImageConfig())),
@@ -59,10 +58,38 @@ func newSnapshotTestStore(t *testing.T) *snapshotTestStore {
 	return h
 }
 
+// setRun rebuilds the store over the SAME root with run as its Config.Run. New
+// derives the cloner from Run, so this swaps the reflink seam while preserving
+// the files already seeded under the root.
+func (h *snapshotTestStore) setRun(t *testing.T, run runner.Runner) {
+	t.Helper()
+	store, err := artifacts.New(artifacts.Config{
+		Root:            h.root,
+		KernelPath:      testKernelPath,
+		GuestRootFSPath: testGuestRootFSPath,
+		Source:          newFixtureSource(t, fixtureLayers(), representableUser(t, fixtureImageConfig())),
+		Run:             run,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	h.store = store
+}
+
+// sandboxDir is sandboxID's subtree under the same root the store uses.
+func (h *snapshotTestStore) sandboxDir(sandboxID string) string {
+	return layout.SandboxDir(h.root, sandboxID)
+}
+
+// snapshotDir is snapshotID's subtree under the same root the store uses.
+func (h *snapshotTestStore) snapshotDir(snapshotID string) string {
+	return layout.SnapshotDir(h.root, snapshotID)
+}
+
 // seedWritable writes a sandbox's artifact.ext4 and returns its path.
 func (h *snapshotTestStore) seedWritable(t *testing.T, sandboxID, content string) string {
 	t.Helper()
-	p := filepath.Join(h.store.sandboxDir(sandboxID), "artifact.ext4")
+	p := filepath.Join(h.sandboxDir(sandboxID), "artifact.ext4")
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatalf("seed %s: %v", p, err)
 	}
@@ -96,7 +123,7 @@ func readPreservedFile(t *testing.T, p string) string {
 // seedSnapshotTree writes snapshots/<id>/rootfs.ext4 as Create would leave it.
 func (h *snapshotTestStore) seedSnapshotTree(t *testing.T, snapshotID, content string) string {
 	t.Helper()
-	dir := h.store.snapshotDir(snapshotID)
+	dir := h.snapshotDir(snapshotID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("seed snapshot dir %s: %v", dir, err)
 	}
@@ -111,7 +138,7 @@ func (h *snapshotTestStore) seedSnapshotTree(t *testing.T, snapshotID, content s
 // writer would produce and no id generator would validate.
 func (h *snapshotTestStore) seedRawEntry(t *testing.T, tree, name string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(h.store.root, tree, name), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(h.root, tree, name), 0o755); err != nil {
 		t.Fatalf("seed %s/%q: %v", tree, name, err)
 	}
 }

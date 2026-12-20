@@ -1,4 +1,4 @@
-package artifacts
+package tests
 
 import (
 	"archive/tar"
@@ -14,26 +14,21 @@ import (
 	"syscall"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/artifacts"
 	"aiboxd/internal/adapters/outbound/artifacts/layout"
 	"aiboxd/internal/adapters/outbound/artifacts/registry"
 	"aiboxd/internal/shared/image"
 	"aiboxd/internal/shared/kernel"
 )
 
-// This slice's white-box tests are split by BEHAVIOUR, not by source file: each
-// file below is named for the behaviour it asserts.
-// The materialisation tests drive the store through package-private helpers
-// (newTestStore, newFixtureSource, registry.LayerBlob, applyLayers) and assert
-// the exact on-disk layout, including the mknod/chown paths that cannot be
-// reached from an exported API.
-//
-// WHY THESE STAY IN THE ROOT PACKAGE, NOT IN A SUBPACKAGE. They drive
-// *Store.Materialize — the facade — and every helper here (newTestStore,
-// cachedTree, snapshotTestStore, gatedSource, failLayer) reaches into the root
-// Store's wiring. A subpackage cannot import the root package (that would be the
-// cycle tests/imports_test.go forbids), so these tests live where the facade
-// lives. The purely leaf-level tests — ingest's own decisions, registry's ref
-// resolution — are the ones that moved into their subpackages.
+// This slice's tests are black-box: they live in tests/ as package tests and
+// drive the artifacts facade plus the promoted seams (Config.Source,
+// Config.Strip, Config.InUserNS, Store.ArtifactDir, Store.ImageRoot,
+// Store.ApplyLayers, Store.Build and Store.InUserNS). The materialisation tests
+// still assert the exact on-disk layout, including the mknod/chown paths the
+// pipeline reaches, but through those exported seams rather than package-private
+// fields. The purely leaf-level tests — ingest's own decisions, registry's ref
+// resolution — live in their own subpackages.
 // They are grouped by behaviour, not by source file.
 
 // Shared fixtures: in-process tar layers, a recording image source, the store builders, and the environment probes (chown, reflink, debugfs).
@@ -145,9 +140,9 @@ func newFixtureSource(t *testing.T, entries [][]tarEntry, cfg image.ImageConfig)
 	return &fixtureSource{cfg: cfg, layers: ls}
 }
 
-// pull returns the fixture config and the ordered layer blobs, counting the
+// Pull returns the fixture config and the ordered layer blobs, counting the
 // call so the cache test can prove a second Materialize did not re-pull.
-func (s *fixtureSource) pull(_ context.Context, _ image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
+func (s *fixtureSource) Pull(_ context.Context, _ image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
 	s.mu.Lock()
 	s.pulls++
 	s.mu.Unlock()
@@ -245,10 +240,37 @@ func equalStrings(a, b []string) bool {
 // still defined once, in the layout package that owns it.
 func sanitiseSlug(ref image.ImageRef) string { return layout.SanitiseSlug(ref) }
 
+// newTestStoreWithConfig builds a Store from cfg, filling the deployment assets
+// and a fresh reflink-capable root when the caller leaves them empty.
+func newTestStoreWithConfig(t *testing.T, cfg artifacts.Config) *artifacts.Store {
+	t.Helper()
+	if cfg.Root == "" {
+		cfg.Root = reflinkTempDir(t)
+	}
+	if cfg.KernelPath == "" {
+		cfg.KernelPath = testKernelPath
+	}
+	if cfg.GuestRootFSPath == "" {
+		cfg.GuestRootFSPath = testGuestRootFSPath
+	}
+	store, err := artifacts.New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return store
+}
+
+// newTestStoreWithSource builds a Store over a fresh root with the given image
+// source.
+func newTestStoreWithSource(t *testing.T, source registry.Puller) *artifacts.Store {
+	t.Helper()
+	return newTestStoreWithConfig(t, artifacts.Config{Source: source})
+}
+
 // newTestStore builds a Store over a fresh root with the fixture source, the
 // real exec runner (so mkfs.ext4 actually runs — that is the point of the
 // ext4 test) and the fixture's ordering hook.
-func newTestStore(t *testing.T, src *fixtureSource) *Store {
+func newTestStore(t *testing.T, src *fixtureSource) *artifacts.Store {
 	t.Helper()
 	return newTestStoreWithPolicy(t, src, kernel.DefaultUserGroupPolicy)
 }
@@ -256,20 +278,12 @@ func newTestStore(t *testing.T, src *fixtureSource) *Store {
 // newTestStoreWithPolicy builds a Store over a fresh root with the fixture
 // source, the real exec runner (so mkfs.ext4 actually runs — that is the point
 // of the ext4 test) and the fixture's ordering hook.
-func newTestStoreWithPolicy(t *testing.T, src *fixtureSource, policy kernel.UserGroupPolicy) *Store {
+func newTestStoreWithPolicy(t *testing.T, src *fixtureSource, policy kernel.UserGroupPolicy) *artifacts.Store {
 	t.Helper()
-	root := reflinkTempDir(t)
-	store, err := New(Config{
-		Root:            root,
-		KernelPath:      testKernelPath,
-		GuestRootFSPath: testGuestRootFSPath,
+	return newTestStoreWithConfig(t, artifacts.Config{
 		Source:          &recordingSource{fixtureSource: src},
 		UserGroupPolicy: policy,
 	})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	return store
 }
 
 // recordingSource wraps the fixture so layer applications are counted as they
@@ -278,8 +292,8 @@ type recordingSource struct {
 	*fixtureSource
 }
 
-func (r *recordingSource) pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
-	cfg, blobs, err := r.fixtureSource.pull(ctx, ref)
+func (r *recordingSource) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []registry.LayerBlob, error) {
+	cfg, blobs, err := r.fixtureSource.Pull(ctx, ref)
 	if err != nil {
 		return cfg, nil, err
 	}
@@ -357,7 +371,7 @@ func requireApplyCapable(t *testing.T) {
 // errFakeExit1 stands in for cp's exit status in the failure-path test.
 var errFakeExit1 = errors.New("exit status 1")
 
-func errorsIsReflink(err error) bool { return errors.Is(err, ErrReflinkUnsupported) }
+func errorsIsReflink(err error) bool { return errors.Is(err, artifacts.ErrReflinkUnsupported) }
 
 // reflinkTempDir returns a temp directory under the repository home tree.
 //
