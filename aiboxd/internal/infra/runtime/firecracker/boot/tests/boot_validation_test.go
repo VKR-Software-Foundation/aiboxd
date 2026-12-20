@@ -1,8 +1,9 @@
-package boot
+package tests
 
 import (
 	"aiboxd/internal/contexts/sandbox/model"
 	"aiboxd/internal/contexts/sandbox/ports"
+	boot "aiboxd/internal/infra/runtime/firecracker/boot"
 	"context"
 	"errors"
 	"os"
@@ -25,7 +26,7 @@ func TestBootFailsWhenTheJailerExitsNonZero(t *testing.T) {
 	if err == nil {
 		t.Fatal("Boot = nil error, want an error when the jailer exits 3")
 	}
-	var exitErr *JailerExitError
+	var exitErr *boot.JailerExitError
 	if !errors.As(err, &exitErr) {
 		t.Fatalf("Boot err = %v (%T), want *JailerExitError", err, err)
 	}
@@ -46,7 +47,7 @@ func TestBootFailsWhenTheJailerExitsNonZero(t *testing.T) {
 func TestBootFailsWhenThePidFileIsMissing(t *testing.T) {
 	h := newHarness(t, map[string]string{"FAKE_PID": "none"})
 	_, err := h.rt.Boot(context.Background(), h.spec)
-	if !errors.Is(err, ErrPidFileMissing) {
+	if !errors.Is(err, boot.ErrPidFileMissing) {
 		t.Fatalf("Boot err = %v, want ErrPidFileMissing", err)
 	}
 }
@@ -58,7 +59,7 @@ func TestBootFailsWhenThePidFileIsNotAPid(t *testing.T) {
 		t.Run("value="+value, func(t *testing.T) {
 			h := newHarness(t, map[string]string{"FAKE_PID": value})
 			_, err := h.rt.Boot(context.Background(), h.spec)
-			if !errors.Is(err, ErrPidFileMissing) {
+			if !errors.Is(err, boot.ErrPidFileMissing) {
 				t.Fatalf("Boot with pid file %q err = %v, want ErrPidFileMissing", value, err)
 			}
 		})
@@ -68,31 +69,31 @@ func TestBootFailsWhenThePidFileIsNotAPid(t *testing.T) {
 // TestNewRejectsIncompleteConfig: the jailer and exec paths are the injected
 // seam, so an unset one is a wiring bug caught at construction.
 func TestNewRejectsIncompleteConfig(t *testing.T) {
-	base := func() Config {
-		return Config{
+	base := func() boot.Config {
+		return boot.Config{
 			JailerPath: "/x/jailer",
 			ExecPath:   "/x/firecracker",
 			ChrootBase: "/var/lib/aiboxd",
 			NetNSDir:   "/var/run/netns",
 		}
 	}
-	cases := map[string]func(*Config){
-		"no jailer":       func(c *Config) { c.JailerPath = "" },
-		"no exec file":    func(c *Config) { c.ExecPath = "" },
-		"no chroot base":  func(c *Config) { c.ChrootBase = "" },
-		"no netns dir":    func(c *Config) { c.NetNSDir = "" },
-		"dot-dot sandbox": func(c *Config) { c.ChrootBase = "/var/lib/../etc" },
+	cases := map[string]func(*boot.Config){
+		"no jailer":       func(c *boot.Config) { c.JailerPath = "" },
+		"no exec file":    func(c *boot.Config) { c.ExecPath = "" },
+		"no chroot base":  func(c *boot.Config) { c.ChrootBase = "" },
+		"no netns dir":    func(c *boot.Config) { c.NetNSDir = "" },
+		"dot-dot sandbox": func(c *boot.Config) { c.ChrootBase = "/var/lib/../etc" },
 	}
 	for name, mut := range cases {
 		t.Run(name, func(t *testing.T) {
 			cfg := base()
 			mut(&cfg)
-			if _, err := New(cfg); err == nil {
+			if _, err := boot.New(cfg); err == nil {
 				t.Fatal("New = nil error, want a configuration error")
 			}
 		})
 	}
-	if _, err := New(base()); err != nil {
+	if _, err := boot.New(base()); err != nil {
 		t.Fatalf("New(valid) = %v, want nil", err)
 	}
 }

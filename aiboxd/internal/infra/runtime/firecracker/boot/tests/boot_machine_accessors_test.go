@@ -1,6 +1,8 @@
-package boot
+package tests
 
 import (
+	"aiboxd/internal/contexts/sandbox/model"
+	boot "aiboxd/internal/infra/runtime/firecracker/boot"
 	"context"
 	"path/filepath"
 	"reflect"
@@ -36,8 +38,8 @@ func TestBootConsoleLogsAreTheCandidatesInOrder(t *testing.T) {
 	// The caller's order, resolved through the adapter's bases: stderr first,
 	// then the serial log inside the jail root.
 	want := []string{
-		r_stderrLog(h, &Machine{jailDir: h.sandboxDir}),
-		r_serialLog(h, &Machine{jailDir: h.sandboxDir}),
+		r_stderrLog(h, boot.NewMachine(0, nil, "", model.Attachment{}, h.sandboxDir)),
+		r_serialLog(h, boot.NewMachine(0, nil, "", model.Attachment{}, h.sandboxDir)),
 	}
 	if got := m.ConsoleLogs(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ConsoleLogs() = %v, want %v in that order", got, want)

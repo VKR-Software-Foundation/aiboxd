@@ -1,7 +1,8 @@
-package boot
+package tests
 
 import (
 	"aiboxd/internal/contexts/sandbox/model"
+	boot "aiboxd/internal/infra/runtime/firecracker/boot"
 	"context"
 	"fmt"
 	"os"
@@ -117,17 +118,17 @@ func TestDiagnoseReportsLivenessAndTail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Boot: %v", err)
 	}
-	mm := m.(*Machine)
+	mm := m.(*boot.Machine)
 
 	// Alive: this test process's own pid is certainly running. diagnose never
 	// signals anything, it only reads status.
-	alive := &Machine{ref: model.MachineRef(os.Getpid()), jailDir: mm.jailDir}
+	alive := boot.NewMachine(model.MachineRef(os.Getpid()), nil, "", model.Attachment{}, mm.JailDir())
 	if got := h.rt.Diagnose(alive); !strings.Contains(got, "is still running") {
 		t.Fatalf("diagnose(live) = %q, want it to say the process is still running", got)
 	}
 
 	// Dead: above any configured pid_max.
-	dead := &Machine{ref: 1 << 22, jailDir: mm.jailDir}
+	dead := boot.NewMachine(1<<22, nil, "", model.Attachment{}, mm.JailDir())
 	got := h.rt.Diagnose(dead)
 	if !strings.Contains(got, "is no longer running") {
 		t.Fatalf("diagnose(dead) = %q, want it to say the process is gone", got)
@@ -158,12 +159,12 @@ func TestDiagnoseReportsLivenessAndTail(t *testing.T) {
 // r_stderrLog / r_serialLog name the two files from the adapter's own layout
 // helpers, so the test asserts the mapping the adapter uses rather than
 // rebuilding it.
-func r_stderrLog(h *harness, m *Machine) string {
-	return h.rt.cfg.StderrLogPath(filepath.Base(m.jailDir))
+func r_stderrLog(h *harness, m *boot.Machine) string {
+	return h.rt.Config().StderrLogPath(filepath.Base(m.JailDir()))
 }
 
-func r_serialLog(h *harness, m *Machine) string {
-	return h.rt.cfg.SerialLogPath(filepath.Base(m.jailDir))
+func r_serialLog(h *harness, m *boot.Machine) string {
+	return h.rt.Config().SerialLogPath(filepath.Base(m.JailDir()))
 }
 
 // TestDiagnoseIsBounded: a helper that quotes a log must not quote all of it.
@@ -175,12 +176,12 @@ func TestDiagnoseIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Boot: %v", err)
 	}
-	mm := m.(*Machine)
+	mm := m.(*boot.Machine)
 	var b strings.Builder
 	for i := 0; i < 200; i++ {
 		fmt.Fprintf(&b, "stderr noise %d\n", i)
 	}
-	if err := os.WriteFile(filepath.Join(mm.jailDir, "fc-stderr.log"), []byte(b.String()), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(mm.JailDir(), "fc-stderr.log"), []byte(b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.rt.Diagnose(m); strings.Contains(got, "stderr noise 0\n") {

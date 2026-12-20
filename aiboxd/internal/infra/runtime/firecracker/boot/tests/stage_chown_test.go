@@ -1,4 +1,4 @@
-package boot
+package tests
 
 import (
 	"context"
@@ -36,7 +36,7 @@ func newHarnessWithChown(t *testing.T) (*harness, *chownRecorder) {
 	t.Helper()
 	h := newHarness(t, nil)
 	rec := &chownRecorder{}
-	h.rt.cfg.Chown = rec.chown
+	h.rt.SetChown(rec.chown)
 	return h, rec
 }
 
@@ -75,11 +75,11 @@ func TestStageChownsTheWritableToTheVMMUser(t *testing.T) {
 	if found == nil {
 		t.Fatalf("the staged writable %s was never chowned; Chown calls: %+v\n"+
 			"without it the VMM (uid %d) cannot open vdb for writing and exits "+
-			"before attaching the NIC (run.sh:393-395)", wantPath, rec.calls, h.rt.cfg.RunUID)
+			"before attaching the NIC (run.sh:393-395)", wantPath, rec.calls, h.rt.Config().RunUID)
 	}
-	if found.uid != int(h.rt.cfg.RunUID) || found.gid != int(h.rt.cfg.RunGID) {
+	if found.uid != int(h.rt.Config().RunUID) || found.gid != int(h.rt.Config().RunGID) {
 		t.Fatalf("chown(%s) = %d:%d, want RunUID:RunGID = %d:%d (run.sh:395)",
-			wantPath, found.uid, found.gid, h.rt.cfg.RunUID, h.rt.cfg.RunGID)
+			wantPath, found.uid, found.gid, h.rt.Config().RunUID, h.rt.Config().RunGID)
 	}
 }
 
@@ -132,7 +132,7 @@ func TestStageFailsWhenTheChownIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("Boot = nil, want an error when the writable cannot be given to the VMM uid")
 	}
-	if h.rt.cfg.RunUID != 0 {
+	if h.rt.Config().RunUID != 0 {
 		// Without root the chown is expected to be needed; the error must name
 		// the operation rather than surface as a bare "stage".
 		_ = err

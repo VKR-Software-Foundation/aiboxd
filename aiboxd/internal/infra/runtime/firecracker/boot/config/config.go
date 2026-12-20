@@ -1,4 +1,4 @@
-package boot
+package bootconfig
 
 import (
 	"aiboxd/internal/contexts/sandbox/ports"
@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 )
 
-// vmmConfig is the fc.json Firecracker is started with, field for field as
+// VMMConfig is the fc.json Firecracker is started with, field for field as
 // demo/jailer-net/run.sh writes it (the `cat > "$CFG" <<JSON` heredoc that
 // builds fc.json).
 //
@@ -18,7 +18,7 @@ import (
 // "No such file or directory" for a file that plainly exists (run.sh's "WHY
 // EVERY PATH LOOKS ODD" note: the chroot is
 // <base>/<exec-file-basename>/<id>/root).
-type vmmConfig struct {
+type VMMConfig struct {
 	BootSource        bootSource    `json:"boot-source"`
 	Drives            []drive       `json:"drives"`
 	MachineConfig     machineConfig `json:"machine-config"`
@@ -68,7 +68,7 @@ const bootArgs = "console=ttyS0 root=/dev/vda ro rootfstype=erofs init=/sbin/ini
 // ifaceID is the demo's iface_id (run.sh:426).
 const ifaceID = "eth0"
 
-// buildConfig renders the config for spec.
+// Build renders the config for spec.
 //
 // Two values are deliberately NOT taken from the demo's literals: the TAP name
 // and the guest MAC come from spec.Network, because a per-VM TAP is the whole
@@ -78,7 +78,7 @@ const ifaceID = "eth0"
 // No "smt" key is written. The brief allows it "if the demo sets it"; the demo
 // does not (run.sh:420-423), and its proven boot therefore ran with
 // Firecracker's default, so adding the key here would change what was proven.
-func buildConfig(spec ports.BootSpec, kernelArg, rootFSArg, writableArg string) vmmConfig {
+func Build(spec ports.BootSpec, kernelArg, rootFSArg, writableArg string) VMMConfig {
 	drives := []drive{{
 		DriveID:      "vda",
 		PathOnHost:   rootFSArg,
@@ -95,7 +95,7 @@ func buildConfig(spec ports.BootSpec, kernelArg, rootFSArg, writableArg string) 
 			IsReadOnly:   false,
 		})
 	}
-	return vmmConfig{
+	return VMMConfig{
 		BootSource: bootSource{KernelImagePath: kernelArg, BootArgs: bootArgs},
 		Drives:     drives,
 		MachineConfig: machineConfig{
@@ -112,8 +112,8 @@ func buildConfig(spec ports.BootSpec, kernelArg, rootFSArg, writableArg string) 
 	}
 }
 
-// writeConfig writes fc.json into the jail root.
-func writeConfig(jail string, cfg vmmConfig) error {
+// Write writes fc.json into the jail root.
+func Write(jail string, cfg VMMConfig) error {
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return fmt.Errorf("firecracker: marshal config: %w", err)

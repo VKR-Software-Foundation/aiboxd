@@ -1,7 +1,8 @@
-package boot
+package stage
 
 import (
 	"aiboxd/internal/contexts/sandbox/ports"
+	"aiboxd/internal/infra/runtime/firecracker/config"
 	"fmt"
 	"io"
 	"os"
@@ -9,12 +10,12 @@ import (
 	"strings"
 )
 
-// stage copies the boot artifacts into the jail the way run.sh:361-392 does:
+// Stage copies the boot artifacts into the jail the way run.sh:361-392 does:
 // the config's paths are chroot-relative, so a file that is not in the jail does
 // not exist at boot. Copies are reflinks where the filesystem allows it and full
 // copies otherwise — the demo reports which, and so does this.
-func (b *Booter) stage(spec ports.BootSpec) error {
-	jail := b.cfg.JailRoot(spec.SandboxID)
+func Stage(cfg config.Config, spec ports.BootSpec) error {
+	jail := cfg.JailRoot(spec.SandboxID)
 	if err := os.MkdirAll(jail, 0o755); err != nil {
 		return fmt.Errorf("firecracker: create jail %s: %w", jail, err)
 	}
@@ -33,12 +34,12 @@ func (b *Booter) stage(spec ports.BootSpec) error {
 		// kernel image is only ever read, so 0444 is enough for a RunUID reader
 		// and no chown is needed. Giving them away would only remove the
 		// root-readability the staging process relies on.
-		{src: spec.KernelPath, dst: filepath.Join(jail, strings.TrimPrefix(b.cfg.KernelArg, "/")), mode: 0o444},
-		{src: spec.RootFSPath, dst: filepath.Join(jail, strings.TrimPrefix(b.cfg.RootFSArg, "/")), mode: 0o444},
+		{src: spec.KernelPath, dst: filepath.Join(jail, strings.TrimPrefix(cfg.KernelArg, "/")), mode: 0o444},
+		{src: spec.RootFSPath, dst: filepath.Join(jail, strings.TrimPrefix(cfg.RootFSArg, "/")), mode: 0o444},
 	}
 	// serial.log is created before the VMM starts, the way run.sh:391 touches
 	// it, so a missing serial_out_path is never the thing that fails a boot.
-	serialPath := b.cfg.SerialLogPath(spec.SandboxID)
+	serialPath := cfg.SerialLogPath(spec.SandboxID)
 	if err := truncateForRun(serialPath); err != nil {
 		return fmt.Errorf("firecracker: create console log %s: %w", serialPath, err)
 	}
@@ -47,13 +48,13 @@ func (b *Booter) stage(spec ports.BootSpec) error {
 		// VMM opens it read-write as RunUID (run.sh:384,389-391).
 		staged = append(staged, stagedFile{
 			src:       spec.WritablePath,
-			dst:       filepath.Join(jail, strings.TrimPrefix(b.cfg.WritableArg, "/")),
+			dst:       filepath.Join(jail, strings.TrimPrefix(cfg.WritableArg, "/")),
 			mode:      0o644,
 			vmmWrites: true,
 		})
 	}
 	for _, s := range staged {
-		if err := stageOne(s.src, s.dst, s.mode); err != nil {
+		if err := StageOne(s.src, s.dst, s.mode); err != nil {
 			return err
 		}
 		if !s.vmmWrites {
@@ -75,18 +76,18 @@ func (b *Booter) stage(spec ports.BootSpec) error {
 		//
 		// The chown goes through Config.Chown so a test can assert it without
 		// CAP_CHOWN; production uses os.Chown.
-		if err := b.cfg.Chown(s.dst, int(b.cfg.RunUID), int(b.cfg.RunGID)); err != nil {
+		if err := cfg.Chown(s.dst, int(cfg.RunUID), int(cfg.RunGID)); err != nil {
 			return fmt.Errorf("firecracker: give %s to the VMM user %d:%d: %w "+
 				"(the VMM opens this drive read-write as RunUID, so it must own it; "+
-				"run.sh:393-395)", s.dst, b.cfg.RunUID, b.cfg.RunGID, err)
+				"run.sh:393-395)", s.dst, cfg.RunUID, cfg.RunGID, err)
 		}
 	}
 	return nil
 }
 
-// stageOne links or copies src to dst and applies mode.
-func stageOne(src, dst string, mode os.FileMode) error {
-	if err := linkOrCopy(src, dst); err != nil {
+// StageOne links or copies src to dst and applies mode.
+func StageOne(src, dst string, mode os.FileMode) error {
+	if err := LinkOrCopy(src, dst); err != nil {
 		return fmt.Errorf("firecracker: stage %s into the jail: %w", src, err)
 	}
 	if err := os.Chmod(dst, mode); err != nil {
@@ -95,7 +96,7 @@ func stageOne(src, dst string, mode os.FileMode) error {
 	return nil
 }
 
-// linkOrCopy is the demo's copy_into_jail (run.sh:361-371): a reflink when the
+// LinkOrCopy is the demo's copy_into_jail (run.sh:361-371): a reflink when the
 // filesystem supports one, a full copy otherwise. The result must be a regular
 // file, because the jail cannot follow a symlink to a host path that does not
 // exist inside it.
@@ -106,7 +107,7 @@ func stageOne(src, dst string, mode os.FileMode) error {
 // open /vmlinux. The demo's vmlinux.container is exactly such a link
 // (run.sh:377-380), and cp follows it. Linking only when the source is a regular
 // file is what makes this independent of which filesystem the operator chose.
-func linkOrCopy(src, dst string) error {
+func LinkOrCopy(src, dst string) error {
 	if fi, err := os.Lstat(src); err == nil && fi.Mode().IsRegular() {
 		if err := os.Link(src, dst); err == nil {
 			return nil
@@ -126,4 +127,14 @@ func linkOrCopy(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// truncateForRun creates path if absent and empties it, so a run starts with a
+// log that only contains what this run wrote.
+func truncateForRun(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }

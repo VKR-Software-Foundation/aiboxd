@@ -18,15 +18,16 @@ import (
 // for the interfaces it implements and the boot spec it consumes), plus
 // internal/shared/image for the reference that spec names.
 //
-// The slice is walked as a whole (root + config + boot + sweep + process + jail),
-// because a subpackage is exactly where an import that the root's list forbids
-// can hide. Each directory has its OWN closed allow-list and forbidden list, and
-// the lists are written out in full rather than merged: a merged list would let
-// `boot` import `sweep` unseen.
+// The slice is walked as a whole (root + config + boot (with config/stage/launch)
+// + sweep + process + jail), because a subpackage is exactly where an import
+// that the root's list forbids can hide. Each directory has its OWN closed
+// allow-list and forbidden list, and the lists are written out in full rather
+// than merged: a merged list would let `boot` import `sweep` unseen.
 //
 // The per-directory split also encodes the direction: config and jail may not
 // read a sibling, boot and sweep share config but not each other, and only the
-// root (the composition) may name all six. No subpackage may import the root.
+// root (the composition) may name all six. No subpackage may import the root,
+// and no boot subpackage may import the boot root.
 //
 // The one deliberate back-edge is process -> boot: Stop type-asserts the
 // concrete handle Boot returned, because the jail directory is the adapter's own
@@ -71,7 +72,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 
 	// slice are the packages the root composes. dir is relative to this test
 	// (which lives in tests/), so ".." is the root package.
-	slice := []string{".", "config", "boot", "sweep", "process", "jail"}
+	slice := []string{".", "config", "boot", "sweep", "process", "jail", "boot/config", "boot/stage", "boot/launch"}
 
 	// rootAllowed is the composition's own list: it names every component
 	// because composing them is its whole job.
@@ -117,13 +118,59 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		mod + "/config": true,
 	}
 
-	// bootAllowed: one component, so the launch path is readable on its own.
+	// bootAllowed: the boot root composes the three boot subpackages and holds
+	// the Machine handle, the Booter facade and Diagnose.
 	bootAllowed := map[string]bool{
 		"context":       true,
-		"encoding/json": true,
 		"errors":        true,
 		"fmt":           true,
+		"os":            true,
+		"path/filepath": true,
+		"strings":       true,
+		"syscall":       true,
+
+		"aiboxd/internal/contexts/sandbox/model": true,
+		"aiboxd/internal/contexts/sandbox/ports": true,
+
+		mod + "/boot/config": true,
+		mod + "/boot/stage":  true,
+		mod + "/boot/launch": true,
+		mod + "/config":      true,
+	}
+
+	// bootConfigAllowed: the generated fc.json, over the boot spec and config's
+	// proven constants.
+	bootConfigAllowed := map[string]bool{
+		"encoding/json": true,
+		"fmt":           true,
+		"os":            true,
+		"path/filepath": true,
+
+		"aiboxd/internal/contexts/sandbox/ports": true,
+
+		mod + "/config": true,
+	}
+
+	// bootStageAllowed: the jail copies and their ownership, over config's jail
+	// layout.
+	bootStageAllowed := map[string]bool{
+		"fmt":           true,
 		"io":            true,
+		"os":            true,
+		"path/filepath": true,
+		"strings":       true,
+
+		"aiboxd/internal/contexts/sandbox/ports": true,
+
+		mod + "/config": true,
+	}
+
+	// bootLaunchAllowed: the jailer exec, the pid-file wait, the watch bookkeeping
+	// and the cleanup of a failed launch.
+	bootLaunchAllowed := map[string]bool{
+		"context":       true,
+		"errors":        true,
+		"fmt":           true,
 		"os":            true,
 		"os/exec":       true,
 		"path/filepath": true,
@@ -175,12 +222,15 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 	}
 
 	allow := map[string]map[string]bool{
-		".":       rootAllowed,
-		"config":  configAllowed,
-		"jail":    jailAllowed,
-		"boot":    bootAllowed,
-		"sweep":   sweepAllowed,
-		"process": processAllowed,
+		".":           rootAllowed,
+		"config":      configAllowed,
+		"jail":        jailAllowed,
+		"boot":        bootAllowed,
+		"sweep":       sweepAllowed,
+		"process":     processAllowed,
+		"boot/config": bootConfigAllowed,
+		"boot/stage":  bootStageAllowed,
+		"boot/launch": bootLaunchAllowed,
 	}
 
 	// The adapter-shaped home is gone for good: a shim beside the new one would
@@ -198,6 +248,118 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 			t.Fatalf("slice package %q does not exist (%v): the walk below would check "+
 				"nothing, so an import could hide in a package this test no longer sees", dir, err)
 		}
+	}
+
+	// The expected directory set is CLOSED, so a new subpackage cannot appear
+	// without a deliberate allow-list entry above. tests/ and boot/tests are test
+	// directories, expected but not walked as production packages.
+	expectedDirs := map[string]bool{
+		"config":      true,
+		"boot":        true,
+		"sweep":       true,
+		"process":     true,
+		"jail":        true,
+		"tests":       true,
+		"boot/config": true,
+		"boot/stage":  true,
+		"boot/launch": true,
+		"boot/tests":  true,
+	}
+	testDirs := map[string]bool{"tests": true, "boot/tests": true}
+	seenDirs := map[string]bool{}
+	for _, parent := range []string{"..", filepath.Join("..", "boot")} {
+		entries, err := os.ReadDir(parent)
+		if err != nil {
+			t.Fatalf("read %s: %v", parent, err)
+		}
+		prefix := ""
+		if parent != ".." {
+			prefix = "boot/"
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			name := prefix + e.Name()
+			seenDirs[name] = true
+			if !expectedDirs[name] {
+				t.Errorf("unexpected directory %s under %s; add it to the expected set "+
+					"and its own closed allow-list deliberately", name, parent)
+			}
+		}
+	}
+	for name := range expectedDirs {
+		if !seenDirs[name] {
+			t.Errorf("expected directory %s missing; the walk would check a package "+
+				"that no longer exists", name)
+		}
+	}
+	if !testDirs["tests"] || !testDirs["boot/tests"] {
+		t.Fatal("test directory set lost tests or boot/tests")
+	}
+	for _, dir := range []string{filepath.Join("..", "tests"), filepath.Join("..", "boot", "tests")} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("read %s: %v", dir, err)
+		}
+		testFiles := 0
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
+				testFiles++
+			}
+		}
+		if testFiles == 0 {
+			t.Errorf("%s holds no *_test.go files: the test directory is vacuous", dir)
+		}
+	}
+
+	// The boot slice root stays thin: at most four production files and 600
+	// production lines.
+	bootRootFiles := productionGoFiles(t, filepath.Join("..", "boot"))
+	if len(bootRootFiles) == 0 {
+		t.Fatal("boot root has no production files: the thinness check would pass vacuously")
+	}
+	if len(bootRootFiles) > 4 {
+		t.Errorf("boot root has %d production files %v, want <= 4", len(bootRootFiles), bootRootFiles)
+	}
+	bootRootLines := 0
+	for _, name := range bootRootFiles {
+		b, err := os.ReadFile(filepath.Join("..", "boot", name))
+		if err != nil {
+			t.Fatalf("read boot/%s: %v", name, err)
+		}
+		bootRootLines += countFileLines(b)
+	}
+	if bootRootLines > 600 {
+		t.Errorf("boot root has %d production lines, want <= 600", bootRootLines)
+	}
+
+	// No test file lives in a boot production directory: all boot tests live
+	// under boot/tests.
+	bootTestScanned := 0
+	for _, dir := range []string{
+		filepath.Join("..", "boot"),
+		filepath.Join("..", "boot", "config"),
+		filepath.Join("..", "boot", "stage"),
+		filepath.Join("..", "boot", "launch"),
+	} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("read %s: %v", dir, err)
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+				continue
+			}
+			bootTestScanned++
+			if strings.HasSuffix(e.Name(), "_test.go") {
+				t.Errorf("%s/%s is a test file in a boot production directory; tests belong under boot/tests",
+					dir, e.Name())
+			}
+		}
+	}
+	if bootTestScanned == 0 {
+		t.Fatal("scanned no boot production Go file, so the test placement rule was never checked")
 	}
 
 	for _, dir := range slice {
@@ -228,6 +390,11 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 			if dir != "." && path == mod {
 				t.Errorf("%s: imports the slice root %q in %v; subpackages never import "+
 					"the root, only the root composes them", dir, path, seen[path])
+				continue
+			}
+			if (dir == "boot/config" || dir == "boot/stage" || dir == "boot/launch") && path == mod+"/boot" {
+				t.Errorf("%s: imports the boot slice root %q in %v; boot subpackages never "+
+					"import the boot root, only the boot root composes them", dir, path, seen[path])
 				continue
 			}
 			if allowed[path] {
@@ -305,6 +472,38 @@ func importsIn(t *testing.T, dir string) (map[string][]string, bool) {
 		}
 	}
 	return seen, files > 0 && len(seen) > 0
+}
+
+// productionGoFiles lists the non-test Go files in dir, sorted.
+func productionGoFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read package dir %s: %v", dir, err)
+	}
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// countFileLines counts the lines of b the way a line cap does: a final line
+// without a trailing newline still counts.
+func countFileLines(b []byte) int {
+	if len(b) == 0 {
+		return 0
+	}
+	n := strings.Count(string(b), "\n")
+	if b[len(b)-1] != '\n' {
+		n++
+	}
+	return n
 }
 
 func sortedKeys(m map[string]bool) []string {

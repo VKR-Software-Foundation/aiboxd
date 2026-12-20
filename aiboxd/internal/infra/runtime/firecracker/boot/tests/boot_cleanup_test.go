@@ -1,6 +1,8 @@
-package boot
+package tests
 
 import (
+	boot "aiboxd/internal/infra/runtime/firecracker/boot"
+	"aiboxd/internal/infra/runtime/firecracker/boot/launch"
 	"context"
 	"errors"
 	"os"
@@ -39,7 +41,7 @@ func TestRelaunchIsNotPoisonedByThePreviousLauncher(t *testing.T) {
 	// after its sleep, so the first Boot must fail with ErrPidFileMissing.
 	select {
 	case err := <-firstDone:
-		if !errors.Is(err, ErrPidFileMissing) {
+		if !errors.Is(err, boot.ErrPidFileMissing) {
 			t.Fatalf("the first Boot = %v, want ErrPidFileMissing (its jailer wrote no pid file)", err)
 		}
 	case <-time.After(5 * time.Second):
@@ -49,12 +51,12 @@ func TestRelaunchIsNotPoisonedByThePreviousLauncher(t *testing.T) {
 	// Now relaunch with a jailer that writes the pid file at once. The previous
 	// launch is gone and its reaper has already run, so this directly exercises
 	// "an old status must not be visible to a new launch".
-	h.rt.cfg.JailerEnv = fakeEnv(map[string]string{
+	h.rt.SetJailerEnv(fakeEnv(map[string]string{
 		"FAKE_ARGV":    h.argvFile,
-		"FAKE_PIDFILE": filepath.Join(h.sandboxDir, "root", filepath.Base(h.rt.cfg.ExecPath)+".pid"),
+		"FAKE_PIDFILE": filepath.Join(h.sandboxDir, "root", filepath.Base(h.rt.Config().ExecPath)+".pid"),
 		"FAKE_PID":     "4321",
 		"FAKE_EXIT":    "0",
-	}).slice()
+	}).slice())
 
 	m, err := h.rt.Boot(context.Background(), h.spec)
 	if err != nil {
@@ -79,24 +81,22 @@ func TestAStaleReaperDoesNotOverwriteANewLaunch(t *testing.T) {
 	const id = "sb-1"
 
 	// A: a real child that exits immediately; its reaper is the goroutine below.
-	a := &launchWatch{cmd: startExitingChild(t)}
+	a := &launch.Watch{Cmd: startExitingChild(t)}
 
 	// B: a real child that stays alive, installed as the tracked launch.
-	b := &launchWatch{cmd: startSleepingChild(t, "60")}
+	b := &launch.Watch{Cmd: startSleepingChild(t, "60")}
 	t.Cleanup(func() {
-		_ = b.cmd.Process.Kill()
-		_ = b.cmd.Wait()
+		_ = b.Cmd.Process.Kill()
+		_ = b.Cmd.Wait()
 	})
 
-	h.rt.mu.Lock()
-	h.rt.pending[id] = b
-	h.rt.mu.Unlock()
+	h.rt.SetPending(id, b)
 
 	// Reap A the way launch does: a goroutine that waits and records. Its entry
 	// is not the map's entry any more.
 	done := make(chan struct{})
 	go func() {
-		h.rt.reap(a)
+		h.rt.Reap(a)
 		close(done)
 	}()
 	select {
@@ -105,19 +105,17 @@ func TestAStaleReaperDoesNotOverwriteANewLaunch(t *testing.T) {
 		t.Fatal("reaping the stale launch did not finish")
 	}
 
-	if exited, _ := b.status(); exited {
+	if exited, _ := b.Status(); exited {
 		t.Fatal("the stale launch's reaper marked the NEW launch as exited; " +
 			"awaitPidFile would then fail a boot whose jailer is still running")
 	}
-	h.rt.mu.Lock()
-	cur, ok := h.rt.pending[id]
-	h.rt.mu.Unlock()
+	cur, ok := h.rt.Pending(id)
 	if !ok || cur != b {
 		t.Fatal("the stale launch's reaper replaced or dropped the new launch's entry")
 	}
 	// A's own status IS recorded, on A's watch: the reaper must still wait for
 	// its own child, or that child is never reaped.
-	if exited, code := a.status(); !exited || code != 0 {
+	if exited, code := a.Status(); !exited || code != 0 {
 		t.Fatalf("the reaped launch reports exited=%v code=%d, want exited=true code=0", exited, code)
 	}
 }
@@ -151,7 +149,7 @@ func TestBootRemovesTheStagedJailOnPreStartFailures(t *testing.T) {
 
 	t.Run("jailer cannot be started", func(t *testing.T) {
 		h := newHarness(t, nil)
-		h.rt.cfg.JailerPath = filepath.Join(t.TempDir(), "no-such-jailer")
+		h.rt.SetJailerPath(filepath.Join(t.TempDir(), "no-such-jailer"))
 		if _, err := h.rt.Boot(context.Background(), h.spec); err == nil {
 			t.Fatal("Boot = nil error, want the jailer start to fail")
 		}
@@ -161,7 +159,7 @@ func TestBootRemovesTheStagedJailOnPreStartFailures(t *testing.T) {
 	t.Run("staging fails part-way", func(t *testing.T) {
 		h := newHarness(t, nil)
 		spec := h.withWritable(t)
-		h.rt.cfg.Chown = func(string, int, int) error { return errors.New("operation not permitted") }
+		h.rt.SetChown(func(string, int, int) error { return errors.New("operation not permitted") })
 		if _, err := h.rt.Boot(context.Background(), spec); err == nil {
 			t.Fatal("Boot = nil error, want the chown to fail")
 		}
@@ -198,9 +196,7 @@ func TestBootStopsTheJailerWhenThePidFileNeverAppears(t *testing.T) {
 	// through the child it started: a leftover jailer would still hold the
 	// sandbox directory's fc-stderr.log open, which is why the tree had to be
 	// removable above; the closed entry is the adapter's own evidence.
-	h.rt.mu.Lock()
-	left := len(h.rt.pending)
-	h.rt.mu.Unlock()
+	left := h.rt.PendingCount()
 	if left != 0 {
 		t.Fatalf("a failed boot left %d tracked launches", left)
 	}
@@ -213,7 +209,7 @@ func TestCleanupContextOutlivesACancelledCaller(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	cleanup := cleanupContext(ctx)
+	cleanup := launch.CleanupContext(ctx)
 	defer func() {
 		if d, ok := cleanup.Deadline(); !ok || time.Until(d) <= 0 {
 			t.Fatalf("cleanupContext has no live deadline: %v", d)

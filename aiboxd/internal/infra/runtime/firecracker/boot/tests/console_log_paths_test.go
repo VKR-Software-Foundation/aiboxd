@@ -1,7 +1,9 @@
-package boot
+package tests
 
 import (
+	"aiboxd/internal/contexts/sandbox/model"
 	"aiboxd/internal/contexts/sandbox/ports"
+	boot "aiboxd/internal/infra/runtime/firecracker/boot"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -47,8 +49,8 @@ func TestConsoleLogPathsNameTheFilesTheVMMWrites(t *testing.T) {
 		t.Fatalf("Boot: %v", err)
 	}
 
-	serialWant := r_serialLog(h, &Machine{jailDir: h.sandboxDir})
-	stderrWant := r_stderrLog(h, &Machine{jailDir: h.sandboxDir})
+	serialWant := r_serialLog(h, boot.NewMachine(0, nil, "", model.Attachment{}, h.sandboxDir))
+	stderrWant := r_stderrLog(h, boot.NewMachine(0, nil, "", model.Attachment{}, h.sandboxDir))
 	want := []string{stderrWant, serialWant}
 
 	got := m.ConsoleLogs()
@@ -135,8 +137,8 @@ func TestConsoleLogPathsDefaultsWhenTheCallerNamesNone(t *testing.T) {
 		t.Fatalf("Boot with no console paths: %v", err)
 	}
 	want := []string{
-		r_stderrLog(h, &Machine{jailDir: h.sandboxDir}),
-		r_serialLog(h, &Machine{jailDir: h.sandboxDir}),
+		r_stderrLog(h, boot.NewMachine(0, nil, "", model.Attachment{}, h.sandboxDir)),
+		r_serialLog(h, boot.NewMachine(0, nil, "", model.Attachment{}, h.sandboxDir)),
 	}
 	got := m.ConsoleLogs()
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {

@@ -1,4 +1,4 @@
-package boot
+package tests
 
 import (
 	"context"
@@ -164,7 +164,7 @@ func TestBootPassesTheProvenJailerArgs(t *testing.T) {
 		"--exec-file", "<exec>", // run.sh:570
 		"--uid", "1000", // run.sh:571
 		"--gid", "1000", // run.sh:572
-		"--chroot-base-dir", h.rt.cfg.ChrootBase, // run.sh:573
+		"--chroot-base-dir", h.rt.Config().ChrootBase, // run.sh:573
 		"--netns", "/var/run/netns/netns-sb-1", // run.sh:574
 		"--resource-limit", "no-file=4096", // run.sh:575
 		"--",                        // run.sh:576
@@ -176,8 +176,8 @@ func TestBootPassesTheProvenJailerArgs(t *testing.T) {
 	}
 	for i, w := range want {
 		if w == "<exec>" {
-			if got := argv[i]; got != h.rt.cfg.ExecPath {
-				t.Errorf("argv[%d] (--exec-file) = %q, want %q", i, got, h.rt.cfg.ExecPath)
+			if got := argv[i]; got != h.rt.Config().ExecPath {
+				t.Errorf("argv[%d] (--exec-file) = %q, want %q", i, got, h.rt.Config().ExecPath)
 			}
 			continue
 		}

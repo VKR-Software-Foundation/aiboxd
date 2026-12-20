@@ -1,8 +1,9 @@
-package boot
+package tests
 
 import (
 	"aiboxd/internal/contexts/sandbox/model"
 	"aiboxd/internal/contexts/sandbox/ports"
+	boot "aiboxd/internal/infra/runtime/firecracker/boot"
 	"aiboxd/internal/infra/runtime/firecracker/config"
 	"encoding/json"
 	"os"
@@ -78,7 +79,7 @@ func (e fakeEnv) slice() []string {
 // harness is one configured booter plus everything a test needs to inspect
 // what the adapter did.
 type harness struct {
-	rt *Booter
+	rt *boot.Booter
 	// argvFile is where the fake jailer records its argv, one arg per line.
 	argvFile string
 	// sandboxDir is <chroot-base>/<exec-basename>/<sandbox-id>, the layout the
@@ -151,9 +152,9 @@ func newHarness(t *testing.T, overrides map[string]string) *harness {
 
 // mustBooter builds the booter under test, failing the test rather than the
 // harness if the config were rejected.
-func mustBooter(t *testing.T, cfg config.Config) *Booter {
+func mustBooter(t *testing.T, cfg config.Config) *boot.Booter {
 	t.Helper()
-	b, err := New(cfg)
+	b, err := boot.New(cfg)
 	if err != nil {
 		t.Fatalf("boot.New: %v", err)
 	}

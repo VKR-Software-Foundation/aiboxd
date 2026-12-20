@@ -13,25 +13,28 @@ package boot
 
 import (
 	"aiboxd/internal/contexts/sandbox/ports"
+	bootconfig "aiboxd/internal/infra/runtime/firecracker/boot/config"
+	"aiboxd/internal/infra/runtime/firecracker/boot/launch"
+	"aiboxd/internal/infra/runtime/firecracker/boot/stage"
 	"aiboxd/internal/infra/runtime/firecracker/config"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"sync"
+	"strings"
+	"syscall"
 )
 
 // Booter launches one VM per call.
 //
-// It holds only its Config and the state of the launches it has witnessed. The
-// state exists because the jailer's exit status is the only way to report a
-// failed boot promptly: Boot must not wait out its budget for a pid file that
-// will never come. It is not a process table — nothing here matches on argv.
+// It holds only its Config and the launcher that tracks the launches it has
+// witnessed. The state exists because the jailer's exit status is the only way
+// to report a failed boot promptly: Boot must not wait out its budget for a pid
+// file that will never come. It is not a process table — nothing here matches on
+// argv.
 type Booter struct {
-	cfg config.Config
-
-	mu      sync.Mutex
-	pending map[string]*launchWatch
+	cfg      config.Config
+	launcher *launch.Launcher
 }
 
 // New validates cfg and returns a Booter.
@@ -45,22 +48,46 @@ func New(cfg config.Config) (*Booter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Booter{cfg: valid, pending: map[string]*launchWatch{}}, nil
+	return &Booter{cfg: valid, launcher: launch.New(valid)}, nil
 }
+
+// Config returns the validated configuration this booter was built with.
+func (b *Booter) Config() config.Config { return b.cfg }
 
 // SetJailerEnv replaces the extra environment handed to the jailer.
 //
 // It exists for the same reason Config.JailerEnv does: the only way to exercise
 // the launch path without root and without either real binary is to run a script
 // in their place. Production never calls it.
-func (b *Booter) SetJailerEnv(env []string) { b.cfg.JailerEnv = env }
+func (b *Booter) SetJailerEnv(env []string) {
+	b.cfg.JailerEnv = env
+	b.launcher.SetJailerEnv(env)
+}
 
 // SetChown replaces the ownership seam for the staged jail.
-func (b *Booter) SetChown(chown func(path string, uid, gid int) error) { b.cfg.Chown = chown }
+func (b *Booter) SetChown(chown func(path string, uid, gid int) error) {
+	b.cfg.Chown = chown
+	b.launcher.SetChown(chown)
+}
 
 // SetJailerPath replaces the jailer binary, so a test can point Boot at a path
 // that cannot be started.
-func (b *Booter) SetJailerPath(path string) { b.cfg.JailerPath = path }
+func (b *Booter) SetJailerPath(path string) {
+	b.cfg.JailerPath = path
+	b.launcher.SetJailerPath(path)
+}
+
+// Reap waits for the jailer and records its exit status on its watch.
+func (b *Booter) Reap(w *launch.Watch) { b.launcher.Reap(w) }
+
+// SetPending installs w as the tracked launch for id.
+func (b *Booter) SetPending(id string, w *launch.Watch) { b.launcher.SetPending(id, w) }
+
+// Pending returns the tracked launch for id, if any.
+func (b *Booter) Pending(id string) (*launch.Watch, bool) { return b.launcher.Pending(id) }
+
+// PendingCount is the number of launches currently tracked.
+func (b *Booter) PendingCount() int { return b.launcher.PendingCount() }
 
 // Boot implements sandbox.Runtime.
 //
@@ -68,12 +95,12 @@ func (b *Booter) SetJailerPath(path string) { b.cfg.JailerPath = path }
 // returning. The staged kernel and rootfs are ~196 MiB per attempt, and a create
 // that fails here is not going to be stopped by anyone: the caller never
 // received a machine handle, so Stop cannot be its cleanup. The error text
-// carries the VMM's own tail (see jailerExited and awaitFailed), so removing the
+// carries the VMM's own tail (see JailerExited and AwaitFailed), so removing the
 // files does not also remove the explanation.
 //
-// The steps themselves live in boot_config.go (the generated config and the spec
-// validation), boot_stage.go (the jail copies) and boot_launch.go (the jailer,
-// its pid file and the failure cleanup); this function is the order they run in.
+// The steps themselves live in boot/config (the generated config and the spec
+// validation), boot/stage (the jail copies) and boot/launch (the jailer, its pid
+// file and the failure cleanup); this function is the order they run in.
 func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -81,41 +108,41 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 	if err := config.Validate(spec); err != nil {
 		return nil, err
 	}
-	if err := b.stage(spec); err != nil {
-		// stageOne can fail midway: whatever it already copied is this
+	if err := stage.Stage(b.cfg, spec); err != nil {
+		// StageOne can fail midway: whatever it already copied is this
 		// attempt's and nothing else's.
-		_ = removeJailTree(b.cfg.SandboxDir(spec.SandboxID))
+		_ = launch.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
 		return nil, err
 	}
-	cfg := buildConfig(spec, b.cfg.KernelArg, b.cfg.RootFSArg, b.cfg.WritableArg)
-	if err := writeConfig(b.cfg.JailRoot(spec.SandboxID), cfg); err != nil {
-		_ = removeJailTree(b.cfg.SandboxDir(spec.SandboxID))
+	cfg := bootconfig.Build(spec, b.cfg.KernelArg, b.cfg.RootFSArg, b.cfg.WritableArg)
+	if err := bootconfig.Write(b.cfg.JailRoot(spec.SandboxID), cfg); err != nil {
+		_ = launch.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
 		return nil, err
 	}
-	w, err := b.launch(spec)
+	w, err := b.launcher.Launch(spec)
 	if err != nil {
-		// launch is where the cleanup responsibility changes hands: BEFORE
+		// Launch is where the cleanup responsibility changes hands: BEFORE
 		// cmd.Start nothing of this attempt is running, so the tree goes;
-		// after it, launch either reaped the child itself or returned a watch
-		// the caller owns (see launch's doc).
+		// after it, Launch either reaped the child itself or returned a watch
+		// the caller owns (see Launch's doc).
 		if w == nil {
-			_ = removeJailTree(b.cfg.SandboxDir(spec.SandboxID))
+			_ = launch.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
 		}
 		return nil, err
 	}
-	ref, err := b.awaitPidFile(ctx, spec.SandboxID, w)
+	ref, err := b.launcher.AwaitPidFile(ctx, spec.SandboxID, w)
 	// The launch handle is only needed until the pid file has been read; after
 	// that the pid it names is the machine's identity and Stop needs no
 	// bookkeeping. It is dropped on both paths: holding one per attempt would
 	// grow without bound in a long-lived daemon, and the waiter goroutine only
 	// ever updates an entry the map still holds (see launch).
-	b.forgetLaunch(spec.SandboxID, w)
+	b.launcher.ForgetLaunch(spec.SandboxID, w)
 	if err != nil {
 		// Nobody received a handle, so this is the last chance to stop the
 		// process: reap the jailer if it is already gone, otherwise kill and
-		// reap it, and remove the tree. awaitFailed reports what could not be
+		// reap it, and remove the tree. AwaitFailed reports what could not be
 		// stopped, and keeps the jail in that case the way Stop does.
-		return nil, b.awaitFailed(ctx, spec.SandboxID, w, err)
+		return nil, b.launcher.AwaitFailed(ctx, spec.SandboxID, w, err)
 	}
 	return &Machine{
 		ref: ref,
@@ -132,36 +159,40 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 	}, nil
 }
 
-// truncateForRun creates path if absent and empties it, so a run starts with a
-// log that only contains what this run wrote.
-func truncateForRun(path string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	return f.Close()
+// processExists reports whether pid is signalable.
+//
+// This is the same liveness rule boot/launch and process use; it lives here too
+// because Diagnose reads liveness without going through the launcher, and the
+// duplicated proc helpers are extracted in a separate change.
+func processExists(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	// EPERM means it exists but belongs to another uid, which is not gone.
+	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// removeJailTree deletes the per-sandbox jail directory. A directory that is
-// already gone is success, so Stop stays idempotent.
-//
-// It removes the SANDBOX directory (<ChrootBase>/<exec-basename>/<id>), not just
-// its root, because that is the level holding the ~196 MiB kernel and rootfs
-// copies as well as the pid file — the bulk of what leaked.
-func removeJailTree(dir string) error {
-	if dir == "" {
-		return nil
+// isZombie reports whether pid has exited and is awaiting reaping, read from
+// /proc/<pid>/status. It is liveness only, never identity: no argv or command
+// name is inspected, so this cannot become the process-table match that
+// constraint 1 forbids.
+func isZombie(pid int) bool {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		// The process is gone: treat a missing status file as gone.
+		return true
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("firecracker: remove jail tree %s: %w", dir, err)
+	const key = "State:"
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.HasPrefix(line, key) {
+			continue
+		}
+		state := strings.Fields(strings.TrimSpace(line[len(key):]))
+		if len(state) == 0 {
+			return false
+		}
+		// status(5) prints "State:<TAB>Z (zombie)" / "X (dead)". The letter is
+		// the field, not the whole value; comparing the untokenised remainder
+		// to "Z" never matches, which made every zombie look alive.
+		return state[0] == "Z" || state[0] == "X"
 	}
-	// RemoveAll is quiet about a path it could not make progress on only in
-	// some cases; confirm rather than assume, because a silent leak here is the
-	// exact bug this exists to fix.
-	if _, err := os.Stat(dir); err == nil {
-		return fmt.Errorf("firecracker: jail tree %s still exists after removal", dir)
-	} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrPermission) {
-		return fmt.Errorf("firecracker: jail tree %s: %w", dir, err)
-	}
-	return nil
+	return false
 }
