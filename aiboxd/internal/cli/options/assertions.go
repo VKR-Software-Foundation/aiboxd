@@ -1,0 +1,37 @@
+package options
+
+// This file is the ASSERTION SEAM for the configuration chain: the values the
+// tests below need to compare, asked for by name rather than read off a field.
+//
+// None of it is configuration logic. Each accessor answers one question that the
+// chain's own tests ask, so the tests can state a value's SOURCE and its RAW
+// spelling without reaching into an unexported field and without this package
+// exporting its whole struct.
+
+// AuthTokenValue is the resolved credential's string, or "" when none was
+// supplied. It is the string a request carries, and no command ever prints it.
+func (o *Options) AuthTokenValue() string { return o.authToken.value }
+
+// GIDPolicyRaw is the -gid-policy spelling as resolved: a uid:gid pair, a name,
+// or the domain default's own spelling.
+func (o *Options) GIDPolicyRaw() string { return o.gidPolicy.raw }
+
+// DNSList is the resolved guest resolvers as one comma-joined string, which is
+// what an error message quotes.
+func (o *Options) DNSList() string { return o.dns.String() }
+
+// AssetsDirValue is the resolved asset root, as the four asset paths were made
+// absolute against it.
+func (o *Options) AssetsDirValue() string { return o.assetsDir.value }
+
+// ResolvedAssets maps each asset flag's name to the path the chain resolved for
+// it. A default install resolves all four under -assets-dir; one that does not
+// says which flag the operator still has to pass.
+func (o *Options) ResolvedAssets() map[string]string {
+	return map[string]string{
+		"jailer":      o.jailerPath.value,
+		"firecracker": o.execPath.value,
+		"kernel":      o.kernelPath.value,
+		"rootfs":      o.rootFSPath.value,
+	}
+}

@@ -616,7 +616,7 @@ try {
     if (!snap) snapProblems.push("the snapshot was not created");
     if (!from) snapProblems.push("the sandbox created from the snapshot was not created");
     if (!markerFromCopy.ok) snapProblems.push("the marker was not read back on the copy");
-    if (!(dIdAfter.ok || markerFromCopy.ok)) snapProblems.push("boot_id was not read on the copy");
+    if (!(dIdAfter.ok && markerFromCopy.ok)) snapProblems.push("boot_id was not read on the copy");
     if (dBeforeId && dAfterId && dBeforeId === dAfterId) snapProblems.push(`boot_id is unchanged (${JSON.stringify(dBeforeId)}): the copy did not boot a fresh VM`);
     if (!deleteOk) snapProblems.push("the snapshot was not deleted");
     if (!copyStillRuns.ok) snapProblems.push("the copy did not run after the snapshot delete");

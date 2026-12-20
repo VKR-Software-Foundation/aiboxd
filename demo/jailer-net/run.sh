@@ -227,6 +227,9 @@ cleanup() {
 }
 
 trap 'FAILED=1; cleanup; summary; exit 130' INT TERM
+# EXIT covers an unexpected exit or shell error that skips die/cleanup. One
+# comment block only: aiboxd/**.go cite this file by line number.
+trap 'rc=$?; cleanup; exit $rc' EXIT
 
 # tcplisten_start brings up the TCP counterpart of the ICMP check: something
 # listening on $HOST_IP:$PROBE_TCP_PORT inside the netns. The guest connects to
@@ -597,9 +600,13 @@ elif [ -d "$PROBE_SRC" ]; then
 	fi
 	GO=$(command -v go 2>/dev/null || true)
 	if [ -z "$GO" ]; then
+		# PATH failed (sudo's secure_path drops user toolchains): try common
+		# install roots. Order is convention, not preference.
 		for CAND in \
-			/home/linuxbrew/.linuxbrew/bin/go \
 			/usr/local/go/bin/go \
+			$HOME/go/bin/go \
+			/opt/homebrew/bin/go \
+			/home/linuxbrew/.linuxbrew/bin/go \
 			/usr/lib/go/bin/go \
 			/usr/bin/go; do
 			if [ -x "$CAND" ]; then
@@ -608,7 +615,7 @@ elif [ -d "$PROBE_SRC" ]; then
 			fi
 		done
 	fi
-	[ -n "$GO" ] || die "go not found on root's PATH (sudo secure_path omits linuxbrew). Pre-build the probe as yourself:
+	[ -n "$GO" ] || die "go not found on root's PATH (sudo secure_path omits user toolchains). Pre-build the probe as yourself:
     cd $PROBE_SRC && go build -o /tmp/jailer-net-agent-probe .
   then re-run this script."
 	(

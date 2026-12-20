@@ -414,13 +414,15 @@ From the repo root:
 
 | target | what it runs | needs |
 |---|---|---|
-| `make test` | `go test ./...` in `aiboxd/` | Go; no root, Firecracker or network (`Makefile:210-211`; `aiboxd/README.md:631-638`) |
-| `make fmt` | fails if `gofmt -l .` prints anything (`Makefile:258-265`) | Go/gofmt |
-| `make conformance` | builds/starts a fake daemon on an ephemeral port, runs `conformance/live.mjs` (8/8, including the resume and snapshot steps) | Node, `npm ci` in `conformance/`; no root or VM (`Makefile:77-123`) |
-| `make conformance-guest` | `conformance/guest.mjs` (32/32, including the stop/resume and snapshot round-trips) against a live real daemon | `AIBOXD_URL`, `AIBOXD_AUTH_TOKEN`, `-backend=real` (`Makefile:142-151`) |
-| `make conformance-fs` | `conformance/fs-write.mjs` (13/13) against a live real daemon | same env, `-backend=real` (`Makefile:157-166`) |
-| `make resume-spike` | builds the `aiboxd/cmd/resume-spike` proof harness (`Makefile:232-233`); run the built binary with `-backend=real` (see [aiboxd/README.md](aiboxd/README.md)) | Go; `-backend=real` needs root, KVM, the VM assets, `-chroot-base` and `-cache-dir` |
-| `make agent-demo` | LLM tool loop `demo/agent-loop/main.mjs` (`SCENARIO=lorem` default, or `SCENARIO=uname`) | same env plus `OPENAI_API_KEY` and `OPENAI_MODEL` (optional `OPENAI_BASE_URL`, default `https://api.openai.com/v1`), `npm ci` in `demo/agent-loop`; `-backend=real` (`Makefile:288-301`; `demo/agent-loop/README.md:67-96`, `:185-195`) |
+| `make test` | `go test ./...` in `aiboxd/` | Go; no root, Firecracker or network (`Makefile`, target `test`; `aiboxd/README.md:631-638`) |
+| `make test-demo` | `go test ./...` in each of the two demo modules, `demo/` and `demo/agent-probe/` | Go; no root (separate modules: `make test` cannot reach them) |
+| `make check-protos` | fails if the two vendored kata protocol trees drift apart (import path and module-local files excepted); read-only | Go; `diff` |
+| `make fmt` | fails if `gofmt -l .` prints anything (`Makefile`, target `fmt`) | Go/gofmt |
+| `make conformance` | starts a fake daemon on an ephemeral port, runs the conformance unit suite (`npm test`), then `conformance/live.mjs` (8/8, including the resume and snapshot steps) | Node, `npm ci` in `conformance/`; no root or VM (`Makefile`, target `conformance`) |
+| `make conformance-guest` | `conformance/guest.mjs` (32/32, including the stop/resume and snapshot round-trips) against a live real daemon | `AIBOXD_URL`, `AIBOXD_AUTH_TOKEN`, `-backend=real` (`Makefile`, target `conformance-guest`) |
+| `make conformance-fs` | `conformance/fs-write.mjs` (13/13) against a live real daemon | same env, `-backend=real` (`Makefile`, target `conformance-fs`) |
+| `make resume-spike` | builds the `aiboxd/cmd/resume-spike` proof harness (`Makefile`, target `resume-spike`); run the built binary with `-backend=real` (see [aiboxd/README.md](aiboxd/README.md)) | Go; `-backend=real` needs root, KVM, the VM assets, `-chroot-base` and `-cache-dir` |
+| `make agent-demo` | LLM tool loop `demo/agent-loop/main.mjs` (`SCENARIO=lorem` default, or `SCENARIO=uname`) | same env plus `OPENAI_API_KEY` and `OPENAI_MODEL` (optional `OPENAI_BASE_URL`, default `https://api.openai.com/v1`), `npm ci` in `demo/agent-loop`; `-backend=real` (`Makefile`, target `agent-demo`; `demo/agent-loop/README.md:67-96`, `:185-195`) |
 
 For the three live gates:
 

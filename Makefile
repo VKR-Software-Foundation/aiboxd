@@ -19,7 +19,7 @@ CONFORMANCE_DIR := conformance
 # and the driver both read this one value, so a conflict cannot silently pass.
 pick-port = $(shell $(NODE) -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
 
-.PHONY: help conformance conformance-guest conformance-fs test race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall
+.PHONY: help conformance conformance-guest conformance-fs test test-demo check-protos race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall
 
 help: ## List the targets.
 	@printf '%-19s %s\n' \
@@ -31,6 +31,8 @@ help: ## List the targets.
 	  'multi-api'     'Run the fetch/write/read harness against a REAL aiboxd (add NO_MODEL=1 for tools-only; OPENAI_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL, PROBE_URL).' \
 	  'stdin-probe'   'Measure the stdin route against a REAL aiboxd (AIBOXD_URL, AIBOXD_AUTH_TOKEN).' \
 	  'test'          'go test ./... in aiboxd.' \
+	  'test-demo'     'go test ./... in the demo modules (demo/, demo/agent-probe/).' \
+	  'check-protos'  'Detect drift between the two vendored kata protocol trees (read-only).' \
 	  'race'          'go test -race ./... across every package (needs CGO).' \
 	  'test-userns'   'go test ./... in aiboxd inside `unshare -r` (see target comment).' \
 	  'fmt'           'Fail if anything under aiboxd is not gofmt-formatted.' \
@@ -44,9 +46,15 @@ help: ## List the targets.
 	  'install'       'Install the binary, unit, config example and assets (PREFIX=/usr/local, DESTDIR=, ASSETS_PREFIX=/usr/share/aiboxd/assets).' \
 	  'uninstall'     'Remove exactly the files `install` wrote (same PREFIX/DESTDIR/ASSETS_PREFIX); never a directory tree.'
 
-# Build to a temp path, start it on an ephemeral 127.0.0.1 port, wait until
-# GET /v2/sandboxes answers (bounded, no sleep), run the live driver, and kill
-# the server on every exit path. Exit status is the driver's.
+# Build to a temp path, start it on an ephemeral 127.0.0.1 port, poll until
+# GET /v2/sandboxes answers, run the live driver, and kill the server on every
+# exit path. Exit status is the driver's.
+#
+# The poll is bounded by a COUNT, not a deadline (150 iterations), and each
+# iteration waits 0.1s between probes. So the bound is "no more than ~15s",
+# and there IS a sleep in the loop: it is the retry pacing, not a fixed wait
+# before the first probe. The first probe runs immediately, so a daemon that
+# is already listening is never delayed by it.
 #
 # The daemon now REQUIRES a shared bearer token (-auth-token, or
 # AIBOXD_AUTH_TOKEN) and refuses to start without one, so this target supplies
@@ -74,6 +82,11 @@ help: ## List the targets.
 # terminal. That is the whole of what a service unit does, and this target is the
 # proof the two agree.
 dns_servers = 192.0.2.53
+# It also runs the conformance unit suite (`npm test`, which is `node --test
+# *.test.mjs`) BEFORE the live driver, so a file matching that glob can never
+# be orphaned again: ext-auth-token.test.mjs exercises the auth edge cases the
+# live driver does not, and it was previously reachable only by typing npm
+# test by hand. The same glob is run, so the gate cannot silently narrow.
 conformance: ## Run the real SDK against aiboxd end to end.
 	@set -euo pipefail; \
 	token="conformance-local-token-not-a-secret"; \
@@ -119,6 +132,9 @@ conformance: ## Run the real SDK against aiboxd end to end.
 	  dumplog; exit 1; \
 	fi; \
 	echo "aiboxd ready (pid $$srv_pid)"; \
+	echo; \
+	echo "conformance unit suite (npm test)"; \
+	( cd $(CONFORMANCE_DIR) && $(NODE) --test *.test.mjs ); \
 	echo; \
 	AIBOXD_URL="$$url" AIBOXD_AUTH_TOKEN="$$token" $(NODE) $(CONFORMANCE_DIR)/live.mjs
 
@@ -210,6 +226,79 @@ sdk-latest: ## Report the pinned SDK version, the lockfile-resolved version and 
 
 test: ## go test ./... in aiboxd.
 	cd $(AIBOXD_DIR) && $(GO) test ./...
+
+# The demo tree has its OWN two Go modules — demo/go.mod and
+# demo/agent-probe/go.mod — which `make test` cannot reach: `go test ./...` in
+# aiboxd/ cannot descend into a separate module. That is why the demo script's
+# contract tests (demo/agent-probe/contract_script_test.go, which pin the exact
+# strings run.sh greps) and the manifest/overlay tests were not gated by any
+# target before this one. Each module is run from its own directory because
+# that is where its go.mod is; there is no `-C` flag to paper over it.
+#
+# Both modules declare `go 1.26.0` while aiboxd/go.mod declares 1.27.5, so the
+# toolchain that runs this must satisfy the LOWER of the two: a 1.27.5
+# toolchain does, and GOTOOLCHAIN=auto lets an older one fetch the right one.
+DEMO_DIRS := demo demo/agent-probe
+
+test-demo: ## go test ./... in the demo modules (demo/, demo/agent-probe/).
+	@set -e; \
+	for d in $(DEMO_DIRS); do \
+	  echo "go test ./... in $$d"; \
+	  ( cd "$$d" && $(GO) test ./... ); \
+	done
+
+# check-protos fails when the two vendored copies of the kata gRPC bindings
+# drift apart. They are two copies of the SAME generated code in two modules
+# (aiboxd/internal/runtime/kata/protocols and
+# demo/agent-probe/internal/kata/protocols), so the agent the daemon speaks to
+# and the one the probe speaks to are only guaranteed compatible while the
+# files agree.
+#
+# The files are GENERATED and are NOT edited by this target: it only reads.
+# Regenerate from the kata-containers release instead of hand-editing either
+# copy.
+#
+# The comparison is NOT a bare `diff -r`. Two differences are structural and
+# expected, so neither is drift:
+#   * each module imports its OWN protocols package, so the import line differs
+#     (aiboxd/internal/runtime/kata/protocols vs
+#     kata-agent-probe/internal/kata/protocols);
+#   * two files exist in only one module: protocols/doc.go (aiboxd's package
+#     doc) and grpc/utils.go (the probe's helper).
+# Everything else must be byte-identical, so any change to a .pb.go that is not
+# one of those is caught. -I excludes by regex and -x by basename.
+PROTO_AI := aiboxd/internal/runtime/kata/protocols
+PROTO_DEMO := demo/agent-probe/internal/kata/protocols
+
+check-protos: ## Detect drift between the two vendored kata protocol trees (read-only).
+	@out=$$(diff -r \
+	  -I 'protocols "aiboxd/internal/runtime/kata/protocols"' \
+	  -I 'protocols "kata-agent-probe/internal/kata/protocols"' \
+	  -x doc.go -x utils.go \
+	  $(PROTO_AI) $(PROTO_DEMO)); \
+	if [ -n "$$out" ]; then \
+	  echo "FAILED: the two kata protocol trees drifted apart:" >&2; \
+	  printf '%s\n' "$$out" >&2; \
+	  echo "Regenerate both from the kata-containers release; do not hand-edit generated files." >&2; \
+	  exit 1; \
+	fi; \
+	echo "kata protocols agree (import path and module-local files excepted)"
+
+# check-citations is NOT implemented here on purpose.
+#
+# Every `run.sh:N` comment is already stale: the demo script has been edited
+# since the numbers were written (this change adds two lines, but the drift is
+# far larger and pre-dates it — e.g. network_test.go cites :701 for
+# `ip -o link show`, which now lands inside the fc.json JSON validation
+# block). A mechanical checker would therefore either fail every build or
+# encode the current, wrong numbers as "correct", and fixing ~130 citations
+# across aiboxd/internal/adapters/{network,firecracker} and their tests is
+# outside this change's scope (those packages are owned by another writer).
+#
+# The durable fix is to cite by SYMBOL, not by line (this change does that in
+# firecracker.go, boot.go, assetroot.go and backend.go). Until the rest is
+# converted, do not add a checker.
+
 
 # Builds cmd/resume-spike to the same place `install` builds aiboxd — INSIDE
 # $(AIBOXD_DIR), which is the output directory this Makefile uses for the

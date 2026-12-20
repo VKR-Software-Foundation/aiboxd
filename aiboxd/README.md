@@ -87,12 +87,12 @@ Five adapters are real code rather than fakes:
   (`ports/artifact.go:54-119`). `Discard` removes the whole sandbox directory
   (`artifacts.go:779-787`). `Release` is a documented no-op: the cache outlives
   the VM (`:814-820`).
-- `internal/adapters/httpapi` speaks the `@vercel/sandbox` wire contract, with
+- `internal/daemon` speaks the `@vercel/sandbox` wire contract, with
   the SDK's error envelope, status mapping and image map. **Every route in the
   table is bound to a handler**, so no route answers `501` from a nil handler:
   create, get, list, command, the two command recovery endpoints, `stdin`,
   `fs/write`, `fs/read`, `fs/mkdir` and `stop` are each served by an
-  implementation (`internal/adapters/httpapi/router.go:85-159`). What the two
+  implementation (`internal/daemon/router.go:85-159`). What the two
   backends disagree about is the **wiring**, not the table: the four guest-touching
   routes — `stdin`, `fs/write`, `fs/read`, `fs/mkdir` — are wired only under
   `-backend=real`, and under the default backend each answers a typed
@@ -121,7 +121,7 @@ aiboxd/
   internal/ports/           driven (outbound) interfaces only
   internal/app/             use cases; depends only on domain + ports
   internal/adapters/fake/   in-memory fakes for every port, with call recording
-  internal/adapters/httpapi/  HTTP adapter for the @vercel/sandbox wire contract
+  internal/daemon/  HTTP adapter for the @vercel/sandbox wire contract
   internal/adapters/kata/   ports.Agent over ttrpc, plus the payload builders
   internal/adapters/kata/transport/  ttrpc client + the vsock CONNECT/OK handshake
   internal/adapters/kata/protocols/  generated kata-agent bindings (kata-containers 4.4.0)
@@ -152,7 +152,7 @@ fs/read and fs/mkdir all go through the agent's `Exec`) and `:873-883` for the
 (`cmd/aiboxd/main.go:558-586`), so under `fake` a command reports the script
 rather than a shell's output.
 
-Route status, from the table in `internal/adapters/httpapi/router.go:85-159` and
+Route status, from the table in `internal/daemon/router.go:85-159` and
 each handler's unset guard:
 
 | route | status | what it does |
@@ -223,7 +223,7 @@ cmd/aiboxd ──▶ internal/app ──▶ internal/ports ──▶ internal/do
 
 internal/adapters/fake ──▶ internal/ports, internal/domain
 
-internal/adapters/httpapi ──▶ internal/app, internal/domain
+internal/daemon ──▶ internal/app, internal/domain
                               (and no other adapter: TestHTTPAPIImportsNoAdapter)
 internal/adapters/kata ──▶ internal/ports, internal/domain,
                            kata/transport, kata/protocols
@@ -767,7 +767,7 @@ listener that speaks the real `CONNECT`/`OK` handshake — so framing, protobuf
 encoding and status encoding are exercised rather than mocked
 (`internal/adapters/kata/agent_test.go:26-32`). The HTTP tests wire a real
 `app.CreateSandbox` against the fakes and compare the bodies with the golden
-fixtures in `internal/adapters/httpapi/testdata/`. Finally,
+fixtures in `internal/daemon/testdata/`. Finally,
 `internal/adapters/fake` records call labels into a shared `Recorder`, so
 ordering assertions are made across adapters.
 
@@ -834,7 +834,7 @@ and `-backend=real` is refused with a clear error because a real VM must be owne
 by the running daemon. The top-level daemon
 clients below — `create`, `list`, `get`, `exec`, `stop`, `start`, `stdin`, `logs`
 and the `fs` group (`fs write`, `fs read`, `fs mkdir`) — are the opposite: they are
-**clients** of a running daemon, over its HTTP API (`internal/daemonclient`), so
+**clients** of a running daemon, over its HTTP API (`internal/client`), so
 they see the sandboxes the daemon holds. The address comes from `-http`, then
 `AIBOXD_HTTP`, then the config file's `http`, then the default
 `127.0.0.1:8081` — the address the example config and the unit use — so a plain
@@ -1352,7 +1352,7 @@ claims, and they are stated separately here.
   land at the requested path inside the container.**
   The handler is implemented and its payload is pinned end to end — a real HTTP
   request through the real `kata.Agent` over real ttrpc to a
-  stub agent — by `internal/adapters/httpapi/fswrite_payload_test.go:31-39` and
+  stub agent — by `internal/daemon/fswrite_payload_test.go:31-39` and
   `:73`, and `serveHTTP` calls `SetFileSystem` only when `fileSystem` returns
   non-nil, which is `-backend=real` only (`main.go:478-480`,
   `backend.go:853-858`): the fake has no guest, so the route answers a typed
@@ -1361,8 +1361,10 @@ claims, and they are stated separately here.
   first fix: it composed `/run/kata-containers/rootfs/…`, while the agent strips
   only `KATA_GUEST_SHARE_DIR` (`/run/kata-containers/shared/containers/`, kata
   `rpc.rs:136`, strip at `:2334-2345`) and failed every write with "prefix not
-  found". The path was then `kataSharedDir + path` (`kata/files.go:76-78`,
-  `kata/payloads.go:78`), which reached the guest's shared dir but not the
+  found". The path was then `kataSharedDir + path` (`kataSharedDir` is defined
+  in `kata/payloads.go`, whose comment documents why CopyFile is rooted at the
+  GUEST's shared dir and cannot reach the container), which reached the guest's
+  shared dir but not the
   container: the container mounts only `/proc`, `/sys`, `/dev`, `/dev/pts`,
   `/dev/shm` and `/dev/mqueue` (`kata/payloads.go:540-547`), and
   `CreateContainerRequest.SharedMounts` — the field that would carry the shared
@@ -1434,7 +1436,7 @@ claims, and they are stated separately here.
   network policy have no implementation (`persistent:true` is
   `400 unsupported_parameter`, `handlers_sandbox.go:106-109`; a create body
   carrying a field the schema does not model is `400` because unknown fields are
-  rejected, `internal/adapters/httpapi/router.go:575-597`). Stop/resume and
+  rejected, `internal/daemon/router.go:575-597`). Stop/resume and
   explicit snapshots **are** implemented: a stopped-with-preserved sandbox's
   session routes answer `410 sandbox_stopped` and resume on `?resume=true`
   (`GET ?resume=true` never answers `410`: `200` with `resumed:true/false`,
@@ -1477,11 +1479,11 @@ claims, and they are stated separately here.
   base images ship. `arch` maps to `REFUSE:arm64` because this host is x86_64,
   so it is a `400 unsupported_image_arch` rather than a wrong-architecture
   boot. The table says this about itself
-  (`internal/adapters/httpapi/imagemap.json`).
+  (`internal/daemon/imagemap.json`).
 - **The session `region` and `cwd` are defaults, not observations.**
   `defaultRegion = "iad1"` and `defaultCwd = domain.DefaultWorkingDir`
   (`/vercel/sandbox`) are constants in
-  `internal/adapters/httpapi/handlers_sandbox.go:28,36`, applied at `:164-166`
+  `internal/daemon/handlers_sandbox.go:28,36`, applied at `:164-166`
   and again at `:240-242` and `:397`. Neither is read from Vercel or from the guest,
   and they rest on different grounds. `region` is the SDK's own documented
   default — `const DEFAULT_SANDBOX_REGION = "iad1"`
@@ -1527,10 +1529,10 @@ claims, and they are stated separately here.
   resolved before anything is constructed (`cmd/aiboxd/main.go:439-443`) and
   checked again in `serveHTTP` before `net.Listen` (`:439-443` vs `:517`).
   There is no unauthenticated mode; an empty token fails closed rather than
-  disabling the check (`internal/adapters/httpapi/auth.go:63-75`). What is absent is
+  disabling the check (`internal/daemon/auth.go:63-75`). What is absent is
   *authorization*: every authenticated caller is equally trusted, and
   `teamId`/`projectId` are recorded and used as a list filter, never authorized
-  on (`internal/adapters/httpapi/views.go:32-37`).
+  on (`internal/daemon/views.go:32-37`).
 - **No clock port.** The three use cases (create, exec, stop) read no time, so
   there is no `ports.Clock`: a required dependency nothing calls would
   misstate the architecture. Timestamps are platform work, to be added with the

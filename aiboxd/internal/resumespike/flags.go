@@ -1,0 +1,194 @@
+package resumespike
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+
+	"aiboxd/internal/kernel"
+	"aiboxd/internal/sandbox"
+)
+
+// errUsage marks a command-line fault, which exits 2.
+var errUsage = errors.New("usage")
+
+// Parse reads the spike's argv into Options.
+//
+// THE FLAG SET IS CLOSED. There is no -config here and the loader refuses it by
+// name (configRefusal): the daemon's TOML subset lives in package main of
+// cmd/aiboxd and is not importable, so accepting a settings file would mean
+// accepting it and ignoring it. Every value it would carry is a flag below, and
+// a refusal that names -cache-dir points at the one an operator usually wants.
+func Parse(args []string) (Options, error) {
+	o := Options{}
+	fs, wasConfig := newFlagSet(&o)
+	if err := fs.Parse(args); err != nil {
+		// A settings file is not part of the closed set: the parse error names
+		// only the flag, which teaches nothing. Answer with the reason and the
+		// flags that replace it.
+		if wasConfig(args, err) {
+			return Options{}, fmt.Errorf("%w: %s", errUsage, configRefusal())
+		}
+		return Options{}, fmt.Errorf("%w: %v", errUsage, err)
+	}
+	if fs.NArg() > 0 {
+		return Options{}, fmt.Errorf("%w: unexpected argument %q", errUsage, fs.Arg(0))
+	}
+	return o, nil
+}
+
+// newFlagSet registers every flag the command reads on a fresh set. It is the
+// ONE registration: Parse parses through it and flagKeys lists through it, so
+// what the refusal names and what the parser accepts cannot drift.
+//
+// The second result reports whether the parse failed because -config was written
+// — the flag the closed set deliberately does not have.
+func newFlagSet(o *Options) (*flag.FlagSet, func([]string, error) bool) {
+	fs := flag.NewFlagSet("resume-spike", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&o.backend, "backend", backendFake, "adapter set: fake (no KVM) or real (root)")
+	fs.StringVar(&o.assetsDir, "assets-dir", "", "root the default asset paths hang off")
+	fs.StringVar(&o.jailer, "jailer", "", "jailer binary")
+	fs.StringVar(&o.firecracker, "firecracker", "", "firecracker binary")
+	fs.StringVar(&o.kernel, "kernel", "", "guest kernel")
+	fs.StringVar(&o.rootfs, "rootfs", "", "kata guest rootfs image")
+	fs.StringVar(&o.chrootBase, "chroot-base", "", "jailer chroot base; absolute")
+	fs.StringVar(&o.cacheDir, "cache-dir", "", "OCI cache on a reflink filesystem")
+	fs.StringVar(&o.netNSDir, "netns-dir", "/var/run/netns", "ip netns handle directory")
+	fs.Func("dns", "guest nameserver; comma-separated or repeated", func(v string) error {
+		o.dns = append(o.dns, strings.Split(v, ",")...)
+		return nil
+	})
+	fs.StringVar(&o.gidPolicy, "gid-policy", DefaultUserGroupPolicy.String(),
+		"gid for an image whose User is a bare uid")
+	fs.StringVar(&o.image, "image", "alpine:3.20", "image reference to launch")
+	fs.IntVar(&o.memory, "memory", 0, "guest memory in MiB; 0 uses the default")
+	fs.IntVar(&o.vcpus, "vcpus", 0, "guest vCPU count; 0 uses the default")
+	fs.StringVar(&o.testID, "test-id", defaultTestID, "sandbox id the spike uses")
+	fs.UintVar(&o.vmmUID, "vmm-uid", 1000, "uid the jailed VMM and the TAP owner run as")
+	fs.UintVar(&o.vmmGID, "vmm-gid", 1000, "gid the jailed VMM runs as")
+	return fs, func(args []string, err error) bool {
+		if err == nil || !strings.Contains(err.Error(), "-config") {
+			return false
+		}
+		for _, a := range args {
+			if a == "--" {
+				break
+			}
+			name := strings.TrimLeft(a, "-")
+			if name == "config" || strings.HasPrefix(name, "config=") {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// configRefusal is the one sentence a -config command line gets. It names the
+// flag set this command DOES have, derived from the registration rather than
+// repeated, so a flag added to the set reaches both the parser and this sentence
+// and an operator is never told about a flag that does not exist.
+func configRefusal() string {
+	return "-config is not a flag of this command: it reads no TOML file. Every " +
+		"setting is an explicit flag — pass " + strings.Join(flagKeysInOrder(), ", ") +
+		" directly (the value a daemon config holds is usually -cache-dir)"
+}
+
+// flagKeys is the registered flag set, for tests: it is the list the refusal
+// above names, so a test can prove the two agree and that -config is absent.
+func flagKeys() map[string]struct{} {
+	fs, _ := newFlagSet(&Options{})
+	out := map[string]struct{}{}
+	fs.VisitAll(func(f *flag.Flag) { out[f.Name] = struct{}{} })
+	return out
+}
+
+// flagKeysInOrder is flagKeys as the argv spelling, in registration order, for
+// the refusal's sentence.
+func flagKeysInOrder() []string {
+	fs, _ := newFlagSet(&Options{})
+	var out []string
+	fs.VisitAll(func(f *flag.Flag) { out = append(out, "-"+f.Name) })
+	return out
+}
+
+// validate refuses a command line the probe cannot honour, before anything is
+// created on the host.
+func (o *Options) validate() error {
+	switch o.backend {
+	case backendFake, backendReal:
+	default:
+		return fmt.Errorf("%w: -backend=%q is not %q or %q", errUsage, o.backend, backendFake, backendReal)
+	}
+	if !sandboxIDValid(o.testID) {
+		return fmt.Errorf("%w: -test-id=%q must be 1-%d characters of [A-Za-z0-9.-] "+
+			"(no underscore: the jailer refuses one)", errUsage, o.testID, maxSandboxIDLen)
+	}
+	if _, err := sandbox.NewMemoryMiB(orDefault(o.memory, sandbox.MinMemoryMiB)); err != nil {
+		return fmt.Errorf("%w: -memory: %v", errUsage, err)
+	}
+	if _, err := sandbox.NewVCPUs(orDefault(o.vcpus, 1)); err != nil {
+		return fmt.Errorf("%w: -vcpus: %v", errUsage, err)
+	}
+	if _, err := o.policy(); err != nil {
+		return fmt.Errorf("%w: %v", errUsage, err)
+	}
+	if o.backend == backendReal {
+		// The real path cannot invent an asset tree, so a missing path is a
+		// mis-stated command line rather than a runtime failure.
+		for _, a := range []struct{ name, value string }{
+			{"-assets-dir", o.assetsDir},
+			{"-jailer", o.jailer},
+			{"-firecracker", o.firecracker},
+			{"-kernel", o.kernel},
+			{"-rootfs", o.rootfs},
+			{"-chroot-base", o.chrootBase},
+			{"-cache-dir", o.cacheDir},
+		} {
+			if strings.TrimSpace(a.value) == "" {
+				return fmt.Errorf("%w: -backend=real needs %s", errUsage, a.name)
+			}
+		}
+		if _, err := o.resolvers(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func orDefault(v, def int) int {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+// sandboxIDValid mirrors sandbox.validateID's alphabet (through the sandbox
+// package, which is its only authority) and adds the spike's name-length budget.
+func sandboxIDValid(id string) bool {
+	if id == "" || len(id) > maxSandboxIDLen || strings.TrimSpace(id) != id {
+		return false
+	}
+	return sandbox.ValidateSandboxID(id) == nil
+}
+
+// The value objects and policies runProbe threads through. They are aliases
+// rather than wrappers so a reader can see they are the production types, not
+// the spike's private notions of them.
+type (
+	// Attachment is the network attachment the network port hands back.
+	Attachment = sandbox.Attachment
+	// UserGroupPolicy is the gid policy for an image whose User is a bare uid.
+	UserGroupPolicy = kernel.UserGroupPolicy
+)
+
+// DefaultUserGroupPolicy is what the daemon's -gid-policy flag defaults to.
+const DefaultUserGroupPolicy = kernel.DefaultUserGroupPolicy
+
+// ParseUserGroupPolicy is kernel.ParseUserGroupPolicy, named here so the spike's
+// flag validation and the real adapter construction cannot parse it two ways.
+func ParseUserGroupPolicy(s string) (UserGroupPolicy, error) {
+	return kernel.ParseUserGroupPolicy(s)
+}

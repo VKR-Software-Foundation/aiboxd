@@ -1,0 +1,198 @@
+# CONSTRAINTS
+
+The gates this repository must never regress on, one section per dimension.
+Each names its exact command, the CI job that runs it, and the number measured
+on branch `public` at the start of the bounded-context restructure (P0), so a
+later phase can prove it did not lower the bar.
+
+**Rule:** a threshold here is the MEASURED baseline, not a target invented on
+top of it. Coverage ratchets up only. A dimension whose tool is not wired into
+CI is labelled `not gated in CI` rather than being presented as enforced.
+
+All commands run from the repository root unless stated otherwise.
+
+---
+
+## 1. Build
+
+**Command:** `cd aiboxd && go build ./...`
+**Expected:** exit 0, no output.
+**CI job:** none directly — `make test` (job `gates`, step `make test (aiboxd module)`)
+cannot compile a package whose non-test files do not build, so a broken build
+fails that step. The demo modules are built implicitly by `make test-demo`.
+
+Add both to any manual pre-merge check; CI covers them transitively.
+
+---
+
+## 2. Unit tests
+
+**Command:** `make test` → `cd aiboxd && go test ./...`
+**Expected:** exit 0; every package `ok` or `no test files`.
+**CI job:** `gates` → step `make test (aiboxd module)`
+(`.gitea/workflows/ci.yml:50-51`).
+
+**Demo modules:** `make test-demo` → `go test ./...` in `demo/` and
+`demo/agent-probe/` separately, because `go test ./...` in `aiboxd/` cannot
+descend into another module.
+**CI job:** `gates` → step `make test-demo (demo modules)`
+(`.gitea/workflows/ci.yml:53-54`).
+
+---
+
+## 3. Race detector
+
+**Command:** `make race` → `cd aiboxd && CGO_ENABLED=1 go test -count=1 -race ./...`
+**Expected:** exit 0.
+**Baseline:** exit 0 (P0, `/tmp/opencode/baseline/race.txt`).
+**CI job:** **not gated in CI.** The target exists (`Makefile:330-331`) and needs
+CGO plus a race runtime, which the runner image is not guaranteed to provide.
+Treat it as a required manual gate before a release; it is not optional by
+intent, only unverified automatically.
+
+`go test` without `-race` cannot fail on a race, so a green `make test` says
+nothing about this dimension.
+
+---
+
+## 4. Conformance
+
+**Command:** `make conformance`
+**Expected:** exit 0. Runs the real `@vercel/sandbox` SDK against the built
+binary on the fake backend, plus its unit suite.
+**CI job:** `gates` → step `make conformance (fake backend, wire gate + unit suite)`
+(`.gitea/workflows/ci.yml:62-63`). Requires `npm ci` in `conformance/` first
+(`.gitea/workflows/ci.yml:46-48`).
+
+---
+
+## 5. Formatting
+
+**Command:** `make fmt` → `cd aiboxd && gofmt -l .`; fails if the output is non-empty.
+**Expected:** exit 0, prints `gofmt clean`.
+**CI job:** `gates` → step `make fmt` (`.gitea/workflows/ci.yml:56-57`).
+
+`make fmt` covers `aiboxd/` only. The demo modules are not gofmt-gated in CI.
+
+---
+
+## 6. Import boundaries
+
+**Command:** `cd aiboxd && go vet ./...`
+**Expected:** exit 0.
+**Baseline:** exit 0 (P0).
+**CI job:** **not gated in CI.** `go vet` is not a step in `.gitea/workflows/ci.yml`;
+`make test` runs `go test`, which does not vet. Run it manually before merging.
+
+The compile-time half of this dimension — that a package's dependencies are a
+DAG with no cycles — is enforced by the build itself (dimension 1). The
+direction of each edge is pinned by the architecture tests below, which DO run
+in CI as part of `make test`:
+
+| Guard | File | What it pins |
+|---|---|---|
+| `TestKernelImportsOnlyStdlib` | `aiboxd/internal/kernel/tests/imports_test.go` | `internal/kernel` imports stdlib only, from a CLOSED allow-list |
+| `TestImageImportsOnlyStdlibAndKernel` | `aiboxd/internal/image/tests/imports_test.go` | `internal/image` imports stdlib + `internal/kernel` only |
+| `TestDomainImportsOnlyStdlibAndAllowed` | `aiboxd/internal/domain/imports_test.go` | domain imports no adapter/ports/app; `internal/image` and `internal/kernel` only in the two compatibility shims (`image.go`, `image_config.go`) |
+| `TestHTTPAPIImportsNoAdapter` | `aiboxd/internal/adapters/httpapi/server_test.go` | the HTTP adapter imports no other adapter |
+
+**Command (spot check any package):** `cd aiboxd && go list -deps ./internal/kernel`
+**Expected:** no `aiboxd/` path except `aiboxd/internal/kernel` itself, and no
+import path whose first element contains a dot (i.e. no third-party module).
+
+Baseline: `internal/kernel` depends on stdlib only; `internal/image` on stdlib
+plus `internal/kernel` (verified P0+P1 with `go list -deps`).
+
+---
+
+## 7. Test layout
+
+The layout rule the restructure is built on:
+
+- A slice's black-box tests live in `internal/<slice>/tests/` as `package tests`,
+  and import the slice's exported API only.
+- Naming is by BEHAVIOUR (`image_ref_parse_test.go`, `user_group_policy_test.go`),
+  not one file per source file.
+- NO `*_test.go` directly in `internal/kernel/` or `internal/image/`.
+- At most one `export_test.go` per slice, and only if a test genuinely cannot be
+  written against the exported API.
+
+**Command:** `cd aiboxd && gofmt -l . && go test ./... -count=1` plus a listing of
+the slice roots.
+
+**Expected:**
+- `ls aiboxd/internal/kernel/*_test.go` and `ls aiboxd/internal/image/*_test.go`
+  both find nothing.
+- The `tests` packages pass.
+
+**CI job:** the pass/fail half is covered by `make test`. The structural half
+(no `*_test.go` in the slice roots) is **not gated in CI** — no test asserts it
+yet. Check it manually:
+
+```
+ls aiboxd/internal/kernel/*_test.go aiboxd/internal/image/*_test.go
+# expected: "No such file or directory" for each
+```
+
+---
+
+## 8. Coverage
+
+**Command:** `cd aiboxd && go test ./... -cover`
+**Expected:** exit 0. Per-package numbers are the floor.
+**CI job:** **not gated in CI.** No coverage threshold is enforced anywhere; this
+section records the measured floor so a later change cannot quietly lower it.
+
+### Measured baseline (P0, before the P1 extraction)
+
+| Package | Coverage |
+|---|---|
+| `cmd/aiboxd` | 75.5% |
+| `cmd/resume-spike` | 69.1% |
+| `internal/adapters/artifacts` | 39.7% |
+| `internal/adapters/fake` | 66.6% |
+| `internal/adapters/firecracker` | 74.9% |
+| `internal/adapters/httpapi` | 86.1% |
+| `internal/adapters/kata` | 82.5% |
+| `internal/adapters/kata/protocols` | 0.0% |
+| `internal/adapters/kata/protocols/grpc` | 0.0% |
+| `internal/adapters/kata/transport` | 83.3% |
+| `internal/adapters/network` | 78.3% |
+| `internal/app` | 86.8% |
+| `internal/assetscmd` | 61.3% |
+| `internal/cliui` | 97.7% |
+| `internal/daemonclient` | 83.7% |
+| `internal/domain` | 92.1% |
+| `internal/host` | 67.0% |
+| `internal/ports` | `[no statements]` |
+
+### After the P1 extraction
+
+`internal/domain` rises to 96.6% because the value objects it lost were its
+least-covered code. The two new slices are measured with `-coverpkg`, since a
+black-box `tests` package does not pick up its subject's statements by default:
+
+| Slice | Command | Measured |
+|---|---|---|
+| `internal/kernel` | `go test ./internal/kernel/tests/... -coverpkg=./internal/kernel -cover` | 90.0% |
+| `internal/image` | `go test ./internal/image/tests/... -coverpkg=./internal/image -cover` | 89.0% |
+
+No package's number may fall below its P0 row. `protocols` and `protocols/grpc`
+are vendored generated bindings at 0.0%; that is their baseline, not a target to
+raise here.
+
+---
+
+## Summary: what CI actually enforces
+
+| Dimension | Command | In CI |
+|---|---|---|
+| build | `cd aiboxd && go build ./...` | transitively, via `make test` |
+| unit | `make test` | yes |
+| unit (demo) | `make test-demo` | yes |
+| race | `make race` | **no** |
+| conformance | `make conformance` | yes |
+| fmt | `make fmt` | yes |
+| import boundaries | `go vet ./...` + architecture tests | `go vet`: **no**; architecture tests: yes (inside `make test`) |
+| test layout | `ls` slice roots | **no** |
+| coverage | `go test ./... -cover` | **no** |

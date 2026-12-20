@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.108",
-    "@vercel/sandbox": "^5.4.0",
+    "@vercel/sandbox": "5.4.0",
     "ai": "7.1.12"
   }
 }
