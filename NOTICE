@@ -21,7 +21,7 @@ respective authors.
 
 They are present in exactly two directories, thirteen files in total:
 
-  aiboxd/internal/infra/runtime/kata/protocols/      6 files
+  aiboxd/internal/adapters/outbound/runtime/kata/protocols/      6 files
     types.pb.go
     grpc/agent.pb.go
     grpc/csi.pb.go
@@ -49,7 +49,7 @@ here as they appear in the files; they were not written by this project.
 
 The aiboxd copy was generated from kata-containers 4.4.0 and copied from the
 demo's copy, with only the Go import path edited (see
-`aiboxd/internal/infra/runtime/kata/protocols/doc.go`).
+`aiboxd/internal/adapters/outbound/runtime/kata/protocols/doc.go`).
 
 
 Go module dependencies

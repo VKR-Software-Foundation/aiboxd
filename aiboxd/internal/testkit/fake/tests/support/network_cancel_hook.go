@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/testkit/fake"
 )
 

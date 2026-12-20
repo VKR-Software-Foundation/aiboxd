@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"aiboxd/internal/composition/wiring"
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
 )
 
@@ -60,7 +60,7 @@ func (r *realMode) attach(ctx context.Context, id string) (Attachment, error) {
 	return r.adapters.Network.Attach(ctx, id)
 }
 
-// start is internal/contexts/sandbox/usecase/create.go's provision order, step for step: Boot, Carrier,
+// start is internal/domain/sandbox/usecase/create.go's provision order, step for step: Boot, Carrier,
 // Egress, WaitReady, Provision.
 //
 // It returns the attachment Egress produced (it adds HostPeer and HostPeerIP),

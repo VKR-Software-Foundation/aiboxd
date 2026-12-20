@@ -1,8 +1,8 @@
 package tests
 
 import (
-	"aiboxd/internal/contexts/command"
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
 	"context"
 	"reflect"
 	"testing"

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	"aiboxd/internal/contexts/snapshot"
+	"aiboxd/internal/domain/snapshot"
 )
 
 // SnapshotStore fakes the explicit-snapshot port.

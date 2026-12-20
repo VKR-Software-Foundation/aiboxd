@@ -36,78 +36,78 @@ type scanResult struct {
 // test-only trees and generated bindings. Exempt from R1 (thin root) only;
 // they still obey R2/R3.
 var thinRootLeafExemptions = map[string]bool{
-	"internal/shared/kernel":                     true,
-	"internal/shared/image":                      true,
-	"internal/shared/config":                     true,
-	"internal/contexts/guestfs":                  true,
-	"internal/delivery/client":                   true,
-	"internal/testkit/fake":                      true,
-	"internal/infra/network/testkit":             true,
-	"internal/infra/artifacts/testkit":           true,
-	"internal/infra/runtime/kata/protocols":      true,
-	"internal/infra/runtime/kata/protocols/grpc": true,
-	"internal/tools/resumespike":                 true,
+	"internal/shared/kernel":                                 true,
+	"internal/shared/image":                                  true,
+	"internal/shared/config":                                 true,
+	"internal/domain/guestfs":                                true,
+	"internal/adapters/outbound/client":                      true,
+	"internal/testkit/fake":                                  true,
+	"internal/adapters/outbound/network/testkit":             true,
+	"internal/adapters/outbound/artifacts/testkit":           true,
+	"internal/adapters/outbound/runtime/kata/protocols":      true,
+	"internal/adapters/outbound/runtime/kata/protocols/grpc": true,
+	"internal/tools/resumespike":                             true,
 }
 
 // Closed LEGACY exemption list: slice roots that still exceed the thin-root
 // cap and are known Wave B/C targets in 05-repo-wide-audit.md and
 // 07-priority-waves.md. This list is closed and must only shrink per wave.
 var thinRootLegacyExemptions = map[string]bool{
-	"internal/contexts/command":  true,
-	"internal/contexts/snapshot": true,
-	"internal/delivery/cli":      true,
-	"internal/delivery/daemon":   true,
+	"internal/domain/command":          true,
+	"internal/domain/snapshot":         true,
+	"internal/adapters/inbound/cli":    true,
+	"internal/adapters/inbound/daemon": true,
 }
 
 // Closed LEGACY exemption list: production directories that still contain
 // root *_test.go files after Waves A1-A6. Each entry is scheduled for cleanup
 // in Wave B/C (07-priority-waves.md); the list is closed and must only shrink.
-// contexts/command is NOT listed: its single export_test.go is allowed by the
+// domain/command is NOT listed: its single export_test.go is allowed by the
 // export_test.go rule at a slice root.
 var legacyRootTestDirs = map[string]bool{
-	"internal/delivery/client":                   true,
-	"internal/delivery/daemon":                   true,
-	"internal/delivery/daemon/httpx":             true,
-	"internal/delivery/daemon/views":             true,
-	"internal/delivery/cli":                      true,
-	"internal/delivery/cli/configcmd":            true,
-	"internal/delivery/cli/daemonrun":            true,
-	"internal/delivery/cli/install":              true,
-	"internal/delivery/cli/sdkcmd":               true,
-	"internal/delivery/cli/statuscmd":            true,
-	"internal/delivery/cli/ui":                   true,
-	"internal/shared/config":                     true,
-	"internal/infra/artifacts":                   true,
-	"internal/infra/artifacts/disk":              true,
-	"internal/infra/artifacts/ingest":            true,
-	"internal/infra/artifacts/registry":          true,
-	"internal/infra/host":                        true,
-	"internal/infra/host/install":                true,
-	"internal/infra/runtime/firecracker":         true,
-	"internal/infra/runtime/firecracker/process": true,
-	"internal/infra/runtime/firecracker/sweep":   true,
-	"internal/infra/runtime/kata/transport":      true,
-	"internal/composition/wiring":                true,
-	"internal/tools/resumespike":                 true,
+	"internal/adapters/outbound/client":                      true,
+	"internal/adapters/inbound/daemon":                       true,
+	"internal/adapters/inbound/daemon/httpx":                 true,
+	"internal/adapters/inbound/daemon/views":                 true,
+	"internal/adapters/inbound/cli":                          true,
+	"internal/adapters/inbound/cli/configcmd":                true,
+	"internal/adapters/inbound/cli/daemonrun":                true,
+	"internal/adapters/inbound/cli/install":                  true,
+	"internal/adapters/inbound/cli/sdkcmd":                   true,
+	"internal/adapters/inbound/cli/statuscmd":                true,
+	"internal/adapters/inbound/cli/ui":                       true,
+	"internal/shared/config":                                 true,
+	"internal/adapters/outbound/artifacts":                   true,
+	"internal/adapters/outbound/artifacts/disk":              true,
+	"internal/adapters/outbound/artifacts/ingest":            true,
+	"internal/adapters/outbound/artifacts/registry":          true,
+	"internal/adapters/outbound/host":                        true,
+	"internal/adapters/outbound/host/install":                true,
+	"internal/adapters/outbound/runtime/firecracker":         true,
+	"internal/adapters/outbound/runtime/firecracker/process": true,
+	"internal/adapters/outbound/runtime/firecracker/sweep":   true,
+	"internal/adapters/outbound/runtime/kata/transport":      true,
+	"internal/composition/wiring":                            true,
+	"internal/tools/resumespike":                             true,
 }
 
 // Closed LEGACY exemption list: files that exist at this HEAD with banned
 // generic basenames (R2) and are scheduled for Wave C (07-priority-waves.md).
 // This list is closed and must only shrink per wave.
 var legacyBannedNames = map[string]bool{
-	"internal/delivery/cli/options/for_tests.go":  true,
-	"internal/delivery/cli/options/assertions.go": true,
-	"internal/delivery/cli/cli_support.go":        true,
-	"internal/delivery/cli/testhelp/helpers.go":   true,
-	"internal/infra/artifacts/testkit/support.go": true,
-	"internal/contexts/guestfs/types.go":          true,
+	"internal/adapters/inbound/cli/options/for_tests.go":      true,
+	"internal/adapters/inbound/cli/options/assertions.go":     true,
+	"internal/adapters/inbound/cli/cli_support.go":            true,
+	"internal/adapters/inbound/cli/testhelp/helpers.go":       true,
+	"internal/adapters/outbound/artifacts/testkit/support.go": true,
+	"internal/domain/guestfs/types.go":                        true,
 }
 
 // Closed content-named exceptions: files documented as content-named and
 // allowed in 05-repo-wide-audit.md §1 even though their basename matches a
 // literal R2 suffix pattern.
 var contentNamedExceptions = map[string]bool{
-	"internal/infra/runtime/kata/payload/payload_guest_paths.go": true,
+	"internal/adapters/outbound/runtime/kata/payload/payload_guest_paths.go": true,
 }
 
 var bannedExactBasenames = map[string]bool{
@@ -468,20 +468,20 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 
 	// Slice-root classifier self-test.
 	synthetic := map[string]*dirInfo{
-		"internal/contexts":                 {rel: "internal/contexts"},
-		"internal/contexts/sandbox":         {rel: "internal/contexts/sandbox", isProd: true},
-		"internal/contexts/sandbox/usecase": {rel: "internal/contexts/sandbox/usecase", isProd: true},
-		"internal/delivery/cli/tests":       {rel: "internal/delivery/cli/tests", isTestOnly: true},
-		"internal/testkit/fake":             {rel: "internal/testkit/fake", isTestOnly: true},
+		"internal/domain":                     {rel: "internal/domain"},
+		"internal/domain/sandbox":             {rel: "internal/domain/sandbox", isProd: true},
+		"internal/domain/sandbox/usecase":     {rel: "internal/domain/sandbox/usecase", isProd: true},
+		"internal/adapters/inbound/cli/tests": {rel: "internal/adapters/inbound/cli/tests", isTestOnly: true},
+		"internal/testkit/fake":               {rel: "internal/testkit/fake", isTestOnly: true},
 	}
-	if !isSliceRoot("internal/contexts/sandbox", synthetic) {
-		t.Error("isSliceRoot(internal/contexts/sandbox) = false; want true")
+	if !isSliceRoot("internal/domain/sandbox", synthetic) {
+		t.Error("isSliceRoot(internal/domain/sandbox) = false; want true")
 	}
-	if isSliceRoot("internal/contexts/sandbox/usecase", synthetic) {
-		t.Error("isSliceRoot(internal/contexts/sandbox/usecase) = true; want false")
+	if isSliceRoot("internal/domain/sandbox/usecase", synthetic) {
+		t.Error("isSliceRoot(internal/domain/sandbox/usecase) = true; want false")
 	}
-	if isSliceRoot("internal/delivery/cli/tests", synthetic) {
-		t.Error("isSliceRoot(internal/delivery/cli/tests) = true; want false")
+	if isSliceRoot("internal/adapters/inbound/cli/tests", synthetic) {
+		t.Error("isSliceRoot(internal/adapters/inbound/cli/tests) = true; want false")
 	}
 	if isSliceRoot("internal/testkit/fake", synthetic) {
 		t.Error("isSliceRoot(internal/testkit/fake) = true; want false")

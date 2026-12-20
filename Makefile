@@ -249,7 +249,7 @@ test-demo: ## go test ./... in the demo modules (demo/, demo/agent-probe/).
 
 # check-protos fails when the two vendored copies of the kata gRPC bindings
 # drift apart. They are two copies of the SAME generated code in two modules
-# (aiboxd/internal/infra/runtime/kata/protocols and
+# (aiboxd/internal/adapters/outbound/runtime/kata/protocols and
 # demo/agent-probe/internal/kata/protocols), so the agent the daemon speaks to
 # and the one the probe speaks to are only guaranteed compatible while the
 # files agree.
@@ -261,18 +261,18 @@ test-demo: ## go test ./... in the demo modules (demo/, demo/agent-probe/).
 # The comparison is NOT a bare `diff -r`. Two differences are structural and
 # expected, so neither is drift:
 #   * each module imports its OWN protocols package, so the import line differs
-#     (aiboxd/internal/infra/runtime/kata/protocols vs
+#     (aiboxd/internal/adapters/outbound/runtime/kata/protocols vs
 #     kata-agent-probe/internal/kata/protocols);
 #   * two files exist in only one module: protocols/doc.go (aiboxd's package
 #     doc) and grpc/utils.go (the probe's helper).
 # Everything else must be byte-identical, so any change to a .pb.go that is not
 # one of those is caught. -I excludes by regex and -x by basename.
-PROTO_AI := aiboxd/internal/infra/runtime/kata/protocols
+PROTO_AI := aiboxd/internal/adapters/outbound/runtime/kata/protocols
 PROTO_DEMO := demo/agent-probe/internal/kata/protocols
 
 check-protos: ## Detect drift between the two vendored kata protocol trees (read-only).
 	@out=$$(diff -r \
-	  -I 'protocols "aiboxd/internal/infra/runtime/kata/protocols"' \
+	  -I 'protocols "aiboxd/internal/adapters/outbound/runtime/kata/protocols"' \
 	  -I 'protocols "kata-agent-probe/internal/kata/protocols"' \
 	  -x doc.go -x utils.go \
 	  $(PROTO_AI) $(PROTO_DEMO)); \
@@ -292,7 +292,7 @@ check-protos: ## Detect drift between the two vendored kata protocol trees (read
 # `ip -o link show`, which now lands inside the fc.json JSON validation
 # block). A mechanical checker would therefore either fail every build or
 # encode the current, wrong numbers as "correct", and fixing ~130 citations
-# across aiboxd/internal/infra/network and aiboxd/internal/infra/runtime/firecracker and their tests is
+# across aiboxd/internal/adapters/outbound/network and aiboxd/internal/adapters/outbound/runtime/firecracker and their tests is
 # outside this change's scope (those packages are owned by another writer).
 #
 # The durable fix is to cite by SYMBOL, not by line (this change does that in

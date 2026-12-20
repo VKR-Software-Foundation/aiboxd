@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"aiboxd/internal/contexts/command"
-	"aiboxd/internal/contexts/guestfs"
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/guestfs"
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
 )
 
@@ -230,8 +230,8 @@ func (s *state) cleanup(ctx context.Context, store ArtifactStore, m mode,
 // what a fresh read sees.
 //
 // It is an exec INSIDE the container, the same primitive fs/write uses
-// (internal/delivery/daemon/handlers/fs.go), because that is the only write that lands
-// where the container can see it (internal/infra/runtime/kata/payload/payload_guest_paths.go documents
+// (internal/adapters/inbound/daemon/handlers/fs.go), because that is the only write that lands
+// where the container can see it (internal/adapters/outbound/runtime/kata/payload/payload_guest_paths.go documents
 // why CopyFile cannot).
 //
 // The script is `printf` with NO stdin, for two reasons: Exec carries no stdin

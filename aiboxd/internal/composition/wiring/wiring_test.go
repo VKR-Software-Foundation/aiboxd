@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	cmdp "aiboxd/internal/contexts/command"
-	"aiboxd/internal/contexts/sandbox"
+	cmdp "aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/testkit/fake"
 )
 

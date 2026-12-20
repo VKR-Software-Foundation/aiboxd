@@ -15,10 +15,10 @@ import (
 // composition root.
 //
 // THE PROPERTY. internal/composition/wiring exists to be the ONE place that knows which
-// concrete adapter implements each port. Everything above it (internal/delivery/cli, the
+// concrete adapter implements each port. Everything above it (internal/adapters/inbound/cli, the
 // command surface) is supposed to talk to the ports, and everything below it to
 // one implementation. That boundary is only real if wiring does not reach back
-// up: an import of internal/delivery/cli, or of the command surface, would make the
+// up: an import of internal/adapters/inbound/cli, or of the command surface, would make the
 // composition root depend on its own caller and the arrow would be a cycle in
 // everything but name.
 //
@@ -43,17 +43,17 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 		"time":      true,
 
 		// The ports and the slices that own their in-process implementations.
-		"aiboxd/internal/infra/artifacts":           true,
-		"aiboxd/internal/contexts/command":          true,
-		"aiboxd/internal/delivery/daemon":           true,
-		"aiboxd/internal/testkit/fake":              true,
-		"aiboxd/internal/infra/host":                true,
-		"aiboxd/internal/shared/kernel":             true,
-		"aiboxd/internal/infra/network":             true,
-		"aiboxd/internal/infra/runtime/firecracker": true,
-		"aiboxd/internal/infra/runtime/kata":        true,
-		"aiboxd/internal/contexts/sandbox":          true,
-		"aiboxd/internal/contexts/snapshot":         true,
+		"aiboxd/internal/adapters/outbound/artifacts":           true,
+		"aiboxd/internal/domain/command":                        true,
+		"aiboxd/internal/adapters/inbound/daemon":               true,
+		"aiboxd/internal/testkit/fake":                          true,
+		"aiboxd/internal/adapters/outbound/host":                true,
+		"aiboxd/internal/shared/kernel":                         true,
+		"aiboxd/internal/adapters/outbound/network":             true,
+		"aiboxd/internal/adapters/outbound/runtime/firecracker": true,
+		"aiboxd/internal/adapters/outbound/runtime/kata":        true,
+		"aiboxd/internal/domain/sandbox":                        true,
+		"aiboxd/internal/domain/snapshot":                       true,
 	}
 
 	dir := dirOf(t)

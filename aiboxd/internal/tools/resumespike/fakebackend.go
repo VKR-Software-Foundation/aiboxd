@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/sandbox"
 )
 
 // This file is the fake backend: the FLOW's doubles. It has no KVM, no netns and
@@ -86,7 +86,7 @@ func (f *fakeMode) attach(_ context.Context, id string) (Attachment, error) {
 }
 
 // start is the create order: Boot → Carrier → Egress → WaitReady → Provision,
-// the same sequence internal/contexts/sandbox/usecase/create.go's provision runs.
+// the same sequence internal/domain/sandbox/usecase/create.go's provision runs.
 func (f *fakeMode) start(ctx context.Context, id string, att Attachment, art Artifact, dns []string,
 	policy UserGroupPolicy) (Machine, Attachment, error) {
 	if f.writable == "" {

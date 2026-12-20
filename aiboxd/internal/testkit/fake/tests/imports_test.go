@@ -43,11 +43,11 @@ func TestFakeImportsOnlyTheContextsItImpersonates(t *testing.T) {
 	// of these appears as an interface or a value type the fake implementer
 	// returns, which is exactly why the set is broad.
 	sliceImports := map[string]bool{
-		"aiboxd/internal/contexts/command":  true,
-		"aiboxd/internal/shared/image":      true,
-		"aiboxd/internal/shared/kernel":     true,
-		"aiboxd/internal/contexts/sandbox":  true,
-		"aiboxd/internal/contexts/snapshot": true,
+		"aiboxd/internal/domain/command":  true,
+		"aiboxd/internal/shared/image":    true,
+		"aiboxd/internal/shared/kernel":   true,
+		"aiboxd/internal/domain/sandbox":  true,
+		"aiboxd/internal/domain/snapshot": true,
 	}
 	// These are the directions the fakes must never grow toward: an adapter (a
 	// fake must not build on the real thing it replaces), a use case, or the CLI.

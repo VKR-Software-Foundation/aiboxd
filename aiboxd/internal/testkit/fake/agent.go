@@ -3,8 +3,8 @@ package fake
 import (
 	"context"
 
-	"aiboxd/internal/contexts/command"
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
 )
 
 // Agent fakes the in-guest control channel.

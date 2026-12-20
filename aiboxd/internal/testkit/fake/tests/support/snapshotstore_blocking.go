@@ -3,7 +3,7 @@ package support
 import (
 	"context"
 
-	"aiboxd/internal/contexts/snapshot"
+	"aiboxd/internal/domain/snapshot"
 )
 
 // BlockingSnapshotStore wraps a snapshot.SnapshotStore and lets a test hold ONE store call

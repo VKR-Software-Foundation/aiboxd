@@ -22,10 +22,10 @@ import (
 // re-exported it), and an import back would be a cycle or a layering inversion.
 // The sandbox slice depends on image too, which is the other reason this list is
 // closed: firecracker and artifacts both derive their reach from image being a
-// leaf (internal/infra/runtime/firecracker/tests/imports_test.go pins that).
+// leaf (internal/adapters/outbound/runtime/firecracker/tests/imports_test.go pins that).
 //
 // The check is a CLOSED allow-list, the same shape internal/shared/kernel/tests and
-// internal/contexts/sandbox/tests use: a stdlib path must be named to pass, so a new
+// internal/domain/sandbox/tests use: a stdlib path must be named to pass, so a new
 // import cannot slip in just by being stdlib.
 func TestImageImportsOnlyStdlibAndKernel(t *testing.T) {
 	allowed := map[string]bool{

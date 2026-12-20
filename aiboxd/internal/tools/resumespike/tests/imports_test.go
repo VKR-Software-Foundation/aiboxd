@@ -18,7 +18,7 @@ import (
 // the resume spike.
 //
 // The spike is a standalone gate that boots real VMs through the production
-// adapters. It must never grow a dependency on internal/delivery/cli or internal/delivery/daemon —
+// adapters. It must never grow a dependency on internal/adapters/inbound/cli or internal/adapters/inbound/daemon —
 // it is a spike, not a second entry point into the product — and its allow-list is
 // CLOSED: a new dependency is a deliberate entry here.
 func TestResumeSpikeImportsOnlyItsDeclaredDependencies(t *testing.T) {
@@ -39,10 +39,10 @@ var resumeSpikeAllowed = map[string]bool{
 	"context": true, "crypto/rand": true, "encoding/hex": true, "errors": true,
 	"flag": true, "fmt": true, "io": true, "os": true, "strings": true,
 	"sync": true, "time": true,
-	"aiboxd/internal/infra/artifacts": true, "aiboxd/internal/contexts/command": true,
-	"aiboxd/internal/contexts/guestfs": true, "aiboxd/internal/infra/host": true,
+	"aiboxd/internal/adapters/outbound/artifacts": true, "aiboxd/internal/domain/command": true,
+	"aiboxd/internal/domain/guestfs": true, "aiboxd/internal/adapters/outbound/host": true,
 	"aiboxd/internal/shared/image": true, "aiboxd/internal/shared/kernel": true,
-	"aiboxd/internal/contexts/sandbox": true, "aiboxd/internal/composition/wiring": true,
+	"aiboxd/internal/domain/sandbox": true, "aiboxd/internal/composition/wiring": true,
 }
 
 var resumeSpikeExpectedFiles = []string{
@@ -169,9 +169,9 @@ func resumeSpikeGuardSelfTests(t *testing.T) {
 	})
 	t.Run("disallowed import fails", func(t *testing.T) {
 		m := minimalResumeSpikeTree()
-		m["spike.go"] = &fstest.MapFile{Data: []byte("package resumespike\nimport \"aiboxd/internal/delivery/cli\"\n")}
+		m["spike.go"] = &fstest.MapFile{Data: []byte("package resumespike\nimport \"aiboxd/internal/adapters/inbound/cli\"\n")}
 		_, _, errs := guardResumeSpikeTree(m)
-		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "aiboxd/internal/delivery/cli") {
+		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "aiboxd/internal/adapters/inbound/cli") {
 			t.Fatalf("errs=%v, want disallowed import report", errs)
 		}
 	})

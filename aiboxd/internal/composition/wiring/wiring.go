@@ -1,9 +1,9 @@
 package wiring
 
 import (
-	cmdp "aiboxd/internal/contexts/command"
-	"aiboxd/internal/contexts/sandbox"
-	"aiboxd/internal/contexts/snapshot"
+	cmdp "aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/testkit/fake"
 )
 

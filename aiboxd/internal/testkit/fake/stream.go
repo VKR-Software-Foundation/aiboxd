@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"aiboxd/internal/contexts/command"
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/kernel"
 )
 
@@ -56,7 +56,7 @@ type Streamer struct {
 	// startSeq mints the exec ids. It is guarded by mu (Start holds it), and it
 	// exists because the guest's process map is keyed by exec id, so two Starts
 	// must not collide (kata mints them at nextExecSeq, called from
-	// internal/infra/runtime/kata/guest/execstream/execstream.go's Stream and guest/agent_exec.go's Exec).
+	// internal/adapters/outbound/runtime/kata/guest/execstream/execstream.go's Stream and guest/agent_exec.go's Exec).
 	startSeq int
 }
 
@@ -174,7 +174,7 @@ func (s *Streamer) Start(_ context.Context, _ sandbox.Machine, cmd command.Comma
 	// The exec id is unique per Start, exactly as the real adapter's is: the
 	// guest's process map is keyed by it, so two Starts of the same command must
 	// not share one (kata's nextExecSeq, called by
-	// internal/infra/runtime/kata/guest/execstream/execstream.go's Stream and
+	// internal/adapters/outbound/runtime/kata/guest/execstream/execstream.go's Stream and
 	// guest/agent_exec.go's Exec). The counter is taken under s.mu, which Start already
 	// holds, so no second lock is needed.
 	s.startSeq++
@@ -304,7 +304,7 @@ func (st *execStream) ExecID() string { return st.execID }
 // fakeContainerID is the fake's single guest container. It is a constant rather
 // than a per-machine value because the fake has no containers to tell apart; the
 // real adapter has the same "one sandbox, one container" shape (the containerID
-// constant in internal/infra/runtime/kata/guest/agent.go).
+// constant in internal/adapters/outbound/runtime/kata/guest/agent.go).
 const fakeContainerID = "ctr-1"
 
 // Wait records the wait and reports the scripted exit code.

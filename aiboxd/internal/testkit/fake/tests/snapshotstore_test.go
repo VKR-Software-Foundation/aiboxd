@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"aiboxd/internal/contexts/snapshot"
+	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/testkit/fake"
 )
 

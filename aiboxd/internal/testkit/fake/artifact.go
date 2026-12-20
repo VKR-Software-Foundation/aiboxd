@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
 )
 

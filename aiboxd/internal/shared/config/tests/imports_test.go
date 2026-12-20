@@ -39,12 +39,12 @@ func TestConfigIsALeafOnTheStandardLibrary(t *testing.T) {
 	// Explicitly forbidden even though they look innocuous: the directions this
 	// slice must not grow back toward.
 	forbidden := map[string]bool{
-		"os/exec":                    true,
-		"net":                        true,
-		"net/http":                   true,
-		"syscall":                    true,
-		"aiboxd/cmd":                 true,
-		"aiboxd/internal/infra/host": true,
+		"os/exec":                                true,
+		"net":                                    true,
+		"net/http":                               true,
+		"syscall":                                true,
+		"aiboxd/cmd":                             true,
+		"aiboxd/internal/adapters/outbound/host": true,
 	}
 
 	dir := filepath.Join("..")

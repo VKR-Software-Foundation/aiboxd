@@ -1,3 +1,6 @@
+// Package image is a shared value slice:
+// it holds the image reference and image-config value objects.
+// It may depend on the standard library and shared/kernel; the rule is enforced by internal/shared/image/tests/imports_test.go.
 // Package image holds the value objects that describe what to boot: a parsed
 // OCI image reference and the part of an image's config blob that changes what
 // runs inside the container.

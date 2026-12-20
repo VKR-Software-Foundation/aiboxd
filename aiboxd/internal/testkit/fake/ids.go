@@ -1,7 +1,7 @@
 package fake
 
 import (
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/sandbox"
 	"fmt"
 	"sync"
 )

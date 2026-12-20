@@ -93,8 +93,9 @@ in CI as part of `make test`:
 |---|---|---|
 | `TestKernelImportsOnlyStdlib` | `aiboxd/internal/shared/kernel/tests/imports_test.go` | `internal/shared/kernel` imports stdlib only, from a CLOSED allow-list |
 | `TestImageImportsOnlyStdlibAndKernel` | `aiboxd/internal/shared/image/tests/imports_test.go` | `internal/shared/image` imports stdlib + `internal/shared/kernel` only |
-| `TestDomainImportsOnlyStdlibAndAllowed` | `aiboxd/internal/domain/imports_test.go` | domain imports no adapter/ports/app; `internal/image` and `internal/kernel` only in the two compatibility shims (`image.go`, `image_config.go`) |
-| `TestHTTPAPIImportsNoAdapter` | `aiboxd/internal/adapters/httpapi/server_test.go` | the HTTP adapter imports no other adapter |
+| `TestSandboxImportsOnlyStdlibKernelAndImage` | `aiboxd/internal/domain/sandbox/tests/imports_test.go` | `internal/domain/sandbox` imports only stdlib, `shared/kernel` and `shared/image` from a closed allow-list |
+| `TestDaemonImportsOnlyItsAllowedSlices` | `aiboxd/internal/adapters/inbound/daemon/tests/imports_test.go` | the daemon inbound adapter imports only its allowed slices; subpackages never import the slice root |
+| `TestSliceRootsStayThin` (and the other layout tests) | `aiboxd/internal/tools/layout/tests/layout_test.go` | repo-wide thin roots, root tests, banned basenames and no subpackage importing its slice root |
 
 **Command (spot check any package):** `cd aiboxd && go list -deps ./internal/shared/kernel`
 **Expected:** no `aiboxd/` path except `aiboxd/internal/shared/kernel` itself, and no
@@ -113,7 +114,7 @@ The layout rule the restructure is built on:
   and import the slice's exported API only.
 - Naming is by BEHAVIOUR (`image_ref_parse_test.go`, `user_group_policy_test.go`),
   not one file per source file.
-- NO `*_test.go` directly in `internal/kernel/` or `internal/image/`.
+- NO `*_test.go` directly in `internal/shared/kernel/` or `internal/shared/image/`.
 - At most one `export_test.go` per slice, and only if a test genuinely cannot be
   written against the exported API.
 - Thin slice roots: a slice root holds at most 4 production files and 600
@@ -189,8 +190,8 @@ black-box `tests` package does not pick up its subject's statements by default:
 
 | Slice | Command | Measured |
 |---|---|---|
-| `internal/kernel` | `go test ./internal/kernel/tests/... -coverpkg=./internal/kernel -cover` | 90.0% |
-| `internal/image` | `go test ./internal/image/tests/... -coverpkg=./internal/image -cover` | 89.0% |
+| `internal/shared/kernel` | `go test ./internal/shared/kernel/tests/... -coverpkg=./internal/shared/kernel -cover` | 90.0% |
+| `internal/shared/image` | `go test ./internal/shared/image/tests/... -coverpkg=./internal/shared/image -cover` | 89.0% |
 
 No package's number may fall below its P0 row. `protocols` and `protocols/grpc`
 are vendored generated bindings at 0.0%; that is their baseline, not a target to

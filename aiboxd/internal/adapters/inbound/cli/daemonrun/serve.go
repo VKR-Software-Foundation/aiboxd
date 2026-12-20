@@ -1,0 +1,175 @@
+package daemonrun
+
+import (
+	"aiboxd/internal/adapters/inbound/cli/backend"
+	"aiboxd/internal/adapters/inbound/cli/options"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"aiboxd/internal/adapters/inbound/daemon"
+	cmdp "aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/snapshot"
+	"aiboxd/internal/shared/kernel"
+)
+
+// This file is the HTTP serving path: serveHTTP and the listener it owns until the
+// context is cancelled.
+//
+// It is separate from the lifecycle because the listener is the one thing an
+// operator can observe from outside, and its shutdown is what makes `status`
+// meaningful.
+
+// ServeHTTP runs the Vercel-compatible API until ctx is cancelled.
+//
+// It is exported for the test that asserts the auth refusal fires BEFORE the
+// listener is bound and before the chroot-base lock is taken: that ordering is a
+// property of this function, and the test has to call it directly to hold a nil
+// dependency set and observe that nothing was touched.
+//
+// The listener is bound BEFORE serving, so a port already in use fails startup
+// with the address rather than being discovered by the first client, and the
+// address actually bound is what gets logged (":0" is a legitimate request and
+// only the listener knows what it became).
+//
+// Shutdown waits for in-flight requests: a create that is halfway through
+// materialising an image is a real VM on a real host, and abandoning it on
+// Ctrl-C would leak it. The timeout is the backstop for a wedged request.
+func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, run *cmdp.RunCommand, stop *sandbox.StopSandbox, repo *sandbox.Repo, images daemon.ImageMapSource, deps sandbox.Deps, cmdDeps cmdp.Deps, snapDeps snapshot.Deps, backendName string, gidPolicy kernel.UserGroupPolicy, authToken, chrootBase string, dns []string) error {
+	// The token is checked HERE, before the server is built and before
+	// net.Listen, not inside the handler. main already refused to get this far
+	// without one; the repeat is because serveHTTP is a seam a test (or a
+	// future caller) can reach directly, and the window it closes is a real one:
+	// a server that bound first and discovered its missing credential later
+	// would be reachable for as long as the check took.
+	//
+	// An empty token is refused here rather than left to SetAuthToken's panic:
+	// a startup failure is an error with a message, not a stack trace.
+	if strings.TrimSpace(authToken) == "" {
+		return fmt.Errorf("-auth-token is required (or set %s): this API creates and "+
+			"drives sandboxes as root, so the daemon will not start without a shared bearer "+
+			"token", options.AuthTokenEnvName())
+	}
+
+	srv := daemon.NewSandboxServer(create, repo, images, daemon.ServerOptions{AuthToken: authToken})
+	srv.SetCommandRunner(run)
+	srv.SetStopRunner(stop)
+	// The resume use case is built from the same Deps and repo as create, stop
+	// and run: it is constructed HERE rather than passed in so serveHTTP's
+	// signature stays the one the tests and runDaemon already depend on. It is
+	// wired, not optional: GET ?resume=true is how a client answers the 410
+	// sandbox_stopped the session routes emit, and an unwired server would answer
+	// that 410 forever.
+	srv.SetResumeRunner(sandbox.NewResumeSandbox(deps, repo))
+	// The explicit-snapshot service is wired from the same Deps and repo, and
+	// for the same reason: the four snapshot routes are the surface an SDK
+	// client takes to capture a session and then boot a new sandbox from it, and
+	// an unwired server would answer every one of them 501 while the use cases
+	// underneath were perfectly capable.
+	srv.SetSnapshots(snapshot.NewSnapshotService(snapDeps, repo))
+	// The -gid-policy the process was started with reaches every sandbox created
+	// through the API. This is the path `make conformance` and every SDK client
+	// take, so without it the flag would be observable only in run()'s demo and
+	// the setting would be inert where it actually matters.
+	srv.SetGIDPolicy(gidPolicy)
+	// The resolved guest resolvers reach every sandbox created through the API
+	// for the same reason: this is the path `make conformance` and every SDK
+	// client take, so without it -dns would be observable only in run()'s demo
+	// and the setting would be inert exactly where it matters. There is no
+	// default filled in here: an empty list is refused by the use case before
+	// anything boots.
+	srv.SetDNS(dns)
+	// fs/write, fs/read and fs/mkdir all run their commands on the agent
+	// channel inside the container. The real backend wires it; the fake leaves it
+	// unset so all three routes answer a typed 501 instead of reporting bytes and
+	// directories that do not exist. fs/write used to be wired separately, to a
+	// CopyFile writer whose bytes no container could see.
+	// deps.Machines is the port; the server's guard wants the concrete registry
+	// the real backend wires. The fake never sets either, so a failed assertion
+	// stays nil and the routes keep answering their typed 501.
+	machines, _ := deps.Machines.(*sandbox.Machines)
+	if a := options.FileSystem(backendName, cmdDeps.Control); a != nil {
+		srv.SetFileSystem(a, machines)
+	}
+	// The stdin route writes into a command started earlier, so it needs the
+	// guest channel and the machine registry — same rule again: the real backend
+	// wires it, the fake leaves it unset and the route answers a typed 501
+	// instead of reporting bytesWritten for a pipe that does not exist.
+	if w := backend.StdinWriter(backendName, cmdDeps.Control); w != nil {
+		srv.SetStdinWriter(w, machines)
+	}
+
+	// The chroot base is claimed BEFORE a listener exists, for the same reason
+	// the token is checked above: a daemon that does not own its jail base must
+	// not be reachable. The lock is held for the process lifetime — closing the
+	// file releases it — and a second daemon fails here with the path named.
+	//
+	// The sweep runs under that lock, on the real backend only. Its errors are
+	// logged, never returned: a jail the sweep could not tidy must not stop the
+	// control plane. A LOCK error is returned: two owners of one chroot base
+	// would sweep each other's live jails.
+	sweeper, _ := deps.Runtime.(backend.OrphanSweeper)
+	// The netns reconcile is the sibling assertion, for the same reason: the
+	// fake network adapter has no namespaces, so the concept stays out of the
+	// port. Sandbox ids restart at sb-1 every process while <NetNSDir> survives,
+	// so without this the first post-restart create collides EEXIST with the
+	// previous daemon's handle.
+	netnsRec, _ := deps.Network.(backend.NetNSReconciler)
+	lock, lerr := backend.StartupSweepLogged(ctx, backendName, chrootBase, sweeper, func(f string, a ...any) {
+		fmt.Fprintf(os.Stderr, f+"\n", a...)
+	}, netnsRec)
+	if lerr != nil {
+		return lerr
+	}
+	if lock != nil {
+		// Deliberately never closed while serving: the flock IS the ownership
+		// claim, and closing it would let a second daemon in.
+		defer lock.Close()
+	}
+
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", addr, err)
+	}
+
+	server := &http.Server{
+		Handler: srv,
+		// A read timeout bounds a client that opens a connection and stalls
+		// mid-body: without it a single socket holds a connection and a
+		// goroutine forever. There is no WriteTimeout at all, deliberately: a
+		// command response stays open for the length of a guest command, and a
+		// write deadline would truncate it mid-stream — which the client would
+		// then have to recover from via the logs replay.
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	errc := make(chan error, 1)
+	go func() {
+		fmt.Printf("serving the Vercel-compatible API on http://%s (image map: %s)\n", ln.Addr(), images.Source)
+		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+		}
+	}()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shut down the HTTP server: %w", err)
+	}
+	fmt.Println("HTTP server stopped")
+	return nil
+}

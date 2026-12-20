@@ -19,7 +19,7 @@ import (
 // The check is a CLOSED allow-list: a stdlib path must be named here to pass,
 // rather than being waved through for having no dot in its first element. It is
 // the form every sibling slice's imports_test.go uses (internal/shared/image/tests,
-// internal/contexts/sandbox/tests, …), and it is the only one that also fails on a NEW
+// internal/domain/sandbox/tests, …), and it is the only one that also fails on a NEW
 // stdlib import nobody considered — context and os/exec are both stdlib and both
 // wrong here.
 func TestKernelImportsOnlyStdlib(t *testing.T) {

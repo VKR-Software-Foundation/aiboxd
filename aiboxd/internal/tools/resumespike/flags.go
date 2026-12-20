@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/kernel"
 )
 

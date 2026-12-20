@@ -4,9 +4,9 @@ package kernel
 // cwd, and therefore the directory every artifact must contain.
 //
 // It lives here because two slices need the same value and must not reference
-// each other: internal/infra/artifacts materialises it inside every image it
-// packs (InGuestWorkingDir), and internal/delivery/daemon serves it as the
-// session default. internal/delivery/daemon cannot import artifacts
+// each other: internal/adapters/outbound/artifacts materialises it inside every image it
+// packs (InGuestWorkingDir), and internal/adapters/inbound/daemon serves it as the
+// session default. internal/adapters/inbound/daemon cannot import artifacts
 // (TestDaemonImportsOnlyItsAllowedSlices), so the constant sits below both and each
 // references it. Two literals would let the served default name a directory the
 // artifact does not contain, and the SDK's default exec would then fail with

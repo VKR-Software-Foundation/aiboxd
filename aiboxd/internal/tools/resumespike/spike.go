@@ -1,3 +1,6 @@
+// Package resumespike is a tool slice:
+// it is the standalone gate that proves a preserved writable disk survives resume.
+// It may depend on domain slices, outbound adapter facades and composition wiring; the rule is enforced by internal/tools/resumespike/tests/imports_test.go.
 // Package resumespike is the resume spike: a standalone gate that proves a
 // stopped sandbox's preserved writable disk survives a fresh-VM resume.
 //
@@ -10,7 +13,7 @@
 // has the previous lifetime's FILES, keeps those files and does not wipe the
 // container rootfs.
 //
-// WHAT IT DOES. It replays the boot order internal/contexts/sandbox/usecase/create.go's provision performs
+// WHAT IT DOES. It replays the boot order internal/domain/sandbox/usecase/create.go's provision performs
 // twice against ONE writable disk:
 //
 //  1. materialise the image, mint the per-sandbox writable (ArtifactStore.Writable)
@@ -35,9 +38,9 @@ import (
 	"fmt"
 	"io"
 
+	"aiboxd/internal/adapters/outbound/artifacts"
+	"aiboxd/internal/adapters/outbound/host"
 	"aiboxd/internal/composition/wiring"
-	"aiboxd/internal/infra/artifacts"
-	"aiboxd/internal/infra/host"
 )
 
 const (

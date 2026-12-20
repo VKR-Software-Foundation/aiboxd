@@ -3,10 +3,10 @@ package wiring
 import (
 	"fmt"
 
-	"aiboxd/internal/infra/artifacts"
-	"aiboxd/internal/infra/network"
-	"aiboxd/internal/infra/runtime/firecracker"
-	"aiboxd/internal/infra/runtime/kata"
+	"aiboxd/internal/adapters/outbound/artifacts"
+	"aiboxd/internal/adapters/outbound/network"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker"
+	"aiboxd/internal/adapters/outbound/runtime/kata"
 	"aiboxd/internal/shared/kernel"
 )
 
