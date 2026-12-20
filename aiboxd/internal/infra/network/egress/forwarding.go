@@ -38,14 +38,14 @@ import (
 // TAP's, on its own two addresses.
 const vethPrefix = 30
 
-// procSysForward is the sysctl file, written directly rather than through
+// ProcSysForward is the sysctl file, written directly rather than through
 // `sysctl -w`: it is the kernel's interface, it exists on every host that can
 // run a netns, and a missing `sysctl` binary would otherwise look like a
 // successful enable.
 //
 // The same write INSIDE a namespace deliberately does not use this path. See
 // enableNetnsForwarding.
-const procSysForward = "/proc/sys/net/ipv4/ip_forward"
+const ProcSysForward = "/proc/sys/net/ipv4/ip_forward"
 
 // netnsForwardKey is the namespace-scoped forwarding sysctl, spelled the way
 // `sysctl` accepts it: dotted, no /proc/sys prefix.
@@ -85,13 +85,13 @@ func (e *Egress) enableNetnsForwarding(ctx context.Context, netns string) error 
 	return nil
 }
 
-// proxyARPKey is the interface-scoped ARP-proxy sysctl for the namespace's veth
+// ProxyARPKey is the interface-scoped ARP-proxy sysctl for the namespace's veth
 // end, spelled the way `sysctl` accepts it: dotted, no /proc/sys prefix.
 //
 // proxy_arp_pvlan, arp_ignore and arp_announce are deliberately absent: only
 // proxy_arp=1 was measured against the live sandbox, and an unmeasured sysctl is
 // a change nobody can attribute to a packet.
-func proxyARPKey(vg string) string {
+func ProxyARPKey(vg string) string {
 	return "net.ipv4.conf." + vg + ".proxy_arp=1"
 }
 
@@ -173,7 +173,7 @@ func proxyARPReadKey(vg string) string {
 // early LookPath that covers the namespace forwarding write. A missing binary is
 // a typed ErrEgress there, not a silently skipped enable here.
 func (e *Egress) enableProxyARP(ctx context.Context, netns, vg string) error {
-	if _, err := e.run(ctx, []string{"ip", "netns", "exec", netns, "sysctl", "-w", proxyARPKey(vg)}); err != nil {
+	if _, err := e.run(ctx, []string{"ip", "netns", "exec", netns, "sysctl", "-w", ProxyARPKey(vg)}); err != nil {
 		return fmt.Errorf("%w: enable proxy ARP on %s inside namespace %s: %w", ports.ErrEgress, vg, netns, err)
 	}
 	// The verification. `-n` prints the bare value, so the assertion is on the

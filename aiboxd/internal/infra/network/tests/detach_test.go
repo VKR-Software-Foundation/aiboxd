@@ -1,4 +1,4 @@
-package network
+package tests
 
 import (
 	"aiboxd/internal/infra/network/testkit"
@@ -95,18 +95,6 @@ func TestDetachIsSafeForAMissingNetns(t *testing.T) {
 	if err := n.Detach(context.Background(), att); err != nil {
 		t.Fatalf("second Detach of a missing netns: %v", err)
 	}
-}
-
-func hasPrefixArgs(args []string, prefix ...string) bool {
-	if len(args) < len(prefix) {
-		return false
-	}
-	for i := range prefix {
-		if args[i] != prefix[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // TestDetachReportsAnUnexpectedFailure: swallowing every error would make a

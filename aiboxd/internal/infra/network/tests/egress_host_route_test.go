@@ -1,12 +1,12 @@
-package egress
+package tests
 
 import (
-	"errors"
-	"strings"
-	"testing"
-
 	"aiboxd/internal/infra/network/naming"
 	"aiboxd/internal/infra/network/testkit"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
 )
 
 // The host route to the guest subnet is added, addressed on both veth ends,
@@ -227,7 +227,7 @@ func TestEgressRouteAndRuleShareOneComputedSubnet(t *testing.T) {
 		t.Fatalf("the route and the masquerade rule do not agree on %s; route=%d rule=%d\n  %s",
 			want, iRoute, iRule, strings.Join(lines, "\n  "))
 	}
-	if findIndex(lines, "ip route add "+guestAddr+"/"+itoa(naming.PrefixLen)+" dev") >= 0 {
+	if findIndex(lines, "ip route add "+guestAddr+"/"+strconv.Itoa(naming.PrefixLen)+" dev") >= 0 {
 		t.Errorf("the route was emitted with the guest-address spelling %s/%d instead of the "+
 			"computed network %q:\n  %s", guestAddr, naming.PrefixLen, want,
 			strings.Join(lines, "\n  "))
@@ -247,10 +247,10 @@ func TestEgressRouteAndRuleShareOneComputedSubnet(t *testing.T) {
 //     leftover shared literal instead of this sandbox's derived subnet).
 func TestDetachRemovesTheHostRoute(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.ProxyARPAnswers(rec, "1")
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 	att, err := egress.Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress: %v", err)
@@ -293,7 +293,7 @@ func TestDetachRemovesTheHostRoute(t *testing.T) {
 // masquerade rule succeeds, or forgetting the route in the unwind.
 func TestEgressUnwindsTheHostRouteOnFailure(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	before := len(rec.Lines())
 	want := wantedGuestNetwork(t, "sb-1")
 	vh := vethHostName(att.NetworkID())
@@ -307,7 +307,7 @@ func TestEgressUnwindsTheHostRouteOnFailure(t *testing.T) {
 		}
 		return nil, errNoOpinion
 	}
-	if _, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att); err == nil {
+	if _, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att); err == nil {
 		t.Fatal("Egress returned nil after the masquerade rule failed")
 	}
 	after := rec.Lines()[before:]
@@ -344,7 +344,7 @@ func TestEgressUnwindsTheHostRouteOnFailure(t *testing.T) {
 // unconditionally.
 func TestEgressIsIdempotentForAnAlreadyPresentHostRoute(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	inner := rec.Respond
 	rec.Respond = func(c testkit.Cmd, i int) ([]byte, error) {
@@ -367,7 +367,7 @@ func TestEgressIsIdempotentForAnAlreadyPresentHostRoute(t *testing.T) {
 		return nil, errNoOpinion
 	}
 
-	got, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att)
+	got, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress failed on an already-present host route, which is the end state it "+
 			"wants: %v", err)
@@ -389,10 +389,10 @@ func TestEgressIsIdempotentForAnAlreadyPresentHostRoute(t *testing.T) {
 // the route teardown.
 func TestDetachDoesNotRunHostRouteTeardownWithoutAPeer(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	before := len(rec.Lines())
 	var errs []error
-	egressAdapter(rec, iptablesBackend).DeleteHostRoute(ctx(), att, att.HostPeer(), &errs)
+	egressSliceAdapter(rec, iptablesBackend).DeleteHostRoute(ctx(), att, att.HostPeer(), &errs)
 	if len(errs) != 0 {
 		t.Fatalf("DeleteHostRoute: %v", errs)
 	}

@@ -1,10 +1,12 @@
-package network
+package tests
 
 import (
+	"aiboxd/internal/infra/network"
 	"aiboxd/internal/infra/network/naming"
 	"aiboxd/internal/infra/network/testkit"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -48,13 +50,13 @@ func TestAttachCreatesTheNetnsThenTheTap(t *testing.T) {
 	// sandbox has its own /30 (see subnetFor), and a hard-coded 10.0.0.1 here
 	// would only pass while the derivation was still the shared constant the
 	// per-sandbox fix exists to remove.
-	tapAddr := wantSubnetFor(t, ns).HostIP + "/" + itoa(prefixLen)
+	tapAddr := wantSubnetFor(t, ns).HostIP + "/" + strconv.Itoa(naming.PrefixLen)
 	want := []string{
 		"ip netns add " + ns, // run.sh:468
-		"ip netns exec " + ns + " ip tuntap add " + tap + " mode tap user " + uitoa(provenUID), // run.sh:480
-		"ip netns exec " + ns + " ip addr add " + tapAddr + " dev " + tap,                      // run.sh:482
-		"ip netns exec " + ns + " ip link set " + tap + " up",                                  // run.sh:484
-		"ip netns exec " + ns + " ip link set lo up",                                           // run.sh:485
+		"ip netns exec " + ns + " ip tuntap add " + tap + " mode tap user " + strconv.FormatUint(uint64(provenUID), 10), // run.sh:480
+		"ip netns exec " + ns + " ip addr add " + tapAddr + " dev " + tap,                                               // run.sh:482
+		"ip netns exec " + ns + " ip link set " + tap + " up",                                                           // run.sh:484
+		"ip netns exec " + ns + " ip link set lo up",                                                                    // run.sh:485
 	}
 	if got := lines[:len(want)]; !equalLines(got, want) {
 		t.Fatalf("Attach ran\n  %s\nwant the demo's order (run.sh:468-485)\n  %s",
@@ -145,15 +147,15 @@ func hasArgPair(args []string, k, v string) bool {
 // `ip addr add <host>/<prefix>` command, and a prefix that never reaches the
 // domain would otherwise never be checked at all.
 func TestAttachRejectsANonThirtyPrefix(t *testing.T) {
-	if err := validatePrefix(provenPrefix); err != nil {
+	if err := network.ValidatePrefix(provenPrefix); err != nil {
 		t.Fatalf("validatePrefix(30) = %v, want nil", err)
 	}
 	for _, prefix := range []int{-1, 0, 16, 24, 29, 31, 32} {
-		err := validatePrefix(prefix)
+		err := network.ValidatePrefix(prefix)
 		if err == nil {
 			t.Fatalf("validatePrefix(%d) = nil, want a rejection", prefix)
 		}
-		if !errors.Is(err, ErrInvalidConfig) {
+		if !errors.Is(err, network.ErrInvalidConfig) {
 			t.Fatalf("validatePrefix(%d) = %v, want ErrInvalidConfig", prefix, err)
 		}
 	}
@@ -211,7 +213,7 @@ func TestAttachFailsWithTheCommandStderr(t *testing.T) {
 	if err == nil {
 		t.Fatal("Attach with a failing netns creation = nil error")
 	}
-	if !errors.Is(err, ErrNetNSCreate) {
+	if !errors.Is(err, network.ErrNetNSCreate) {
 		t.Fatalf("err = %v, want ErrNetNSCreate", err)
 	}
 
@@ -228,7 +230,7 @@ func TestAttachFailsWithTheCommandStderr(t *testing.T) {
 		t.Fatalf("error %q does not carry the command's stderr", err)
 	}
 	// The two failures must not be the same error value.
-	if errors.Is(err, ErrCarrierTimeout) {
+	if errors.Is(err, network.ErrCarrierTimeout) {
 		t.Fatal("a netns failure reports as a carrier failure")
 	}
 }
@@ -337,7 +339,7 @@ func TestAttachDoesNotDeleteANetnsItDidNotCreate(t *testing.T) {
 	rec := &testkit.Runner{}
 	rec.Respond = func(c testkit.Cmd, _ int) ([]byte, error) {
 		if c.Name == "ip" && hasPrefixArgs(c.Args, "netns", "add") {
-			return nil, &CmdError{
+			return nil, &network.CmdError{
 				Cmd:    append([]string{c.Name}, c.Args...),
 				Code:   1,
 				Stderr: "Cannot create namespace file \"/var/run/netns/netns-sb-1\": File exists",
@@ -352,7 +354,7 @@ func TestAttachDoesNotDeleteANetnsItDidNotCreate(t *testing.T) {
 	if err == nil {
 		t.Fatal("Attach with an EEXIST netns creation = nil error")
 	}
-	if !errors.Is(err, ErrNetNSCreate) {
+	if !errors.Is(err, network.ErrNetNSCreate) {
 		t.Fatalf("err = %v, want ErrNetNSCreate (the wrap must not be dropped)", err)
 	}
 	// Plainly, not masked: the operator has to understand the namespace is not
@@ -394,7 +396,7 @@ func TestAttachStillDeletesANetnsItDidCreate(t *testing.T) {
 	if err == nil {
 		t.Fatal("Attach with a failing TAP creation = nil error")
 	}
-	if !errors.Is(err, ErrInvalidConfig) {
+	if !errors.Is(err, network.ErrInvalidConfig) {
 		t.Fatalf("err = %v, want ErrInvalidConfig for a non-netns step", err)
 	}
 	del := delCommands(rec)

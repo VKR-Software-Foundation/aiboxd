@@ -1,11 +1,11 @@
-package egress
+package tests
 
 import (
+	"aiboxd/internal/infra/network/testkit"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
-
-	"aiboxd/internal/infra/network/testkit"
 )
 
 // The iptables and nft backends converge to exactly one rule per sandbox
@@ -117,9 +117,9 @@ func TestAddMasqueradeIsIdempotent(t *testing.T) {
 	rec.LinkLines = []string{linkCarrier}
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	if _, err := egress.Egress(ctx(), att); err != nil {
 		t.Fatalf("first Egress: %v", err)
 	}
@@ -157,10 +157,10 @@ func TestAddMasqueradeStillInstallsWhenAbsent(t *testing.T) {
 	rec.LinkLines = []string{linkCarrier}
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 
 	before := len(rec.Lines())
-	if _, err := egress.Egress(ctx(), attachOK(t)); err != nil {
+	if _, err := egress.Egress(ctx(), egressAttachOK(t)); err != nil {
 		t.Fatalf("Egress: %v", err)
 	}
 	if findIndex(rec.Lines()[before:], "-A POSTROUTING") < 0 {
@@ -186,9 +186,9 @@ func TestAddMasqueradeStillInstallsWhenAbsent(t *testing.T) {
 func TestDelMasqueradeConverges(t *testing.T) {
 	rec := &testkit.Runner{}
 	nat := iptablesNatTable(rec)
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 
 	// The key natspec produces is the whole match body, leading -s included, so
 	// it is built here exactly as the argv spells it — no extra prefix.
@@ -220,8 +220,8 @@ func TestDelMasqueradeIsBounded(t *testing.T) {
 	rec := &testkit.Runner{}
 	rec.LinkLines = []string{linkCarrier}
 	testkit.UplinkTo(rec)
-	egress := egressAdapter(rec, iptablesBackend)
-	att := attachOK(t)
+	egress := egressSliceAdapter(rec, iptablesBackend)
+	att := egressAttachOK(t)
 	s := wantSubnetFor(t, att.NetworkID())
 
 	// A table that NEVER reports the rule gone: every -D succeeds, every -C
@@ -286,8 +286,8 @@ func (f *nftFixture) listing() []byte {
 	var b strings.Builder
 	for i, r := range f.rules {
 		b.WriteString("\t\tlimit rate 1/second\n")
-		b.WriteString("\t\tcomment \"sandbox-" + itoa(i) + "\"\n")
-		b.WriteString("\t\t" + r + " comment \"handle " + itoa(i+1) + "\"\n")
+		b.WriteString("\t\tcomment \"sandbox-" + strconv.Itoa(i) + "\"\n")
+		b.WriteString("\t\t" + r + " comment \"handle " + strconv.Itoa(i+1) + "\"\n")
 	}
 	return []byte(b.String())
 }
@@ -343,9 +343,9 @@ func TestNftAddMasqueradeIsIdempotent(t *testing.T) {
 	rec.LinkLines = []string{linkCarrier}
 	testkit.UplinkTo(rec)
 	testkit.ProxyARPAnswers(rec, "1")
-	egress := egressAdapter(rec, nftBackendOnly)
+	egress := egressSliceAdapter(rec, nftBackendOnly)
 
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	if _, err := egress.Egress(ctx(), att); err != nil {
 		t.Fatalf("first Egress: %v", err)
 	}
@@ -380,9 +380,9 @@ func TestNftDelMasqueradeConverges(t *testing.T) {
 	nftBackend(rec, f)
 	rec.LinkLines = []string{linkCarrier}
 	testkit.UplinkTo(rec)
-	egress := egressAdapter(rec, nftBackendOnly)
+	egress := egressSliceAdapter(rec, nftBackendOnly)
 
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	s := wantSubnetFor(t, att.NetworkID())
 	body := "ip saddr " + guestNetworkOf(t, s.GuestIP) + " oifname " + provenUplink + " masquerade"
 	f.rules = []string{body, body}
@@ -411,10 +411,10 @@ func TestAddMasqueradeBothBackendsUseTheDerivedSubnet(t *testing.T) {
 	rec.LinkLines = []string{linkCarrier}
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 	before := len(rec.Lines())
 
-	if _, err := egress.Egress(ctx(), attachOK(t)); err != nil {
+	if _, err := egress.Egress(ctx(), egressAttachOK(t)); err != nil {
 		t.Fatalf("Egress: %v", err)
 	}
 	want := wantedGuestNetwork(t, "sb-1")

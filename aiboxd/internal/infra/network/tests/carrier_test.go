@@ -1,7 +1,8 @@
-package network
+package tests
 
 import (
 	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/infra/network"
 	"aiboxd/internal/infra/network/naming"
 	"aiboxd/internal/infra/network/testkit"
 	"context"
@@ -38,15 +39,9 @@ func linkShowLine(flags string) string {
 	return "3: tap0: <" + flags + "> mtu 1500 qdisc fq_codel state UNKNOWN mode DEFAULT group default qlen 1000\\    link/ether " + provenMAC + " brd ff:ff:ff:ff:ff:ff"
 }
 
-// errNoOpinion makes a response func say "not my command".
-var errNoOpinion = testkit.ErrNoOpinion
-
 // linkUp is a TAP that is administratively up on purpose (run.sh:484) but has
 // no process holding its tun fd yet: no carrier.
 var linkUp = linkShowLine("BROADCAST,MULTICAST,UP")
-
-// linkCarrier is the same link once Firecracker holds the tap fd (run.sh:705).
-var linkCarrier = linkShowLine("BROADCAST,MULTICAST,UP,LOWER_UP")
 
 // TestCarrierRequiresLowerUpNotUp is the carrier rule, expressed against the
 // POST-BOOT step.
@@ -81,7 +76,7 @@ func TestCarrierRequiresLowerUpNotUp(t *testing.T) {
 		rec := &testkit.Runner{}
 		// Two carrier-less observations, then carrier.
 		rec.LinkLines = []string{linkUp, linkUp, linkCarrier}
-		n := newAdapter(t, rec, func(c *Config) {
+		n := newAdapter(t, rec, func(c *network.Config) {
 			c.CarrierTimeout = pollBudget
 			c.PollInterval = time.Millisecond
 		})
@@ -106,7 +101,7 @@ func TestCarrierRequiresLowerUpNotUp(t *testing.T) {
 	t.Run("times out when only UP is ever reported", func(t *testing.T) {
 		rec := &testkit.Runner{}
 		rec.LinkLines = []string{linkUp}
-		n := newAdapter(t, rec, func(c *Config) {
+		n := newAdapter(t, rec, func(c *network.Config) {
 			c.CarrierTimeout = pollBudget
 			c.PollInterval = time.Millisecond
 		})
@@ -115,7 +110,7 @@ func TestCarrierRequiresLowerUpNotUp(t *testing.T) {
 		if err == nil {
 			t.Fatal("Carrier succeeded on a link that never reported LOWER_UP; UP is not carrier")
 		}
-		if !errors.Is(err, ErrCarrierTimeout) {
+		if !errors.Is(err, network.ErrCarrierTimeout) {
 			t.Fatalf("err = %v, want ErrCarrierTimeout", err)
 		}
 		if !strings.Contains(err.Error(), naming.TapName("sb-1")) {
@@ -143,17 +138,17 @@ func TestCarrierRequiresLowerUpNotUp(t *testing.T) {
 		carrierless := "BROADCAST,MULTICAST,UP"
 		carrier := "BROADCAST,MULTICAST,UP,LOWER_UP"
 
-		if hasFlag(carrierless, "LOWER_UP") {
+		if network.HasFlag(carrierless, "LOWER_UP") {
 			t.Fatal("the carrier-less flag list matched LOWER_UP")
 		}
 		if strings.Contains(carrierless, "LOWER_UP") {
 			t.Fatal("premise broken: the carrier-less list should not even contain the substring")
 		}
-		if !hasFlag(carrier, "LOWER_UP") {
+		if !network.HasFlag(carrier, "LOWER_UP") {
 			t.Fatal("the carrier flag list did not match LOWER_UP")
 		}
 		// The trap: both lists match UP, so UP proves nothing.
-		if !hasFlag(carrierless, "UP") || !hasFlag(carrier, "UP") {
+		if !network.HasFlag(carrierless, "UP") || !network.HasFlag(carrier, "UP") {
 			t.Fatal("expected UP in both lists: that is exactly why UP is not the carrier signal")
 		}
 		// And a naive substring test for UP is true for LOWER_UP too, which is
@@ -171,7 +166,7 @@ func TestAttachDoesNotWaitForCarrier(t *testing.T) {
 	rec := &testkit.Runner{}
 	// A link with no carrier, as it will be at Attach time.
 	rec.LinkLines = []string{linkUp}
-	n := newAdapter(t, rec, func(c *Config) {
+	n := newAdapter(t, rec, func(c *network.Config) {
 		// A budget so short that any poll would fail, to prove none happens.
 		c.CarrierTimeout = time.Millisecond
 		c.PollInterval = time.Millisecond

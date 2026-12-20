@@ -1,4 +1,4 @@
-package network
+package reconcile
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"aiboxd/internal/infra/network/naming"
+	"aiboxd/internal/infra/network/ports"
 )
 
 // NetNSInspector is the namespace-identity seam.
@@ -22,7 +23,7 @@ import (
 // It is THREE methods rather than one "scan everything" call because the three
 // facts fail independently: a directory that cannot be listed is not the same
 // failure as one handle that cannot be stat'd, and the reconcile treats them
-// differently (see ReconcileNetNS).
+// differently (see Reconcile).
 type NetNSInspector interface {
 	// ListNetNS returns the entry names in the netns directory (not paths).
 	ListNetNS(dir string) ([]string, error)
@@ -37,6 +38,10 @@ type NetNSInspector interface {
 // procNetNSInspector is the production inspector: os.ReadDir on the netns
 // directory and stat on /proc/<pid>/ns/net.
 type procNetNSInspector struct{}
+
+// NewProcInspector returns the production inspector over the real netns
+// directory and /proc.
+func NewProcInspector() NetNSInspector { return procNetNSInspector{} }
 
 // ListNetNS lists the handle names in dir.
 func (procNetNSInspector) ListNetNS(dir string) ([]string, error) {
@@ -96,10 +101,19 @@ var _ NetNSInspector = procNetNSInspector{}
 
 // errNoInode is what StatInode returns for a namespace with no procfs inode.
 func errNoInode(path string) error {
-	return fmt.Errorf("%w: %s: no inode identity", ErrInvalidConfig, path)
+	return fmt.Errorf("%w: %s: no inode identity", ports.ErrInvalidConfig, path)
 }
 
-// ReconcileNetNS removes namespace handles that nothing holds, and keeps every
+// Input is everything Reconcile needs from the adapter that owns it.
+type Input struct {
+	NetNSDir      string
+	Namespaces    NetNSInspector
+	NetNSPath     func(string) string
+	Run           func(context.Context, []string) (string, error)
+	IsAlreadyGone func(error) bool
+}
+
+// Reconcile removes namespace handles that nothing holds, and keeps every
 // handle a live process holds.
 //
 // THIS IS THE STARTUP HALF OF THE sb-1 RESTART DEFECT. Sandbox ids restart at
@@ -139,12 +153,12 @@ func errNoInode(path string) error {
 // Failure rules: a netns directory that cannot be listed is returned as an error
 // (the caller logs it and serves anyway). A single handle that cannot be stat'd
 // is KEPT and logged, never deleted — "could not read it" is not proof of death.
-func (n *Network) ReconcileNetNS(ctx context.Context, log func(string, ...any)) (removed, kept int, err error) {
+func Reconcile(ctx context.Context, in Input, log func(string, ...any)) (removed, kept int, err error) {
 	if log == nil {
 		log = func(string, ...any) {}
 	}
-	dir := n.cfg.NetNSDir
-	names, err := n.cfg.Namespaces.ListNetNS(dir)
+	dir := in.NetNSDir
+	names, err := in.Namespaces.ListNetNS(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			// Nothing has ever created a namespace here: "reconciled nothing",
@@ -158,7 +172,7 @@ func (n *Network) ReconcileNetNS(ctx context.Context, log func(string, ...any)) 
 
 	// The holder set is built ONCE, before any deletion: a namespace created
 	// between the two scans would otherwise be seen as unheld.
-	held, err := n.heldNetNSInodes()
+	held, err := heldNetNSInodes(in.Namespaces)
 	if err != nil {
 		// Without the holder set nothing can be proven stale, and deleting on an
 		// unreadable /proc is exactly the blind delete this function exists to
@@ -172,8 +186,8 @@ func (n *Network) ReconcileNetNS(ctx context.Context, log func(string, ...any)) 
 			// namespaces, not anything it happens to find in the directory.
 			continue
 		}
-		path := n.netnsPath(name)
-		dev, ino, serr := n.cfg.Namespaces.StatInode(path)
+		path := in.NetNSPath(name)
+		dev, ino, serr := in.Namespaces.StatInode(path)
 		if serr != nil {
 			log("netns reconcile: %s: cannot read its inode: %v (handle kept)", name, serr)
 			kept++
@@ -184,7 +198,7 @@ func (n *Network) ReconcileNetNS(ctx context.Context, log func(string, ...any)) 
 			kept++
 			continue
 		}
-		if _, derr := n.run(ctx, []string{"ip", "netns", "del", name}); derr != nil && !isAlreadyGone(derr) {
+		if _, derr := in.Run(ctx, []string{"ip", "netns", "del", name}); derr != nil && !in.IsAlreadyGone(derr) {
 			log("netns reconcile: %s: %v (handle kept)", name, derr)
 			kept++
 			continue
@@ -230,14 +244,14 @@ type nsInode struct {
 // it proves nothing either way — but the handle it might have held stays KEPT
 // unless some other holder was found, because the deletion decision is made from
 // the MATCHED set and a match is positive evidence, never the absence of one.
-func (n *Network) heldNetNSInodes() (map[nsInode]int, error) {
-	pids, err := n.cfg.Namespaces.PIDs()
+func heldNetNSInodes(names NetNSInspector) (map[nsInode]int, error) {
+	pids, err := names.PIDs()
 	if err != nil {
 		return nil, err
 	}
 	held := make(map[nsInode]int, len(pids))
 	for _, pid := range pids {
-		dev, ino, err := n.cfg.Namespaces.StatInode("/proc/" + strconv.Itoa(pid) + "/ns/net")
+		dev, ino, err := names.StatInode("/proc/" + strconv.Itoa(pid) + "/ns/net")
 		if err != nil {
 			continue
 		}

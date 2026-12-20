@@ -30,7 +30,7 @@ import (
 // A failure at any step removes what it created, so a half-built attachment is
 // never handed back.
 func (n *Network) Attach(ctx context.Context, sandboxID string) (model.Attachment, error) {
-	if err := validatePrefix(prefixLen); err != nil {
+	if err := ValidatePrefix(prefixLen); err != nil {
 		return model.Attachment{}, err
 	}
 	if sandboxID == "" {

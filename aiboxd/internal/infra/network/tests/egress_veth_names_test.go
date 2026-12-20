@@ -1,11 +1,11 @@
-package egress
+package tests
 
 import (
+	"aiboxd/internal/infra/network/naming"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
-
-	"aiboxd/internal/infra/network/naming"
 )
 
 // Generated veth names fit IFNAMSIZ and the derived subnet never collides under
@@ -58,7 +58,7 @@ func TestSubnetForNeverCollidesUnderAHostLoad(t *testing.T) {
 	seen := make(map[string]string, load)
 	collisions := 0
 	for i := 0; i < load; i++ {
-		id := "netns-load-" + itoa(i)
+		id := "netns-load-" + strconv.Itoa(i)
 		s := wantSubnetFor(t, id)
 		if other, ok := seen[s.GuestNet]; ok {
 			collisions++

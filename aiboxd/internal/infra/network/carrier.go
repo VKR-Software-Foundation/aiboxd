@@ -33,7 +33,7 @@ func (n *Network) Carrier(ctx context.Context, att model.Attachment) error {
 			return fmt.Errorf("%w: observing %s: %w", ErrCarrierTimeout, att.TAP(), err)
 		}
 		lastFlags = linkFlags(out)
-		if hasFlag(lastFlags, "LOWER_UP") {
+		if HasFlag(lastFlags, "LOWER_UP") {
 			return nil
 		}
 		if !time.Now().Before(deadline) {
@@ -64,11 +64,11 @@ func linkFlags(out []byte) string {
 	return rest
 }
 
-// hasFlag reports whether the comma-separated flag list contains want as a
+// HasFlag reports whether the comma-separated flag list contains want as a
 // whole flag, and never as a substring of another. This is what makes LOWER_UP
 // and UP distinguishable: a bare strings.Contains(flags, "UP") would accept a
 // link that only has LOWER_UP as well.
-func hasFlag(flags, want string) bool {
+func HasFlag(flags, want string) bool {
 	for _, f := range strings.Split(flags, ",") {
 		if f == want {
 			return true

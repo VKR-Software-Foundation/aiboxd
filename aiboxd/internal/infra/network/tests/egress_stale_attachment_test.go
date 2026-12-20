@@ -1,12 +1,11 @@
-package egress
+package tests
 
 import (
+	"aiboxd/internal/infra/network/ports"
+	"aiboxd/internal/infra/network/testkit"
 	"errors"
 	"strings"
 	"testing"
-
-	"aiboxd/internal/infra/network/ports"
-	"aiboxd/internal/infra/network/testkit"
 )
 
 // An attachment whose guest address is not the one its network id derives is
@@ -26,7 +25,7 @@ import (
 // mysterious packet loss.
 func TestEgressRefusesAnAttachmentFromAnotherSandbox(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	other, err := att.WithGuestAddress("10.64.0.2", 30)
 	if err != nil {
 		t.Fatalf("WithGuestAddress: %v", err)
@@ -34,7 +33,7 @@ func TestEgressRefusesAnAttachmentFromAnotherSandbox(t *testing.T) {
 	testkit.UplinkTo(rec)
 	before := len(rec.Lines())
 
-	_, err = egressAdapter(rec, iptablesBackend).Egress(ctx(), other)
+	_, err = egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), other)
 	if err == nil {
 		t.Fatal("Egress wired an attachment whose guest address is not the one its network id " +
 			"derives; the host would then route that address to a veth serving another /30")

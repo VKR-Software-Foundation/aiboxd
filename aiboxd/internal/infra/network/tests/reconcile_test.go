@@ -1,6 +1,7 @@
-package network
+package tests
 
 import (
+	"aiboxd/internal/infra/network"
 	"aiboxd/internal/infra/network/testkit"
 	"context"
 	"errors"
@@ -100,7 +101,7 @@ func (f *fakeNamespaces) PIDs() ([]int, error) {
 	return out, nil
 }
 
-var _ NetNSInspector = (*fakeNamespaces)(nil)
+var _ network.NetNSInspector = (*fakeNamespaces)(nil)
 
 func parseInode(key string) (uint64, uint64, error) {
 	devS, inoS, ok := strings.Cut(key, ":")
@@ -133,9 +134,9 @@ func delCommands(rec *testkit.Runner) []string {
 }
 
 // reconcileOver builds an adapter whose namespace inspection is names.
-func reconcileOver(t *testing.T, rec *testkit.Runner, names NetNSInspector) *Network {
+func reconcileOver(t *testing.T, rec *testkit.Runner, names network.NetNSInspector) *network.Network {
 	t.Helper()
-	return newAdapter(t, rec, func(c *Config) {
+	return newAdapter(t, rec, func(c *network.Config) {
 		c.Namespaces = names
 		c.NetNSDir = "/var/run/netns"
 	})

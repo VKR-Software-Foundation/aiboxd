@@ -1,12 +1,12 @@
-package egress
+package tests
 
 import (
-	"errors"
-	"strings"
-	"testing"
-
 	"aiboxd/internal/infra/network/naming"
 	"aiboxd/internal/infra/network/testkit"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
 )
 
 // Each sandbox gets FORWARD accept rules for its own traffic, inserted at the
@@ -96,7 +96,7 @@ func TestEgressAcceptsForwardedSandboxTraffic(t *testing.T) {
 	// The rules must name the COMPUTED subnet, never the guest's own address
 	// with a /30 — the spelling the route test already exists to forbid.
 	subnet := wantedGuestNetwork(t, "sb-1")
-	guestAddr := wantSubnetFor(t, att.NetworkID()).GuestIP + "/" + itoa(naming.PrefixLen)
+	guestAddr := wantSubnetFor(t, att.NetworkID()).GuestIP + "/" + strconv.Itoa(naming.PrefixLen)
 	for _, i := range []int{iSrc, iDst} {
 		if joined := strings.Join(calls[i].Args, " "); strings.Contains(joined, guestAddr) {
 			t.Errorf("FORWARD rule %q carries the guest-address spelling %q; the match must be "+
@@ -233,11 +233,11 @@ func TestEgressForwardAcceptsPrecedeTheMasqueradeRule(t *testing.T) {
 //   - scoping the rules to a literal instead of the computed subnet.
 func TestEgressNftAlsoAcceptsForwardedTraffic(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.ProxyARPAnswers(rec, "1")
 	before := len(rec.Lines())
-	if _, err := egressAdapter(rec, nftBackendOnly).Egress(ctx(), att); err != nil {
+	if _, err := egressSliceAdapter(rec, nftBackendOnly).Egress(ctx(), att); err != nil {
 		t.Fatalf("Egress on an nft-only host: %v", err)
 	}
 	calls := rec.Calls()[before:]
@@ -302,10 +302,10 @@ func TestEgressNftAlsoAcceptsForwardedTraffic(t *testing.T) {
 //   - deleting a different subnet than was added.
 func TestDetachRemovesTheForwardAccepts(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	proxyARPAnswers(rec, "1")
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 	att, err := egress.Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress: %v", err)
@@ -373,7 +373,7 @@ func TestDetachRemovesTheForwardAccepts(t *testing.T) {
 //   - unwinding them AFTER `ip link del vh-*` instead of before it.
 func TestEgressUnwindsTheForwardAcceptsOnFailure(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	before := len(rec.Lines())
 	vh := vethHostName(att.NetworkID())
 
@@ -394,7 +394,7 @@ func TestEgressUnwindsTheForwardAcceptsOnFailure(t *testing.T) {
 		}
 		return nil, errNoOpinion
 	}
-	if _, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att); err == nil {
+	if _, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att); err == nil {
 		t.Fatal("Egress returned nil after the masquerade rule failed")
 	}
 	calls := rec.Calls()[before:]
@@ -449,7 +449,7 @@ func TestEgressUnwindsTheForwardAcceptsOnFailure(t *testing.T) {
 //     matches and every call inserts.
 func TestEgressDoesNotStackDuplicateForwardAccepts(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 
 	// Model the filter table: a rule is "present" once an -I for the same
@@ -493,7 +493,7 @@ func TestEgressDoesNotStackDuplicateForwardAccepts(t *testing.T) {
 		return nil, errNoOpinion
 	}
 
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 	first := len(rec.Lines())
 	if _, err := egress.Egress(ctx(), att); err != nil {
 		t.Fatalf("first Egress: %v", err)

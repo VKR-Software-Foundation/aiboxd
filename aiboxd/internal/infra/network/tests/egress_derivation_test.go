@@ -1,14 +1,14 @@
-package egress
+package tests
 
 import (
-	"errors"
-	"net"
-	"strings"
-	"testing"
-
 	"aiboxd/internal/infra/network/naming"
 	"aiboxd/internal/infra/network/ports"
 	"aiboxd/internal/infra/network/testkit"
+	"errors"
+	"net"
+	"strconv"
+	"strings"
+	"testing"
 )
 
 // The /30 derivation is deterministic, distinct per network id, inside the
@@ -49,7 +49,7 @@ func TestSubnetForIsDeterministicAndDistinct(t *testing.T) {
 		// same way, through net.ParseCIDR, so neither is a string heuristic:
 		// an earlier version tested the suffix "2/30", which flagged any
 		// address ending in .212 or .192 as "the guest's spelling".
-		_, wantNet, err := net.ParseCIDR(s.HostVethIP + "/" + itoa(naming.PrefixLen))
+		_, wantNet, err := net.ParseCIDR(s.HostVethIP + "/" + strconv.Itoa(naming.PrefixLen))
 		if err != nil {
 			t.Fatalf("derived host veth address %q does not parse: %v", s.HostVethIP, err)
 		}
@@ -104,7 +104,7 @@ func TestSubnetForStaysInTheDocumentedPrivateRange(t *testing.T) {
 	// A spread of ids, so this is not one lucky draw.
 	ids := []string{"sb-1", "sb-2", "netns-sb-2", "sandbox-abcdef", strings.Repeat("x", 64)}
 	for i := 0; i < 200; i++ {
-		ids = append(ids, "bulk-"+itoa(i))
+		ids = append(ids, "bulk-"+strconv.Itoa(i))
 	}
 	for _, id := range ids {
 		s := wantSubnetFor(t, id)
@@ -133,7 +133,7 @@ func TestSubnetForStaysInTheDocumentedPrivateRange(t *testing.T) {
 		// which was only true while every sandbox shared one 10.0.0.0/30; with
 		// a per-sandbox slot the guest is base+2 and its last octet is whatever
 		// the slot makes it. The invariant is positional, not textual.
-		_, guestNet, err := net.ParseCIDR(s.GuestIP + "/" + itoa(naming.PrefixLen))
+		_, guestNet, err := net.ParseCIDR(s.GuestIP + "/" + strconv.Itoa(naming.PrefixLen))
 		if err != nil {
 			t.Fatalf("naming.SubnetFor(%q) guest %q does not parse: %v", id, s.GuestIP, err)
 		}
@@ -262,7 +262,7 @@ func TestTwoSandboxesGetDifferentSubnets(t *testing.T) {
 		testkit.FilterTable(rec)
 		testkit.ProxyARPAnswers(rec, "1")
 		start := len(rec.Lines())
-		if _, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), attachment(t, id)); err != nil {
+		if _, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), attachment(t, id)); err != nil {
 			t.Fatalf("Egress(%q): %v", id, err)
 		}
 		return wantSubnetFor(t, naming.NetnsName(id)), rec.Lines()[start:]
@@ -361,7 +361,7 @@ func TestEgressCollisionIsATypedError(t *testing.T) {
 	}
 
 	before := len(rec.Lines())
-	_, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att)
+	_, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att)
 	if err == nil {
 		t.Fatal("Egress returned nil for a subnet another sandbox already holds; both " +
 			"sandboxes then share one host route and one MASQUERADE match, which is the " +
@@ -398,7 +398,7 @@ func TestEgressCollisionIsATypedError(t *testing.T) {
 // retried or compensated-and-re-driven create fails the sandbox.
 func TestEgressRetriedRouteOnItsOwnDeviceIsNotACollision(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
 	testkit.ProxyARPAnswers(rec, "1")
@@ -422,7 +422,7 @@ func TestEgressRetriedRouteOnItsOwnDeviceIsNotACollision(t *testing.T) {
 		return nil, errNoOpinion
 	}
 
-	if _, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att); err != nil {
+	if _, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att); err != nil {
 		t.Fatalf("Egress failed on its OWN already-present host route, which is the end "+
 			"state it wants: %v", err)
 	}

@@ -1,16 +1,17 @@
-package egress
+package tests
 
 import (
-	"context"
-	"errors"
-	"net"
-	"testing"
-
 	"aiboxd/internal/contexts/sandbox/model"
+	"aiboxd/internal/infra/network/egress"
 	"aiboxd/internal/infra/network/firewall"
 	"aiboxd/internal/infra/network/naming"
 	"aiboxd/internal/infra/network/ports"
 	"aiboxd/internal/infra/network/testkit"
+	"context"
+	"errors"
+	"net"
+	"strconv"
+	"testing"
 )
 
 // This file holds the fixtures every egress test shares. The runner and the two
@@ -18,6 +19,23 @@ import (
 // is here is the slice's own glue: how to build an Egress, how to build the
 // attachment Egress expects, and the derivations the assertions compute their
 // expectations from.
+
+// Proven values from demo/jailer-net/run.sh, shared by the attach, detach, naming and reconcile suites.
+const (
+	provenNetNS   = "jn-demo"
+	provenTAP     = "tap0"
+	provenGuestIP = "10.0.0.2"
+	provenHostIP  = "10.0.0.1"
+	provenPrefix  = 30
+	provenMAC     = "aa:fc:00:00:00:01"
+	provenUID     = 1000
+	provenGID     = 1000
+)
+
+// vethHostName and vethGuestName are the naming slice's derivations, aliased so
+// the assertions read as the device names they are.
+func vethHostName(netns string) string  { return naming.VethHostName(netns) }
+func vethGuestName(netns string) string { return naming.VethGuestName(netns) }
 
 // errNoOpinion is testkit's "not my command" sentinel, aliased so the response
 // funcs below read like the production code they stand in for.
@@ -60,7 +78,7 @@ func collidingIDs(t *testing.T) (string, string) {
 	}
 	seen := make(map[string]string, 1<<16)
 	for i := 0; i < searchCollisionIDs; i++ {
-		id := "collide-" + itoa(i)
+		id := "collide-" + strconv.Itoa(i)
 		s, err := naming.SubnetFor(id)
 		if err != nil {
 			t.Fatalf("naming.SubnetFor(%q): %v", id, err)
@@ -134,7 +152,7 @@ func wantedGuestNetwork(t *testing.T, sandboxID string) string {
 // this topology proves.
 func guestNetworkOf(t *testing.T, guestIP string) string {
 	t.Helper()
-	_, ipnet, err := net.ParseCIDR(guestIP + "/" + itoa(naming.PrefixLen))
+	_, ipnet, err := net.ParseCIDR(guestIP + "/" + strconv.Itoa(naming.PrefixLen))
 	if err != nil {
 		t.Fatalf("guest address %q does not parse as a /%d: %v", guestIP, naming.PrefixLen, err)
 	}
@@ -145,19 +163,19 @@ func guestNetworkOf(t *testing.T, guestIP string) string {
 // are distinct and that the match is not on it.
 func vethNetworkOf(t *testing.T, hostVethIP string) string {
 	t.Helper()
-	_, ipnet, err := net.ParseCIDR(hostVethIP + "/" + itoa(naming.PrefixLen))
+	_, ipnet, err := net.ParseCIDR(hostVethIP + "/" + strconv.Itoa(naming.PrefixLen))
 	if err != nil {
 		t.Fatalf("host veth address %q does not parse as a /%d: %v", hostVethIP, naming.PrefixLen, err)
 	}
 	return ipnet.String()
 }
 
-// egressAdapter builds an Egress whose firewall-tool lookup is pinned, so no test
-// depends on what the machine running it has installed.
+// egressSliceAdapter builds an Egress whose firewall-tool lookup is pinned, so no
+// test depends on what the machine running it has installed.
 //
 // tool selects the backend: iptablesBackend, nftBackend or noBackend for a host
 // with neither.
-func egressAdapter(rec ports.Runner, tool backend) *Egress {
+func egressSliceAdapter(rec ports.Runner, tool backend) *egress.Egress {
 	look := func(name string) (string, error) { return "/usr/sbin/" + name, nil }
 	switch tool {
 	case noBackend:
@@ -177,7 +195,7 @@ func egressAdapter(rec ports.Runner, tool backend) *Egress {
 			return "/usr/sbin/" + name, nil
 		}
 	}
-	return &Egress{Runner: rec, LookPath: look}
+	return &egress.Egress{Runner: rec, LookPath: look}
 }
 
 // backend selects which firewall tools the pinned lookup reports.
@@ -217,9 +235,9 @@ func attachment(t *testing.T, sandboxID string) model.Attachment {
 	return att
 }
 
-// attachOK is attachment for the fixture sandbox id the tests use, named after
-// the helper the root adapter's suite calls so the two read alike.
-func attachOK(t *testing.T) model.Attachment {
+// egressAttachOK is attachment for the fixture sandbox id the tests use, named
+// after the helper the root adapter's suite calls so the two read alike.
+func egressAttachOK(t *testing.T) model.Attachment {
 	t.Helper()
 	return attachment(t, "sb-1")
 }
@@ -237,11 +255,11 @@ func attachOK(t *testing.T) model.Attachment {
 //     Egress VERIFIES that write by reading it back.
 func egressRecording(t *testing.T, rec *testkit.Runner, tool backend) (model.Attachment, int) {
 	t.Helper()
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
 	start := len(rec.Lines())
-	egress, err := egressAdapter(rec, tool).Egress(ctx(), att)
+	egress, err := egressSliceAdapter(rec, tool).Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress: %v", err)
 	}

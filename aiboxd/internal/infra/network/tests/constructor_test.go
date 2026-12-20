@@ -1,14 +1,14 @@
-package network
+package tests
 
 import (
+	"aiboxd/internal/contexts/sandbox/model"
+	"aiboxd/internal/contexts/sandbox/ports"
+	"aiboxd/internal/infra/network"
+	"aiboxd/internal/infra/network/testkit"
 	"context"
 	"errors"
 	"strings"
 	"testing"
-
-	"aiboxd/internal/contexts/sandbox/model"
-	"aiboxd/internal/contexts/sandbox/ports"
-	"aiboxd/internal/infra/network/testkit"
 )
 
 // The proven values, copied field by field from demo/jailer-net/run.sh and
@@ -26,9 +26,9 @@ import (
 // The adapter seam: New validates its config and the exec runner runs a context-bound command.
 
 // newAdapter builds an adapter over the testkit.Runner with the demo's values.
-func newAdapter(t *testing.T, rec Runner, mutate func(*Config)) *Network {
+func newAdapter(t *testing.T, rec network.Runner, mutate func(*network.Config)) *network.Network {
 	t.Helper()
-	cfg := Config{
+	cfg := network.Config{
 		Runner:   rec,
 		NetNSDir: "/var/run/netns",
 		VMMUID:   provenUID,
@@ -37,7 +37,7 @@ func newAdapter(t *testing.T, rec Runner, mutate func(*Config)) *Network {
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	n, err := New(cfg)
+	n, err := network.New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -56,52 +56,34 @@ func attachOK(t *testing.T, rec *testkit.Runner) model.Attachment {
 	return att
 }
 
-// find returns the index of the first recorded command whose line contains
-// every one of want, or -1.
-func findIndex(lines []string, want ...string) int {
-	for i, l := range lines {
-		all := true
-		for _, w := range want {
-			if !strings.Contains(l, w) {
-				all = false
-				break
-			}
-		}
-		if all {
-			return i
-		}
-	}
-	return -1
-}
-
 // TestNewRejectsAnIncompleteConfig: a missing runner or a non-absolute netns
 // dir is a configuration error at construction, not a surprise at the first
 // create. An EMPTY dir is not an error: it defaults to /var/run/netns, the one
 // place `ip netns` looks (run.sh:574).
 func TestNewRejectsAnIncompleteConfig(t *testing.T) {
-	good := Config{Runner: &testkit.Runner{}, NetNSDir: "/var/run/netns", VMMUID: provenUID, VMMGID: provenGID}
-	tests := map[string]func(*Config){
-		"no runner":          func(c *Config) { c.Runner = nil },
-		"relative netns dir": func(c *Config) { c.NetNSDir = "netns" },
+	good := network.Config{Runner: &testkit.Runner{}, NetNSDir: "/var/run/netns", VMMUID: provenUID, VMMGID: provenGID}
+	tests := map[string]func(*network.Config){
+		"no runner":          func(c *network.Config) { c.Runner = nil },
+		"relative netns dir": func(c *network.Config) { c.NetNSDir = "netns" },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
 			cfg := good
 			mutate(&cfg)
-			if _, err := New(cfg); err == nil {
+			if _, err := network.New(cfg); err == nil {
 				t.Fatal("New = nil error, want a rejection")
-			} else if !errors.Is(err, ErrInvalidConfig) {
+			} else if !errors.Is(err, network.ErrInvalidConfig) {
 				t.Fatalf("New err = %v, want ErrInvalidConfig", err)
 			}
 		})
 	}
 
 	// The empty default is /var/run/netns, not a silently relative path.
-	n, err := New(Config{Runner: &testkit.Runner{}, VMMUID: provenUID, VMMGID: provenGID})
+	n, err := network.New(network.Config{Runner: &testkit.Runner{}, VMMUID: provenUID, VMMGID: provenGID})
 	if err != nil {
 		t.Fatalf("New with an empty netns dir: %v", err)
 	}
-	if got := n.netnsPath("x"); got != "/var/run/netns/x" {
+	if got := n.NetNSPath("x"); got != "/var/run/netns/x" {
 		t.Fatalf("netns path = %q, want /var/run/netns/x", got)
 	}
 }
@@ -110,7 +92,7 @@ func TestNewRejectsAnIncompleteConfig(t *testing.T) {
 // os/exec seam and not a second abstraction: it runs a command and returns its
 // stdout, and it surfaces a failure with the command's stderr.
 func TestExecRunnerRunsCommandContext(t *testing.T) {
-	out, err := ExecRunner{}.Run(context.Background(), "sh", "-c", "printf hello")
+	out, err := network.ExecRunner{}.Run(context.Background(), "sh", "-c", "printf hello")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -118,7 +100,7 @@ func TestExecRunnerRunsCommandContext(t *testing.T) {
 		t.Fatalf("stdout = %q, want hello", out)
 	}
 
-	_, err = ExecRunner{}.Run(context.Background(), "sh", "-c", "printf boom >&2; exit 3")
+	_, err = network.ExecRunner{}.Run(context.Background(), "sh", "-c", "printf boom >&2; exit 3")
 	if err == nil {
 		t.Fatal("Run of a failing command = nil error")
 	}
@@ -129,5 +111,5 @@ func TestExecRunnerRunsCommandContext(t *testing.T) {
 
 // TestImplementsPort keeps the adapter and the port from drifting apart.
 func TestImplementsPort(t *testing.T) {
-	var _ ports.Network = (*Network)(nil)
+	var _ ports.Network = (*network.Network)(nil)
 }

@@ -1,27 +1,11 @@
-package network
+package tests
 
 import (
-	"context"
+	"aiboxd/internal/infra/network"
+	"aiboxd/internal/infra/network/testkit"
 	"strings"
 	"testing"
-
-	"aiboxd/internal/infra/network/firewall"
-	"aiboxd/internal/infra/network/naming"
-	"aiboxd/internal/infra/network/testkit"
 )
-
-// vethHostName and vethGuestName are the names the egress slice creates; the
-// adapter's Detach must delete exactly those, so the assertions recompute them
-// from the derivation rather than copying literals.
-func vethHostName(netns string) string  { return naming.VethHostName(netns) }
-func vethGuestName(netns string) string { return naming.VethGuestName(netns) }
-
-// iptablesTool pins the firewall backend for the adapter's own egress test, so
-// the test does not depend on what is installed on the machine running it.
-func iptablesTool() FirewallTool { return firewall.IPTables() }
-
-// The uplink the tests pretend is the host's default route. A fixture, not a
-// value the adapter knows: production reads it from `ip -4 route show default`.
 
 // Shared egress fixtures for the root adapter's own tests: the pinned
 // firewall-tool lookup and the two host answers Egress depends on (iptables -C,
@@ -29,17 +13,15 @@ func iptablesTool() FirewallTool { return firewall.IPTables() }
 // file exists because the ADAPTER's default route, the Attach TAP sequence and
 // the reconciliation sweeps are driven from here.
 
-const provenUplink = "eth0"
-
 // egressAdapter builds an adapter whose firewall tool lookup is pinned, so no
 // test depends on what the machine running it has installed.
-func egressAdapter(t *testing.T, rec Runner, tool FirewallTool) *Network {
+func egressAdapter(t *testing.T, rec network.Runner, tool network.FirewallTool) *network.Network {
 	t.Helper()
-	var nilTool FirewallTool
+	var nilTool network.FirewallTool
 	if tool != nilTool {
 		t.Setenv("AIBOXD_TEST_FIREWALL", "required")
 	}
-	n := newAdapter(t, rec, func(c *Config) {
+	n := newAdapter(t, rec, func(c *network.Config) {
 		if tool != nilTool {
 			c.LookPath = func(name string) (string, error) {
 				return "/usr/sbin/" + name, nil
@@ -48,12 +30,6 @@ func egressAdapter(t *testing.T, rec Runner, tool FirewallTool) *Network {
 	})
 	return n
 }
-
-// uplinkRoute is what `ip -4 route show default` prints on a host whose
-// default route leaves via provenUplink. egressUplinkTo teaches the runner
-// to answer that query with it, since the adapter must READ the uplink rather
-// than assume it.
-const uplinkRoute = "default via 192.168.1.1 dev " + provenUplink + " proto dhcp metric 600"
 
 // egressUplinkTo makes rec answer the default-route query.
 func egressUplinkTo(rec *testkit.Runner) {
@@ -66,10 +42,6 @@ func egressUplinkTo(rec *testkit.Runner) {
 func egressFilterTable(rec *testkit.Runner) {
 	testkit.FilterTable(rec)
 }
-
-// ctx is a plain background context, named short because these tests take no
-// cancellation.
-func ctx() context.Context { return context.Background() }
 
 // TestEgressOnTheAdapterWiresTheDerivedSubnet pins the one thing this file's
 // fixtures are for: the adapter's Egress runs the egress slice's sequence for

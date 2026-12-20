@@ -56,12 +56,13 @@ func TestNetworkImportsOnlyItsAllowedSiblings(t *testing.T) {
 	//
 	// The direction is one-way and acyclic:
 	//
-	//	ports   (stdlib)
-	//	naming  (stdlib)
-	//	firewall -> ports
-	//	egress     -> ports, naming, firewall, sandbox/model
-	//	testkit    -> ports
-	//	root       -> ports, naming, firewall, egress, sandbox/model, sandbox/ports
+	//	ports     (stdlib)
+	//	naming    (stdlib)
+	//	firewall  -> ports
+	//	egress    -> ports, naming, firewall, sandbox/model
+	//	reconcile -> naming, ports
+	//	testkit   -> ports
+	//	root      -> ports, naming, firewall, egress, reconcile, sandbox/model, sandbox/ports
 	//
 	// No subpackage may import the root package, and nothing outside the slice
 	// may be reached in any direction.
@@ -80,6 +81,7 @@ func TestNetworkImportsOnlyItsAllowedSiblings(t *testing.T) {
 			"aiboxd/internal/infra/network/naming",
 			"aiboxd/internal/infra/network/firewall",
 			"aiboxd/internal/infra/network/egress",
+			"aiboxd/internal/infra/network/reconcile",
 		),
 		"../ports":  set(),
 		"../naming": set(),
@@ -91,6 +93,12 @@ func TestNetworkImportsOnlyItsAllowedSiblings(t *testing.T) {
 			"aiboxd/internal/infra/network/naming",
 			"aiboxd/internal/infra/network/firewall",
 			"aiboxd/internal/contexts/sandbox/model",
+		),
+		// reconcile is the startup namespace sweep: it may name the naming
+		// slice for the handle family and ports for the shared error values.
+		"../reconcile": set(
+			"aiboxd/internal/infra/network/naming",
+			"aiboxd/internal/infra/network/ports",
 		),
 		// testkit's fakes implement ports.Runner and ports.FirewallTool, so ports
 		// is the only in-module package they are allowed to name. Reaching the
@@ -161,12 +169,52 @@ func TestNetworkImportsOnlyItsAllowedSiblings(t *testing.T) {
 // deleted in a refactor would leave scanImports returning no files, and a
 // per-dir allow-list over zero files passes for the wrong reason.
 func TestNetworkPackageDirsExist(t *testing.T) {
-	for _, dir := range []string{"..", "../ports", "../naming", "../firewall", "../egress", "../testkit"} {
+	dirs := []string{"..", "../ports", "../naming", "../firewall", "../egress", "../reconcile", "../testkit"}
+	for _, dir := range dirs {
 		files := scanImports(t, dir)
 		if len(files) == 0 {
 			t.Errorf("%s has no production imports: the package was emptied or "+
 				"moved, so the slice is not the shape the split promised", dir)
 		}
+	}
+
+	// Tests live only under tests/. A *_test.go in a production directory
+	// would be compiled into that package and could reach unexported state
+	// without going through a named seam.
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("read package dir %s: %v", dir, err)
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
+				t.Errorf("%s/%s is a test file in a production directory; tests belong under tests/",
+					dir, e.Name())
+			}
+		}
+	}
+
+	// The root stays thin: at most four production files and 600 lines total.
+	rootFiles := productionFiles(t, "..")
+	if len(rootFiles) > 4 {
+		t.Errorf("root has %d production files %v, want <= 4", len(rootFiles), rootFiles)
+	}
+	if lines := productionLines(t, "..", rootFiles); lines > 600 {
+		t.Errorf("root has %d production lines, want <= 600", lines)
+	}
+
+	// No single production file may grow past the 350-line cap.
+	scannedFiles := 0
+	for _, dir := range dirs {
+		for _, name := range productionFiles(t, dir) {
+			scannedFiles++
+			if n := countLines(t, filepath.Join(dir, name)); n > 350 {
+				t.Errorf("%s/%s is %d lines, want <= 350", dir, name, n)
+			}
+		}
+	}
+	if scannedFiles == 0 {
+		t.Fatal("scanned no production files: the line cap would pass vacuously")
 	}
 }
 
@@ -175,7 +223,7 @@ func TestNetworkPackageDirsExist(t *testing.T) {
 // it.
 func TestTestkitIsNeverAProductionImport(t *testing.T) {
 	scanned := 0
-	for _, dir := range []string{"..", "../ports", "../naming", "../firewall", "../egress"} {
+	for _, dir := range []string{"..", "../ports", "../naming", "../firewall", "../egress", "../reconcile"} {
 		seen := scanImports(t, dir)
 		scanned += len(seen)
 		for path, files := range seen {
@@ -190,13 +238,60 @@ func TestTestkitIsNeverAProductionImport(t *testing.T) {
 	// imports testkit" would be true and meaningless.
 	if scanned == 0 {
 		t.Fatal("scanned no production imports at all across .., ../ports, ../naming, " +
-			"../firewall, ../egress: an empty scan makes the absence assertion vacuous")
+			"../firewall, ../egress, ../reconcile: an empty scan makes the absence assertion vacuous")
 	}
 }
 
 // scanImports parses every non-test Go file in dir and returns import path ->
 // files naming it. It fails the test rather than reporting quietly when the
 // directory cannot be read.
+// productionFiles lists the non-test Go files in dir, sorted.
+func productionFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read package dir %s: %v", dir, err)
+	}
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// productionLines is the total line count of files in dir.
+func productionLines(t *testing.T, dir string, files []string) int {
+	t.Helper()
+	total := 0
+	for _, name := range files {
+		total += countLines(t, filepath.Join(dir, name))
+	}
+	return total
+}
+
+// countLines counts the lines in path the way an editor does: a trailing
+// newline ends the last line rather than starting an empty one.
+func countLines(t *testing.T, path string) int {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if len(data) == 0 {
+		return 0
+	}
+	n := strings.Count(string(data), "\n")
+	if !strings.HasSuffix(string(data), "\n") {
+		n++
+	}
+	return n
+}
+
 func scanImports(t *testing.T, dir string) map[string][]string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

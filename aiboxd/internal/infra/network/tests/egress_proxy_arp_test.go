@@ -1,13 +1,13 @@
-package egress
+package tests
 
 import (
-	"errors"
-	"strings"
-	"testing"
-
+	"aiboxd/internal/infra/network/egress"
 	"aiboxd/internal/infra/network/naming"
 	"aiboxd/internal/infra/network/ports"
 	"aiboxd/internal/infra/network/testkit"
+	"errors"
+	"strings"
+	"testing"
 )
 
 // Proxy ARP is enabled on the namespace veth and verified by reading the sysctl
@@ -194,11 +194,11 @@ func TestEgressEnablesProxyARPAfterTheNamespaceAddressAndBeforeTheRule(t *testin
 //     or from Egress's unwind.
 func TestEgressProxyARPIsIdempotentAndHasNoTeardown(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
 	testkit.ProxyARPAnswers(rec, "1")
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 	iface := vethGuestName(att.NetworkID())
 	want := "ip " + strings.Join(wantProxyARPWrite(att.NetworkID(), iface), " ")
 
@@ -301,12 +301,12 @@ func refatherResponder(rec *testkit.Runner, fallback func(testkit.Cmd, int) ([]b
 //     name, and the assertion is on that derived name, not a literal.
 func TestEgressReadsProxyARPBackAndRequiresOne(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	proxyARPAnswers(rec, "1")
 
 	start := len(rec.Lines())
-	after, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att)
+	after, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress with proxy_arp reading back 1 failed: %v", err)
 	}
@@ -390,7 +390,7 @@ func TestEgressFailsWhenProxyARPReadsBackUnset(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &testkit.Runner{}
-			att := attachOK(t)
+			att := egressAttachOK(t)
 			// ONE responder, installed last, answering BOTH the uplink query
 			// and the read-back: the runner's layers are exclusive, so a
 			// fixture stacked with testkit.UplinkTo + testkit.FilterTable would
@@ -407,7 +407,7 @@ func TestEgressFailsWhenProxyARPReadsBackUnset(t *testing.T) {
 			}
 
 			start := len(rec.Lines())
-			_, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att)
+			_, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("Egress reported SUCCESS while the namespace's proxy_arp read "+
@@ -466,7 +466,7 @@ func TestEgressProxyARPReadBackNamesTheInterfaceLinkCreated(t *testing.T) {
 			testkit.UplinkTo(rec)
 			proxyARPAnswers(rec, "1")
 			start := len(rec.Lines())
-			if _, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att); err != nil {
+			if _, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att); err != nil {
 				t.Fatalf("Egress(%q): %v", sandboxID, err)
 			}
 			lines := rec.Lines()[start:]
@@ -523,7 +523,7 @@ func TestEgressProxyARPReadBackNamesTheInterfaceLinkCreated(t *testing.T) {
 // variant.
 func TestProxyARPKeyIsTheInterfaceScopedPath(t *testing.T) {
 	for _, iface := range []string{"vg-netns-sb-1", vethGuestName("a-sandbox-id-far-longer-than-ifnamsiz")} {
-		got := proxyARPKey(iface)
+		got := egress.ProxyARPKey(iface)
 		want := "net.ipv4.conf." + iface + ".proxy_arp=1"
 		if got != want {
 			t.Errorf("proxyARPKey(%q) = %q, want %q", iface, got, want)

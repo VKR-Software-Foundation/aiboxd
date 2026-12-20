@@ -1,22 +1,16 @@
-package egress
+package tests
 
 import (
+	"aiboxd/internal/infra/network/egress"
+	"aiboxd/internal/infra/network/ports"
+	"aiboxd/internal/infra/network/testkit"
 	"errors"
 	"strings"
 	"testing"
-
-	"aiboxd/internal/infra/network/naming"
-	"aiboxd/internal/infra/network/ports"
-	"aiboxd/internal/infra/network/testkit"
 )
 
 // The host-side egress sequence and its order: veth, address, forwarding,
 // masquerade, unwind and detach.
-
-// vethHostName / vethGuestName are the naming slice's derivations, aliased so
-// the assertions read as the device names they are.
-func vethHostName(netns string) string  { return naming.VethHostName(netns) }
-func vethGuestName(netns string) string { return naming.VethGuestName(netns) }
 
 // TestEgressCreatesTheVethThenForwardsThenMasquerades pins the whole host-side
 // sequence and its order.
@@ -115,12 +109,12 @@ func TestEgressWritesForwardingToProcSys(t *testing.T) {
 	_, start := egressRecording(t, rec, iptablesBackend)
 	lines := rec.Lines()[start:]
 
-	idx := findIndex(lines, procSysForward)
+	idx := findIndex(lines, egress.ProcSysForward)
 	if idx < 0 {
 		t.Fatalf("ip_forward was never written; emitted:\n  %s", strings.Join(lines, "\n  "))
 	}
 	c := rec.Calls()[start+idx]
-	if c.Name != "sh" || !strings.Contains(strings.Join(c.Args, " "), "> "+procSysForward) {
+	if c.Name != "sh" || !strings.Contains(strings.Join(c.Args, " "), "> "+egress.ProcSysForward) {
 		t.Errorf("forwarding write = %q, want a shell redirect into the sysctl file", c.Line())
 	}
 	if !strings.Contains(strings.Join(c.Args, " "), "echo 1") {
@@ -140,10 +134,10 @@ func TestEgressWritesForwardingToProcSys(t *testing.T) {
 // returning a bare fmt.Errorf that does not unwrap to ErrNoFirewallTool.
 func TestEgressWithNoFirewallToolIsATypedError(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	before := len(rec.Lines())
 
-	_, err := egressAdapter(rec, noBackend).Egress(ctx(), att)
+	_, err := egressSliceAdapter(rec, noBackend).Egress(ctx(), att)
 	if !errors.Is(err, ports.ErrNoFirewallTool) {
 		t.Fatalf("Egress with no firewall tool = %v, want ErrNoFirewallTool", err)
 	}
@@ -163,12 +157,12 @@ func TestEgressWithNoFirewallToolIsATypedError(t *testing.T) {
 // iptables rules on a host that has only nft.
 func TestEgressPrefersNftWhenIptablesIsAbsent(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.ProxyARPAnswers(rec, "1")
 	before := len(rec.Lines())
 
-	if _, err := egressAdapter(rec, nftBackendOnly).Egress(ctx(), att); err != nil {
+	if _, err := egressSliceAdapter(rec, nftBackendOnly).Egress(ctx(), att); err != nil {
 		t.Fatalf("Egress: %v", err)
 	}
 	emitted := strings.Join(rec.Lines()[before:], "\n")
@@ -192,7 +186,7 @@ func TestEgressPrefersNftWhenIptablesIsAbsent(t *testing.T) {
 // the successful Attach reported to its caller).
 func TestEgressFailureUnwindsWhatItCreated(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	before := len(rec.Lines())
 
 	testkit.UplinkTo(rec)
@@ -205,7 +199,7 @@ func TestEgressFailureUnwindsWhatItCreated(t *testing.T) {
 		}
 		return nil, errNoOpinion
 	}
-	_, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att)
+	_, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att)
 	if err == nil {
 		t.Fatal("Egress returned nil after the masquerade rule failed")
 	}
@@ -235,14 +229,14 @@ func TestEgressFailureUnwindsWhatItCreated(t *testing.T) {
 // pre-egress Detach), or deleting the veth before the netns.
 func TestDetachReversesEgress(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
 	// The nat rule must be PRESENT at teardown for a `-D` to be emitted at all.
 	// The recorder's default is a clean host, so the presence this test depends
 	// on is modelled here: a multiset that the append below actually fills.
 	iptablesNatTable(rec)
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 	att, err := egress.Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress: %v", err)
@@ -287,11 +281,11 @@ func TestDetachReversesEgress(t *testing.T) {
 // on the firewall teardown.
 func TestDetachOfANonEgressAttachmentRunsNoFirewallCommand(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	before := len(rec.Lines())
 
 	var errs []error
-	egressAdapter(rec, iptablesBackend).DetachRule(ctx(), att, &errs)
+	egressSliceAdapter(rec, iptablesBackend).DetachRule(ctx(), att, &errs)
 	if len(errs) != 0 {
 		t.Fatalf("DetachRule: %v", errs)
 	}
@@ -316,10 +310,10 @@ func TestDetachOfANonEgressAttachmentRunsNoFirewallCommand(t *testing.T) {
 // call instead of the deterministic one.
 func TestEgressRecordsTheHostPeerOnTheAttachment(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.ProxyARPAnswers(rec, "1")
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 
 	got, err := egress.Egress(ctx(), att)
 	if err != nil {

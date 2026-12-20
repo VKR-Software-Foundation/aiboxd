@@ -1,12 +1,12 @@
-package egress
+package tests
 
 import (
+	"aiboxd/internal/infra/network/egress"
+	"aiboxd/internal/infra/network/ports"
+	"aiboxd/internal/infra/network/testkit"
 	"errors"
 	"strings"
 	"testing"
-
-	"aiboxd/internal/infra/network/ports"
-	"aiboxd/internal/infra/network/testkit"
 )
 
 // Forwarding is enabled in the namespace and on the host, after the default
@@ -108,7 +108,7 @@ func TestEgressForwardsInTheNamespaceAfterTheDefaultRouteAndBeforeTheRule(t *tes
 	// never match and would report the step as missing.
 	nsWrite := wantNetnsForwardWrite(ns)
 	iForward := findIndex(lines, "ip netns exec "+ns+" "+strings.Join(nsWrite[3:], " "))
-	iHostForward := findIndex(lines, "sh -c", "echo 1 > "+procSysForward)
+	iHostForward := findIndex(lines, "sh -c", "echo 1 > "+egress.ProcSysForward)
 	iRule := findIndex(lines, "-A POSTROUTING", wantedGuestNetwork(t, "sb-1"))
 
 	for name, idx := range map[string]int{
@@ -177,7 +177,7 @@ func TestEgressEnablesForwardingInBothPlaces(t *testing.T) {
 	lines := rec.Lines()[start:]
 
 	nsWrite := wantNetnsForwardWrite(ns)
-	iHost := findIndex(lines, "sh -c", "echo 1 > "+procSysForward)
+	iHost := findIndex(lines, "sh -c", "echo 1 > "+egress.ProcSysForward)
 	iNS := findIndex(lines, "ip netns exec "+ns+" "+strings.Join(nsWrite[3:], " "))
 	if iHost < 0 {
 		t.Fatalf("the host-wide forwarding write is gone; the host must forward from the veth "+
@@ -228,7 +228,7 @@ func TestEgressEnablesForwardingInBothPlaces(t *testing.T) {
 //     after the rule instead of before it.
 func TestEgressFailToEnableNamespaceForwardingIsTyped(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	before := len(rec.Lines())
 
@@ -246,7 +246,7 @@ func TestEgressFailToEnableNamespaceForwardingIsTyped(t *testing.T) {
 		return nil, errNoOpinion
 	}
 
-	_, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att)
+	_, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att)
 	if err == nil {
 		t.Fatal("Egress returned nil after the namespace forwarding write failed; the sandbox " +
 			"would report healthy and drop every packet")
@@ -290,11 +290,11 @@ func TestEgressFailToEnableNamespaceForwardingIsTyped(t *testing.T) {
 //     wrong package.
 func TestEgressWithNoSysctlIsATypedError(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	before := len(rec.Lines())
 
-	_, err := egressAdapter(rec, noSysctl).Egress(ctx(), att)
+	_, err := egressSliceAdapter(rec, noSysctl).Egress(ctx(), att)
 	if err == nil {
 		t.Fatal("Egress returned nil with no sysctl installed; the namespace forward would never " +
 			"be enabled and every packet would be dropped, silently")

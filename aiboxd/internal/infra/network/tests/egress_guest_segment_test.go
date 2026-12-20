@@ -1,12 +1,11 @@
-package egress
+package tests
 
 import (
+	"aiboxd/internal/infra/network/naming"
+	"aiboxd/internal/infra/network/testkit"
 	"net"
 	"strings"
 	"testing"
-
-	"aiboxd/internal/infra/network/naming"
-	"aiboxd/internal/infra/network/testkit"
 )
 
 // The rule, the host route and the nft backend all match the GUEST segment, not
@@ -119,12 +118,12 @@ func TestEgressHostRouteIsTheGuestSegment(t *testing.T) {
 // comparing the match against it would be circular a second time.
 func TestAttachmentCarriesTheDerivedGuestAddress(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	fromAttach := att.IP()
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
 	testkit.ProxyARPAnswers(rec, "1")
-	after, err := egressAdapter(rec, iptablesBackend).Egress(ctx(), att)
+	after, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress: %v", err)
 	}
@@ -156,11 +155,11 @@ func TestAttachmentCarriesTheDerivedGuestAddress(t *testing.T) {
 // literally.
 func TestDetachRemovesTheGuestSegmentRules(t *testing.T) {
 	rec := &testkit.Runner{}
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
 	testkit.ProxyARPAnswers(rec, "1")
-	egress := egressAdapter(rec, iptablesBackend)
+	egress := egressSliceAdapter(rec, iptablesBackend)
 	att, err := egress.Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress: %v", err)
@@ -213,9 +212,9 @@ func TestNftBackendMatchesTheGuestSegment(t *testing.T) {
 	rec.LinkLines = []string{linkCarrier}
 	testkit.UplinkTo(rec)
 	testkit.ProxyARPAnswers(rec, "1")
-	att := attachOK(t)
+	att := egressAttachOK(t)
 	before := len(rec.Lines())
-	egress, err := egressAdapter(rec, nftBackendOnly).Egress(ctx(), att)
+	egress, err := egressSliceAdapter(rec, nftBackendOnly).Egress(ctx(), att)
 	if err != nil {
 		t.Fatalf("Egress: %v", err)
 	}

@@ -1,7 +1,9 @@
-package naming
+package tests
 
 import (
+	"aiboxd/internal/infra/network/naming"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -37,8 +39,8 @@ func TestLongIDsGetDistinctNamespacesAndTaps(t *testing.T) {
 		fn   func(string) string
 		what string
 	}{
-		{"namespace", NetnsName, "netns"},
-		{"tap", TapName, "TAP"},
+		{"namespace", naming.NetnsName, "netns"},
+		{"tap", naming.TapName, "TAP"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, b := tc.fn(first), tc.fn(second)
@@ -52,9 +54,9 @@ func TestLongIDsGetDistinctNamespacesAndTaps(t *testing.T) {
 				id  string
 				val string
 			}{{first, a}, {second, b}} {
-				if len(n.val) > TapNameMaxLen {
+				if len(n.val) > naming.TapNameMaxLen {
 					t.Errorf("%s name %q is %d bytes; IFNAMSIZ allows %d",
-						tc.what, n.val, len(n.val), TapNameMaxLen)
+						tc.what, n.val, len(n.val), naming.TapNameMaxLen)
 				}
 				if n.val == "" {
 					t.Errorf("%s name for %q is empty", tc.what, n.id)
@@ -72,8 +74,8 @@ func TestLongIDsGetDistinctNamespacesAndTaps(t *testing.T) {
 
 	// And the two families are distinguishable, so an id cannot make a
 	// namespace name that equals some other sandbox's TAP name.
-	if NetnsName(first) == TapName(first) {
-		t.Fatalf("netns name == TAP name (%q) for one sandbox", NetnsName(first))
+	if naming.NetnsName(first) == naming.TapName(first) {
+		t.Fatalf("netns name == TAP name (%q) for one sandbox", naming.NetnsName(first))
 	}
 
 	// The ATTACH end of this contract — that these distinct names reach the
@@ -86,10 +88,10 @@ func TestLongIDsGetDistinctNamespacesAndTaps(t *testing.T) {
 // the whole reason the prefix exists, and hashing short ids would make every
 // `ip netns list` unreadable for no gain in collision resistance.
 func TestShortIDsKeepTheirReadableNames(t *testing.T) {
-	if got := NetnsName("sb-1"); got != "netns-sb-1" {
+	if got := naming.NetnsName("sb-1"); got != "netns-sb-1" {
 		t.Errorf("NetnsName(sb-1) = %q, want the readable netns-sb-1", got)
 	}
-	if got := TapName("sb-1"); got != "tap-sb-1" {
+	if got := naming.TapName("sb-1"); got != "tap-sb-1" {
 		t.Errorf("TapName(sb-1) = %q, want the readable tap-sb-1", got)
 	}
 }
@@ -105,21 +107,21 @@ func TestShortIDsKeepTheirReadableNames(t *testing.T) {
 // prevent.
 func TestFittedNamesMayContainAnUnderscore(t *testing.T) {
 	long := "sandbox-" + strings.Repeat("a", 60)
-	tap := TapName(long)
+	tap := naming.TapName(long)
 	if !strings.Contains(tap, "_") {
 		t.Fatalf("TapName(%q) = %q, want the '_' separator between the readable part and the hash", long, tap)
 	}
-	if len(tap) > TapNameMaxLen {
-		t.Errorf("TapName = %q is %d bytes; IFNAMSIZ allows %d", tap, len(tap), TapNameMaxLen)
+	if len(tap) > naming.TapNameMaxLen {
+		t.Errorf("TapName = %q is %d bytes; IFNAMSIZ allows %d", tap, len(tap), naming.TapNameMaxLen)
 	}
-	if tap != TapName(long) {
+	if tap != naming.TapName(long) {
 		t.Error("TapName is not deterministic for the same id")
 	}
 	// The hash suffix is derived from the FULL id, so it must not be made out of
 	// the truncated prefix: an id differing only past TapNameMaxLen still has to
 	// get a different name.
 	other := long + "Z"
-	if TapName(other) == tap {
+	if naming.TapName(other) == tap {
 		t.Errorf("TapName(%q) == TapName(%q) = %q; two ids differing after truncation share a TAP", long, other, tap)
 	}
 }
@@ -167,12 +169,12 @@ func TestSlotForLiteralVectors(t *testing.T) {
 	tests := []struct {
 		id   string
 		slot uint32
-		want Subnet
+		want naming.Subnet
 	}{
 		{
 			id:   "netns-sb-1",
 			slot: 313805,
-			want: Subnet{
+			want: naming.Subnet{
 				HostIP:      "10.102.78.105",
 				GuestIP:     "10.102.78.106",
 				HostNet:     "10.102.78.104/30",
@@ -184,7 +186,7 @@ func TestSlotForLiteralVectors(t *testing.T) {
 		{
 			id:   "netns-sb-2",
 			slot: 444634,
-			want: Subnet{
+			want: naming.Subnet{
 				HostIP:      "10.118.70.209",
 				GuestIP:     "10.118.70.210",
 				HostNet:     "10.118.70.208/30",
@@ -204,7 +206,7 @@ func TestSlotForLiteralVectors(t *testing.T) {
 			// the slot SubnetFor must map there.
 			id:   "top",
 			slot: 524287,
-			want: Subnet{
+			want: naming.Subnet{
 				HostIP:      "10.127.255.249",
 				GuestIP:     "10.127.255.250",
 				HostNet:     "10.127.255.248/30",
@@ -217,10 +219,10 @@ func TestSlotForLiteralVectors(t *testing.T) {
 
 	for _, tc := range tests[:2] {
 		t.Run(tc.id, func(t *testing.T) {
-			if got := SlotFor(tc.id); got != tc.slot {
+			if got := naming.SlotFor(tc.id); got != tc.slot {
 				t.Fatalf("SlotFor(%q) = %d, want %d (see the arithmetic above)", tc.id, got, tc.slot)
 			}
-			got, err := SubnetFor(tc.id)
+			got, err := naming.SubnetFor(tc.id)
 			if err != nil {
 				t.Fatalf("SubnetFor(%q): %v", tc.id, err)
 			}
@@ -252,25 +254,25 @@ func TestSlotForLiteralVectors(t *testing.T) {
 // collision, so the second tenant on a busy host gets a create error for a
 // subnet capacity that the documented pool says should not exist.
 func TestSlotForUsesTheWholePool(t *testing.T) {
-	_, pool, err := net.ParseCIDR(SubnetPool)
+	_, pool, err := net.ParseCIDR(naming.SubnetPool)
 	if err != nil {
-		t.Fatalf("SubnetPool %q: %v", SubnetPool, err)
+		t.Fatalf("SubnetPool %q: %v", naming.SubnetPool, err)
 	}
 	ones, bits := pool.Mask.Size()
 	if bits != 32 {
-		t.Fatalf("SubnetPool %q is not IPv4 (mask %d/%d)", SubnetPool, ones, bits)
+		t.Fatalf("SubnetPool %q is not IPv4 (mask %d/%d)", naming.SubnetPool, ones, bits)
 	}
 	addrBits := uint(bits - ones)            // 22 for a /10
 	wantSlots := uint32(1) << (addrBits - 3) // two /30s = 8 addresses per slot
 	if wantSlots != 1<<19 {
 		t.Fatalf("the pool %s has %d slots, want 2^19 = 524288; the arithmetic in this "+
-			"file's header is stale", SubnetPool, wantSlots)
+			"file's header is stale", naming.SubnetPool, wantSlots)
 	}
 
 	const draws = 20000
 	var max uint32
 	for i := 0; i < draws; i++ {
-		if s := SlotFor("width-" + itoa(i)); s > max {
+		if s := naming.SlotFor("width-" + strconv.Itoa(i)); s > max {
 			max = s
 		}
 	}
@@ -282,10 +284,10 @@ func TestSlotForUsesTheWholePool(t *testing.T) {
 		t.Fatalf("the highest slot index in %d draws was %d, want at least %d: SlotFor "+
 			"reaches only part of the pool's %d slots, so most of %s can never be "+
 			"allocated and collisions are correspondingly more likely than promised",
-			draws, max, limit, wantSlots, SubnetPool)
+			draws, max, limit, wantSlots, naming.SubnetPool)
 	}
 	if max >= wantSlots {
 		t.Fatalf("SlotFor produced index %d, past the pool's last slot %d; that address is "+
-			"outside %s", max, wantSlots-1, SubnetPool)
+			"outside %s", max, wantSlots-1, naming.SubnetPool)
 	}
 }

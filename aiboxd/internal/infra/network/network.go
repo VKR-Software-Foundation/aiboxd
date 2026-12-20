@@ -30,13 +30,14 @@
 // attaching to a TAP owned by the wrong uid fails with EPERM inside the VMM and
 // produces exactly the no-carrier guest this poll would have caught late.
 //
-// The package is a FACADE over four layers, each of which imports strictly
+// The package is a FACADE over five layers, each of which imports strictly
 // downward and never back up:
 //
 //	ports     the runner and firewall seams, and the error values (stdlib only)
 //	naming    netns/TAP/MAC/veth names and the two /30s (stdlib only)
 //	firewall  the iptables and nft implementations (ports)
 //	egress    the host-side sequence and its teardown (ports, naming, sandbox)
+//	reconcile the startup namespace-handle sweep (stdlib, naming)
 //
 // This file and its siblings below keep the public adapter surface — Attach,
 // Detach, Carrier, Egress, ReconcileNetNS — and the aliases that let a caller
@@ -50,10 +51,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"aiboxd/internal/contexts/sandbox/model"
 	sandboxports "aiboxd/internal/contexts/sandbox/ports"
 	"aiboxd/internal/infra/network/egress"
 	"aiboxd/internal/infra/network/naming"
 	"aiboxd/internal/infra/network/ports"
+	"aiboxd/internal/infra/network/reconcile"
 )
 
 // prefixLen is the one prefix length this topology proves; it is the naming
@@ -79,7 +82,7 @@ const (
 
 var (
 	// ErrInvalidConfig is returned by New for a configuration that could not
-	// work, and wrapped by validatePrefix.
+	// work, and wrapped by ValidatePrefix.
 	ErrInvalidConfig = ports.ErrInvalidConfig
 	// ErrNetNSCreate is the netns creation failure.
 	ErrNetNSCreate = ports.ErrNetNSCreate
@@ -112,6 +115,9 @@ type ExecRunner = ports.ExecRunner
 // and the underlying error.
 type CmdError = ports.CmdError
 
+// NetNSInspector is the namespace-identity seam used by ReconcileNetNS.
+type NetNSInspector = reconcile.NetNSInspector
+
 // Config is the adapter's configuration. It holds no package-level state.
 type Config struct {
 	// Runner executes every command. Required. Production passes ExecRunner{};
@@ -136,8 +142,8 @@ type Config struct {
 	// seam so a test can pin which tools a host has without installing any.
 	LookPath func(name string) (string, error)
 	// Namespaces reads namespace identities for ReconcileNetNS. Zero means
-	// procNetNSInspector, which stats the real <NetNSDir> and /proc; a test
-	// supplies a fake so the reconcile never depends on the host's namespaces.
+	// reconcile.NewProcInspector(), which stats the real <NetNSDir> and /proc; a
+	// test supplies a fake so the reconcile never depends on the host's namespaces.
 	Namespaces NetNSInspector
 }
 
@@ -175,7 +181,7 @@ func New(cfg Config) (*Network, error) {
 		cfg.LookPath = exec.LookPath
 	}
 	if cfg.Namespaces == nil {
-		cfg.Namespaces = procNetNSInspector{}
+		cfg.Namespaces = reconcile.NewProcInspector()
 	}
 	return &Network{
 		cfg: cfg,
@@ -186,16 +192,16 @@ func New(cfg Config) (*Network, error) {
 	}, nil
 }
 
-// validatePrefix rejects anything but the proven /30.
-func validatePrefix(p int) error {
+// ValidatePrefix rejects anything but the proven /30.
+func ValidatePrefix(p int) error {
 	if p != prefixLen {
 		return fmt.Errorf("%w: prefix length %d is not /%d: a /%d is the proven topology (host .1, guest .2)", ErrInvalidConfig, p, prefixLen, prefixLen)
 	}
 	return nil
 }
 
-// netnsPath is where `ip netns` keeps the handle for name.
-func (n *Network) netnsPath(name string) string { return filepath.Join(n.cfg.NetNSDir, name) }
+// NetNSPath is where `ip netns` keeps the handle for name.
+func (n *Network) NetNSPath(name string) string { return filepath.Join(n.cfg.NetNSDir, name) }
 
 // run executes one argv through the runner, naming the command on failure.
 func (n *Network) run(ctx context.Context, argv []string) ([]byte, error) {
@@ -226,6 +232,27 @@ func (n *Network) cleanup(ctx context.Context, name, tap string, createdNS bool)
 // isAlreadyGone recognises the errors the kernel returns for a namespace or
 // device that is not there, which are the expected outcome of a second Detach.
 func isAlreadyGone(err error) bool { return egress.IsAlreadyGone(err) }
+
+// Egress implements sandboxports.Network's egress step by delegating to the egress
+// slice, which owns the host-side sequence, the forwarding writes, the proxy
+// ARP verification and the teardown.
+func (n *Network) Egress(ctx context.Context, att model.Attachment) (model.Attachment, error) {
+	return n.egress.Egress(ctx, att)
+}
+
+// ReconcileNetNS removes namespace handles that nothing holds.
+func (n *Network) ReconcileNetNS(ctx context.Context, log func(string, ...any)) (removed, kept int, err error) {
+	return reconcile.Reconcile(ctx, reconcile.Input{
+		NetNSDir:   n.cfg.NetNSDir,
+		Namespaces: n.cfg.Namespaces,
+		NetNSPath:  n.NetNSPath,
+		Run: func(ctx context.Context, argv []string) (string, error) {
+			out, err := n.run(ctx, argv)
+			return string(out), err
+		},
+		IsAlreadyGone: isAlreadyGone,
+	}, log)
+}
 
 // itoa is strconv.Itoa without the import, kept so the command table reads as
 // the argv it is.

@@ -268,7 +268,7 @@ func (e *Egress) Egress(ctx context.Context, att model.Attachment) (model.Attach
 	// Forwarding is host-wide and not restored on teardown: another sandbox,
 	// or the operator, may depend on it, and turning it off under a live
 	// tenant would be the worse defect.
-	if _, err := e.run(ctx, []string{"sh", "-c", "echo 1 > " + procSysForward}); err != nil {
+	if _, err := e.run(ctx, []string{"sh", "-c", "echo 1 > " + ProcSysForward}); err != nil {
 		return fail("enable IPv4 forwarding", err)
 	}
 
