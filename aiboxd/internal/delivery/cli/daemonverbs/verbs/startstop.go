@@ -1,6 +1,8 @@
-package daemonverbs
+package verbs
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/client"
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"errors"
@@ -10,7 +12,7 @@ import (
 
 // --- start --------------------------------------------------------------------
 
-// startCmd is `aiboxd start NAME`: resume a stopped sandbox on the running
+// StartCmd is `aiboxd start NAME`: resume a stopped sandbox on the running
 // daemon and print its new session id.
 //
 // STDOUT IS THE NEW SESSION ID ALONE, matching `create`, so
@@ -24,27 +26,27 @@ import (
 // A REFUSAL IS THE DAEMON'S CODE (409 sandbox_not_resumable when the stop
 // discarded the disk), reported verbatim: an operator acts on "not resumable",
 // not on "start failed".
-func startCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("start", args)
+func StartCmd(args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation("start", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("start"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("start"))
 		return options.ExitOK
 	}
-	if len(inv.args) != 1 {
+	if len(inv.Args) != 1 {
 		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd start NAME")))
 	}
-	name := inv.args[0]
+	name := inv.Args[0]
 
-	sb, resumed, err := inv.client.Resume(context.Background(), name)
+	sb, resumed, err := inv.Client.Resume(context.Background(), name)
 	if err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+		return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
-	if inv.flags.json {
+	if inv.Flags.JSON {
 		if err := options.WriteJSON(stdout, sb); err != nil {
-			return daemonFail(stderr, err)
+			return Fail(stderr, err)
 		}
 		return options.ExitOK
 	}
@@ -59,40 +61,40 @@ func startCmd(args []string, stdout, stderr io.Writer) int {
 
 // --- stop ---------------------------------------------------------------------
 
-// stopCmd is `aiboxd stop NAME`: stop the sandbox's current session.
+// StopCmd is `aiboxd stop NAME`: stop the sandbox's current session.
 //
 // STDOUT IS EMPTY in the human path — a stop is state a script re-runs, and the id
 // it already knows is not data. `stopped ...` is confirmation for the person and
 // goes to stderr.
-func stopCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("stop", args)
+func StopCmd(args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation("stop", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("stop"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("stop"))
 		return options.ExitOK
 	}
-	if len(inv.args) != 1 {
+	if len(inv.Args) != 1 {
 		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd stop NAME")))
 	}
-	name := inv.args[0]
+	name := inv.Args[0]
 
-	sb, err := inv.client.Get(context.Background(), name)
+	sb, err := inv.Client.Get(context.Background(), name)
 	if err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+		return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
 	if sb.CurrentSessionID == "" {
-		return daemonFail(stderr, fmt.Errorf("sandbox %s has no current session, so there is "+
+		return Fail(stderr, fmt.Errorf("sandbox %s has no current session, so there is "+
 			"nothing to stop", name))
 	}
-	sess, err := inv.client.StopResult(context.Background(), sb.CurrentSessionID)
+	sess, err := inv.Client.StopResult(context.Background(), sb.CurrentSessionID)
 	if err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+		return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
-	if inv.flags.json {
+	if inv.Flags.JSON {
 		if err := options.WriteJSON(stdout, sess.Session); err != nil {
-			return daemonFail(stderr, err)
+			return Fail(stderr, err)
 		}
 		return options.ExitOK
 	}
@@ -103,28 +105,16 @@ func stopCmd(args []string, stdout, stderr io.Writer) int {
 
 // --- dispatch -----------------------------------------------------------------
 
-// daemonFail prints err the stack's way and returns the exit code: 2 when the
+// Fail prints err the stack's way and returns the exit code: 2 when the
 // COMMAND LINE was wrong, 1 when the command ran and failed.
 //
-// A *client.Error prints as `code: message` through its own Error(), so a
+// A *wireclient.Error prints as `code: message` through its own Error(), so a
 // refusal names the daemon's code rather than the HTTP status: `sandbox_not_found:
 // ...` is something an operator can act on, `400 Bad Request` is not.
-func daemonFail(stderr io.Writer, err error) int {
+func Fail(stderr io.Writer, err error) int {
 	return options.ExitFor(stderr, err)
 }
 
-// execExitStatus is `exec`'s EXIT STATUS block: the command's own status, passed
-// through, plus the one number this side reserves, plus what -detach changes.
-//
-// It REPLACES the family's three lines rather than extending them, because a page
-// printing "1 the command failed" beside a pass-through 0-255 would quote a rule
-// the verb does not follow.
-//
-// The -detach row is separate because it is a different MEANING of exit 0: with
-// -detach the verb returns as soon as the command starts, so 0 says "started",
-// not "succeeded" — the command's own status is never awaited (See execDetached).
-var execExitStatus = []string{
-	"  0-255  the command's own exit status, passed through unchanged",
-	"  1      aiboxd failed before the command could run; the reason is on stderr",
-	"  0      with -detach, the command started; its status is not awaited",
-}
+// ExecExitStatus is `exec`'s EXIT STATUS block, owned by help and re-exported
+// here for the verbs package's surface.
+var ExecExitStatus = help.ExecExitStatus

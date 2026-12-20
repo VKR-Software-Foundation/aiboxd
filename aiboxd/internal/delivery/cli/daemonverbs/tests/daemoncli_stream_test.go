@@ -1,4 +1,4 @@
-package daemonverbs
+package tests
 
 import (
 	"aiboxd/internal/delivery/cli/options"

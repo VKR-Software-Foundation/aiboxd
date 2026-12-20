@@ -1,6 +1,7 @@
-package daemonverbs
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
 	"aiboxd/internal/delivery/cli/options"
 	"net/http"
 	"strings"
@@ -18,11 +19,6 @@ import (
 // who types `aiboxd exec sb-7 -- make test` after a stop must not have to
 // remember to run `aiboxd start` first — the exec does it, once, and only for the
 // one signal that means "resume me".
-
-// resumedSessionID is the id the fixture's resume answers with. It is DIFFERENT
-// from sess_sb-7 on purpose: a verb that resumed and then addressed the old id
-// would land on a session that no longer exists, and the test would see it.
-const resumedSessionID = "sess_sb-7_2"
 
 // TestStartResumesAndPrintsTheNewSessionID: `aiboxd start NAME` is the explicit
 // form. STDOUT CARRIES THE NEW SESSION ID ALONE so `sid=$(aiboxd start sb-7)`
@@ -275,15 +271,15 @@ func TestExecDoesNotResumeOnOtherRefusals(t *testing.T) {
 // not listed is discoverable only by guessing it exists.
 func TestStartIsAListedVerb(t *testing.T) {
 	found := false
-	for _, name := range daemonVerbNames {
+	for _, name := range help.Names {
 		if name == "start" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("daemonVerbNames does not list \"start\": %v", daemonVerbNames)
+		t.Fatalf("help.Names does not list \"start\": %v", help.Names)
 	}
-	if _, ok := daemonVerbDocOf["start"]; !ok {
-		t.Error("start has no daemonVerbDocOf entry, so its page renders the wrong description")
+	if _, ok := help.DocFor["start"]; !ok {
+		t.Error("start has no help.DocFor entry, so its page renders the wrong description")
 	}
 }

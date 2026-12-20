@@ -1,18 +1,21 @@
-package daemonverbs
+package verbs
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/client"
+	"aiboxd/internal/delivery/cli/daemonverbs/flags"
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 
-	"aiboxd/internal/delivery/client"
+	wireclient "aiboxd/internal/delivery/client"
 )
 
 // --- exec ---------------------------------------------------------------------
 
-// execCmd is `aiboxd exec NAME -- CMD [ARG...]`: run a command in the sandbox's
+// ExecCmd is `aiboxd exec NAME -- CMD [ARG...]`: run a command in the sandbox's
 // CURRENT session, streaming its output to this process's.
 //
 // THE PROCESS STATUS IS THE COMMAND'S, which is why the family's 0/1/2 does not
@@ -21,32 +24,32 @@ import (
 // trade-off `sandbox exec` makes, for the same reason: a pipeline reads the exit
 // code, and remapping the guest's would make `sh -c 'exit 7'` report a status that
 // is not the guest's.
-func execCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("exec", args)
+func ExecCmd(args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation("exec", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("exec"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("exec"))
 		return options.ExitOK
 	}
 	// -stdin and -json only mean something with -detach: the foreground form
 	// streams the command's output and carries no stdin back to the guest, so a
 	// bare -stdin or a bare -json is a usage mistake rather than a silent no-op.
-	if inv.flags.attachStdin && !inv.flags.detach {
+	if inv.Flags.AttachStdin && !inv.Flags.Detach {
 		return options.ExitFor(stderr, options.UsageErr(errors.New(
 			"exec -stdin only applies to a detached command; add -detach")))
 	}
-	if inv.flags.json && !inv.flags.detach {
+	if inv.Flags.JSON && !inv.Flags.Detach {
 		return options.ExitFor(stderr, options.UsageErr(errors.New(
 			"exec -json only applies to a detached command; add -detach")))
 	}
-	if len(inv.args) < 2 {
+	if len(inv.Args) < 2 {
 		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd exec NAME -- CMD [ARG...]")))
 	}
-	name, argv := inv.args[0], inv.args[1:]
+	name, argv := inv.Args[0], inv.Args[1:]
 
-	if inv.flags.detach {
+	if inv.Flags.Detach {
 		return execDetached(inv, name, argv, stdout, stderr)
 	}
 	return execForeground(inv, name, argv, stdout, stderr)
@@ -56,13 +59,13 @@ func execCmd(args []string, stdout, stderr io.Writer) int {
 //
 // STDOUT IS THE COMMAND ID ALONE so `id=$(aiboxd exec -detach sb-1 -- cmd)` works;
 // the human `started ...` line goes to stderr, matching `create`.
-func execDetached(inv *daemonInvocation, name string, argv []string, stdout, stderr io.Writer) int {
+func execDetached(inv *flags.Invocation, name string, argv []string, stdout, stderr io.Writer) int {
 	ctx := context.Background()
-	sessionID, err := currentSession(ctx, inv, name)
+	sessionID, err := client.CurrentSession(ctx, inv, name)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	cmd, err := inv.client.StartDetached(ctx, sessionID, argv, inv.flags.attachStdin)
+	cmd, err := inv.Client.StartDetached(ctx, sessionID, argv, inv.Flags.AttachStdin)
 	if err != nil {
 		// A 410 sandbox_stopped is the one refusal this verb answers by
 		// resuming — once — and retrying against the new epoch. A resume that
@@ -73,15 +76,15 @@ func execDetached(inv *daemonInvocation, name string, argv []string, stdout, std
 			err = rerr
 		} else if ok {
 			sessionID = resumedID
-			cmd, err = inv.client.StartDetached(ctx, sessionID, argv, inv.flags.attachStdin)
+			cmd, err = inv.Client.StartDetached(ctx, sessionID, argv, inv.Flags.AttachStdin)
 		}
 		if err != nil {
-			return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+			return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 		}
 	}
-	if inv.flags.json {
+	if inv.Flags.JSON {
 		if err := options.WriteJSON(stdout, cmd); err != nil {
-			return daemonFail(stderr, err)
+			return Fail(stderr, err)
 		}
 		return options.ExitOK
 	}
@@ -99,13 +102,13 @@ func execDetached(inv *daemonInvocation, name string, argv []string, stdout, std
 // trade-off `sandbox exec` makes, for the same reason: a pipeline reads the exit
 // code, and remapping the guest's would make `sh -c 'exit 7'` report a status that
 // is not the guest's.
-func execForeground(inv *daemonInvocation, name string, argv []string, stdout, stderr io.Writer) int {
+func execForeground(inv *flags.Invocation, name string, argv []string, stdout, stderr io.Writer) int {
 	ctx := context.Background()
-	sessionID, err := currentSession(ctx, inv, name)
+	sessionID, err := client.CurrentSession(ctx, inv, name)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	code, err := inv.client.Exec(ctx, sessionID, argv, stdout, stderr)
+	code, err := inv.Client.Exec(ctx, sessionID, argv, stdout, stderr)
 	if err != nil {
 		// A 410 sandbox_stopped is the one refusal this verb answers by
 		// resuming — once — and retrying against the new epoch. The retry is
@@ -117,10 +120,10 @@ func execForeground(inv *daemonInvocation, name string, argv []string, stdout, s
 		if resumedID, ok, rerr := resumeIfStopped(ctx, inv, name, err); rerr != nil {
 			err = rerr
 		} else if ok {
-			code, err = inv.client.Exec(ctx, resumedID, argv, stdout, stderr)
+			code, err = inv.Client.Exec(ctx, resumedID, argv, stdout, stderr)
 		}
 		if err != nil {
-			fmt.Fprintf(stderr, "FAILED: %v\n", withCredentialHint(err, inv.tokenPath))
+			fmt.Fprintf(stderr, "FAILED: %v\n", client.WithCredentialHint(err, inv.TokenPath))
 			// The command may still have run and produced an exit code; the
 			// client returns -1 when it could not be learned. Only a real code
 			// is passed on.
@@ -169,11 +172,11 @@ func execForeground(inv *daemonInvocation, name string, argv []string, stdout, s
 // The retried command then runs against the returned id — the new boot — and a
 // second 410 is reported, not resumed again: a daemon that refuses a session it
 // just minted has a defect, and looping would hide it as a hang.
-func resumeIfStopped(ctx context.Context, inv *daemonInvocation, name string, err error) (string, bool, error) {
-	if !errors.Is(err, &client.Error{Code: client.CodeSandboxStopped}) {
+func resumeIfStopped(ctx context.Context, inv *flags.Invocation, name string, err error) (string, bool, error) {
+	if !errors.Is(err, &wireclient.Error{Code: wireclient.CodeSandboxStopped}) {
 		return "", false, nil
 	}
-	sb, _, rerr := inv.client.Resume(ctx, name)
+	sb, _, rerr := inv.Client.Resume(ctx, name)
 	if rerr != nil {
 		// The daemon REFUSED the resume. Its error is what the caller must
 		// report: keeping the stale 410 would quote the previous answer to a

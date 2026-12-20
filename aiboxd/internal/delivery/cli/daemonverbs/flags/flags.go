@@ -1,10 +1,10 @@
-package daemonverbs
+package flags
 
 import (
 	"aiboxd/internal/delivery/cli/options"
 	"flag"
 
-	"aiboxd/internal/delivery/client"
+	wireclient "aiboxd/internal/delivery/client"
 )
 
 // This file is the five verbs that drive a RUNNING daemon over its HTTP API:
@@ -30,39 +30,39 @@ import (
 //	exit    0/1/2 as everywhere, except exec, whose process status IS the
 //	        command's — see execExitStatus
 
-// daemonVerbFlags is what a daemon verb registers beyond the daemon's own flags.
+// Flags is what a daemon verb registers beyond the daemon's own flags.
 // It is bound by resolveConfigWith's callback, on the set the chain walks, for the
 // same reason options.SandboxVerbFlags is: a flag parsed into a set nobody reads is
 // exactly the defect the group was repaired for.
-type daemonVerbFlags struct {
-	image   string
-	project string
-	json    bool
-	quiet   bool
-	help    bool
+type Flags struct {
+	Image   string
+	Project string
+	JSON    bool
+	Quiet   bool
+	Help    bool
 
 	// The extended verbs' own flags.
-	detach      bool
-	attachStdin bool
-	noClose     bool
-	source      string
-	cwd         string
-	mode        string
+	Detach      bool
+	AttachStdin bool
+	NoClose     bool
+	Source      string
+	Cwd         string
+	Mode        string
 
-	// sourceSnapshot is create's OTHER source: the snapshot a new
+	// SourceSnapshot is create's OTHER source: the snapshot a new
 	// sandbox's disk is copied from. It is mutually exclusive with -image.
-	sourceSnapshot string
-	// sourceSnapshotSet records whether -source-snapshot was WRITTEN, so an
+	SourceSnapshot string
+	// SourceSnapshotSet records whether -source-snapshot was WRITTEN, so an
 	// explicitly empty one (`-source-snapshot ""`) is refused instead of
 	// trimming to nothing and silently falling through to the default image.
-	sourceSnapshotSet bool
-	// imageSet records whether -image was WRITTEN, which the mutual exclusion
-	// needs: vf.image always holds a default, so its value cannot tell an
+	SourceSnapshotSet bool
+	// ImageSet records whether -image was WRITTEN, which the mutual exclusion
+	// needs: vf.Image always holds a default, so its value cannot tell an
 	// explicit -image from an unwritten one.
-	imageSet bool
+	ImageSet bool
 }
 
-// registerDaemonVerbs binds verb's own flags on fs.
+// Register binds verb's own flags on fs.
 //
 // create's -image SHADOWS the daemon's demo -image by name, which
 // resolveConfigWith's shadow list performs: run's -image is the image for its one
@@ -72,9 +72,9 @@ type daemonVerbFlags struct {
 // THE PAGES ALSO SHOW -http, -auth-token and the rest of the daemon's flags, and
 // that is not decoration: those verbs READ the same options the chain resolves, so
 // a page that omitted -http would hide the one flag that decides the address. The
-// flags are the daemon's registration's (daemonVerbFlagSet prepends it); this
+// flags are the daemon's registration's (FlagSet prepends it); this
 // function adds only what is new.
-func registerDaemonVerbs(fs *flag.FlagSet, verb string, vf *daemonVerbFlags) {
+func Register(fs *flag.FlagSet, verb string, vf *Flags) {
 	switch verb {
 	case "create":
 		// -image is bound through a flag.Value rather than fs.StringVar because
@@ -82,46 +82,46 @@ func registerDaemonVerbs(fs *flag.FlagSet, verb string, vf *daemonVerbFlags) {
 		// not: the flag always holds the default, and the -source-snapshot
 		// exclusion needs "did the operator name an image", not "is it the
 		// default".
-		fs.Var(newCreateImageValue(&vf.imageSet, &vf.image),
+		fs.Var(newCreateImageValue(&vf.ImageSet, &vf.Image),
 			"image", "image reference to launch")
 		// -source-snapshot is bound the same way for the same reason: an
 		// EXPLICITLY empty snapshot (`-source-snapshot ""`, `-source-snapshot=`)
 		// is a mistake to refuse, not a blank that means "use the default
 		// image".
-		fs.Var(newCreateSourceSnapshotValue(&vf.sourceSnapshotSet, &vf.sourceSnapshot),
+		fs.Var(newCreateSourceSnapshotValue(&vf.SourceSnapshotSet, &vf.SourceSnapshot),
 			"source-snapshot", "snapshot id to create from, instead of -image")
-		fs.StringVar(&vf.project, "project", daemonDefaultProject,
+		fs.StringVar(&vf.Project, "project", daemonDefaultProject,
 			"projectId the create route requires")
-		fs.BoolVar(&vf.json, options.JSONFlagName, false, "print the sandbox as JSON")
+		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the sandbox as JSON")
 	case "list":
-		fs.BoolVar(&vf.quiet, options.SandboxQuietFlag, false, "print only the id, one per line")
-		fs.BoolVar(&vf.json, options.JSONFlagName, false, "print the daemon's JSON response")
+		fs.BoolVar(&vf.Quiet, options.SandboxQuietFlag, false, "print only the id, one per line")
+		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the daemon's JSON response")
 	case "get", "stop", "start":
-		fs.BoolVar(&vf.json, options.JSONFlagName, false, "print the daemon's JSON response")
+		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the daemon's JSON response")
 	case "exec":
-		fs.BoolVar(&vf.detach, "detach", false, "start detached and print the command id")
-		fs.BoolVar(&vf.attachStdin, "stdin", false, "attach stdin to a detached command")
-		fs.BoolVar(&vf.json, options.JSONFlagName, false, "print the detached command as JSON")
+		fs.BoolVar(&vf.Detach, "detach", false, "start detached and print the command id")
+		fs.BoolVar(&vf.AttachStdin, "stdin", false, "attach stdin to a detached command")
+		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the detached command as JSON")
 	case "stdin":
-		fs.BoolVar(&vf.noClose, "no-close", false, "leave the command's stdin open")
-		fs.BoolVar(&vf.json, options.JSONFlagName, false, "print the daemon's JSON response")
+		fs.BoolVar(&vf.NoClose, "no-close", false, "leave the command's stdin open")
+		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the daemon's JSON response")
 	case "logs":
-		fs.BoolVar(&vf.json, options.JSONFlagName, false, "write the raw NDJSON records")
+		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "write the raw NDJSON records")
 	case "fs write":
-		fs.StringVar(&vf.source, "source", "-", "local file to upload, or - for stdin")
-		fs.StringVar(&vf.cwd, "cwd", "", "absolute base directory inside the sandbox")
-		fs.StringVar(&vf.mode, "mode", "0644", "file mode in octal, for example 0755")
+		fs.StringVar(&vf.Source, "source", "-", "local file to upload, or - for stdin")
+		fs.StringVar(&vf.Cwd, "cwd", "", "absolute base directory inside the sandbox")
+		fs.StringVar(&vf.Mode, "mode", "0644", "file mode in octal, for example 0755")
 	case "fs read", "fs mkdir":
-		fs.StringVar(&vf.cwd, "cwd", "", "absolute base directory inside the sandbox")
+		fs.StringVar(&vf.Cwd, "cwd", "", "absolute base directory inside the sandbox")
 	}
-	fs.BoolVar(&vf.help, "h", false, "print this command's page")
-	fs.BoolVar(&vf.help, "help", false, "print this command's page")
+	fs.BoolVar(&vf.Help, "h", false, "print this command's page")
+	fs.BoolVar(&vf.Help, "help", false, "print this command's page")
 }
 
 // createImageValue is create's -image: a string that also records whether the
 // flag was written.
 //
-// The value is seeded with defaultCreateImage by newCreateImageValue, which is
+// The value is seeded with DefaultCreateImage by newCreateImageValue, which is
 // what puts the default on the page's "default:" line (flag.PrintDefaults prints
 // a flag.Value's default through its String, which is that seed — an empty seed
 // would print the zero value and claim the flag has no default).
@@ -140,7 +140,7 @@ func (v *createImageValue) Set(s string) error {
 
 // newCreateImageValue seeds value with the default and returns the binding.
 func newCreateImageValue(set *bool, value *string) *createImageValue {
-	*value = defaultCreateImage
+	*value = DefaultCreateImage
 	return &createImageValue{set: set, value: value}
 }
 
@@ -180,17 +180,21 @@ func newCreateSourceSnapshotValue(set *bool, value *string) *createSourceSnapsho
 // value, and -project exists for a deployment that fronts several.
 const daemonDefaultProject = "prj_aiboxd"
 
-// daemonVerbShadow is the names the verb will register for itself, so the daemon's
+// DefaultCreateImage is create's -image default: the image an unwritten flag
+// launches.
+const DefaultCreateImage = "alpine:3.20"
+
+// Shadow is the names the verb will register for itself, so the daemon's
 // registration skips them rather than panicking on the second binding.
-func daemonVerbShadow(verb string) []string {
+func Shadow(verb string) []string {
 	fs := options.NewFlagSet()
-	registerDaemonVerbs(fs, verb, &daemonVerbFlags{})
+	Register(fs, verb, &Flags{})
 	var names []string
 	fs.VisitAll(func(f *flag.Flag) { names = append(names, f.Name) })
 	return names
 }
 
-// daemonVerbFlagSet is a verb's PAGE: what the parse path binds, plus the verb's
+// FlagSet is a verb's PAGE: what the parse path binds, plus the verb's
 // own. A page rendered from this set cannot document a flag the parser rejects,
 // nor omit one it accepts.
 //
@@ -202,24 +206,24 @@ func daemonVerbShadow(verb string) []string {
 // do with them is stated once, in CONNECTION.
 //
 // The daemon's registration SKIPS the verb's names (registerFlagsExcept), the same
-// rule the parse path follows (daemonVerbShadow): create's -image and run's -image
+// rule the parse path follows (Shadow): create's -image and run's -image
 // are two settings, and binding both on one set panics — on the page exactly as on
 // the parser.
-func daemonVerbFlagSet(verb string) *flag.FlagSet {
+func FlagSet(verb string) *flag.FlagSet {
 	fs := options.NewFlagSet()
-	options.RegisterFlagsExcept(fs, daemonVerbShadow(verb))
-	registerDaemonVerbs(fs, verb, &daemonVerbFlags{})
+	options.RegisterFlagsExcept(fs, Shadow(verb))
+	Register(fs, verb, &Flags{})
 	return fs
 }
 
-// daemonInvocation is one resolved verb: the client, the verb's flags and its
+// Invocation is one resolved verb: the client, the verb's flags and its
 // positional arguments.
-type daemonInvocation struct {
-	verb   string
-	client *client.Client
-	flags  *daemonVerbFlags
-	args   []string
-	// tokenPath is the file the daemon's credential lives in. It is carried so a
+type Invocation struct {
+	Verb   string
+	Client *wireclient.Client
+	Flags  *Flags
+	Args   []string
+	// TokenPath is the file the daemon's credential lives in. It is carried so a
 	// rejected credential can name the copy that is stale.
-	tokenPath string
+	TokenPath string
 }

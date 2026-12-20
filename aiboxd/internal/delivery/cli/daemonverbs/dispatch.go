@@ -1,6 +1,8 @@
 package daemonverbs
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/fs"
+	"aiboxd/internal/delivery/cli/daemonverbs/verbs"
 	"io"
 	"strings"
 )
@@ -20,23 +22,23 @@ func Dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	rest := args[1:]
 	switch args[0] {
 	case "create":
-		return CreateCmd(rest, stdout, stderr)
+		return verbs.CreateCmd(rest, stdout, stderr)
 	case "list":
-		return ListCmd(rest, stdout, stderr)
+		return verbs.ListCmd(rest, stdout, stderr)
 	case "get":
-		return GetCmd(rest, stdout, stderr)
+		return verbs.GetCmd(rest, stdout, stderr)
 	case "exec":
-		return ExecCmd(rest, stdout, stderr)
+		return verbs.ExecCmd(rest, stdout, stderr)
 	case "stop":
-		return StopCmd(rest, stdout, stderr)
+		return verbs.StopCmd(rest, stdout, stderr)
 	case "start":
-		return StartCmd(rest, stdout, stderr)
+		return verbs.StartCmd(rest, stdout, stderr)
 	case "stdin":
-		return StdinCmd(rest, stdin, stdout, stderr)
+		return verbs.StdinCmd(rest, stdin, stdout, stderr)
 	case "logs":
-		return LogsCmd(rest, stdout, stderr)
+		return verbs.LogsCmd(rest, stdout, stderr)
 	case "fs":
-		return FSCmd(rest, stdin, stdout, stderr)
+		return fs.CmdWithStdin(rest, stdin, stdout, stderr)
 	}
 	_, _ = io.WriteString(stderr, "FAILED: unknown daemon verb "+args[0]+"\n")
 	return 2

@@ -1,6 +1,9 @@
-package daemonverbs
+package verbs
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/client"
+	"aiboxd/internal/delivery/cli/daemonverbs/flags"
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
 	"aiboxd/internal/delivery/cli/options"
 	"aiboxd/internal/delivery/cli/sandboxverbs"
 	"context"
@@ -11,7 +14,7 @@ import (
 	"strings"
 
 	"aiboxd/internal/delivery/cli/ui"
-	"aiboxd/internal/delivery/client"
+	wireclient "aiboxd/internal/delivery/client"
 )
 
 // This file is the two READ verbs against a running daemon, `create` and the
@@ -23,26 +26,26 @@ import (
 // outlives the invocation — are in daemonverbs_mutate.go.
 
 // human line goes to stderr, where it is read and not parsed.
-func createCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("create", args)
+func CreateCmd(args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation("create", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("create"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("create"))
 		return options.ExitOK
 	}
-	req, sourceDesc, err := createRequestFor(inv.flags)
+	req, sourceDesc, err := createRequestFor(inv.Flags)
 	if err != nil {
 		return options.ExitFor(stderr, options.UsageErr(err))
 	}
-	sb, err := inv.client.Create(context.Background(), req)
+	sb, err := inv.Client.Create(context.Background(), req)
 	if err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+		return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
-	if inv.flags.json {
+	if inv.Flags.JSON {
 		if err := options.WriteJSON(stdout, sb); err != nil {
-			return daemonFail(stderr, err)
+			return Fail(stderr, err)
 		}
 		return options.ExitOK
 	}
@@ -69,83 +72,79 @@ type createSource struct {
 // is on the image STRING: an empty `image:""` key is still a second source to a
 // server that keys on presence, and the SDK's own create sends image only when
 // the caller set one (api-client.js:169-198).
-func createRequestFor(vf *daemonVerbFlags) (client.CreateRequest, createSource, error) {
-	req := client.CreateRequest{ProjectID: vf.project}
-	snapshotID := strings.TrimSpace(vf.sourceSnapshot)
-	image := strings.TrimSpace(vf.image)
+func createRequestFor(vf *flags.Flags) (wireclient.CreateRequest, createSource, error) {
+	req := wireclient.CreateRequest{ProjectID: vf.Project}
+	snapshotID := strings.TrimSpace(vf.SourceSnapshot)
+	image := strings.TrimSpace(vf.Image)
 
 	// WRITTEN-BUT-EMPTY is a usage error, whichever flag it is. The check is on
-	// sourceSnapshotSet, not on the trimmed value: an empty -source-snapshot
+	// SourceSnapshotSet, not on the trimmed value: an empty -source-snapshot
 	// would otherwise skip the snapshot branch below and fall through to the
 	// default image, launching a sandbox the operator did not ask for.
-	if vf.sourceSnapshotSet && snapshotID == "" {
-		return client.CreateRequest{}, createSource{},
+	if vf.SourceSnapshotSet && snapshotID == "" {
+		return wireclient.CreateRequest{}, createSource{},
 			fmt.Errorf("create's -source-snapshot needs a snapshot id; an empty value would "+
-				"launch the default image (%s) instead of a snapshot", defaultCreateImage)
+				"launch the default image (%s) instead of a snapshot", flags.DefaultCreateImage)
 	}
 	if snapshotID != "" {
 		// The mutual exclusion is decided by whether -image was WRITTEN, not by
-		// its value: vf.image is seeded with the default, so comparing values
+		// its value: vf.Image is seeded with the default, so comparing values
 		// would refuse `create -image alpine:3.20 -source-snapshot x` while
-		// accepting `create -image "" -source-snapshot x`. imageSet is what the
+		// accepting `create -image "" -source-snapshot x`. ImageSet is what the
 		// flag package's Visit reports.
-		if vf.imageSet {
-			return client.CreateRequest{}, createSource{},
+		if vf.ImageSet {
+			return wireclient.CreateRequest{}, createSource{},
 				fmt.Errorf("create takes one source: -image and -source-snapshot %q were both "+
 					"given", snapshotID)
 		}
-		req.Source = &client.CreateSource{Type: "snapshot", SnapshotID: snapshotID}
+		req.Source = &wireclient.CreateSource{Type: "snapshot", SnapshotID: snapshotID}
 		return req, createSource{kind: "source-snapshot", value: snapshotID}, nil
 	}
-	if vf.imageSet && image == "" {
+	if vf.ImageSet && image == "" {
 		// The same mistake on -image: an explicitly empty image names nothing,
 		// and the flag's default would otherwise be sent as if unwritten.
-		return client.CreateRequest{}, createSource{},
+		return wireclient.CreateRequest{}, createSource{},
 			fmt.Errorf("create's -image needs an image reference; an empty value names no image")
 	}
 	if image == "" {
-		return client.CreateRequest{}, createSource{},
+		return wireclient.CreateRequest{}, createSource{},
 			fmt.Errorf("create needs a source: -image IMAGE, or -source-snapshot SNAPSHOT")
 	}
 	req.Image = image
 	return req, createSource{kind: "image", value: image}, nil
 }
 
-// defaultCreateImage is create's -image default: the image an unwritten flag
-// launches.
-const defaultCreateImage = "alpine:3.20"
-
 // --- list ---------------------------------------------------------------------
 
-// listCmd is `aiboxd list`: every sandbox the daemon holds.
+// ListCmd is `aiboxd list`: every sandbox the daemon holds.
 //
 // THE EMPTY ANSWER goes to stderr and leaves stdout empty, mirroring the
 // in-process list's emptyListNote: a bare header reads as a bug, and a script's
 // pipeline must stay empty because there is nothing to carry.
-func listCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("list", args)
+func ListCmd(args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation("list", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("list"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("list"))
 		return options.ExitOK
 	}
-	sandboxes, err := inv.client.List(context.Background())
+	sandboxes, err := inv.Client.List(context.Background())
 	if err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+		return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
 
-	if inv.flags.json {
+	if inv.Flags.JSON {
 		if sandboxes == nil {
-			sandboxes = []client.Sandbox{}
+			sandboxes = []wireclient.Sandbox{}
 		}
 		if err := options.WriteJSON(stdout, sandboxes); err != nil {
-			return daemonFail(stderr, err)
+			return Fail(stderr, err)
 		}
 		return options.ExitOK
 	}
-	if inv.flags.quiet {
+	if inv.Flags.Quiet {
 		for _, sb := range sandboxes {
 			fmt.Fprintln(stdout, sb.Name)
 		}
@@ -185,27 +184,27 @@ var daemonListAlign = []cliui.Align{cliui.Left, cliui.Left, cliui.Left}
 
 // --- get ----------------------------------------------------------------------
 
-// getCmd is `aiboxd get NAME`: one sandbox's detail.
-func getCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("get", args)
+// GetCmd is `aiboxd get NAME`: one sandbox's detail.
+func GetCmd(args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation("get", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("get"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("get"))
 		return options.ExitOK
 	}
-	if len(inv.args) != 1 {
+	if len(inv.Args) != 1 {
 		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd get NAME")))
 	}
-	name := inv.args[0]
-	sb, err := inv.client.Get(context.Background(), name)
+	name := inv.Args[0]
+	sb, err := inv.Client.Get(context.Background(), name)
 	if err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+		return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
-	if inv.flags.json {
+	if inv.Flags.JSON {
 		if err := options.WriteJSON(stdout, sb); err != nil {
-			return daemonFail(stderr, err)
+			return Fail(stderr, err)
 		}
 		return options.ExitOK
 	}

@@ -1,13 +1,15 @@
-package daemonverbs
+package verbs
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/client"
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 
-	"aiboxd/internal/delivery/client"
+	wireclient "aiboxd/internal/delivery/client"
 )
 
 // This file is the two verbs that address a DETACHED command: `stdin`, which
@@ -32,39 +34,39 @@ import (
 // would be provable only by piping into a subprocess. It is threaded from the
 // dispatch site, where the real one is.
 
-// stdinCmd is `aiboxd stdin NAME CMDID`: feed stdin to a detached command whose
+// StdinCmd is `aiboxd stdin NAME CMDID`: feed stdin to a detached command whose
 // stdin was attached at start, then close the pipe (unless -no-close).
 //
 // -no-close is the field, not a convenience: a command fed in several
 // invocations must not see EOF between them, and a close after the first chunk
 // is what would end it.
-func stdinStreamCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("stdin", args)
+func StdinCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation("stdin", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("stdin"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("stdin"))
 		return options.ExitOK
 	}
-	if len(inv.args) != 2 {
+	if len(inv.Args) != 2 {
 		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd stdin NAME CMDID")))
 	}
-	name, cmdID := inv.args[0], inv.args[1]
+	name, cmdID := inv.Args[0], inv.Args[1]
 
-	sessionID, err := currentSession(context.Background(), inv, name)
+	sessionID, err := client.CurrentSession(context.Background(), inv, name)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
 
-	res, err := inv.client.Stdin(context.Background(), sessionID, cmdID, stdin,
-		client.StdinOptions{Close: !inv.flags.noClose})
+	res, err := inv.Client.Stdin(context.Background(), sessionID, cmdID, stdin,
+		wireclient.StdinOptions{Close: !inv.Flags.NoClose})
 	if err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+		return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
-	if inv.flags.json {
+	if inv.Flags.JSON {
 		if err := options.WriteJSON(stdout, res); err != nil {
-			return daemonFail(stderr, err)
+			return Fail(stderr, err)
 		}
 		return options.ExitOK
 	}
@@ -72,39 +74,39 @@ func stdinStreamCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 	return options.ExitOK
 }
 
-// logsCmd is `aiboxd logs NAME CMDID`: replay a detached command's recorded
+// LogsCmd is `aiboxd logs NAME CMDID`: replay a detached command's recorded
 // output to this process's streams.
 //
 // -json writes the records VERBATIM. That is not a second rendering of the same
 // data: a script that re-parses them wants the daemon's bytes, including the
 // stream field's spelling, and a re-encode through this side's types would
 // silently drop any field the client's struct does not model.
-func logsStreamCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("logs", args)
+func LogsCmd(args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation("logs", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("logs"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("logs"))
 		return options.ExitOK
 	}
-	if len(inv.args) != 2 {
+	if len(inv.Args) != 2 {
 		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd logs NAME CMDID")))
 	}
-	name, cmdID := inv.args[0], inv.args[1]
+	name, cmdID := inv.Args[0], inv.Args[1]
 
-	sessionID, err := currentSession(context.Background(), inv, name)
+	sessionID, err := client.CurrentSession(context.Background(), inv, name)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return Fail(stderr, err)
 	}
-	if inv.flags.json {
-		if err := inv.client.LogsRaw(context.Background(), sessionID, cmdID, stdout); err != nil {
-			return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+	if inv.Flags.JSON {
+		if err := inv.Client.LogsRaw(context.Background(), sessionID, cmdID, stdout); err != nil {
+			return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 		}
 		return options.ExitOK
 	}
-	if err := inv.client.Logs(context.Background(), sessionID, cmdID, stdout, stderr); err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+	if err := inv.Client.Logs(context.Background(), sessionID, cmdID, stdout, stderr); err != nil {
+		return Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
 	return options.ExitOK
 }

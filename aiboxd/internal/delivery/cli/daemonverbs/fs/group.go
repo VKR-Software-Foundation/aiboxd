@@ -1,6 +1,7 @@
-package daemonverbs
+package fs
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
 	"aiboxd/internal/delivery/cli/options"
 	"flag"
 	"fmt"
@@ -173,18 +174,18 @@ func splitFsArgs(args []string) (verb string, before, after []string) {
 	return "", args, nil
 }
 
-// fsCmd is `aiboxd fs`: dispatch one verb, or print a page.
-func fsCmd(args []string, stdout, stderr io.Writer) int {
-	return fsCmdWithStdin(args, os.Stdin, stdout, stderr)
+// Cmd is `aiboxd fs`: dispatch one verb, or print a page.
+func Cmd(args []string, stdout, stderr io.Writer) int {
+	return CmdWithStdin(args, os.Stdin, stdout, stderr)
 }
 
-// fsCmdWithStdin is fsCmd with the reader `fs write -source -` consumes.
+// CmdWithStdin is Cmd with the reader `fs write -source -` consumes.
 //
 // The group has TWO dispatch sites, like `sandbox`: a bare `fs` or `fs help` is a
 // request for a page, and a verb is a request for work. The page path parses the
 // flags beside it first (sandboxHelpPage's policy), so `fs -h -backend=nope` is
 // refused for the reason a verb would be rather than answered with a page.
-func fsCmdWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func CmdWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	verb, before, after := splitFsArgs(args)
 
 	if verb == "" || verb == "help" {
@@ -245,7 +246,7 @@ func fsHelpPage(verb string, before, after []string, stdout, stderr io.Writer) i
 		if _, ok := fsVerbs[wantVerb]; !ok {
 			return options.ExitFor(stderr, options.UsageErr(fmt.Errorf("no such fs verb %q", wantVerb)))
 		}
-		fmt.Fprint(stdout, daemonVerbUsage("fs "+wantVerb))
+		fmt.Fprint(stdout, help.VerbUsage("fs "+wantVerb))
 		return options.ExitOK
 	}
 	fmt.Fprint(stdout, GroupUsage())

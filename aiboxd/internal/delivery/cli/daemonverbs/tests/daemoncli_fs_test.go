@@ -1,6 +1,7 @@
-package daemonverbs
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs"
 	"aiboxd/internal/delivery/cli/options"
 	"aiboxd/internal/delivery/cli/testhelp"
 	"archive/tar"
@@ -120,7 +121,7 @@ func TestFsGroupHelpAndDispatch(t *testing.T) {
 // is then taken for the verb.
 func TestFsWriteFlagsBeforeVerb(t *testing.T) {
 	for _, spelling := range [][]string{
-		// The leading `fs` is the ROOT's word for the group; FSCmd takes the
+		// The leading `fs` is the ROOT's word for the group; daemonverbs.FSCmd takes the
 		// group's own argv.
 		{"-http", "", "write", "sb-7", "/tmp/hello.txt"},
 		{"write", "-http", "", "sb-7", "/tmp/hello.txt"},
@@ -139,7 +140,7 @@ func TestFsWriteFlagsBeforeVerb(t *testing.T) {
 		t.Setenv(options.AuthTokenEnvName(), f.token)
 		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
 		var out, errb bytes.Buffer
-		code := FSCmd(args, os.Stdin, &out, &errb)
+		code := daemonverbs.FSCmd(args, os.Stdin, &out, &errb)
 		if code != options.ExitOK {
 			t.Fatalf("%v exited %d, want 0 (stderr %q)", args, code, errb.String())
 		}

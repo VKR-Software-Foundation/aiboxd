@@ -1,11 +1,11 @@
-package daemonverbs
+package verbs
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
 
-	"aiboxd/internal/delivery/client"
+	wireclient "aiboxd/internal/delivery/client"
 )
 
 // This file renders a SESSION's snapshot fields the one way every verb shows them:
@@ -20,7 +20,7 @@ import (
 // The millisecond timestamps are printed as milliseconds, like every other time
 // on this wire (CREATED, UPDATED): a formatted date would be a second rendering
 // of a value whose whole audience is a script comparing it to the daemon's.
-func sessionSnapshotPairs(s client.SandboxSession) [][2]string {
+func sessionSnapshotPairs(s wireclient.SandboxSession) [][2]string {
 	return snapshotFieldPairs(s.StopReason, s.StoppedAt, s.SourceSnapshotID, s.SnapshottedAt)
 }
 
@@ -47,7 +47,7 @@ func snapshotFieldPairs(stopReason string, stoppedAt *int64, sourceSnapshotID st
 // sessionSnapshotSuffix is the same fields as one line's worth of key=value
 // pairs, for the one-line confirmations (stop, start) where a block would bury
 // the sentence. Empty for a session that carries none.
-func sessionSnapshotSuffix(s client.Session) string {
+func sessionSnapshotSuffix(s wireclient.Session) string {
 	var b strings.Builder
 	if s.StopReason != "" {
 		fmt.Fprintf(&b, " stop-reason=%s", s.StopReason)

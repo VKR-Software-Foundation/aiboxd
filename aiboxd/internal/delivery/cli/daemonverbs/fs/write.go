@@ -1,6 +1,9 @@
-package daemonverbs
+package fs
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/client"
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
+	"aiboxd/internal/delivery/cli/daemonverbs/verbs"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"errors"
@@ -11,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"aiboxd/internal/delivery/client"
+	wireclient "aiboxd/internal/delivery/client"
 )
 
 // This file is the BODIES of `aiboxd fs write|read|mkdir`: one function per verb,
@@ -30,40 +33,40 @@ import (
 // a byte of it is buffered. Only the ORDER of the two failures changes, not
 // either message.
 func fsWriteBody(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("fs write", args)
+	inv, err := client.NewInvocation("fs write", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return verbs.Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("fs write"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("fs write"))
 		return options.ExitOK
 	}
-	if len(inv.args) != 2 {
+	if len(inv.Args) != 2 {
 		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd fs write NAME PATH")))
 	}
-	name, guestPath := inv.args[0], inv.args[1]
+	name, guestPath := inv.Args[0], inv.Args[1]
 
-	mode, err := parseFsMode(inv.flags.mode)
+	mode, err := parseFsMode(inv.Flags.Mode)
 	if err != nil {
 		return options.ExitFor(stderr, options.UsageErr(err))
 	}
-	base, entry, err := fsWriteTarget(guestPath, inv.flags.cwd)
+	base, entry, err := fsWriteTarget(guestPath, inv.Flags.Cwd)
 	if err != nil {
 		return options.ExitFor(stderr, options.UsageErr(err))
 	}
 
-	content, err := fsSource(inv.flags.source, stdin, fsWriteLimit)
+	content, err := fsSource(inv.Flags.Source, stdin, fsWriteLimit)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return verbs.Fail(stderr, err)
 	}
 
-	sessionID, err := currentSession(context.Background(), inv, name)
+	sessionID, err := client.CurrentSession(context.Background(), inv, name)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return verbs.Fail(stderr, err)
 	}
-	files := []client.File{{Name: entry, Mode: mode, Content: content}}
-	if err := inv.client.WriteFiles(context.Background(), sessionID, base, files); err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+	files := []wireclient.File{{Name: entry, Mode: mode, Content: content}}
+	if err := inv.Client.WriteFiles(context.Background(), sessionID, base, files); err != nil {
+		return verbs.Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
 	// STDOUT IS EMPTY: the operator already knows which path they wrote. The line
 	// on stderr is confirmation, including how many bytes landed.

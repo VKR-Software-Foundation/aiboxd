@@ -1,6 +1,8 @@
-package daemonverbs
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/flags"
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
 	"aiboxd/internal/delivery/cli/options"
 	"aiboxd/internal/delivery/cli/testhelp"
 	"encoding/json"
@@ -243,12 +245,12 @@ func TestCreateWithNoSourceAtAllSendsTheDefaultImage(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.last(t).body), &body); err != nil {
 		t.Fatalf("create sent a non-JSON body: %v", err)
 	}
-	if body["image"] != defaultCreateImage {
+	if body["image"] != flags.DefaultCreateImage {
 		t.Errorf("bare create sent image=%v, want the default %q", body["image"],
-			defaultCreateImage)
+			flags.DefaultCreateImage)
 	}
-	if !strings.Contains(stderr, "image="+defaultCreateImage) {
-		t.Errorf("bare create's human line does not say image=%s: %q", defaultCreateImage,
+	if !strings.Contains(stderr, "image="+flags.DefaultCreateImage) {
+		t.Errorf("bare create's human line does not say image=%s: %q", flags.DefaultCreateImage,
 			stderr)
 	}
 }
@@ -399,10 +401,10 @@ func TestStopPrintsTheSnapshotFieldsWhenPresent(t *testing.T) {
 // and `exec -h` says it resumes a stopped sandbox once.
 //
 // MUTATION: register the flag without a description → red on the page
-// assertion. Drop `start` from daemonVerbNames → red, because the root page and
+// assertion. Drop `start` from help.Names → red, because the root page and
 // the verb list no longer agree.
 func TestDaemonVerbHelpListsStartAndSourceSnapshot(t *testing.T) {
-	createPage := daemonVerbUsage("create")
+	createPage := help.VerbUsage("create")
 	if !strings.Contains(createPage, "-source-snapshot") {
 		t.Errorf("create -h does not document -source-snapshot:\n%s", createPage)
 	}
@@ -414,15 +416,15 @@ func TestDaemonVerbHelpListsStartAndSourceSnapshot(t *testing.T) {
 	}
 
 	found := false
-	for _, name := range daemonVerbNames {
+	for _, name := range help.Names {
 		if name == "start" {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("daemonVerbNames does not list start: %v", daemonVerbNames)
+		t.Errorf("help.Names does not list start: %v", help.Names)
 	}
-	startPage := daemonVerbUsage("start")
+	startPage := help.VerbUsage("start")
 	// The page's own DESCRIPTION, not the whole page: "resume" must be the
 	// description's subject, not merely a word in some flag's text.
 	if !strings.Contains(testhelp.SectionBody(t, startPage, "DESCRIPTION"), "esume") {
@@ -430,7 +432,7 @@ func TestDaemonVerbHelpListsStartAndSourceSnapshot(t *testing.T) {
 			testhelp.SectionBody(t, startPage, "DESCRIPTION"))
 	}
 
-	execPage := testhelp.SectionBody(t, daemonVerbUsage("exec"), "DESCRIPTION")
+	execPage := testhelp.SectionBody(t, help.VerbUsage("exec"), "DESCRIPTION")
 	if !strings.Contains(execPage, "resume") {
 		t.Errorf("exec -h does not mention the automatic resume of a stopped sandbox:\n%s",
 			execPage)

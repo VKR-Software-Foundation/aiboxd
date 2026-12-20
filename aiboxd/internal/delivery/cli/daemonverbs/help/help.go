@@ -1,6 +1,8 @@
-package daemonverbs
+package help
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/client"
+	"aiboxd/internal/delivery/cli/daemonverbs/flags"
 	"aiboxd/internal/delivery/cli/options"
 	"strings"
 
@@ -17,16 +19,16 @@ import (
 // names are otherwise identical and the group's `list` on a host with three
 // daemon-created sandboxes answers with an empty table.
 //
-// The flags are rendered from daemonVerbFlagSet, which is the daemon's registration
+// The flags are rendered from flags.FlagSet, which is the daemon's registration
 // plus the verb's own, so a page cannot document a flag its parser rejects. They go
 // in an OPTIONS block rather than RUN OPTIONS because these are not the daemon's
 // own start settings: `create -image` is the image to LAUNCH, not the demo image.
 
-// daemonVerbUsage is `<verb> -h`: the verb's own page.
+// VerbUsage is `<verb> -h`: the verb's own page.
 //
 // `exec` passes its own EXIT STATUS block: the command's status is passed through
 // unchanged, so the family's "1 the command failed" beside it would quote a rule
-// the verb does not follow (see execExitStatus).
+// the verb does not follow (see ExecExitStatus).
 //
 // THE KEY IS THE VERB, THE PATH IS THE PATH PREFIX. An `fs` verb is keyed
 // "fs write" — one key for the doc entry and the flag set, so the group and the
@@ -46,9 +48,10 @@ func Summary(verb string) string {
 
 // Usage is one daemon verb's own page, so the root's table can render it without
 // reaching into the help file's private name.
-func Usage(verb string) string { return daemonVerbUsage(verb) }
+func Usage(verb string) string { return VerbUsage(verb) }
 
-func daemonVerbUsage(verb string) string {
+// VerbUsage renders one verb's page.
+func VerbUsage(verb string) string {
 	pathPrefix, cmd := "aiboxd ", verb
 	if strings.HasPrefix(verb, "fs ") {
 		pathPrefix, cmd = "aiboxd fs ", strings.TrimPrefix(verb, "fs ")
@@ -59,7 +62,7 @@ func daemonVerbUsage(verb string) string {
 		exitStatus = d.exitStatus
 	}
 	return cliui.CommandPageWithExitStatus("aiboxd", pathPrefix, cmd, d.description,
-		daemonVerbFlagSet(verb), nil, "OPTIONS", []options.Section{daemonAddressSection()},
+		flags.FlagSet(verb), nil, "OPTIONS", []options.Section{daemonAddressSection()},
 		nil, exitStatus, d.examples, []string{"  aiboxd(8)", "  aiboxd-sandbox(8)"},
 		d.operand)
 }
@@ -81,7 +84,7 @@ type daemonVerbDoc struct {
 func daemonAddressSection() options.Section {
 	return options.Section{Header: "CONNECTION", Lines: cliui.WrapParagraph(
 		"The daemon is addressed with -" + options.HTTPFlagName() + ", then " + options.HTTPEnvName() + ", then the " +
-			"config file's " + options.HTTPFlagName() + " key, and with none of them " + defaultDaemonAddr +
+			"config file's " + options.HTTPFlagName() + " key, and with none of them " + client.DefaultAddr +
 			", the address the example config and the unit use — so a plain `aiboxd " +
 			"list` reaches a daemon started there. The credential is -" + options.AuthTokenFlagName() +
 			", then " + options.AuthTokenEnvName() + ", then the config file, and with none of them the " +
@@ -89,8 +92,24 @@ func daemonAddressSection() options.Section {
 			"a RUNNING daemon; `aiboxd sandbox` creates sandboxes in this process only.")}
 }
 
-// daemonVerbDocOf is daemonVerbDoc for one verb.
-var daemonVerbDocOf = map[string]daemonVerbDoc{
+// ExecExitStatus is `exec`'s EXIT STATUS block: the command's own status, passed
+// through, plus the one number this side reserves, plus what -detach changes.
+//
+// It REPLACES the family's three lines rather than extending them, because a page
+// printing "1 the command failed" beside a pass-through 0-255 would quote a rule
+// the verb does not follow.
+//
+// The -detach row is separate because it is a different MEANING of exit 0: with
+// -detach the verb returns as soon as the command starts, so 0 says "started",
+// not "succeeded" — the command's own status is never awaited (See execDetached).
+var ExecExitStatus = []string{
+	"  0-255  the command's own exit status, passed through unchanged",
+	"  1      aiboxd failed before the command could run; the reason is on stderr",
+	"  0      with -detach, the command started; its status is not awaited",
+}
+
+// DocFor is daemonVerbDoc for one verb.
+var DocFor = map[string]daemonVerbDoc{
 	"create": {
 		description: "Create one sandbox on the running daemon and print its id. -image and -source-snapshot are alternative sources: give one, not both.",
 		examples: []string{
@@ -118,7 +137,7 @@ var daemonVerbDocOf = map[string]daemonVerbDoc{
 	"exec": {
 		description: "Run a command in a sandbox's current session, streaming its output. A stopped sandbox is resumed once, automatically.",
 		operand:     "NAME -- CMD [ARG...]",
-		exitStatus:  execExitStatus,
+		exitStatus:  ExecExitStatus,
 		examples: []string{
 			"  aiboxd exec sb-1 -- /bin/sh -c 'uname -a'",
 			"  aiboxd exec sb-1 -- env",
@@ -186,19 +205,19 @@ var daemonVerbDocOf = map[string]daemonVerbDoc{
 	},
 }
 
-// daemonVerbDocFor is daemonVerbDocOf with a total answer: every verb in the
+// daemonVerbDocFor is DocFor with a total answer: every verb in the
 // dispatch table has an entry, and a test checks the two against each other, so the
 // fallback is unreachable by a verb that is actually dispatched.
 func daemonVerbDocFor(verb string) daemonVerbDoc {
-	if d, ok := daemonVerbDocOf[verb]; ok {
+	if d, ok := DocFor[verb]; ok {
 		return d
 	}
-	return daemonVerbDocOf["get"]
+	return DocFor["get"]
 }
 
-// daemonVerbNames is the top-level daemon verbs in listing order: the ones the
+// Names is the top-level daemon verbs in listing order: the ones the
 // dispatch table spells as bare `aiboxd <verb>`. It is the ORDER the tests use;
 // the SET is the dispatch table's, so a verb cannot be listed here without being
 // reachable. The `fs` group is a command of its own with its own page, so its
 // verbs are not spellings of `aiboxd <verb>` and do not belong here.
-var daemonVerbNames = []string{"create", "list", "get", "exec", "stop", "start", "stdin", "logs"}
+var Names = []string{"create", "list", "get", "exec", "stop", "start", "stdin", "logs"}

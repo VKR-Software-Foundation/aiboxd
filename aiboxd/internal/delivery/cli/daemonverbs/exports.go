@@ -1,6 +1,11 @@
 package daemonverbs
 
-import "io"
+import (
+	"aiboxd/internal/delivery/cli/daemonverbs/fs"
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
+	"aiboxd/internal/delivery/cli/daemonverbs/verbs"
+	"io"
+)
 
 // This file is the EXPORTED SURFACE of the daemon verbs: one name per verb, so the
 // root's dispatch table can name a verb without this package exporting its whole
@@ -14,32 +19,48 @@ import "io"
 // body moves must not silently lose its entry.
 
 // CreateCmd is `aiboxd create`.
-func CreateCmd(args []string, stdout, stderr io.Writer) int { return createCmd(args, stdout, stderr) }
+func CreateCmd(args []string, stdout, stderr io.Writer) int {
+	return verbs.CreateCmd(args, stdout, stderr)
+}
 
 // ListCmd is `aiboxd list`.
-func ListCmd(args []string, stdout, stderr io.Writer) int { return listCmd(args, stdout, stderr) }
+func ListCmd(args []string, stdout, stderr io.Writer) int { return verbs.ListCmd(args, stdout, stderr) }
 
 // GetCmd is `aiboxd get`.
-func GetCmd(args []string, stdout, stderr io.Writer) int { return getCmd(args, stdout, stderr) }
+func GetCmd(args []string, stdout, stderr io.Writer) int { return verbs.GetCmd(args, stdout, stderr) }
 
 // ExecCmd is `aiboxd exec`.
-func ExecCmd(args []string, stdout, stderr io.Writer) int { return execCmd(args, stdout, stderr) }
+func ExecCmd(args []string, stdout, stderr io.Writer) int { return verbs.ExecCmd(args, stdout, stderr) }
 
 // StopCmd is `aiboxd stop`.
-func StopCmd(args []string, stdout, stderr io.Writer) int { return stopCmd(args, stdout, stderr) }
+func StopCmd(args []string, stdout, stderr io.Writer) int { return verbs.StopCmd(args, stdout, stderr) }
 
 // StartCmd is `aiboxd start`.
-func StartCmd(args []string, stdout, stderr io.Writer) int { return startCmd(args, stdout, stderr) }
+func StartCmd(args []string, stdout, stderr io.Writer) int {
+	return verbs.StartCmd(args, stdout, stderr)
+}
 
 // StdinCmd is `aiboxd stdin`; it reads the caller's stdin.
 func StdinCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return stdinStreamCmd(args, stdin, stdout, stderr)
+	return verbs.StdinCmd(args, stdin, stdout, stderr)
 }
 
 // LogsCmd is `aiboxd logs`.
-func LogsCmd(args []string, stdout, stderr io.Writer) int { return logsStreamCmd(args, stdout, stderr) }
+func LogsCmd(args []string, stdout, stderr io.Writer) int { return verbs.LogsCmd(args, stdout, stderr) }
 
 // FSCmd is `aiboxd fs`.
 func FSCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return fsCmdWithStdin(args, stdin, stdout, stderr)
+	return fs.CmdWithStdin(args, stdin, stdout, stderr)
 }
+
+// Summary is one daemon verb's one-line description.
+func Summary(verb string) string { return help.Summary(verb) }
+
+// Usage is one daemon verb's own page.
+func Usage(verb string) string { return help.Usage(verb) }
+
+// GroupSummary is the fs group's one-line description.
+func GroupSummary() string { return fs.GroupSummary() }
+
+// GroupUsage is `aiboxd fs help`: the group's own page.
+func GroupUsage() string { return fs.GroupUsage() }

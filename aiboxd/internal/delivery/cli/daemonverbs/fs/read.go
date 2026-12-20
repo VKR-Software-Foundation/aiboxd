@@ -1,6 +1,9 @@
-package daemonverbs
+package fs
 
 import (
+	"aiboxd/internal/delivery/cli/daemonverbs/client"
+	"aiboxd/internal/delivery/cli/daemonverbs/help"
+	"aiboxd/internal/delivery/cli/daemonverbs/verbs"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"errors"
@@ -39,71 +42,36 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 // A failure leaves stdout EMPTY, which is why the bytes are copied only after
 // the route answered.
 func fsReadBody(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("fs read", args)
+	inv, err := client.NewInvocation("fs read", args)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return verbs.Fail(stderr, err)
 	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("fs read"))
+	if inv.Flags.Help {
+		fmt.Fprint(stdout, help.VerbUsage("fs read"))
 		return options.ExitOK
 	}
-	if len(inv.args) != 2 {
+	if len(inv.Args) != 2 {
 		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd fs read NAME PATH")))
 	}
-	name, guestPath := inv.args[0], inv.args[1]
+	name, guestPath := inv.Args[0], inv.Args[1]
 
-	cleanPath, cleanCwd, err := fsTarget(guestPath, inv.flags.cwd)
+	cleanPath, cleanCwd, err := fsTarget(guestPath, inv.Flags.Cwd)
 	if err != nil {
 		return options.ExitFor(stderr, options.UsageErr(err))
 	}
 
-	sessionID, err := currentSession(context.Background(), inv, name)
+	sessionID, err := client.CurrentSession(context.Background(), inv, name)
 	if err != nil {
-		return daemonFail(stderr, err)
+		return verbs.Fail(stderr, err)
 	}
-	rc, err := inv.client.ReadFile(context.Background(), sessionID, cleanPath, cleanCwd)
+	rc, err := inv.Client.ReadFile(context.Background(), sessionID, cleanPath, cleanCwd)
 	if err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
+		return verbs.Fail(stderr, client.WithCredentialHint(err, inv.TokenPath))
 	}
 	defer rc.Close()
 	if _, err := io.Copy(stdout, rc); err != nil {
-		return daemonFail(stderr, fmt.Errorf("copy %s: %w", guestPath, err))
+		return verbs.Fail(stderr, fmt.Errorf("copy %s: %w", guestPath, err))
 	}
-	return options.ExitOK
-}
-
-// --- mkdir --------------------------------------------------------------------
-
-// fsMkdirBody is `aiboxd fs mkdir NAME PATH`: create PATH and any missing
-// parents in the sandbox. A second call on an existing directory succeeds, which
-// is the route's own promise rather than something this side adds.
-func fsMkdirBody(args []string, stdout, stderr io.Writer) int {
-	inv, err := newDaemonInvocation("fs mkdir", args)
-	if err != nil {
-		return daemonFail(stderr, err)
-	}
-	if inv.flags.help {
-		fmt.Fprint(stdout, daemonVerbUsage("fs mkdir"))
-		return options.ExitOK
-	}
-	if len(inv.args) != 2 {
-		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd fs mkdir NAME PATH")))
-	}
-	name, guestPath := inv.args[0], inv.args[1]
-
-	cleanPath, cleanCwd, err := fsTarget(guestPath, inv.flags.cwd)
-	if err != nil {
-		return options.ExitFor(stderr, options.UsageErr(err))
-	}
-
-	sessionID, err := currentSession(context.Background(), inv, name)
-	if err != nil {
-		return daemonFail(stderr, err)
-	}
-	if err := inv.client.Mkdir(context.Background(), sessionID, cleanPath, cleanCwd); err != nil {
-		return daemonFail(stderr, withCredentialHint(err, inv.tokenPath))
-	}
-	fmt.Fprintf(stderr, "created %s in %s\n", guestPath, name)
 	return options.ExitOK
 }
 
