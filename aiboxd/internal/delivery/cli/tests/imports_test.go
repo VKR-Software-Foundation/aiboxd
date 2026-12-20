@@ -149,6 +149,12 @@ var cliPackages = []cliPkg{
 		path: "aiboxd/internal/delivery/cli/sandboxverbs",
 		dir:  "sandboxverbs",
 		allowed: []string{
+			"aiboxd/internal/delivery/cli/sandboxverbs/deps",
+			"aiboxd/internal/delivery/cli/sandboxverbs/flags",
+			"aiboxd/internal/delivery/cli/sandboxverbs/help",
+			"aiboxd/internal/delivery/cli/sandboxverbs/invoke",
+			"aiboxd/internal/delivery/cli/sandboxverbs/render",
+			"aiboxd/internal/delivery/cli/sandboxverbs/verbs",
 			"aiboxd/internal/delivery/cli/backend",
 			"aiboxd/internal/delivery/cli/options",
 			"aiboxd/internal/delivery/cli/ui",

@@ -3,12 +3,14 @@ package sandboxverbs
 import (
 	"aiboxd/internal/delivery/cli/options"
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 
+	"aiboxd/internal/delivery/cli/sandboxverbs/help"
+	"aiboxd/internal/delivery/cli/sandboxverbs/invoke"
+	"aiboxd/internal/delivery/cli/sandboxverbs/verbs"
 	"aiboxd/internal/delivery/cli/ui"
 )
 
@@ -47,7 +49,7 @@ import (
 // verbs that reach a machine (create, exec, stop) refuse, and the refusal names
 // the daemon-backed alternative. The verbs that read the in-process repo (list,
 // get) and the page verb (help) wire nothing and are unaffected.
-// sandboxRealBackendRefusal is the one refusal, and verbNeedsRealBackend is the
+// deps.RealBackendRefusal is the one refusal, and deps.NeedsRealBackend is the
 // one classification.
 //
 // WHAT THIS MEANS FOR THE EMULATED BACKEND: the process boundary above is a
@@ -57,26 +59,9 @@ import (
 
 // sandboxVerb is one entry in the group's command table.
 type sandboxVerb struct {
-	// summary is the one-line description in the group page's COMMANDS block.
-	summary string
-	// description is the sentence the verb's own NAME line carries.
-	description string
-	// operand is the SYNOPSIS operand ("NAME", "VERB"), or "" for a verb that
-	// takes none.
-	operand string
 	// run is the verb's body. It returns the process exit code so a verb that
 	// must reflect a guest status (exec) can; any other code is options.ExitOK/options.ExitFail.
-	run func(ctx context.Context, inv *sandboxInvocation) (int, error)
-	// examples is `<verb> -h`'s EXAMPLES block.
-	examples []string
-	// flags registers this verb's OWN flags on fs, if it has any. The group's
-	// flags are already there; a verb must never register one of those.
-	flags func(fs *flag.FlagSet, o *options.SandboxCreateOptions)
-	// json reports whether the verb accepts -json.
-	json bool
-	// exitStatus is the verb's own EXIT STATUS block when the family's 0/1/2
-	// cannot describe it. Empty means the page prints cliui.ExitStatusLines().
-	exitStatus []string
+	run func(ctx context.Context, inv *invoke.Invocation) (int, error)
 }
 
 // sandboxVerbs is the group's dispatch table.
@@ -87,83 +72,13 @@ type sandboxVerb struct {
 // `cp` and any filesystem verb are deliberately absent: internal/app has no use
 // case for them, and inventing one here would put application behaviour in a
 // command adapter.
-//
-// THE EXAMPLES ARE SINGLE INVOCATIONS. Nothing a verb creates outlives the
-// process that created it, so an example like `exec NAME -- CMD` would teach a
-// workflow that cannot run: there is no invocation in which NAME exists. Each
-// example is therefore one invocation that works on its own.
 var sandboxVerbs = map[string]sandboxVerb{
-	"create": {
-		summary:     "create a sandbox from an image",
-		description: "Create one sandbox with -backend=fake, print it, and hold it for this process. -backend=real is refused: start the daemon and use `aiboxd create`.",
-		examples: []string{
-			"  aiboxd sandbox create -image alpine:3.20 -dns 192.0.2.53",
-			"  aiboxd sandbox create -image alpine:3.20 -memory 512 -vcpus 2 -json",
-		},
-		flags: registerSandboxCreateFlags,
-		json:  true,
-	},
-	"list": {
-		summary:     "list the sandboxes this process holds",
-		description: "List every sandbox held by this process, one row each.",
-		examples: []string{
-			"  aiboxd sandbox list",
-			"  aiboxd sandbox list -q",
-			"  aiboxd sandbox list -json",
-		},
-		flags: registerSandboxQuietFlag,
-		json:  true,
-	},
-	"get": {
-		summary:     "show one sandbox",
-		description: "Show one sandbox by name.",
-		operand:     "NAME",
-		examples: []string{
-			"  aiboxd sandbox get NAME",
-			"  aiboxd sandbox get NAME -q",
-			"  aiboxd sandbox get NAME -json",
-		},
-		flags: registerSandboxQuietFlag,
-		json:  true,
-	},
-	"exec": {
-		summary: "run a command in a sandbox and wait for it",
-		// THE DESCRIPTION MUST NOT OVERCLAIM. Output is forwarded per chunk as its
-		// channel delivers it, and each stream keeps its own order; the two
-		// channels are independent, so chunks that are ready at the same instant
-		// are written in whichever order the select picks. "Interleaved" would
-		// promise a single ordered stream the port does not have.
-		description: "Run one command in a ready sandbox, forwarding its output as it " +
-			"arrives (each stream in order), and wait. -backend=real is refused: start " +
-			"the daemon and use `aiboxd exec`.",
-		operand: "NAME -- CMD [ARG...]",
-		examples: []string{
-			"  aiboxd sandbox create -dns 192.0.2.53",
-			"  aiboxd sandbox exec sb-1 -- /bin/sh -c id",
-			"  aiboxd sandbox exec sb-1 -- /bin/ls /",
-		},
-		exitStatus: sandboxExecExitStatus,
-	},
-	"stop": {
-		summary: "stop a sandbox; stopping twice is not an error",
-		description: "Stop one sandbox and release its machine; a second stop is a no-op. " +
-			"-backend=real is refused: start the daemon and use `aiboxd stop`.",
-		operand: "NAME",
-		examples: []string{
-			"  aiboxd sandbox stop NAME",
-			"  aiboxd sandbox stop NAME -json",
-		},
-		json: true,
-	},
-	"help": {
-		summary:     "print this page, or one verb's page",
-		description: "Print the group's page, or VERB's own page.",
-		operand:     "[VERB]",
-		examples: []string{
-			"  aiboxd sandbox help",
-			"  aiboxd sandbox help exec",
-		},
-	},
+	"create": {},
+	"list":   {},
+	"get":    {},
+	"exec":   {},
+	"stop":   {},
+	"help":   {},
 }
 
 // init binds each verb's body.
@@ -175,13 +90,13 @@ var sandboxVerbs = map[string]sandboxVerb{
 // rejects. Assigning the bodies afterwards keeps the literal's initialization free
 // of every reference to it.
 func init() {
-	for name, run := range map[string]func(context.Context, *sandboxInvocation) (int, error){
-		"create": runSandboxCreate,
-		"list":   runSandboxList,
-		"get":    runSandboxGet,
-		"exec":   runSandboxExec,
-		"stop":   runSandboxStop,
-		"help":   runSandboxHelp,
+	for name, run := range map[string]func(context.Context, *invoke.Invocation) (int, error){
+		"create": verbs.RunCreate,
+		"list":   verbs.RunList,
+		"get":    verbs.RunGet,
+		"exec":   verbs.RunExec,
+		"stop":   verbs.RunStop,
+		"help":   verbs.RunHelp,
 	} {
 		v := sandboxVerbs[name]
 		v.run = run
@@ -189,19 +104,10 @@ func init() {
 	}
 }
 
-// sandboxVerbOrder is the order the group page lists the verbs in: the lifecycle
-// as an operator meets it, then help.
-//
-// It is the RENDER order only. Dispatch is a map lookup, so a verb added to
-// sandboxVerbs is reachable without touching this list; a verb missing from it is
-// listed after these, which TestEverySandboxVerbIsDispatchedAndDocumented still
-// covers because it reads the map.
-var sandboxVerbOrder = []string{"create", "list", "get", "exec", "stop", "help"}
-
-// sandboxVerbNames lists the table's keys in render order.
-func sandboxVerbNames() []string {
+// VerbNames lists the table's keys in render order.
+func VerbNames() []string {
 	names := make([]string, 0, len(sandboxVerbs))
-	for _, name := range sandboxVerbOrder {
+	for _, name := range help.VerbOrder {
 		if _, ok := sandboxVerbs[name]; ok {
 			names = append(names, name)
 		}
@@ -216,7 +122,7 @@ func sandboxVerbNames() []string {
 
 // --- dispatch ----------------------------------------------------------------
 
-// sandboxCmd is the group's entry in the root's dispatch table.
+// Run is the group's entry in the root's dispatch table.
 func Run(args []string, stdout, stderr io.Writer) int {
 	return sandboxDispatch(args, stdout, stderr)
 }
@@ -244,31 +150,31 @@ func Run(args []string, stdout, stderr io.Writer) int {
 // after it; the verb's own flags and argv follow it. A bare `sandbox`, and
 // `sandbox help`, print the group's page.
 func sandboxDispatch(args []string, stdout, stderr io.Writer) int {
-	verb, before, after := splitSandboxArgs(args)
+	verb, before, after := help.SplitArgs(args)
 
 	// No verb: the group page, after the flags written before it have been read
 	// and checked. `help` is the same request with a name.
 	if verb == "" || verb == "help" {
-		return sandboxHelpPage(verb, before, after, stdout, stderr)
+		return help.HelpPage(verb, before, after, stdout, stderr)
 	}
 	v, ok := sandboxVerbs[verb]
 	if !ok {
 		fmt.Fprintf(stderr, "aiboxd: no such sandbox verb %q\n\n", verb)
-		fmt.Fprint(stderr, GroupUsage())
+		fmt.Fprint(stderr, help.GroupUsage())
 		return options.ExitUsage
 	}
 
-	inv, err := newSandboxInvocation(verb, before, after)
+	inv, err := invoke.New(verb, before, after)
 	if err != nil {
 		return options.ExitFor(stderr, err)
 	}
-	inv.stdout, inv.stderr = stdout, stderr
+	inv.Stdout, inv.Stderr = stdout, stderr
 	// THE PAINTER IS BUILT ONCE, HERE, for the invocation's own stdout: a verb
 	// handed the invocation renders through the policy this decided, and no verb
 	// constructs a second one (which is how one path ends up colouring a pipe).
-	inv.painter = painterForStdout(stdout)
-	if inv.help {
-		fmt.Fprint(stdout, sandboxVerbUsage(verb))
+	inv.Painter = painterForStdout(stdout)
+	if inv.Help {
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
 
@@ -282,7 +188,7 @@ func sandboxDispatch(args []string, stdout, stderr io.Writer) int {
 // sandboxPainterEnv and sandboxPainterNoColor are the two environment probes
 // cliui.PainterFor takes as functions, so a test can decide them.
 //
-// They are variables for the same reason sandboxGroupDeps is: the policy is
+// They are variables for the same reason deps.GroupDeps is: the policy is
 // cliui's, and this is the binary's statement of `os.Getenv` / NO_COLOR's
 // presence. In production neither is replaced.
 var (

@@ -1,4 +1,4 @@
-package sandboxverbs
+package help
 
 import (
 	"aiboxd/internal/delivery/cli/options"
@@ -7,6 +7,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"aiboxd/internal/delivery/cli/sandboxverbs/flags"
 )
 
 // This file renders the sandbox GROUP's pages and finds the verb in an argv.
@@ -17,9 +19,9 @@ import (
 // dispatch table and the invocation construction do not interleave with the page
 // text.
 
-// sandboxHelpPage prints the group page or a verb's page, after parsing and
+// HelpPage prints the group page or a verb's page, after parsing and
 // validating the flags written beside the request.
-func sandboxHelpPage(verb string, before, after []string, stdout, stderr io.Writer) int {
+func HelpPage(verb string, before, after []string, stdout, stderr io.Writer) int {
 	wantVerb := ""
 	flags := after
 	if verb == "help" {
@@ -45,17 +47,17 @@ func sandboxHelpPage(verb string, before, after []string, stdout, stderr io.Writ
 	}
 
 	if wantVerb != "" {
-		if _, ok := sandboxVerbs[wantVerb]; !ok {
+		if !hasVerb(wantVerb) {
 			return options.ExitFor(stderr, options.UsageErr(fmt.Errorf("no such sandbox verb %q", wantVerb)))
 		}
-		fmt.Fprint(stdout, sandboxVerbUsage(wantVerb))
+		fmt.Fprint(stdout, VerbUsage(wantVerb))
 		return options.ExitOK
 	}
 	fmt.Fprint(stdout, GroupUsage())
 	return options.ExitOK
 }
 
-// splitSandboxArgs finds the VERB: the first token that is neither a flag nor a
+// SplitArgs finds the VERB: the first token that is neither a flag nor a
 // flag's value.
 //
 // The rule is the one internal/assetscmd's splitAssetsArgs implements, and it is
@@ -69,8 +71,8 @@ func sandboxHelpPage(verb string, before, after []string, stdout, stderr io.Writ
 // A flag consumes the next token as its value only when written without "=" and
 // it is not a boolean, which is the flag package's own rule. This must not read
 // `sandbox -backend real list`'s "real" as the verb.
-func splitSandboxArgs(args []string) (verb string, before, after []string) {
-	fs, _ := sandboxGroupFlagSet()
+func SplitArgs(args []string) (verb string, before, after []string) {
+	fs, _ := flags.GroupFlagSet()
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -86,7 +88,7 @@ func splitSandboxArgs(args []string) (verb string, before, after []string) {
 		}
 		before = append(before, a)
 		name, _, hasEq := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		if hasEq || isBoolFlag(fs, name) {
+		if hasEq || IsBoolFlag(fs, name) {
 			continue
 		}
 		// A non-boolean flag written without "=" takes the next token.
@@ -98,7 +100,7 @@ func splitSandboxArgs(args []string) (verb string, before, after []string) {
 	return "", args, nil
 }
 
-// isBoolFlag is options' argv-splitting rule under this package's name, so the
+// IsBoolFlag is options' argv-splitting rule under this package's name, so the
 // group's pages and the shared splitter cannot disagree about which flags swallow
 // the next token.
-func isBoolFlag(fs *flag.FlagSet, name string) bool { return options.IsBoolFlag(fs, name) }
+func IsBoolFlag(fs *flag.FlagSet, name string) bool { return options.IsBoolFlag(fs, name) }

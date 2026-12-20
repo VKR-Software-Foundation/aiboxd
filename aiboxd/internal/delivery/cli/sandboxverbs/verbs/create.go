@@ -1,4 +1,4 @@
-package sandboxverbs
+package verbs
 
 import (
 	"aiboxd/internal/delivery/cli/options"
@@ -6,6 +6,9 @@ import (
 	"fmt"
 
 	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/delivery/cli/sandboxverbs/deps"
+	"aiboxd/internal/delivery/cli/sandboxverbs/invoke"
+	"aiboxd/internal/delivery/cli/sandboxverbs/render"
 )
 
 // This file is the `sandbox create` verb: build the use case's command from the
@@ -16,17 +19,17 @@ import (
 // rendering are not interleaved with the four verb bodies: a reader asking "what
 // does create do" should not have to step over list's table.
 
-// runSandboxCreate creates one sandbox, stores it and prints it.
-func runSandboxCreate(ctx context.Context, inv *sandboxInvocation) (int, error) {
-	cmd, err := sandboxCreateCommand(inv.opts, inv.create)
+// RunCreate creates one sandbox, stores it and prints it.
+func RunCreate(ctx context.Context, inv *invoke.Invocation) (int, error) {
+	cmd, err := sandboxCreateCommand(inv.Options, inv.Flags)
 	if err != nil {
 		return options.ExitFail, err
 	}
-	code, _, err := runSandboxCreateWith(ctx, inv, cmd)
+	code, _, err := RunCreateWith(ctx, inv, cmd)
 	return code, err
 }
 
-// runSandboxCreateWith is create's body for an ALREADY-BUILT command.
+// RunCreateWith is create's body for an ALREADY-BUILT command.
 //
 // It is the seam `run` uses: the daemon has resolved its own image, memory, vCPUs,
 // gid policy and resolvers, and rebuilding them from a flag set would drop every
@@ -36,17 +39,17 @@ func runSandboxCreate(ctx context.Context, inv *sandboxInvocation) (int, error) 
 // THE AGGREGATE IS RETURNED. The demo needs it for its boot report, and fetching it
 // back through repo.IDs()[0] would select whichever sandbox the map iterated to
 // first once a second one exists.
-func runSandboxCreateWith(_ context.Context, inv *sandboxInvocation, cmd sandbox.CreateCommand) (int, *sandbox.Sandbox, error) {
-	sb, err := sandboxCreateHook(inv.deps, cmd)
+func RunCreateWith(_ context.Context, inv *invoke.Invocation, cmd sandbox.CreateCommand) (int, *sandbox.Sandbox, error) {
+	sb, err := deps.CreateHook(inv.Deps, cmd)
 	if err != nil {
 		return options.ExitFail, nil, err
 	}
 	// The aggregate is STORED because every other verb reaches a sandbox through
 	// the repo; a create that only printed would make `list` empty afterwards.
-	inv.repo.Put(sb)
+	inv.Repo.Put(sb)
 
-	if inv.json {
-		if err := writeJSON(inv.stdout, recordOf(sb)); err != nil {
+	if inv.JSON {
+		if err := render.WriteJSON(inv.Stdout, render.RecordOf(sb)); err != nil {
 			return options.ExitFail, sb, err
 		}
 		return options.ExitOK, sb, nil
@@ -54,11 +57,11 @@ func runSandboxCreateWith(_ context.Context, inv *sandboxInvocation, cmd sandbox
 	// STDOUT CARRIES ONLY WHAT A SCRIPT CONSUMES: the id, exactly as `list -q` and
 	// `get -q` print it, so one capture works for all three. The sentence that says
 	// what was created is human confirmation and goes to stderr.
-	if _, err := fmt.Fprintln(inv.stdout, sb.ID()); err != nil {
+	if _, err := fmt.Fprintln(inv.Stdout, sb.ID()); err != nil {
 		return options.ExitFail, sb, err
 	}
-	r := recordOf(sb)
-	fmt.Fprintf(inv.stderr, "created %s (%s, %s)\n", r.ID, r.Image, r.State)
+	r := render.RecordOf(sb)
+	fmt.Fprintf(inv.Stderr, "created %s (%s, %s)\n", r.ID, r.Image, r.State)
 	return options.ExitOK, sb, nil
 }
 
@@ -69,7 +72,7 @@ func runSandboxCreateWith(_ context.Context, inv *sandboxInvocation, cmd sandbox
 // options, and resolved HERE from the values the chain left: -gid-policy and -dns
 // are group settings, and a create that ignored them would launch a guest whose
 // uid policy and resolvers differ from what the operator wrote. Reading them from
-// the chain's own fields — rather than from a copy openSandboxDeps happens to have
+// the chain's own fields — rather than from a copy deps.Open happens to have
 // stored — keeps that true however the backend was wired, including in a test that
 // supplies its own Deps.
 func sandboxCreateCommand(opts *options.Options, c *options.SandboxCreateOptions) (sandbox.CreateCommand, error) {
@@ -77,7 +80,7 @@ func sandboxCreateCommand(opts *options.Options, c *options.SandboxCreateOptions
 	if err != nil {
 		return sandbox.CreateCommand{}, err
 	}
-	dns, err := opts.DNSServerList(sandboxResolvConfPath())
+	dns, err := opts.DNSServerList(deps.ResolvConfPath())
 	if err != nil {
 		return sandbox.CreateCommand{}, err
 	}

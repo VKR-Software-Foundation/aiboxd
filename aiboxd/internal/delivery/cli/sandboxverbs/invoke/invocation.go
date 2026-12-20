@@ -1,4 +1,4 @@
-package sandboxverbs
+package invoke
 
 import (
 	"aiboxd/internal/delivery/cli/options"
@@ -9,10 +9,12 @@ import (
 
 	cmdp "aiboxd/internal/contexts/command"
 	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/delivery/cli/sandboxverbs/deps"
+	"aiboxd/internal/delivery/cli/sandboxverbs/flags"
 	"aiboxd/internal/delivery/cli/ui"
 )
 
-// This file turns one parsed argv into the sandboxInvocation a verb body runs
+// This file turns one parsed argv into the Invocation a verb body runs
 // against: it parses the group's flags and the verb's own, resolves the
 // configuration chain, opens the backend and binds the use cases.
 //
@@ -20,35 +22,34 @@ import (
 // running verb, and from the verbs because nothing here creates or reads a
 // sandbox: a usage or configuration error is answered before anything exists.
 
-// sandboxInvocation is everything one verb run needs: the parsed flags, the
+// Invocation is everything one verb run needs: the parsed flags, the
 // resolved Deps and repo, the verb's argv, and its streams.
-type sandboxInvocation struct {
-	verb    string
-	opts    *options.Options
-	deps    *sandbox.Deps
-	cmdDeps *cmdp.Deps
-	repo    *sandbox.Repo
-	args    []string
-	json    bool
-	help    bool
-	create  *options.SandboxCreateOptions
-	stdout  io.Writer
-	stderr  io.Writer
-	painter cliui.Painter
-	quiet   bool
-	// stopSandbox is stop's use case, bound by newSandboxInvocation from the deps
-	// it wired. A function field rather than a *sandbox.StopSandbox so a test can bind
-	// one and observe the call without re-wiring, exactly as sandboxCreateHook does
-	// for create.
-	stopSandbox func(ctx context.Context, sandboxID string) error
+type Invocation struct {
+	Verb    string
+	Options *options.Options
+	Flags   *options.SandboxCreateOptions
+	Deps    *sandbox.Deps
+	CmdDeps *cmdp.Deps
+	Repo    *sandbox.Repo
+	Args    []string
+	JSON    bool
+	Help    bool
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Painter cliui.Painter
+	Quiet   bool
+	// Stop is stop's use case, bound by New from the deps it wired. A function
+	// field rather than a *sandbox.StopSandbox so a test can bind one and observe
+	// the call without re-wiring, exactly as deps.CreateHook does for create.
+	Stop func(ctx context.Context, sandboxID string) error
 }
 
-// newSandboxInvocation parses the group's flags and the verb's own, resolves the
-// configuration and opens the backend.
+// New parses the group's flags and the verb's own, resolves the configuration
+// and opens the backend.
 //
 // Nothing is printed and no sandbox is created here, so a usage or configuration
 // error is answered before anything exists.
-func newSandboxInvocation(verb string, before, after []string) (*sandboxInvocation, error) {
+func New(verb string, before, after []string) (*Invocation, error) {
 	// The group's flags first, then the verb's own argv: one chain, so -backend on
 	// either side of the verb is the same flag and -config is read wherever it was
 	// written.
@@ -72,7 +73,7 @@ func newSandboxInvocation(verb string, before, after []string) (*sandboxInvocati
 		positional = append([]string{name}, argv...)
 		flagArgs = append(slices.Clone(before), head...)
 	case "get", "stop":
-		gfs, _ := sandboxGroupFlagSet()
+		gfs, _ := flags.GroupFlagSet()
 		names, rest := options.SplitNameArg(after, gfs)
 		positional = names
 		flagArgs = append(slices.Clone(before), rest...)
@@ -97,22 +98,12 @@ func newSandboxInvocation(verb string, before, after []string) (*sandboxInvocati
 	rootArgs, groupArgs := options.SplitRootConfig(flagArgs)
 	verbSet := &options.SandboxVerbFlags{}
 	var shadow []string
-	if v := sandboxVerbs[verb]; v.flags != nil {
-		probe := options.NewFlagSet()
-		v.flags(probe, &options.SandboxCreateOptions{})
-		probe.VisitAll(func(f *flag.Flag) { shadow = append(shadow, f.Name) })
-	}
+	probe := options.NewFlagSet()
+	flags.RegisterVerb(probe, verb, &options.SandboxVerbFlags{})
+	probe.VisitAll(func(f *flag.Flag) { shadow = append(shadow, f.Name) })
 	opts, _, _, err := options.ResolveConfigWith(rootArgs, groupArgs, nil, shadow,
 		func(fs *flag.FlagSet) *options.SandboxVerbFlags {
-			if v := sandboxVerbs[verb]; v.flags != nil {
-				verbSet.Create = &options.SandboxCreateOptions{}
-				v.flags(fs, verbSet.Create)
-			}
-			if sandboxVerbs[verb].json {
-				fs.BoolVar(&verbSet.JSON, options.JSONFlagName, false, "print JSON")
-			}
-			fs.BoolVar(&verbSet.Help, "h", false, "print this verb's page")
-			fs.BoolVar(&verbSet.Help, "help", false, "print this verb's page")
+			flags.RegisterVerb(fs, verb, verbSet)
 			return verbSet
 		})
 	if err != nil {
@@ -125,12 +116,11 @@ func newSandboxInvocation(verb string, before, after []string) (*sandboxInvocati
 	// anything: list and get register only -q, and their zero image/memory/vcpus
 	// would otherwise be refused as a create with -memory=0.
 	create := verbSet.Create
-	if create == nil || !verbOwnsCreateFlags(verb) {
+	if create == nil {
 		create = &options.SandboxCreateOptions{
-			Image:  defaultDemoImage,
+			Image:  flags.DefaultDemoImage,
 			Memory: sandbox.MinMemoryMiB,
-			VCPUs:  defaultDemoVCPUs,
-			Quiet:  verbSet.Create != nil && verbSet.Create.Quiet,
+			VCPUs:  flags.DefaultDemoVCPUs,
 		}
 	}
 	if err := create.Validate(); err != nil {
@@ -140,18 +130,18 @@ func newSandboxInvocation(verb string, before, after []string) (*sandboxInvocati
 	// A page request ends here: every flag on the line has been parsed and every
 	// setting checked, and nothing below this line can be reached by -h.
 	if verbSet.Help {
-		return &sandboxInvocation{verb: verb, opts: opts, json: verbSet.JSON, help: true}, nil
+		return &Invocation{Verb: verb, Options: opts, JSON: verbSet.JSON, Help: true}, nil
 	}
 
 	// THE REAL-BACKEND REFUSAL COMES BEFORE ANY WIRING OR REPO. Wiring a real
 	// backend is not a side effect this group can undo, and a repo is the state a
 	// leaked sandbox would be missing from; refusing here means a refused command
 	// has touched neither. The file comment states why the verb cannot have it.
-	if opts.Backend() == options.BackendReal && verbNeedsRealBackend(verb) {
-		return nil, sandboxRealBackendRefusal(verb)
+	if opts.Backend() == options.BackendReal && deps.NeedsRealBackend(verb) {
+		return nil, deps.RealBackendRefusal(verb)
 	}
 
-	deps, err := sandboxGroupDepsFor(verb, opts, create)
+	d, err := deps.GroupDepsFor(verb, opts, create)
 	if err != nil {
 		return nil, err
 	}
@@ -160,36 +150,57 @@ func newSandboxInvocation(verb string, before, after []string) (*sandboxInvocati
 	// channel, and the streaming seam has to be the one options.SelectStream picks for the
 	// backend. nil stays nil (the read-only verbs wire nothing at all).
 	var cmdDeps *cmdp.Deps
-	if deps != nil {
-		control, _ := deps.GuestAgent.(cmdp.GuestAgent)
-		d := cmdp.Deps{
-			Deps:    *deps,
+	if d != nil {
+		control, _ := d.GuestAgent.(cmdp.GuestAgent)
+		cd := cmdp.Deps{
+			Deps:    *d,
 			Control: control,
-			Stream:  sandboxGroupStream(opts.Backend(), deps),
+			Stream:  deps.GroupStream(opts.Backend(), d),
 		}
-		cmdDeps = &d
+		cmdDeps = &cd
 	}
-	inv := &sandboxInvocation{
-		verb:    verb,
-		opts:    opts,
-		deps:    deps,
-		cmdDeps: cmdDeps,
-		repo:    sandboxGroupRepo(),
-		args:    positional,
-		json:    verbSet.JSON,
-		create:  create,
-		quiet:   create != nil && create.Quiet,
+	inv := &Invocation{
+		Verb:    verb,
+		Options: opts,
+		Deps:    d,
+		CmdDeps: cmdDeps,
+		Repo:    deps.GroupRepo(),
+		Args:    positional,
+		JSON:    verbSet.JSON,
+		Flags:   create,
+		Quiet:   create != nil && create.Quiet,
 	}
 	// STOP WOULD ACTUALLY TEAR A MACHINE DOWN, so it is the one read-shaped verb
 	// that needs the use case: it is built HERE, once, from the deps this
 	// invocation wired, rather than by the body from a nil field.
 	if verb == "stop" {
-		inv.stopSandbox = sandbox.NewStopSandbox(*deps, inv.repo).StopSandbox
+		inv.Stop = sandbox.NewStopSandbox(*d, inv.Repo).StopSandbox
 	}
 	return inv, nil
 }
 
-// splitNameArg is options' names-vs-flags split under this package's name.
-func splitNameArg(args []string, fs *flag.FlagSet) (names, rest []string) {
+// SplitNameArg is options' names-vs-flags split under this package's name.
+func SplitNameArg(args []string, fs *flag.FlagSet) (names, rest []string) {
 	return options.SplitNameArg(args, fs)
+}
+
+// splitExecArgs separates the sandbox name from the guest command, which must
+// follow `--`, using the sandbox GROUP's flags and messages.
+//
+// The separator is required rather than inferred: without it, a guest argument
+// beginning with "-" would be parsed as one of this command's own flags, and
+// guessing which token was the sandbox and which the program is the ambiguity
+// the separator removes.
+func splitExecArgs(args []string, verb string) (name string, argv []string, head []string, err error) {
+	fs, _ := flags.GroupFlagSet()
+	return splitExecArgsWithFlags(args, verb, fs,
+		"aiboxd sandbox "+verb, "aiboxd sandbox "+verb+" NAME -- CMD [ARG...]")
+}
+
+// splitExecArgsWithFlags is splitExecArgs with the flag set and the program name
+// the messages quote, so the TOP-LEVEL exec can share it: its errors must say
+// `aiboxd exec ...`, and its positionals must be split against the daemon verb's
+// page rather than the group's.
+func splitExecArgsWithFlags(args []string, verb string, fs *flag.FlagSet, label, usage string) (string, []string, []string, error) {
+	return options.SplitExecArgsWithFlags(args, verb, fs, label, usage)
 }

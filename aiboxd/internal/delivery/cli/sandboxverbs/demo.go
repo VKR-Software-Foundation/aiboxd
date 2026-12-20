@@ -6,6 +6,8 @@ import (
 
 	"aiboxd/internal/contexts/sandbox"
 	"aiboxd/internal/delivery/cli/options"
+	"aiboxd/internal/delivery/cli/sandboxverbs/invoke"
+	"aiboxd/internal/delivery/cli/sandboxverbs/verbs"
 )
 
 // This file is the DEMO SEAM `aiboxd run` uses when it has no -http.
@@ -27,14 +29,14 @@ import (
 func DemoCreate(ctx context.Context, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
 	cmd sandbox.CreateCommand) (int, *sandbox.Sandbox, error) {
 	depsCopy := deps
-	inv := &sandboxInvocation{
-		opts:   opts,
-		deps:   &depsCopy,
-		repo:   repo,
-		stdout: io.Discard,
-		stderr: io.Discard,
+	inv := &invoke.Invocation{
+		Options: opts,
+		Deps:    &depsCopy,
+		Repo:    repo,
+		Stdout:  io.Discard,
+		Stderr:  io.Discard,
 	}
-	return runSandboxCreateWith(ctx, inv, cmd)
+	return verbs.RunCreateWith(ctx, inv, cmd)
 }
 
 // DemoExec runs the `exec` verb body for sandboxID with argv, streaming to stdout
@@ -46,16 +48,16 @@ func DemoCreate(ctx context.Context, opts *options.Options, deps sandbox.Deps, r
 func DemoExec(ctx context.Context, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
 	sandboxID string, argv []string, stdout, stderr io.Writer) (int, error) {
 	depsCopy := deps
-	inv := &sandboxInvocation{
-		opts:    opts,
-		deps:    &depsCopy,
-		repo:    repo,
-		args:    append([]string{sandboxID, "--"}, argv...),
-		stdout:  stdout,
-		stderr:  stderr,
-		painter: PainterForStdout(stdout),
+	inv := &invoke.Invocation{
+		Options: opts,
+		Deps:    &depsCopy,
+		Repo:    repo,
+		Args:    append([]string{sandboxID, "--"}, argv...),
+		Stdout:  stdout,
+		Stderr:  stderr,
+		Painter: PainterForStdout(stdout),
 	}
-	return runSandboxExec(ctx, inv)
+	return verbs.RunExec(ctx, inv)
 }
 
 // DemoStop runs the `stop` verb body for sandboxID, discarding its confirmation
@@ -66,14 +68,14 @@ func DemoExec(ctx context.Context, opts *options.Options, deps sandbox.Deps, rep
 func DemoStop(ctx context.Context, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
 	sandboxID string, stdout, stderr io.Writer) (int, error) {
 	depsCopy := deps
-	inv := &sandboxInvocation{
-		opts:    opts,
-		deps:    &depsCopy,
-		repo:    repo,
-		args:    []string{sandboxID},
-		stdout:  stdout,
-		stderr:  stderr,
-		painter: PainterForStdout(stdout),
+	inv := &invoke.Invocation{
+		Options: opts,
+		Deps:    &depsCopy,
+		Repo:    repo,
+		Args:    []string{sandboxID},
+		Stdout:  stdout,
+		Stderr:  stderr,
+		Painter: PainterForStdout(stdout),
 	}
-	return runSandboxStop(ctx, inv)
+	return verbs.RunStop(ctx, inv)
 }
