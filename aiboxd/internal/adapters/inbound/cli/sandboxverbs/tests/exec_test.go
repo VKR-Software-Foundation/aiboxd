@@ -133,7 +133,7 @@ func TestSandboxExecStreamsBeforeItReturns(t *testing.T) {
 // order.
 //
 // WHAT IS ASSERTED, and nothing more: the cmdp.ExecStream carries TWO channels
-// (internal/domain/command/exec_stream.go:56-67), not one ordered channel, so a consumer can
+// (internal/domain/command/ports/exec_stream.go:56-67), not one ordered channel, so a consumer can
 // preserve each stream's own order and the order chunks were HANDED to it across
 // the two channels — nothing stronger. The chunks are separated by a delay and the
 // stderr one is injected between them, so each is alone on its channel when the
@@ -253,7 +253,7 @@ func TestSandboxExecRequiresTheCommandAfterADoubleDash(t *testing.T) {
 // THE SENTINEL IS sandbox.ErrSandboxStopped, not sandbox.ErrNotReady. exec drives the
 // streaming use case (cmdp.RunCommand), which maps a STOPPED sandbox to its own
 // sentinel before the readiness check — the HTTP layer renders it as 409
-// sandbox_stopped (domain/command/run_command.go:56-61). The claim is unchanged: a stopped
+// sandbox_stopped (domain/command/usecase/run_command.go:56-61). The claim is unchanged: a stopped
 // sandbox refuses the command and nothing of the guest's output is written.
 //
 // MUTATION: drop the use case's readiness gate and run the guest anyway -> red,

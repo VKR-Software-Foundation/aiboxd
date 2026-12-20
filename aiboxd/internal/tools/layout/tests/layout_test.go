@@ -53,7 +53,6 @@ var thinRootLeafExemptions = map[string]bool{
 // cap and are known Wave B/C targets in 05-repo-wide-audit.md and
 // 07-priority-waves.md. This list is closed and must only shrink per wave.
 var thinRootLegacyExemptions = map[string]bool{
-	"internal/domain/command":          true,
 	"internal/domain/snapshot":         true,
 	"internal/adapters/inbound/cli":    true,
 	"internal/adapters/inbound/daemon": true,
@@ -62,8 +61,7 @@ var thinRootLegacyExemptions = map[string]bool{
 // Closed LEGACY exemption list: production directories that still contain
 // root *_test.go files after Waves A1-A6. Each entry is scheduled for cleanup
 // in Wave B/C (07-priority-waves.md); the list is closed and must only shrink.
-// domain/command is NOT listed: its single export_test.go is allowed by the
-// export_test.go rule at a slice root.
+// domain/command is NOT listed: it carries no root test files.
 var legacyRootTestDirs = map[string]bool{
 	"internal/adapters/outbound/client":                      true,
 	"internal/adapters/inbound/daemon":                       true,

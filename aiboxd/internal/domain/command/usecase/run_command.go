@@ -1,9 +1,10 @@
-package command
+package usecase
 
 import (
 	"context"
 	"errors"
 
+	"aiboxd/internal/domain/command/ports"
 	"aiboxd/internal/domain/sandbox"
 )
 
@@ -21,7 +22,7 @@ import (
 // sandbox.ErrSandboxStopped, the resume signal the client acts on), so the adapter
 // never has to parse a domain message.
 type RunCommand struct {
-	deps Deps
+	deps ports.Deps
 	repo sandbox.SandboxRepository
 }
 
@@ -30,7 +31,7 @@ type RunCommand struct {
 // It panics when deps.Validate() fails, for the same reason as every other use
 // case constructor: an invalid Deps is a wiring-time programmer error, not a
 // runtime condition a caller can act on.
-func NewRunCommand(deps Deps, repo sandbox.SandboxRepository) *RunCommand {
+func NewRunCommand(deps ports.Deps, repo sandbox.SandboxRepository) *RunCommand {
 	if err := deps.Validate(); err != nil {
 		panic(err)
 	}
@@ -38,7 +39,7 @@ func NewRunCommand(deps Deps, repo sandbox.SandboxRepository) *RunCommand {
 }
 
 // RunCommand starts cmd in sandboxID's guest and returns its stream.
-func (u *RunCommand) RunCommand(ctx context.Context, sandboxID string, cmd Command) (ExecStream, error) {
+func (u *RunCommand) RunCommand(ctx context.Context, sandboxID string, cmd ports.Command) (ports.ExecStream, error) {
 	machine, ref, err := resolveMachine(u.deps, u.repo, sandboxID)
 	if err != nil {
 		return nil, err
@@ -53,7 +54,7 @@ func (u *RunCommand) RunCommand(ctx context.Context, sandboxID string, cmd Comma
 	if err != nil {
 		// The guest vanished under the command, as in ExecProcess: answer with
 		// the state the sandbox moved to rather than the transport failure.
-		if stateErr := stateAfterFailure(u.repo, sandboxID); stateErr != nil {
+		if stateErr := StateAfterFailure(u.repo, sandboxID); stateErr != nil {
 			return nil, errors.Join(stateErr, err)
 		}
 		return nil, err

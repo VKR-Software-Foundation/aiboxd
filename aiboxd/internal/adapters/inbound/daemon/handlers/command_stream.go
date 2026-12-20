@@ -16,7 +16,7 @@ import (
 // have ended.
 //
 // It is the disconnect path and the failed-Wait path. Neither kills the command:
-// internal/domain/command/exec_stream.go:46-54 — "Cancelling a caller's context — for example because an
+// internal/domain/command/ports/exec_stream.go:46-54 — "Cancelling a caller's context — for example because an
 // HTTP client disconnected — must not kill the guest process."
 func (s *Deps) detachRest(stream command.ExecStream, rec *command.CommandRecord, lines <-chan lineRef, open *int, done chan int) {
 	// `done` is nil when the caller already has the code (the select consumed
@@ -105,7 +105,7 @@ func (s *Deps) failCommand(w http.ResponseWriter, flusher http.Flusher, stream c
 // It has no context of its own on purpose: it stops when `chunks` closes. That is
 // the only correct stop signal, because cancelling it could drop output the guest
 // has already produced and that the logs replay must be able to serve
-// (internal/domain/command/exec_stream.go:46-51).
+// (internal/domain/command/ports/exec_stream.go:46-51).
 func (s *Deps) readStream(out chan<- lineRef, name string, chunks <-chan []byte) {
 	for {
 		chunk, ok := <-chunks
@@ -129,7 +129,7 @@ func (s *Deps) readStream(out chan<- lineRef, name string, chunks <-chan []byte)
 // connection and makes a blocked Wait return an error — and a record without an
 // exit code cannot answer the finish marker. It closes the stream only after the
 // readers are done: Close discards whatever the guest produces afterwards
-// (internal/domain/command/exec_stream.go:110-114).
+// (internal/domain/command/ports/exec_stream.go:110-114).
 func (s *Deps) detach(stream command.ExecStream, rec *command.CommandRecord) {
 	go func() {
 		lines := make(chan lineRef, 1)

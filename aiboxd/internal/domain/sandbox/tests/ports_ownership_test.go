@@ -34,7 +34,7 @@ import (
 //
 // GuestAgent sits on the list as the LIFECYCLE half. The composition lives in
 // internal/domain/command: command.GuestAgent embeds sandbox.GuestAgent beside
-// command.ExecAgent (internal/domain/command/agent.go) for the one caller — the
+// command.ExecAgent (internal/domain/command/ports/agent.go) for the one caller — the
 // composition root — that needs the whole channel. That is a composition, not a
 // second copy, and the declaration assertions below keep it that way.
 //
@@ -126,7 +126,17 @@ func TestSandboxOwnsTheLifecyclePorts(t *testing.T) {
 			inSlice[name] = true
 		}
 	}
-	inCommand := declared(commandDir)
+	commandLayers := []string{"", "ports", "store", "usecase"}
+	inCommand := map[string]bool{}
+	for _, layer := range commandLayers {
+		dir := commandDir
+		if layer != "" {
+			dir = filepath.Join(commandDir, layer)
+		}
+		for name := range declared(dir) {
+			inCommand[name] = true
+		}
+	}
 	facade := declared(sandboxDir)
 
 	// The shim packages must be gone, not merely unused. An alias package left
@@ -181,21 +191,21 @@ func TestSandboxOwnsTheLifecyclePorts(t *testing.T) {
 	// And both compositions really are EMBEDS: a restated Deps would re-list the
 	// fields, and a restated GuestAgent would re-declare the four lifecycle verbs,
 	// which is exactly the drift this file exists to prevent.
-	if !commandDepsEmbedsSandboxDeps(t, commandDir) {
+	if !commandDepsEmbedsSandboxDeps(t, filepath.Join(commandDir, "ports")) {
 		t.Error("internal/command Deps does not embed sandbox.Deps; it restates the wiring instead of composing it")
 	}
-	if !commandGuestAgentEmbedsSandboxGuestAgent(t, commandDir) {
+	if !commandGuestAgentEmbedsSandboxGuestAgent(t, filepath.Join(commandDir, "ports")) {
 		t.Error("internal/command GuestAgent does not embed sandbox.GuestAgent; it restates the lifecycle verbs instead of composing them")
 	}
 }
 
-// commandGuestAgentEmbedsSandboxGuestAgent parses command/agent.go and reports
+// commandGuestAgentEmbedsSandboxGuestAgent parses command/ports/agent.go and reports
 // whether the command.GuestAgent interface carries an EMBEDDED sandbox.GuestAgent.
 func commandGuestAgentEmbedsSandboxGuestAgent(t *testing.T, dir string) bool {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "agent.go"), nil, parser.SkipObjectResolution)
 	if err != nil {
-		t.Fatalf("parse command/agent.go: %v", err)
+		t.Fatalf("parse command/ports/agent.go: %v", err)
 	}
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)
@@ -226,13 +236,13 @@ func commandGuestAgentEmbedsSandboxGuestAgent(t *testing.T, dir string) bool {
 	return false
 }
 
-// commandDepsEmbedsSandboxDeps parses command/deps.go and reports whether the
+// commandDepsEmbedsSandboxDeps parses command/ports/deps.go and reports whether the
 // sandbox.Deps struct carries an EMBEDDED sandbox.Deps field.
 func commandDepsEmbedsSandboxDeps(t *testing.T, dir string) bool {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "deps.go"), nil, parser.SkipObjectResolution)
 	if err != nil {
-		t.Fatalf("parse command/deps.go: %v", err)
+		t.Fatalf("parse command/ports/deps.go: %v", err)
 	}
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)

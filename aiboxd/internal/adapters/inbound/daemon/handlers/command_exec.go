@@ -66,7 +66,7 @@ func (s *Deps) handleCommand(w http.ResponseWriter, r *http.Request, p httpx.Par
 	}
 
 	// The launch context is the request's: Start's ctx bounds the LAUNCH only
-	// (internal/domain/command/exec_stream.go:19-24), so this is the only lifetime guarantee it carries.
+	// (internal/domain/command/ports/exec_stream.go:19-24), so this is the only lifetime guarantee it carries.
 	stream, err := s.Run.RunCommand(r.Context(), sandboxID, cmd)
 	if err != nil {
 		return commandError(err, sessionID)
@@ -146,7 +146,7 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 	// the WRITER, not the reading: the stream's channels are buffered and the
 	// guest may already have produced output nobody has read yet, so cancelling
 	// the readers there would discard exactly the bytes the logs replay exists to
-	// serve (internal/domain/command/exec_stream.go:46-51). They stop when the channel they feed
+	// serve (internal/domain/command/ports/exec_stream.go:46-51). They stop when the channel they feed
 	// has no consumer left, which is what `detach` arranges.
 	lines := make(chan lineRef, 1)
 	go s.readStream(lines, "stdout", stream.Stdout())
@@ -154,7 +154,7 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 
 	// The exit code comes from a goroutine of its own so a blocked reader cannot
 	// delay it, and it is UNCHANGED: command.ExecResult.ExitCode is the guest's
-	// exit code, not a raw wait status (internal/domain/command/exec_stream.go:98-100, and kata's
+	// exit code, not a raw wait status (internal/domain/command/ports/exec_stream.go:98-100, and kata's
 	// WaitProcessResponse.Status is p.exit_code). A >>8 here would turn 1 into 0.
 	//
 	// Wait runs CONCURRENTLY with the handler's Close and no lock is held across
@@ -190,7 +190,7 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 	// forever (TestFinishMarkerAnswersTheFailureNot409).
 	//
 	// The port REQUIRES Close to be safe while Wait is blocked
-	// (internal/domain/command/exec_stream.go:116-121), and the adapter honours it by closing the
+	// (internal/domain/command/ports/exec_stream.go:116-121), and the adapter honours it by closing the
 	// connection, which makes the in-flight Wait return. Serialising here would
 	// be redundant — and it was removed only after this reading, never because
 	// the fake happens to tolerate it.

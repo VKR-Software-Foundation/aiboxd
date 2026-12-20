@@ -72,7 +72,7 @@ type GuestSpec struct {
 // GuestAgent is the in-guest control channel, minus command execution.
 //
 // Command execution (Exec) lives on command.ExecAgent, in the command slice
-// (internal/domain/command/agent.go): it is the command slice's port, not the
+// (internal/domain/command/ports/agent.go): it is the command slice's port, not the
 // lifecycle's. An adapter for this backend implements both, and the two
 // interfaces are asserted separately where each is consumed.
 type GuestAgent interface {

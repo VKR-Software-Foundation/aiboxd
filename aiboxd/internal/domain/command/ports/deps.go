@@ -1,10 +1,16 @@
-package command
+package ports
 
 import (
+	"errors"
 	"fmt"
 
 	"aiboxd/internal/domain/sandbox"
 )
+
+// ErrMisconfigured is the wiring-fault sentinel the command slice raises. It is
+// a DISTINCT value by decision: a slice reports what IT was handed, and a caller
+// matching on the command half must not silently match a lifecycle failure.
+var ErrMisconfigured = errors.New("command misconfigured")
 
 // Deps is everything the command verbs need, injected once at wiring time.
 //
@@ -68,7 +74,7 @@ func (d Deps) Validate() error {
 	return d.Deps.Validate()
 }
 
-// validate is Validate for this package's own call sites, kept so the
-// constructors read the same as when the deps bundle and its validation were one
-// package: a use case calls d.validate(), the exported Validate is the gate.
+// validate is the unexported alias of Validate, kept so in-package callers read
+// the same as when the deps bundle and its validation were one package: the
+// exported Validate is the gate.
 func (d Deps) validate() error { return d.Validate() }

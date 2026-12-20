@@ -25,8 +25,8 @@ import (
 // the wire — is asserted by kata's TestExecProcessCarriesTheResolvedUser; neither
 // test subsumes the other, and either mutation is caught by exactly one of them.
 //
-// THE MUTATION IT CATCHES: delete the resolution in command/exec.go or
-// command/run_command.go (leave Command.UID/GID zero). Each row below then sees
+// THE MUTATION IT CATCHES: delete the resolution in command/usecase/exec.go or
+// command/usecase/run_command.go (leave Command.UID/GID zero). Each row below then sees
 // 0:0 and reddens — except the "no USER" row, which is 0:0 by the image's own
 // contract and is kept precisely so a reader can tell "resolved" from
 // "hardcoded".

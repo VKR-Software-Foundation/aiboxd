@@ -1,4 +1,4 @@
-package command
+package store
 
 import (
 	"fmt"
@@ -42,7 +42,7 @@ const (
 // AppendLog adds one chunk to the replay.
 //
 // A chunk is recorded as ONE record whatever its internal line structure. The
-// guest's chunk boundaries are not line boundaries (exec_stream.go), and the
+// guest's chunk boundaries are not line boundaries (ports/exec_stream.go), and the
 // SDK's parser splits the BODY on newlines between JSON records, not inside a
 // JSON string — so one record whose data contains "\n" parses fine, while
 // leaving out the newline AFTER each record would corrupt the stream. Each record

@@ -1,6 +1,6 @@
 package command
 
-import "errors"
+import "aiboxd/internal/domain/command/ports"
 
 // The sentinels this package RAISES.
 //
@@ -13,5 +13,5 @@ import "errors"
 //
 // ErrMisconfigured is a DISTINCT value by decision: a slice reports what IT was
 // handed, and a caller matching on the command half must not silently match a
-// lifecycle failure. internal/command/tests/sentinels_test.go pins it.
-var ErrMisconfigured = errors.New("command misconfigured")
+// lifecycle failure.
+var ErrMisconfigured = ports.ErrMisconfigured

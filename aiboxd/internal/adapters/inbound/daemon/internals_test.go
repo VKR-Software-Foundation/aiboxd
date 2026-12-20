@@ -2523,7 +2523,7 @@ func (cs *commandServer) stopSession(t *testing.T, sessionID string) *http.Respo
 // The reading: kata's Wait (internal/adapters/outbound/runtime/kata/guest/execstream/execstream.go:263) reads only
 // s.conn, s.containerID and s.execID — immutable after Start — over a
 // transport.Client documented safe for concurrent use (transport.go:28-31); the
-// port requires Close to be safe while Wait is blocked (internal/domain/command/exec_stream.go:116-121);
+// port requires Close to be safe while Wait is blocked (internal/domain/command/ports/exec_stream.go:116-121);
 // and kata's only mutable field, s.closeErr (internal/adapters/outbound/runtime/kata/guest/execstream/execstream.go:102, written :316, read :318), is written and
 // read inside a single Close, which this handler performs exactly once per
 // stream.
@@ -2596,7 +2596,7 @@ func TestCommandWaitOverlapsCloseOnDisconnect(t *testing.T) {
 //
 // The SDK recovers a truncated body by re-reading GET .../logs and
 // GET .../cmd/{id}?wait=true (api-client.js:278-290), and that only works if the
-// guest process kept running and its output kept being recorded. internal/domain/command/exec_stream.go:46-51
+// guest process kept running and its output kept being recorded. internal/domain/command/ports/exec_stream.go:46-51
 // states the same rule for the port: "Cancelling a caller's context — for
 // example because an HTTP client disconnected — must not kill the guest process."
 //

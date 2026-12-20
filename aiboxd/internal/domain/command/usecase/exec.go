@@ -1,9 +1,10 @@
-package command
+package usecase
 
 import (
 	"context"
 	"errors"
 
+	"aiboxd/internal/domain/command/ports"
 	"aiboxd/internal/domain/sandbox"
 )
 
@@ -13,7 +14,7 @@ import (
 // lives in the domain and every caller inherits it rather than re-implementing
 // it.
 type ExecProcess struct {
-	deps Deps
+	deps ports.Deps
 	repo sandbox.SandboxRepository
 }
 
@@ -22,7 +23,7 @@ type ExecProcess struct {
 // It panics when deps.Validate() fails. An invalid Deps is a programmer error
 // at composition-root wiring time, not a runtime condition a caller can act on,
 // so it is reported at startup rather than on the first command.
-func NewExecProcess(deps Deps, repo sandbox.SandboxRepository) *ExecProcess {
+func NewExecProcess(deps ports.Deps, repo sandbox.SandboxRepository) *ExecProcess {
 	if err := deps.Validate(); err != nil {
 		panic(err)
 	}
@@ -37,7 +38,7 @@ func NewExecProcess(deps Deps, repo sandbox.SandboxRepository) *ExecProcess {
 // let one long `cat` reject every other command. The cost is a race — a stop can
 // drop the handle between the read and Machines.Get — and the answer to it is the
 // sandbox's STATE, read again here, not the host-side registry detail.
-func resolveMachine(deps Deps, repo sandbox.SandboxRepository, sandboxID string) (sandbox.Machine, sandbox.MachineRef, error) {
+func resolveMachine(deps ports.Deps, repo sandbox.SandboxRepository, sandboxID string) (sandbox.Machine, sandbox.MachineRef, error) {
 	var zero sandbox.MachineRef
 	sb, err := repo.Get(sandboxID)
 	if err != nil {
@@ -80,10 +81,10 @@ func refuseByState(sb *sandbox.Sandbox, _ string) error {
 }
 
 // ExecProcess runs cmd in sandboxID's guest and returns its buffered result.
-func (u *ExecProcess) ExecProcess(ctx context.Context, sandboxID string, cmd Command) (ExecResult, error) {
+func (u *ExecProcess) ExecProcess(ctx context.Context, sandboxID string, cmd ports.Command) (ports.ExecResult, error) {
 	machine, ref, err := resolveMachine(u.deps, u.repo, sandboxID)
 	if err != nil {
-		return ExecResult{}, err
+		return ports.ExecResult{}, err
 	}
 	// The user the container was created as, so an fs/* or cmd/* exec does not
 	// silently run as root regardless of the image's USER and -gid-policy.
@@ -100,14 +101,14 @@ func (u *ExecProcess) ExecProcess(ctx context.Context, sandboxID string, cmd Com
 	if err != nil {
 		// The guest vanished under the command: a stop reached the VM after the
 		// handle was resolved. Report the state, not the transport failure.
-		if stateErr := stateAfterFailure(u.repo, sandboxID); stateErr != nil {
-			return ExecResult{}, errors.Join(stateErr, err)
+		if stateErr := StateAfterFailure(u.repo, sandboxID); stateErr != nil {
+			return ports.ExecResult{}, errors.Join(stateErr, err)
 		}
 	}
 	return res, err
 }
 
-// stateAfterFailure re-reads the sandbox and returns its state refusal when it
+// StateAfterFailure re-reads the sandbox and returns its state refusal when it
 // has left Ready since the command started, or nil when it is still Ready (so
 // the adapter's own error is the answer).
 //
@@ -116,7 +117,11 @@ func (u *ExecProcess) ExecProcess(ctx context.Context, sandboxID string, cmd Com
 // the STATE refusal (the resume signal the client acts on), not with the
 // transport error. A per-verb copy was how two use cases drifted, so there is one
 // function and both call it.
-func stateAfterFailure(repo sandbox.SandboxRepository, sandboxID string) error {
+//
+// It is exported as the slice's named test seam: the black-box tests pin the
+// READY row of its table directly, which driving a Ready sandbox through a verb
+// cannot observe without also reaching the guest.
+func StateAfterFailure(repo sandbox.SandboxRepository, sandboxID string) error {
 	sb, err := repo.Get(sandboxID)
 	if err != nil {
 		return err

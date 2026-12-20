@@ -77,7 +77,7 @@ func RunExec(ctx context.Context, inv *invoke.Invocation) (int, error) {
 //
 // It is the write half of the drain, one goroutine per stream: the port says the
 // channels are read concurrently so neither starves the other
-// (internal/domain/command/exec_stream.go:36-42), and a single goroutine ranging over both would be
+// (internal/domain/command/ports/exec_stream.go:36-42), and a single goroutine ranging over both would be
 // exactly the serialisation this verb exists to stop doing.
 func writeChunks(w io.Writer, chunks <-chan []byte, done chan<- error) {
 	for chunk := range chunks {
