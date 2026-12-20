@@ -1,6 +1,7 @@
-package backend
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/backend"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"errors"
@@ -38,7 +39,7 @@ func (s *netnsReconcilerStub) ReconcileNetNS(ctx context.Context, log func(strin
 	return s.removed, s.kept, s.err
 }
 
-var _ NetNSReconciler = (*netnsReconcilerStub)(nil)
+var _ backend.NetNSReconciler = (*netnsReconcilerStub)(nil)
 
 // TestStartupReconcilesNetNSSOnlyOnTheRealBackend pins the backend gate and the
 // ordering: after the jail sweep, under the same lock, real only.
@@ -54,7 +55,7 @@ func TestStartupReconcilesNetNSOnlyOnTheRealBackend(t *testing.T) {
 		netns := &netnsReconcilerStub{removed: 1, kept: 1}
 
 		var logs []string
-		lock, err := StartupSweepLogged(context.Background(), options.BackendReal, base, sweeper, func(f string, a ...any) {
+		lock, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, sweeper, func(f string, a ...any) {
 			logs = append(logs, strings.TrimSpace(fmt.Sprintf(f, a...)))
 		}, netns)
 		if err != nil {
@@ -91,7 +92,7 @@ func TestStartupReconcilesNetNSOnlyOnTheRealBackend(t *testing.T) {
 		sweeper := &orphanSweeperStub{}
 		netns := &netnsReconcilerStub{}
 
-		lock, err := StartupSweepLogged(context.Background(), options.BackendFake, base, sweeper, func(string, ...any) {}, netns)
+		lock, err := backend.StartupSweepLogged(context.Background(), options.BackendFake, base, sweeper, func(string, ...any) {}, netns)
 		if err != nil {
 			t.Fatalf("StartupSweepLogged(fake): %v", err)
 		}
@@ -116,7 +117,7 @@ func TestStartupLogsTheNetNSSummary(t *testing.T) {
 	netns := &netnsReconcilerStub{removed: 3, kept: 2}
 
 	var logs []string
-	lock, err := StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(f string, a ...any) {
+	lock, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(f string, a ...any) {
 		logs = append(logs, strings.TrimSpace(fmt.Sprintf(f, a...)))
 	}, netns)
 	if err != nil {
@@ -154,7 +155,7 @@ func TestStartupContinuesWhenTheNetNSReconcileFails(t *testing.T) {
 	netns := &netnsReconcilerStub{err: boom}
 
 	var logs []string
-	lock, err := StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(f string, a ...any) {
+	lock, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(f string, a ...any) {
 		logs = append(logs, strings.TrimSpace(fmt.Sprintf(f, a...)))
 	}, netns)
 	if lock != nil {

@@ -1,7 +1,8 @@
-package backend
+package tests
 
 import (
 	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/delivery/cli/backend"
 	"aiboxd/internal/delivery/cli/options"
 	"aiboxd/internal/shared/kernel"
 
@@ -34,11 +35,11 @@ func TestCapacityReachesTheSandboxCreatePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CapacityOf: %v", err)
 	}
-	a, err := Open(o.Backend(), o, kernel.GIDRoot, []string{"192.0.2.53"}, 0)
+	a, err := backend.Open(o.Backend(), o, kernel.GIDRoot, []string{"192.0.2.53"}, 0)
 	if err != nil {
 		t.Fatalf("Open(fake): %v", err)
 	}
-	deps := BuildDeps(a, o.Backend(), sandbox.NewRepo(), capacity, sandbox.NewMachines(), sandbox.NewLocks())
+	deps := backend.BuildDeps(a, o.Backend(), sandbox.NewRepo(), capacity, sandbox.NewMachines(), sandbox.NewLocks())
 	if !deps.Capacity.Configured() {
 		t.Fatalf("Deps.Capacity is unconfigured after -max-sandboxes=1: the sandbox group's " +
 			"resolver does not thread the parsed value, so `sandbox create` admits everything")
@@ -71,11 +72,11 @@ func TestCapacityReachesBothPathsFromTheSameOptionStruct(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CapacityOf: %v", err)
 	}
-	a, err := Open(o.Backend(), o, kernel.GIDRoot, []string{"192.0.2.53"}, 0)
+	a, err := backend.Open(o.Backend(), o, kernel.GIDRoot, []string{"192.0.2.53"}, 0)
 	if err != nil {
 		t.Fatalf("Open(fake): %v", err)
 	}
-	deps := BuildDeps(a, o.Backend(), sandbox.NewRepo(), capacity, sandbox.NewMachines(), sandbox.NewLocks())
+	deps := backend.BuildDeps(a, o.Backend(), sandbox.NewRepo(), capacity, sandbox.NewMachines(), sandbox.NewLocks())
 	if viaDaemon != deps.Capacity {
 		t.Errorf("the daemon path options.ResolveConfig %d and the sandbox group options.ResolveConfig %d from the "+
 			"same -max-sandboxes=7; one of them is a reconstruction", int(viaDaemon), int(deps.Capacity))
@@ -98,11 +99,11 @@ func TestCapacityUnsetIsInertOnTheSandboxPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CapacityOf: %v", err)
 	}
-	a, err := Open(o.Backend(), o, kernel.GIDRoot, []string{"192.0.2.53"}, 0)
+	a, err := backend.Open(o.Backend(), o, kernel.GIDRoot, []string{"192.0.2.53"}, 0)
 	if err != nil {
 		t.Fatalf("Open(fake): %v", err)
 	}
-	deps := BuildDeps(a, o.Backend(), sandbox.NewRepo(), capacity, sandbox.NewMachines(), sandbox.NewLocks())
+	deps := backend.BuildDeps(a, o.Backend(), sandbox.NewRepo(), capacity, sandbox.NewMachines(), sandbox.NewLocks())
 	if deps.Capacity.Configured() {
 		t.Errorf("Deps.Capacity = %s with no -max-sandboxes set", deps.Capacity)
 	}

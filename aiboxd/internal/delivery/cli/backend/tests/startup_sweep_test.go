@@ -1,6 +1,8 @@
-package backend
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/backend"
+	"aiboxd/internal/delivery/cli/backend/sweep"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"errors"
@@ -24,23 +26,6 @@ import (
 //     lock and before net.Listen; a failure is logged and startup continues.
 //     That is deliberately the opposite of (1): a held lock means somebody else
 //     owns the base, a failed sweep means we could not tidy it.
-
-// orphanSweeperStub is a scripted OrphanSweeper that records how often it was
-// asked to sweep.
-type orphanSweeperStub struct {
-	calls int
-	err   error
-}
-
-func (s *orphanSweeperStub) SweepOrphans(ctx context.Context, log func(string, ...any)) (int, int, int, error) {
-	s.calls++
-	if log != nil {
-		log("stub sweep reached")
-	}
-	return 2, 1, 0, s.err
-}
-
-var _ OrphanSweeper = (*orphanSweeperStub)(nil)
 
 // TestStartupRefusesWhenTheLockIsHeld takes the lock the way a running daemon
 // would, then asserts startup refuses and names the path.
@@ -71,7 +56,7 @@ func TestStartupRefusesWhenTheLockIsHeld(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		lock, err := StartupSweepLogged(context.Background(), options.BackendReal, base, sweeper, func(string, ...any) {}, nil)
+		lock, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, sweeper, func(string, ...any) {}, nil)
 		done <- result{lock: lock, err: err}
 	}()
 
@@ -89,7 +74,7 @@ func TestStartupRefusesWhenTheLockIsHeld(t *testing.T) {
 	if res.err == nil {
 		t.Fatalf("startup started while another daemon holds %s", lockPath)
 	}
-	if !errors.Is(res.err, errLockHeld) {
+	if !errors.Is(res.err, sweep.ErrLockHeld) {
 		t.Fatalf("error %v does not wrap errLockHeld", res.err)
 	}
 	if !strings.Contains(res.err.Error(), lockPath) {
@@ -112,7 +97,7 @@ func TestStartupSweepsOnlyOnTheRealBackend(t *testing.T) {
 	t.Run("real sweeps", func(t *testing.T) {
 		base := t.TempDir()
 		sweeper := &orphanSweeperStub{}
-		lock, err := StartupSweepLogged(context.Background(), options.BackendReal, base, sweeper, func(string, ...any) {}, nil)
+		lock, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, sweeper, func(string, ...any) {}, nil)
 		if err != nil {
 			t.Fatalf("StartupSweepLogged(real): %v", err)
 		}
@@ -128,7 +113,7 @@ func TestStartupSweepsOnlyOnTheRealBackend(t *testing.T) {
 	t.Run("fake does not", func(t *testing.T) {
 		base := t.TempDir()
 		sweeper := &orphanSweeperStub{}
-		lock, err := StartupSweepLogged(context.Background(), options.BackendFake, base, sweeper, func(string, ...any) {}, nil)
+		lock, err := backend.StartupSweepLogged(context.Background(), options.BackendFake, base, sweeper, func(string, ...any) {}, nil)
 		if err != nil {
 			t.Fatalf("StartupSweepLogged(fake): %v", err)
 		}
@@ -159,7 +144,7 @@ func TestStartupContinuesWhenTheSweepFails(t *testing.T) {
 	sweeper := &orphanSweeperStub{err: boom}
 
 	var logs []string
-	lock, err := StartupSweepLogged(context.Background(), options.BackendReal, base, sweeper, func(f string, a ...any) {
+	lock, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, sweeper, func(f string, a ...any) {
 		logs = append(logs, strings.TrimSpace(fmt.Sprintf(f, a...)))
 	}, nil)
 	if lock != nil {
@@ -186,7 +171,7 @@ func TestStartupContinuesWhenTheSweepFails(t *testing.T) {
 func TestStartupLogsOneSummaryLine(t *testing.T) {
 	base := t.TempDir()
 	var logs []string
-	lock, err := StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{},
+	lock, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{},
 		func(f string, a ...any) {
 			logs = append(logs, strings.TrimSpace(fmt.Sprintf(f, a...)))
 		}, nil)
@@ -222,7 +207,7 @@ func TestStartupLogsOneSummaryLine(t *testing.T) {
 // caller keep it.
 func TestStartupLockIsReleasedByClose(t *testing.T) {
 	base := t.TempDir()
-	first, err := StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(string, ...any) {}, nil)
+	first, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(string, ...any) {}, nil)
 	if err != nil {
 		t.Fatalf("first StartupSweepLogged: %v", err)
 	}
@@ -231,7 +216,7 @@ func TestStartupLockIsReleasedByClose(t *testing.T) {
 	}
 
 	// While it is open, a second attempt must be refused.
-	if _, err := StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(string, ...any) {}, nil); !errors.Is(err, errLockHeld) {
+	if _, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(string, ...any) {}, nil); !errors.Is(err, sweep.ErrLockHeld) {
 		first.Close()
 		t.Fatalf("second startup while the first lock is open: %v, want errLockHeld", err)
 	}
@@ -240,7 +225,7 @@ func TestStartupLockIsReleasedByClose(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	second, err := StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(string, ...any) {}, nil)
+	second, err := backend.StartupSweepLogged(context.Background(), options.BackendReal, base, &orphanSweeperStub{}, func(string, ...any) {}, nil)
 	if err != nil {
 		t.Fatalf("startup after close: %v (the lock was not released)", err)
 	}

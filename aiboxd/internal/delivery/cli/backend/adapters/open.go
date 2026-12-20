@@ -1,8 +1,9 @@
-package backend
+package adapters
 
 import (
 	"fmt"
 
+	"aiboxd/internal/composition/wiring"
 	"aiboxd/internal/delivery/cli/options"
 	"aiboxd/internal/shared/kernel"
 	"aiboxd/internal/testkit/fake"
@@ -21,10 +22,10 @@ import (
 // because that is what `make conformance` and the sandbox verbs run against. The
 // real path constructs the three host adapters and the guest agent, and reports
 // every failure as ErrRealBackendUnavailable.
-func Open(backendName string, opts *options.Options, policy kernel.UserGroupPolicy, dns []string, hostHard uint64) (Adapters, error) {
+func Open(backendName string, opts *options.Options, policy kernel.UserGroupPolicy, dns []string, hostHard uint64) (wiring.Adapters, error) {
 	if backendName != options.BackendReal {
 		rec := fake.NewRecorder()
-		return Adapters{
+		return wiring.Adapters{
 			Runtime:   fake.NewRuntime(rec),
 			Network:   fake.NewNetwork(rec),
 			Store:     fake.NewArtifactStore(rec),
@@ -34,20 +35,20 @@ func Open(backendName string, opts *options.Options, policy kernel.UserGroupPoli
 	}
 
 	ids := opts.NewVMIDs()
-	store, err := artifactsNew(options.ArtifactsConfig(opts, policy, dns))
+	store, err := ArtifactsNew(options.ArtifactsConfig(opts, policy, dns))
 	if err != nil {
-		return Adapters{}, fmt.Errorf("%w: %w", options.ErrRealBackendUnavailable, err)
+		return wiring.Adapters{}, fmt.Errorf("%w: %w", options.ErrRealBackendUnavailable, err)
 	}
 	fc, err := firecrackerNew(opts.FirecrackerConfig(ids, hostHard))
 	if err != nil {
-		return Adapters{}, fmt.Errorf("%w: %w", options.ErrRealBackendUnavailable, err)
+		return wiring.Adapters{}, fmt.Errorf("%w: %w", options.ErrRealBackendUnavailable, err)
 	}
 	net, err := buildNetwork(opts.NetworkConfig(ids))
 	if err != nil {
-		return Adapters{}, fmt.Errorf("%w: %w", options.ErrRealBackendUnavailable, err)
+		return wiring.Adapters{}, fmt.Errorf("%w: %w", options.ErrRealBackendUnavailable, err)
 	}
-	kataAgent := kataNewAgent(0)
-	return Adapters{
+	kataAgent := KataNewAgent(0)
+	return wiring.Adapters{
 		Runtime: fc,
 		Network: net,
 		Store:   store,

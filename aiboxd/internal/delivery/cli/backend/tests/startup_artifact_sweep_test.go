@@ -1,6 +1,7 @@
-package backend
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/backend"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"errors"
@@ -33,12 +34,12 @@ import (
 // options.BackendReal { return }`) → the fake row is red and conformance stops covering
 // the reclaim.
 func TestStartupArtifactSweepRunsOnBothBackends(t *testing.T) {
-	for _, backend := range []string{options.BackendFake, options.BackendReal} {
-		t.Run(backend, func(t *testing.T) {
+	for _, backendName := range []string{options.BackendFake, options.BackendReal} {
+		t.Run(backendName, func(t *testing.T) {
 			store := &recordingArtifactStore{}
 			log := &logCapture{}
 
-			if err := StartupArtifactSweep(context.Background(), store, []string{"sb-live"}, []string{"sb-preserved"}, log.logf); err != nil {
+			if err := backend.StartupArtifactSweep(context.Background(), store, []string{"sb-live"}, []string{"sb-preserved"}, log.logf); err != nil {
 				t.Fatalf("StartupArtifactSweep: %v", err)
 			}
 			if len(store.calls) != 1 {
@@ -70,7 +71,7 @@ func TestStartupArtifactSweepFailureIsNotFatal(t *testing.T) {
 	store := &recordingArtifactStore{err: boom}
 	log := &logCapture{}
 
-	if err := StartupArtifactSweep(context.Background(), store, nil, nil, log.logf); err != nil {
+	if err := backend.StartupArtifactSweep(context.Background(), store, nil, nil, log.logf); err != nil {
 		t.Fatalf("StartupArtifactSweep returned %v; a sweep failure must be logged, not fatal", err)
 	}
 	if len(log.lines) != 1 || !strings.Contains(log.lines[0], "disk busy") {
@@ -84,7 +85,7 @@ func TestStartupArtifactSweepFailureIsNotFatal(t *testing.T) {
 // same shape the jail sweep takes for a runtime that cannot sweep.
 func TestStartupArtifactSweepWithNoStoreIsASkip(t *testing.T) {
 	log := &logCapture{}
-	if err := StartupArtifactSweep(context.Background(), nil, nil, nil, log.logf); err != nil {
+	if err := backend.StartupArtifactSweep(context.Background(), nil, nil, nil, log.logf); err != nil {
 		t.Fatalf("nil store: %v", err)
 	}
 	if len(log.lines) != 1 || !strings.Contains(log.lines[0], "skipped") {

@@ -14,17 +14,17 @@ import (
 // runCreateCommand builds the command for RUN's one sandbox, which is the demo
 // path (no -http).
 //
-// It is a separate function from createCommand so run's call site is testable
+// It is a separate function from CreateCommand so run's call site is testable
 // on its own: run() cannot be invoked from a test (it serves until a signal, or
-// runs a demo that needs a boot), and a test that only exercised createCommand
+// runs a demo that needs a boot), and a test that only exercised CreateCommand
 // would pass while run() went back to an inline literal — which is exactly the
 // seam where -gid-policy was being dropped. The two are deliberately the same
 // body; the split exists for the call site, not for the content.
 func RunCreateCommand(image string, memMiB, vcpus int, gidPolicy kernel.UserGroupPolicy, dns []string) sandbox.CreateCommand {
-	return createCommand(image, memMiB, vcpus, gidPolicy, dns)
+	return CreateCommand(image, memMiB, vcpus, gidPolicy, dns)
 }
 
-// createCommand builds the sandbox.CreateCommand for one sandbox, as the BINARY
+// CreateCommand builds the sandbox.CreateCommand for one sandbox, as the BINARY
 // builds it: it takes the parsed policy and the resolved resolver list and
 // passes them through.
 //
@@ -38,7 +38,7 @@ func RunCreateCommand(image string, memMiB, vcpus int, gidPolicy kernel.UserGrou
 // default, so omitting the field is not silently equivalent to from-uid. DNS has
 // NO default: an empty list is refused by the use case, because a sandbox with
 // no resolver is the failure this whole path exists to prevent.
-func createCommand(image string, memMiB, vcpus int, gidPolicy kernel.UserGroupPolicy, dns []string) sandbox.CreateCommand {
+func CreateCommand(image string, memMiB, vcpus int, gidPolicy kernel.UserGroupPolicy, dns []string) sandbox.CreateCommand {
 	return sandbox.CreateCommand{
 		Image:     image,
 		MemoryMiB: memMiB,

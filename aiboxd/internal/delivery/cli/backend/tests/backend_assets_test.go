@@ -1,4 +1,4 @@
-package backend
+package tests
 
 import (
 	"aiboxd/internal/delivery/cli/options"
@@ -7,27 +7,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// realFlagSet parses a flag line into the options.Options registerFlags returned,
-// failing the test on a parse error so an assertion is about validate and the
-// wiring and not about argv.
-//
-// It runs the SAME post-parse resolution options.ResolveConfig runs (resolveDefaultAssets),
-// because that is where a default asset path stops being root-relative
-// (assetroot.go). A helper that only parsed would assert against values the
-// binary never sees.
-func realFlagSet(t *testing.T, args ...string) *options.Options {
-	t.Helper()
-	fs := options.NewFlagSet()
-	o := options.RegisterFlags(fs)
-	if err := fs.Parse(args); err != nil {
-		t.Fatalf("Parse(%v): %v", args, err)
-	}
-	if err := o.ResolveDefaultAssets(); err != nil {
-		t.Fatalf("resolveDefaultAssets(%v): %v", args, err)
-	}
-	return o
-}
 
 // TestBackendRealRequiresAssets: -backend=real with a missing asset fails
 // startup and names the missing one.

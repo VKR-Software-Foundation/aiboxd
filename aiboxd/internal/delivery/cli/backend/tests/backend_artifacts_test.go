@@ -1,6 +1,7 @@
-package backend
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/backend/adapters"
 	"aiboxd/internal/delivery/cli/options"
 	"os"
 	"path/filepath"
@@ -51,7 +52,7 @@ func TestArtifactsConfigThreadsTheDeploymentAssets(t *testing.T) {
 	// The config must be CONSTRUCTIBLE: the fields are required by artifacts.New,
 	// so a wiring that filled only one of them would fail startup — which is a
 	// better failure than a boot, but still a failure.
-	if _, err := artifactsNew(cfg); err != nil {
+	if _, err := adapters.ArtifactsNew(cfg); err != nil {
 		t.Fatalf("artifactsNew(options.ArtifactsConfig(-backend=real ...)): %v", err)
 	}
 }
@@ -65,7 +66,7 @@ func TestArtifactsConfigFailsClosedWhenTheFlagsAreEmpty(t *testing.T) {
 	o := &options.Options{}
 	o.SetCacheDir(t.TempDir())
 	cfg := options.ArtifactsConfig(o, kernel.GIDRoot, nil)
-	if _, err := artifactsNew(cfg); err == nil {
+	if _, err := adapters.ArtifactsNew(cfg); err == nil {
 		t.Fatal("artifactsNew accepted a config with no kernel and no guest rootfs")
 	}
 }

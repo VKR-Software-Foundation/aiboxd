@@ -1,4 +1,4 @@
-package backend
+package tests
 
 import (
 	"aiboxd/internal/delivery/cli/options"
@@ -23,14 +23,6 @@ import (
 //
 // Mutations are named on each test: generate-instead-of-read, rewrite-on-a-
 // supplied-token, print-the-value, version-creating-a-file.
-
-// withTokenPath points the token file at a test-chosen path. The default
-// (/var/lib/aiboxd/token) lives in root's state directory; a test needs the
-// path inside t.TempDir().
-func withTokenPath(t *testing.T, path string) {
-	t.Helper()
-	t.Cleanup(options.SetTestTokenPath(path))
-}
 
 // tokenFilePath is a token path inside a fresh temp directory, not yet created.
 func tokenFilePath(t *testing.T) string {

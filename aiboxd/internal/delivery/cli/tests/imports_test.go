@@ -103,6 +103,9 @@ var cliPackages = []cliPkg{
 		path: "aiboxd/internal/delivery/cli/backend",
 		dir:  "backend",
 		allowed: []string{
+			"aiboxd/internal/delivery/cli/backend/adapters",
+			"aiboxd/internal/delivery/cli/backend/preflight",
+			"aiboxd/internal/delivery/cli/backend/sweep",
 			"aiboxd/internal/infra/artifacts",
 			"aiboxd/internal/delivery/cli/options",
 			"aiboxd/internal/contexts/command",

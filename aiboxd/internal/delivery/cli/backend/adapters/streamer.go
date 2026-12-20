@@ -1,4 +1,4 @@
-package backend
+package adapters
 
 import (
 	"aiboxd/internal/composition/wiring"

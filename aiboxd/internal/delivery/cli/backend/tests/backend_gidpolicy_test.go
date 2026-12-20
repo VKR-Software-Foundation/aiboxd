@@ -1,7 +1,8 @@
-package backend
+package tests
 
 import (
 	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/delivery/cli/backend"
 	"aiboxd/internal/delivery/cli/options"
 	"aiboxd/internal/delivery/cli/testhelp"
 	"aiboxd/internal/delivery/daemon"
@@ -49,7 +50,7 @@ func resolveGIDPolicyWithArgs(t *testing.T, args ...string) kernel.UserGroupPoli
 func recordingCreate(t *testing.T) (*sandbox.CreateSandbox, *fake.Agent) {
 	t.Helper()
 	agent := fake.NewAgent(fake.NewRecorder())
-	create := sandbox.NewCreateSandbox(BuildDeps(Adapters{
+	create := sandbox.NewCreateSandbox(backend.BuildDeps(backend.Adapters{
 		Runtime:   fake.NewRuntime(fake.NewRecorder()),
 		Network:   fake.NewNetwork(fake.NewRecorder()),
 		Store:     fake.NewArtifactStore(fake.NewRecorder()),
@@ -90,7 +91,7 @@ func TestGIDPolicyReachesTheCreateCommand(t *testing.T) {
 	// A resolver is required by the use case now; this test is about the gid
 	// policy, so a documentation address is enough.
 	if _, err := create.CreateSandbox(context.Background(),
-		createCommand("alpine:3.20", 0, 1, policy, []string{"203.0.113.9"})); err != nil {
+		backend.CreateCommand("alpine:3.20", 0, 1, policy, []string{"203.0.113.9"})); err != nil {
 		t.Fatalf("CreateSandbox: %v", err)
 	}
 
@@ -113,7 +114,7 @@ func TestRunPassesThePolicyToItsCreate(t *testing.T) {
 
 	create, agent := recordingCreate(t)
 	if _, err := create.CreateSandbox(context.Background(),
-		RunCreateCommand("alpine:3.20", 0, 1, policy, []string{"203.0.113.9"})); err != nil {
+		backend.RunCreateCommand("alpine:3.20", 0, 1, policy, []string{"203.0.113.9"})); err != nil {
 		t.Fatalf("CreateSandbox: %v", err)
 	}
 	if got := oneSpec(t, agent); got != kernel.GIDFromUID {
@@ -137,7 +138,7 @@ func TestHTTPCreateUsesTheGIDPolicy(t *testing.T) {
 	agent := fake.NewAgent(fake.NewRecorder())
 	rec := fake.NewRecorder()
 	repo := sandbox.NewRepo()
-	create := sandbox.NewCreateSandbox(BuildDeps(Adapters{
+	create := sandbox.NewCreateSandbox(backend.BuildDeps(backend.Adapters{
 		Runtime:   fake.NewRuntime(rec),
 		Network:   fake.NewNetwork(rec),
 		Store:     fake.NewArtifactStore(rec),
@@ -188,7 +189,7 @@ func TestHTTPCreateUsesTheResolvers(t *testing.T) {
 	agent := fake.NewAgent(fake.NewRecorder())
 	rec := fake.NewRecorder()
 	repo := sandbox.NewRepo()
-	create := sandbox.NewCreateSandbox(BuildDeps(Adapters{
+	create := sandbox.NewCreateSandbox(backend.BuildDeps(backend.Adapters{
 		Runtime:   fake.NewRuntime(rec),
 		Network:   fake.NewNetwork(rec),
 		Store:     fake.NewArtifactStore(rec),
@@ -229,7 +230,7 @@ func TestHTTPCreateUsesTheResolvers(t *testing.T) {
 // must pass every argument through, so the tests above cannot pass on a helper
 // that ignores its policy parameter and hardcodes the default.
 func TestCreateCommandOmitsNothingButWhatItIsGiven(t *testing.T) {
-	cmd := createCommand("registry.test/a:1", 256, 2, kernel.GIDFromUID, []string{"203.0.113.9"})
+	cmd := backend.CreateCommand("registry.test/a:1", 256, 2, kernel.GIDFromUID, []string{"203.0.113.9"})
 	if cmd.Image != "registry.test/a:1" || cmd.MemoryMiB != 256 || cmd.VCPUs != 2 {
 		t.Fatalf("createCommand dropped a field: %+v", cmd)
 	}
@@ -242,7 +243,7 @@ func TestCreateCommandOmitsNothingButWhatItIsGiven(t *testing.T) {
 	}
 	// The zero policy must survive as the zero policy, so the helper does not
 	// silently substitute the default.
-	if got := createCommand("alpine:3.20", 0, 1, kernel.GIDRoot, nil); got.GIDPolicy != kernel.GIDRoot {
+	if got := backend.CreateCommand("alpine:3.20", 0, 1, kernel.GIDRoot, nil); got.GIDPolicy != kernel.GIDRoot {
 		t.Fatalf("createCommand(GIDRoot).GIDPolicy = %v, want GIDRoot", got.GIDPolicy)
 	}
 }

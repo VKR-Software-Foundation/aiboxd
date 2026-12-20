@@ -1,4 +1,4 @@
-package backend
+package preflight
 
 import (
 	"aiboxd/internal/delivery/cli/options"

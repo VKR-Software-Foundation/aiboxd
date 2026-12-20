@@ -1,7 +1,9 @@
-package backend
+package tests
 
 import (
 	"aiboxd/internal/contexts/sandbox"
+	"aiboxd/internal/delivery/cli/backend"
+	"aiboxd/internal/delivery/cli/backend/adapters"
 	"aiboxd/internal/delivery/cli/options"
 	"testing"
 
@@ -107,8 +109,8 @@ func TestRealBackendDoesNotUseTheScriptedStream(t *testing.T) {
 // and which is asserted here.
 func TestRunWiresTheStreamFromTheBackend(t *testing.T) {
 	t.Run("real", func(t *testing.T) {
-		agent := kataNewAgent(0)
-		deps := BuildCommandDeps(Adapters{
+		agent := adapters.KataNewAgent(0)
+		deps := backend.BuildCommandDeps(backend.Adapters{
 			Runtime:     fake.NewRuntime(fake.NewRecorder()),
 			Network:     fake.NewNetwork(fake.NewRecorder()),
 			Store:       fake.NewArtifactStore(fake.NewRecorder()),
@@ -133,7 +135,7 @@ func TestRunWiresTheStreamFromTheBackend(t *testing.T) {
 
 	t.Run("fake", func(t *testing.T) {
 		fakes := fakeAdapters()
-		deps := BuildCommandDeps(fakes, options.BackendFake, sandbox.NewRepo(), 0, sandbox.NewMachines(), sandbox.NewLocks())
+		deps := backend.BuildCommandDeps(fakes, options.BackendFake, sandbox.NewRepo(), 0, sandbox.NewMachines(), sandbox.NewLocks())
 		s, isFake := deps.Stream.(*fake.Streamer)
 		if !isFake {
 			t.Fatalf("run's Deps.Stream = %T for -backend=fake, want *fake.Streamer: the "+
@@ -144,18 +146,4 @@ func TestRunWiresTheStreamFromTheBackend(t *testing.T) {
 			t.Error("the fake streamer does not record on the shared recorder")
 		}
 	})
-}
-
-// fakeAdapters is the in-memory adapter set ONE recorder shared by all four, which
-// is what the fake backend wires: ordering assertions across Adapters only work if
-// every double appends to the same log.
-func fakeAdapters() Adapters {
-	rec := fake.NewRecorder()
-	return Adapters{
-		Runtime:   fake.NewRuntime(rec),
-		Network:   fake.NewNetwork(rec),
-		Store:     fake.NewArtifactStore(rec),
-		Agent:     fake.NewAgent(rec),
-		Snapshots: fake.NewSnapshotStore(rec),
-	}
 }

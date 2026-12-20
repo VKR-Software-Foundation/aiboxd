@@ -1,4 +1,4 @@
-package backend
+package adapters
 
 import (
 	"fmt"
@@ -14,7 +14,7 @@ import (
 // This file is the constructor seams: one function per adapter, so the adapter's
 // own validation error is returned verbatim rather than reworded by the wiring.
 
-func artifactsNew(cfg artifacts.Config) (*artifacts.Store, error) {
+func ArtifactsNew(cfg artifacts.Config) (*artifacts.Store, error) {
 	s, err := artifacts.New(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("construct the artifact store: %w", err)
@@ -22,7 +22,7 @@ func artifactsNew(cfg artifacts.Config) (*artifacts.Store, error) {
 	return s, nil
 }
 
-// firecrackerNew and artifactsNew are the other two constructor seams, for the
+// firecrackerNew and ArtifactsNew are the other two constructor seams, for the
 // same reason as buildNetwork: main's wiring returns the adapter's error without
 // rewording it, so a rejected config says which field was wrong.
 func firecrackerNew(cfg firecracker.Config) (*firecracker.Runtime, error) {
@@ -43,9 +43,9 @@ func buildNetwork(cfg network.Config) (*network.Network, error) {
 	return n, nil
 }
 
-// kataNewAgent is the guest agent. guestPort 0 means kata-agent's own default,
+// KataNewAgent is the guest agent. guestPort 0 means kata-agent's own default,
 // which is what a deployed guest matches.
-func kataNewAgent(guestPort uint32) *kata.Agent { return kata.NewAgent(guestPort) }
+func KataNewAgent(guestPort uint32) *kata.Agent { return kata.NewAgent(guestPort) }
 
 // StdinWriter selects the cmdp.StdinWriter for the backend, or nil when the
 // backend has no guest.

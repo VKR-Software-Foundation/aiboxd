@@ -1,4 +1,4 @@
-package backend
+package tests
 
 import (
 	"aiboxd/internal/delivery/cli/options"
@@ -51,9 +51,9 @@ func sourceForConsumer(t *testing.T, path string) string {
 // variable, named the same as the daemon's, read by every client.
 func TestEveryToolTakesTheTokenFromTheEnvironment(t *testing.T) {
 	tools := map[string]string{
-		"conformance/live.mjs":     "../../../../../conformance/live.mjs",
-		"conformance/guest.mjs":    "../../../../../conformance/guest.mjs",
-		"demo/agent-loop/main.mjs": "../../../../../demo/agent-loop/main.mjs",
+		"conformance/live.mjs":     "../../../../../../conformance/live.mjs",
+		"conformance/guest.mjs":    "../../../../../../conformance/guest.mjs",
+		"demo/agent-loop/main.mjs": "../../../../../../demo/agent-loop/main.mjs",
 	}
 	for name, path := range tools {
 		code := sourceForConsumer(t, path)
@@ -72,7 +72,7 @@ func TestEveryToolTakesTheTokenFromTheEnvironment(t *testing.T) {
 // error naming it, before any sandbox is created — the same shape as the
 // existing missing-AIBOXD_URL refusal, which exits 2.
 func TestConformanceGuestFailsFastWithoutAToken(t *testing.T) {
-	src := string(readFileTest(t, "../../../../../conformance/guest.mjs"))
+	src := string(readFileTest(t, "../../../../../../conformance/guest.mjs"))
 
 	// The refusal must name the variable and exit with the usage status.
 	if !bytes.Contains([]byte(src), []byte("AIBOXD_AUTH_TOKEN=<token>")) {
@@ -104,7 +104,7 @@ func TestConformanceGuestFailsFastWithoutAToken(t *testing.T) {
 // write persisted across execs, boot_id differs between two boots) are pinned by
 // their distinguishing literals.
 func TestGuestAssertionsAreUnchanged(t *testing.T) {
-	src := string(readFileTest(t, "../../../../../conformance/guest.mjs"))
+	src := string(readFileTest(t, "../../../../../../conformance/guest.mjs"))
 	for _, want := range []string{
 		`const KERNEL_RELEASE = "6.18.62"`,
 		`const SYSNAME = "Linux"`,
@@ -123,11 +123,11 @@ func TestGuestAssertionsAreUnchanged(t *testing.T) {
 	// against one build describes a tree nobody can rebuild — that rule is stated
 	// by TestConformanceDependencyIsAnExactPin) and options.ResolveConfig in the lockfile, so
 	// both are checked here, and they must agree.
-	pkg := string(readFileTest(t, "../../../../../conformance/package.json"))
+	pkg := string(readFileTest(t, "../../../../../../conformance/package.json"))
 	if !strings.Contains(pkg, `"@vercel/sandbox": "5.4.0"`) {
 		t.Error("conformance/package.json no longer pins @vercel/sandbox to exactly 5.4.0")
 	}
-	lock := string(readFileTest(t, "../../../../../conformance/package-lock.json"))
+	lock := string(readFileTest(t, "../../../../../../conformance/package-lock.json"))
 	if !strings.Contains(lock, `"version": "5.4.0"`) {
 		t.Error("conformance/package-lock.json no longer resolves @vercel/sandbox to 5.4.0")
 	}
@@ -138,7 +138,7 @@ func TestGuestAssertionsAreUnchanged(t *testing.T) {
 // have — it looks like the sandbox is broken. The variable must be required up
 // front and named in the message.
 func TestAgentDemoFailsFastWithoutAToken(t *testing.T) {
-	src := string(readFileTest(t, "../../../../../demo/agent-loop/main.mjs"))
+	src := string(readFileTest(t, "../../../../../../demo/agent-loop/main.mjs"))
 
 	tokenCheck := strings.Index(src, "let AIBOXD_TOKEN = ")
 	if tokenCheck < 0 {
@@ -168,7 +168,7 @@ func TestAgentDemoFailsFastWithoutAToken(t *testing.T) {
 // a redaction path and a post-hoc assertion; the token must have the same, or a
 // token echoed by an SDK error body would print verbatim.
 func TestTheDemoNeverPrintsTheToken(t *testing.T) {
-	src := string(readFileTest(t, "../../../../../demo/agent-loop/main.mjs"))
+	src := string(readFileTest(t, "../../../../../../demo/agent-loop/main.mjs"))
 
 	if !strings.Contains(src, "split(AIBOXD_TOKEN)") {
 		t.Error("redact() does not include the sandbox token; an SDK error echoing the " +
@@ -186,7 +186,7 @@ func TestTheDemoNeverPrintsTheToken(t *testing.T) {
 // target that invents a default would present a credential the daemon was never
 // started with.
 func TestGuestMakefileTargetThreadsTheToken(t *testing.T) {
-	src := string(readFileTest(t, "../../../../../Makefile"))
+	src := string(readFileTest(t, "../../../../../../Makefile"))
 
 	for _, tc := range []struct{ target, script string }{
 		{"\nconformance-guest:", "guest.mjs"},
@@ -240,9 +240,9 @@ func TestGuestMakefileTargetThreadsTheToken(t *testing.T) {
 // "harmonises" the two sides back into the mismatch.
 func TestTheTrimmedTokenIsNotAContradiction(t *testing.T) {
 	for _, path := range []string{
-		"../../../../../conformance/live.mjs",
-		"../../../../../conformance/guest.mjs",
-		"../../../../../demo/agent-loop/main.mjs",
+		"../../../../../../conformance/live.mjs",
+		"../../../../../../conformance/guest.mjs",
+		"../../../../../../demo/agent-loop/main.mjs",
 	} {
 		src := string(readFileTest(t, path))
 		if strings.Contains(src, "AIBOXD_AUTH_TOKEN?.trim()") {

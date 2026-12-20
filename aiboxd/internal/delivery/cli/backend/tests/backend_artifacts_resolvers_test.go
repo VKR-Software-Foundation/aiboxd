@@ -1,6 +1,7 @@
-package backend
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/backend/adapters"
 	"aiboxd/internal/delivery/cli/options"
 	"os"
 	"path/filepath"
@@ -54,7 +55,7 @@ func TestArtifactsConfigCarriesTheResolvers(t *testing.T) {
 	// And the config must still be CONSTRUCTIBLE with the list bound: the store
 	// copies it, and a config the store rejects would make every select of
 	// -backend=real fail at startup.
-	if _, err := artifactsNew(cfg); err != nil {
+	if _, err := adapters.ArtifactsNew(cfg); err != nil {
 		t.Fatalf("artifactsNew(options.ArtifactsConfig(..., %v)): %v", dns, err)
 	}
 }

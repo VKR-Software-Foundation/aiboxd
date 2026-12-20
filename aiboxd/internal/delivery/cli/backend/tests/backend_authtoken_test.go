@@ -1,4 +1,4 @@
-package backend
+package tests
 
 import (
 	"bytes"
@@ -42,18 +42,6 @@ func parseOptions(t *testing.T, args ...string) (*options.Options, error) {
 	t.Helper()
 	o, _, err := options.ResolveConfig(nil, args, testhelp.EnvLookup(nil))
 	return o, err
-}
-
-// readFile reads a repository file, failing the test when it is missing. Used
-// for the assertions about files this change edits but the Go compiler never
-// sees (the Makefile, the conformance driver).
-func readFileTest(t *testing.T, path string) []byte {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return b
 }
 
 // --- the refusal ------------------------------------------------------------
@@ -250,7 +238,7 @@ func TestTheFlagHelpDoesNotSuggestAnInsecureDefault(t *testing.T) {
 // end. Neither is caught by the Go tests, so the two facts the Makefile must
 // contain are pinned here.
 func TestConformanceTargetPassesTheTokenToBothSides(t *testing.T) {
-	b, err := os.ReadFile("../../../../../Makefile")
+	b, err := os.ReadFile("../../../../../../Makefile")
 	if err != nil {
 		t.Fatalf("read Makefile: %v", err)
 	}
@@ -289,7 +277,7 @@ func TestConformanceTargetPassesTheTokenToBothSides(t *testing.T) {
 // option. A hand-rolled Authorization header would bypass the client the gate
 // exists to exercise.
 func TestLiveDriverSendsTheTokenThroughTheSDK(t *testing.T) {
-	b, err := os.ReadFile("../../../../../conformance/live.mjs")
+	b, err := os.ReadFile("../../../../../../conformance/live.mjs")
 	if err != nil {
 		t.Fatalf("read live.mjs: %v", err)
 	}

@@ -1,6 +1,7 @@
-package backend
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/backend"
 	"aiboxd/internal/delivery/cli/options"
 	"context"
 	"testing"
@@ -34,9 +35,9 @@ func TestRunSharesOneHandleAndLockTableAcrossTheSlices(t *testing.T) {
 	machines := sandbox.NewMachines()
 	locks := sandbox.NewLocks()
 
-	deps := BuildDeps(a, options.BackendFake, repo, 0, machines, locks)
-	cmdDeps := BuildCommandDeps(a, options.BackendFake, repo, 0, machines, locks)
-	snapDeps := BuildSnapshotDeps(a, options.BackendFake, repo, 0, machines, locks)
+	deps := backend.BuildDeps(a, options.BackendFake, repo, 0, machines, locks)
+	cmdDeps := backend.BuildCommandDeps(a, options.BackendFake, repo, 0, machines, locks)
+	snapDeps := backend.BuildSnapshotDeps(a, options.BackendFake, repo, 0, machines, locks)
 
 	if deps.Machines != cmdDeps.Machines || deps.Machines != snapDeps.Machines {
 		t.Fatal("the slices were wired with different Machines tables: a create's handle would be " +

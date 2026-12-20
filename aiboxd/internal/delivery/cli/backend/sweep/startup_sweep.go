@@ -1,4 +1,4 @@
-package backend
+package sweep
 
 import (
 	"context"
@@ -17,14 +17,14 @@ import (
 // jails as litter, and each sweep would be racing the other's boots.
 const lockFileName = ".aiboxd.lock"
 
-// errLockHeld reports that another aiboxd already owns the chroot base.
+// ErrLockHeld reports that another aiboxd already owns the chroot base.
 //
 // It is a STARTUP FAILURE, by operator decision: a second daemon that started
 // anyway would sweep the first one's live jails. That is deliberately the
 // opposite of the sweep's own failure rule (see startupSweepLogged): a sweep that
 // could not finish leaves the base untidied, which is recoverable, while two
 // owners corrupt each other.
-var errLockHeld = errors.New("another aiboxd holds the chroot base lock")
+var ErrLockHeld = errors.New("another aiboxd holds the chroot base lock")
 
 // orphanSweeper is the narrow local view of firecracker.Runtime the startup
 // gate needs.
@@ -200,7 +200,7 @@ func LockFile(path string) (*os.File, error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, fmt.Errorf("%w: %s", errLockHeld, path)
+			return nil, fmt.Errorf("%w: %s", ErrLockHeld, path)
 		}
 		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}

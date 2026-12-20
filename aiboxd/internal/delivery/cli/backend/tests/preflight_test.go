@@ -1,6 +1,7 @@
-package backend
+package tests
 
 import (
+	"aiboxd/internal/delivery/cli/backend"
 	"aiboxd/internal/delivery/cli/options"
 	"errors"
 	"strings"
@@ -33,7 +34,7 @@ func TestPreflightRunsOnlyForTheRealBackend(t *testing.T) {
 		NeighbourThresholds: func() (host.Thresholds, error) { calls++; return host.Thresholds{}, nil },
 	}
 
-	if _, err := Preflight(options.BackendFake, 64, 256, h); err != nil {
+	if _, err := backend.Preflight(options.BackendFake, 64, 256, h); err != nil {
 		t.Fatalf("fake backend preflight: %v", err)
 	}
 	if calls != 0 {
@@ -44,7 +45,7 @@ func TestPreflightRunsOnlyForTheRealBackend(t *testing.T) {
 // TestPreflightRefusesTheRealBackendWithTooFewDescriptors names the remedy in the
 // message an operator sees at startup.
 func TestPreflightRefusesTheRealBackendWithTooFewDescriptors(t *testing.T) {
-	_, err := Preflight(options.BackendReal, 8, 256, fakeHost(20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}))
+	_, err := backend.Preflight(options.BackendReal, 8, 256, fakeHost(20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}))
 	if err == nil {
 		t.Fatal("real backend started with a hard limit of 20 for 8 x 3 descriptors")
 	}
@@ -64,7 +65,7 @@ func TestPreflightIsInertWhenUncapped(t *testing.T) {
 		MemAvailableMiB:     func() (uint64, error) { calls++; return 0, nil },
 		NeighbourThresholds: func() (host.Thresholds, error) { calls++; return host.Thresholds{}, nil },
 	}
-	if _, err := Preflight(options.BackendReal, 0, 256, h); err != nil {
+	if _, err := backend.Preflight(options.BackendReal, 0, 256, h); err != nil {
 		t.Fatalf("uncapped real backend refused: %v", err)
 	}
 	if calls != 0 {
@@ -77,7 +78,7 @@ func TestPreflightIsInertWhenUncapped(t *testing.T) {
 //
 // MUTATION: turn an advisory into an error at this seam -> red.
 func TestStartupPreflightReturnsAdvisories(t *testing.T) {
-	adv, err := Preflight(options.BackendReal, 100, 256, fakeHost(1<<20, 512, host.Thresholds{First: 1, Second: 2, Third: 3}))
+	adv, err := backend.Preflight(options.BackendReal, 100, 256, fakeHost(1<<20, 512, host.Thresholds{First: 1, Second: 2, Third: 3}))
 	if err != nil {
 		t.Fatalf("advisories refused startup: %v", err)
 	}

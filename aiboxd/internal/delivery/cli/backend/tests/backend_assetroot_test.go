@@ -1,8 +1,7 @@
-package backend
+package tests
 
 import (
 	"aiboxd/internal/delivery/cli/options"
-	"aiboxd/internal/delivery/cli/statuscmd"
 	"aiboxd/internal/delivery/cli/testhelp"
 	"os"
 	"path/filepath"
@@ -331,7 +330,7 @@ func TestConfigAssetDirKeepsTheSameResolutionAsTheFlag(t *testing.T) {
 // red. Neither alone is enough on this host, where the assets live in the
 // repository: the root is named absolutely so the unit does not depend on /.
 func TestServiceUnitPinsAWorkingDirectory(t *testing.T) {
-	unit := string(readFileTest(t, filepath.Join("..", "..", "..", "..", "contrib", "aiboxd.service")))
+	unit := string(readFileTest(t, filepath.Join("..", "..", "..", "..", "..", "contrib", "aiboxd.service")))
 	var workingDirectory string
 	for _, line := range strings.Split(unit, "\n") {
 		if strings.HasPrefix(line, "WorkingDirectory=") {
@@ -370,14 +369,4 @@ func TestDefaultAssetsDirIsTheInstalledTree(t *testing.T) {
 	if got := options.DefaultAssetsDir(); got != "/usr/share/aiboxd/assets" {
 		t.Errorf("the default asset root = %q, want the installed tree /usr/share/aiboxd/assets", got)
 	}
-}
-
-// runStatus runs `aiboxd status <args...>` in-process and returns its exit code
-// and streams. This package must not import the root dispatcher, so the verb is
-// reached through the package that owns it.
-func runStatus(t *testing.T, args ...string) (code int, stdout, stderr string) {
-	t.Helper()
-	var out, errb strings.Builder
-	code = statuscmd.Run(args, &out, &errb)
-	return code, out.String(), errb.String()
 }
