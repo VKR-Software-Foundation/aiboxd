@@ -106,7 +106,7 @@ func sandboxDTO(sb *sandbox.Sandbox, v views.View) dto.SandboxDTO {
 		Status:           dto.SandboxStatus(sb.State()),
 	}
 	// The snapshot reference lives on the AGGREGATE, not the view: a delete
-	// clears it on the sandbox (domain/snapshot/delete.go:clearReferences), and a view
+	// clears it on the sandbox (domain/snapshot/usecase/delete.go:clearReferences), and a view
 	// copy would survive that and describe a disk a client can no longer fetch.
 	if id := sb.CurrentSnapshotID(); id != "" {
 		dto.CurrentSnapshotID = id

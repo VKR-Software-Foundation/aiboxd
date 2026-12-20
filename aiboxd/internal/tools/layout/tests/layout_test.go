@@ -53,7 +53,6 @@ var thinRootLeafExemptions = map[string]bool{
 // cap and are known Wave B/C targets in 05-repo-wide-audit.md and
 // 07-priority-waves.md. This list is closed and must only shrink per wave.
 var thinRootLegacyExemptions = map[string]bool{
-	"internal/domain/snapshot":         true,
 	"internal/adapters/inbound/cli":    true,
 	"internal/adapters/inbound/daemon": true,
 }

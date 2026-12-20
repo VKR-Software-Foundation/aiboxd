@@ -27,7 +27,7 @@ import (
 //
 // # Why capture is a REGULAR handler and not refuseSession
 //
-// SnapshotSession owns the whole state table (domain/snapshot/session.go:45-77) under
+// SnapshotSession owns the whole state table (domain/snapshot/usecase/session.go:49-81) under
 // the sandbox lock, including the epoch check a stale id needs. The adapter
 // therefore does not pre-check state: a second, differently-timed check here
 // would decide against an aggregate the use case then re-reads and could act on

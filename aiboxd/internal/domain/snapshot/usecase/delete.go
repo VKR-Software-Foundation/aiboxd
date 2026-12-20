@@ -1,8 +1,10 @@
-package snapshot
+package usecase
 
 import (
 	"context"
 	"fmt"
+
+	"aiboxd/internal/domain/snapshot/model"
 )
 
 // DeleteSnapshot removes a snapshot and every reference to it.
@@ -19,28 +21,28 @@ import (
 // disk a client can no longer fetch.
 //
 // A second delete names a snapshot that is gone: ErrSnapshotNotFound.
-func (u *SnapshotService) DeleteSnapshot(ctx context.Context, id string) (Snapshot, error) {
+func (u *SnapshotService) DeleteSnapshot(ctx context.Context, id string) (model.Snapshot, error) {
 	release, err := u.deps.Locks.Acquire(ctx, snapshotLockKey(id))
 	if err != nil {
-		return Snapshot{}, err
+		return model.Snapshot{}, err
 	}
 	defer release()
 
 	// The registry is the authority: already deleted and never created are the
 	// same answer.
 	if _, err := u.deps.Registry.Get(id); err != nil {
-		return Snapshot{}, err
+		return model.Snapshot{}, err
 	}
 
 	if err := u.deps.Snapshots.Delete(ctx, id); err != nil {
 		// The record survives, so the delete can be retried: reporting the
 		// snapshot deleted while its disk remains would be a lie a client cannot
 		// see through.
-		return Snapshot{}, fmt.Errorf("delete snapshot %q: %w", id, err)
+		return model.Snapshot{}, fmt.Errorf("delete snapshot %q: %w", id, err)
 	}
 	deleted, err := u.deps.Registry.MarkDeleted(id)
 	if err != nil {
-		return Snapshot{}, err
+		return model.Snapshot{}, err
 	}
 
 	u.clearReferences(ctx, id)

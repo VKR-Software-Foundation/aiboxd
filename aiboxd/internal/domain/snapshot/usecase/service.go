@@ -1,10 +1,12 @@
-package snapshot
+package usecase
 
 import (
 	"context"
 	"fmt"
 
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/snapshot/model"
+	"aiboxd/internal/domain/snapshot/ports"
 )
 
 // maxExpirationMS is the largest retention a request may name, in milliseconds:
@@ -56,18 +58,18 @@ func validateExpiration(ms int64) error {
 // wins and the create answers ErrSnapshotNotFound with no side effect — never a
 // restore against a RemoveAll'd tree, and never a dangling currentSnapshotId.
 type SnapshotService struct {
-	deps Deps
+	deps ports.Deps
 	repo *sandbox.Repo
 }
 
 // NewSnapshotService wires the service against deps and repo.
 //
-// It panics when deps.validate() fails, like every other use case constructor.
-// Deps.validate() rejects a nil Snapshots store or a nil Registry, and the
+// It panics when deps.Validate() fails, like every other use case constructor.
+// Deps.Validate() rejects a nil Snapshots store or a nil Registry, and the
 // registry is a POINTER precisely so the service and create-from-snapshot share
 // one table.
-func NewSnapshotService(deps Deps, repo *sandbox.Repo) *SnapshotService {
-	if err := deps.validate(); err != nil {
+func NewSnapshotService(deps ports.Deps, repo *sandbox.Repo) *SnapshotService {
+	if err := deps.Validate(); err != nil {
 		panic(err)
 	}
 	return &SnapshotService{deps: deps, repo: repo}
@@ -82,8 +84,8 @@ func NewSnapshotService(deps Deps, repo *sandbox.Repo) *SnapshotService {
 func snapshotLockKey(snapshotID string) string { return "snapshot:" + snapshotID }
 
 // snapshotMetadataFor renders a Snapshot as the JSON written beside its disk.
-func snapshotMetadataFor(s Snapshot) SnapshotMetadata {
-	m := SnapshotMetadata{
+func snapshotMetadataFor(s model.Snapshot) model.SnapshotMetadata {
+	m := model.SnapshotMetadata{
 		ID:              s.ID,
 		SourceSessionID: s.SourceSessionID,
 		SourceSandboxID: s.SourceSandboxID,
@@ -103,12 +105,12 @@ func snapshotMetadataFor(s Snapshot) SnapshotMetadata {
 }
 
 // GetSnapshot returns one created snapshot, or ErrSnapshotNotFound.
-func (u *SnapshotService) GetSnapshot(_ context.Context, id string) (Snapshot, error) {
+func (u *SnapshotService) GetSnapshot(_ context.Context, id string) (model.Snapshot, error) {
 	return u.deps.Registry.Get(id)
 }
 
 // ListSnapshots returns the created snapshots, in id order.
-func (u *SnapshotService) ListSnapshots(_ context.Context) ([]Snapshot, error) {
+func (u *SnapshotService) ListSnapshots(_ context.Context) ([]model.Snapshot, error) {
 	return u.deps.Registry.List()
 }
 

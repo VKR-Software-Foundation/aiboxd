@@ -1,4 +1,4 @@
-package snapshot
+package usecase
 
 import (
 	"context"
@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/snapshot/ports"
+	"aiboxd/internal/domain/snapshot/store"
 )
 
 // snapshotSource is this slice's implementation of sandbox.SnapshotSource: the
@@ -26,8 +28,8 @@ import (
 // handed a stale record by its caller would boot a source a delete had already
 // marked gone, and the two would disagree without anything failing to compile.
 type snapshotSource struct {
-	registry *SnapshotRegistry
-	store    SnapshotStore
+	registry *store.SnapshotRegistry
+	store    ports.SnapshotStore
 }
 
 // newSnapshotSource joins the registry and the store into the seam.
@@ -35,7 +37,7 @@ type snapshotSource struct {
 // It panics on a nil half for the same reason the use case constructors do: this
 // is composition-root wiring, and a half-joined source would answer every
 // source=... create with a nil dereference at the first Restore.
-func newSnapshotSource(registry *SnapshotRegistry, store SnapshotStore) *snapshotSource {
+func newSnapshotSource(registry *store.SnapshotRegistry, store ports.SnapshotStore) *snapshotSource {
 	if registry == nil {
 		panic("snapshot: newSnapshotSource needs the snapshot registry")
 	}
@@ -92,7 +94,7 @@ func (s *snapshotSource) Restore(snapshotID, sandboxID string) (string, error) {
 func (s *snapshotSource) Attest(sandboxID, snapshotID string) (sandbox.SnapshotAttestation, error) {
 	snap, err := s.registry.Get(snapshotID)
 	if err != nil {
-		if errors.Is(err, ErrSnapshotNotFound) {
+		if errors.Is(err, store.ErrSnapshotNotFound) {
 			return sandbox.SnapshotAttestation{}, nil
 		}
 		return sandbox.SnapshotAttestation{}, fmt.Errorf("attest snapshot %q for %q: %w", snapshotID, sandboxID, err)
@@ -108,10 +110,10 @@ func (s *snapshotSource) Attest(sandboxID, snapshotID string) (sandbox.SnapshotA
 // serves no snapshots" for every source=... request — the wiring is the only
 // thing that distinguishes the two, so it is expressed once, here, rather than
 // remembered by every caller.
-func NewCreateSandbox(deps Deps) *sandbox.CreateSandbox {
-	if err := deps.validate(); err != nil {
+func NewCreateSandbox(deps ports.Deps) *sandbox.CreateSandbox {
+	if err := deps.Validate(); err != nil {
 		panic(err)
 	}
-	create := sandbox.NewCreateSandbox(deps.sandboxDeps())
+	create := sandbox.NewCreateSandbox(deps.Deps)
 	return create.WithSnapshotSource(newSnapshotSource(deps.Registry, deps.Snapshots))
 }

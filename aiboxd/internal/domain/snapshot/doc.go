@@ -5,6 +5,11 @@
 // preserved disk copied out under its own id, listed, read, deleted on request,
 // and restored as the writable of a new sandbox.
 //
+// The slice is split behind this facade: model/ holds the record and its value
+// types, ports/ holds SnapshotStore and Deps, store/ holds SnapshotRegistry, and
+// usecase/ holds SnapshotService and the create-from-snapshot seam. This root
+// package re-exports their names and holds no logic.
+//
 // # What it owns
 //
 //   - The record (Snapshot, SnapshotStatus, SnapshotMetadata) and the in-process

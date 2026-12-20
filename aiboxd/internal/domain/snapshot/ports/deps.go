@@ -1,10 +1,19 @@
-package snapshot
+package ports
 
 import (
+	"errors"
 	"fmt"
 
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/snapshot/store"
 )
+
+// ErrMisconfigured is the wiring fault a constructor panics with. It is this
+// slice's own name for the same condition sandbox.ErrMisconfigured states, and it
+// is a DISTINCT value by decision: a slice reports what IT was handed, and a
+// caller matching on the snapshot half must not silently match a lifecycle
+// failure. internal/domain/snapshot/tests/sentinels_test.go pins both.
+var ErrMisconfigured = errors.New("snapshot misconfigured")
 
 // Deps is everything the snapshot slice needs, injected once at wiring time.
 //
@@ -34,7 +43,7 @@ type Deps struct {
 	// table: the service puts a created snapshot, the delete marks it deleted,
 	// and create-from-snapshot reads it to decide whether an id names anything.
 	// A value copy per use case would be three tables and no agreement.
-	Registry *SnapshotRegistry
+	Registry *store.SnapshotRegistry
 }
 
 // Validate rejects a half-wired Deps at construction time rather than at the
@@ -59,10 +68,3 @@ func (d Deps) Validate() error {
 	}
 	return d.Deps.Validate()
 }
-
-// validate is Validate for this package's own call sites.
-func (d Deps) validate() error { return d.Validate() }
-
-// sandbox returns the embedded lifecycle half, so the method set reads as it did
-// when the two lived together.
-func (d Deps) sandboxDeps() sandbox.Deps { return d.Deps }

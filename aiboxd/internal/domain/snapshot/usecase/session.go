@@ -1,4 +1,4 @@
-package snapshot
+package usecase
 
 import (
 	"context"
@@ -8,7 +8,11 @@ import (
 	"time"
 
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/snapshot/model"
 )
+
+// creationMethodSnapshot is the only creation path this backend has.
+const creationMethodSnapshot = "snapshot"
 
 // SnapshotSession stops one running sandbox and captures its preserved disk.
 //
@@ -42,21 +46,21 @@ import (
 //     cannot be ENCODED is the same outcome, before the store is called.
 //   - Every step after the decision to tear down runs on teardown(ctx): a client
 //     that hung up does not cancel the capture of the disk it asked for.
-func (u *SnapshotService) SnapshotSession(ctx context.Context, cmd SnapshotCommand) (SnapshotResult, error) {
+func (u *SnapshotService) SnapshotSession(ctx context.Context, cmd model.SnapshotCommand) (model.SnapshotResult, error) {
 	sandboxID, epoch, ok := sandbox.ParseSessionID(cmd.SessionID)
 	if !ok {
-		return SnapshotResult{}, fmt.Errorf("%w: %q is not a session id", sandbox.ErrSandboxNotFound, cmd.SessionID)
+		return model.SnapshotResult{}, fmt.Errorf("%w: %q is not a session id", sandbox.ErrSandboxNotFound, cmd.SessionID)
 	}
 	if err := validateExpiration(cmd.Expiration); err != nil {
-		return SnapshotResult{}, err
+		return model.SnapshotResult{}, err
 	}
 	if _, err := u.repo.Get(sandboxID); err != nil {
-		return SnapshotResult{}, err
+		return model.SnapshotResult{}, err
 	}
 
 	release, err := u.deps.Locks.Acquire(ctx, sandboxID)
 	if err != nil {
-		return SnapshotResult{}, err
+		return model.SnapshotResult{}, err
 	}
 	defer release()
 
@@ -64,14 +68,14 @@ func (u *SnapshotService) SnapshotSession(ctx context.Context, cmd SnapshotComma
 	// waited behind a stop or a resume.
 	sb, err := u.repo.Get(sandboxID)
 	if err != nil {
-		return SnapshotResult{}, err
+		return model.SnapshotResult{}, err
 	}
 	if sb.CurrentSessionEpoch() != epoch {
-		return SnapshotResult{}, fmt.Errorf("%w: session %q ended; sandbox %q is serving %q",
+		return model.SnapshotResult{}, fmt.Errorf("%w: session %q ended; sandbox %q is serving %q",
 			sandbox.ErrSandboxStopped, cmd.SessionID, sandboxID, sb.CurrentSessionID())
 	}
 	if err := snapshotRefusal(sb); err != nil {
-		return SnapshotResult{}, err
+		return model.SnapshotResult{}, err
 	}
 	return u.snapshotReady(ctx, sb, cmd)
 }
@@ -92,11 +96,11 @@ func snapshotRefusal(sb *sandbox.Sandbox) error {
 }
 
 // snapshotReady runs the capture for a Ready sandbox.
-func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox, cmd SnapshotCommand) (SnapshotResult, error) {
+func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox, cmd model.SnapshotCommand) (model.SnapshotResult, error) {
 	sandboxID := sb.ID()
 	sessionID := sb.CurrentSessionID()
 	if err := sb.Advance(sandbox.StateSnapshotting); err != nil {
-		return SnapshotResult{}, err
+		return model.SnapshotResult{}, err
 	}
 	tctx, cancel := sandbox.Teardown(ctx)
 	defer cancel()
@@ -105,21 +109,21 @@ func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox
 	errs, fatal := stopper.TearDown(tctx, sb)
 	if fatal != nil {
 		_, err := sandbox.SettleFailed(sb, []error{fatal})
-		return SnapshotResult{}, err
+		return model.SnapshotResult{}, err
 	}
 
 	if _, err := u.deps.Artifacts.Preserve(tctx, sandboxID); err != nil {
 		errs = append(errs, fmt.Errorf("preserve writable for %q: %w", sandboxID, err))
 		sb.SetWritablePreserved(false)
 		_, jerr := u.settleFailed(sb, errs)
-		return SnapshotResult{}, jerr
+		return model.SnapshotResult{}, jerr
 	}
 	sb.SetWritablePreserved(true)
 	if len(errs) > 0 {
 		// The VM is dead, so the disk is the sandbox's state: it is preserved
 		// and the sandbox is Failed, not diskless. A retry can capture it.
 		_, jerr := u.settleFailed(sb, errs)
-		return SnapshotResult{}, jerr
+		return model.SnapshotResult{}, jerr
 	}
 
 	// The manifest is built but NOT marshalled yet: it carries the size the store
@@ -135,7 +139,7 @@ func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox
 	// as ONE update.
 	snapshotID := u.deps.IDs.NewSnapshotID()
 	now := time.Now().UTC()
-	snap := Snapshot{
+	snap := model.Snapshot{
 		ID:              snapshotID,
 		SourceSessionID: sessionID,
 		SourceSandboxID: sandboxID,
@@ -144,7 +148,7 @@ func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox
 		CreatedAt:       now,
 		UpdatedAt:       now,
 		CreationMethod:  creationMethodSnapshot,
-		Status:          SnapshotStatusCreated,
+		Status:          model.SnapshotStatusCreated,
 	}
 	if cmd.Expiration > 0 {
 		snap.ExpiresAt = now.Add(time.Duration(cmd.Expiration) * time.Millisecond)
@@ -159,7 +163,7 @@ func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox
 		// verb forever.
 		encodeErr := fmt.Errorf("snapshot %q: encode manifest: %w", snapshotID, err)
 		setErr := sb.SettleStop("", time.Time{}, "", true)
-		return SnapshotResult{}, errors.Join(encodeErr, setErr)
+		return model.SnapshotResult{}, errors.Join(encodeErr, setErr)
 	}
 	size, err := u.deps.Snapshots.Create(tctx, snapshotID, sandboxID, meta)
 	if err != nil {
@@ -173,7 +177,7 @@ func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox
 		// sandbox outside Stopped, and a caller must not be told the sandbox is
 		// parked when it is not.
 		setErr := sb.SettleStop("", time.Time{}, "", true)
-		return SnapshotResult{}, errors.Join(
+		return model.SnapshotResult{}, errors.Join(
 			fmt.Errorf("snapshot %q of %q: %w", snapshotID, sandboxID, err), setErr)
 	}
 
@@ -195,8 +199,8 @@ func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox
 		// client may restore it — but the sandbox is not Stopped, so it is Failed
 		// rather than reported as parked.
 		_, jerr := u.settleFailed(sb, []error{err})
-		return SnapshotResult{}, jerr
+		return model.SnapshotResult{}, jerr
 	}
 
-	return SnapshotResult{Sandbox: sb, Snapshot: snap}, nil
+	return model.SnapshotResult{Sandbox: sb, Snapshot: snap}, nil
 }
