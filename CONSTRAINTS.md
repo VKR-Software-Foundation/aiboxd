@@ -91,17 +91,17 @@ in CI as part of `make test`:
 
 | Guard | File | What it pins |
 |---|---|---|
-| `TestKernelImportsOnlyStdlib` | `aiboxd/internal/kernel/tests/imports_test.go` | `internal/kernel` imports stdlib only, from a CLOSED allow-list |
-| `TestImageImportsOnlyStdlibAndKernel` | `aiboxd/internal/image/tests/imports_test.go` | `internal/image` imports stdlib + `internal/kernel` only |
+| `TestKernelImportsOnlyStdlib` | `aiboxd/internal/shared/kernel/tests/imports_test.go` | `internal/shared/kernel` imports stdlib only, from a CLOSED allow-list |
+| `TestImageImportsOnlyStdlibAndKernel` | `aiboxd/internal/shared/image/tests/imports_test.go` | `internal/shared/image` imports stdlib + `internal/shared/kernel` only |
 | `TestDomainImportsOnlyStdlibAndAllowed` | `aiboxd/internal/domain/imports_test.go` | domain imports no adapter/ports/app; `internal/image` and `internal/kernel` only in the two compatibility shims (`image.go`, `image_config.go`) |
 | `TestHTTPAPIImportsNoAdapter` | `aiboxd/internal/adapters/httpapi/server_test.go` | the HTTP adapter imports no other adapter |
 
-**Command (spot check any package):** `cd aiboxd && go list -deps ./internal/kernel`
-**Expected:** no `aiboxd/` path except `aiboxd/internal/kernel` itself, and no
+**Command (spot check any package):** `cd aiboxd && go list -deps ./internal/shared/kernel`
+**Expected:** no `aiboxd/` path except `aiboxd/internal/shared/kernel` itself, and no
 import path whose first element contains a dot (i.e. no third-party module).
 
-Baseline: `internal/kernel` depends on stdlib only; `internal/image` on stdlib
-plus `internal/kernel` (verified P0+P1 with `go list -deps`).
+Baseline: `internal/shared/kernel` depends on stdlib only; `internal/shared/image` on stdlib
+plus `internal/shared/kernel` (verified P0+P1 with `go list -deps`).
 
 ---
 
@@ -121,7 +121,7 @@ The layout rule the restructure is built on:
 the slice roots.
 
 **Expected:**
-- `ls aiboxd/internal/kernel/*_test.go` and `ls aiboxd/internal/image/*_test.go`
+- `ls aiboxd/internal/shared/kernel/*_test.go` and `ls aiboxd/internal/shared/image/*_test.go`
   both find nothing.
 - The `tests` packages pass.
 
@@ -130,7 +130,7 @@ the slice roots.
 yet. Check it manually:
 
 ```
-ls aiboxd/internal/kernel/*_test.go aiboxd/internal/image/*_test.go
+ls aiboxd/internal/shared/kernel/*_test.go aiboxd/internal/shared/image/*_test.go
 # expected: "No such file or directory" for each
 ```
 

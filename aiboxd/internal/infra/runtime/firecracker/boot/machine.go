@@ -1,0 +1,55 @@
+package boot
+
+import (
+	"aiboxd/internal/contexts/sandbox/model"
+	"aiboxd/internal/contexts/sandbox/ports"
+)
+
+// Machine is the handle to one booted VM. It implements ports.Machine.
+//
+// JailDir is the adapter's own detail, not a port accessor: the directory is
+// where this adapter staged the kernel and rootfs copies, so it is only
+// meaningful to this adapter, and Stop reads it from the handle. Adding it to
+// ports.Machine instead would push a jailer layout convention into every other
+// runtime, where it would be a field no implementation could honour.
+type Machine struct {
+	ref          model.MachineRef
+	consolePaths []string
+	vsock        string
+	network      model.Attachment
+	// jailDir is <ChrootBase>/<exec-basename>/<id>: the tree to remove once the
+	// process is gone. Empty means nothing was staged.
+	jailDir string
+}
+
+// NewMachine is the handle Boot returns and the Stop tests construct: a
+// MachineRef, the console candidates, the host-side vsock path, the attachment
+// the config was generated from, and the directory this adapter staged.
+func NewMachine(ref model.MachineRef, consolePaths []string, vsock string, network model.Attachment, jailDir string) *Machine {
+	return &Machine{ref: ref, consolePaths: consolePaths, vsock: vsock, network: network, jailDir: jailDir}
+}
+
+// Ref implements ports.Machine.
+func (m *Machine) Ref() model.MachineRef { return m.ref }
+
+// ConsoleLogs returns the candidates in the order Boot received them, as a
+// copy, so a readiness wait can be handed the list without a caller being able
+// to rewrite what this machine reports.
+func (m *Machine) ConsoleLogs() []string {
+	out := make([]string, len(m.consolePaths))
+	copy(out, m.consolePaths)
+	return out
+}
+
+// VsockPath implements ports.Machine.
+func (m *Machine) VsockPath() string { return m.vsock }
+
+// GuestNetwork is the attachment the config was generated from, not a
+// re-derivation, so the VMM config and the guest interface cannot drift.
+func (m *Machine) GuestNetwork() model.Attachment { return m.network }
+
+// JailDir is the per-sandbox directory this adapter staged, or "" when nothing
+// was staged. It is what Stop removes once the process is gone.
+func (m *Machine) JailDir() string { return m.jailDir }
+
+var _ ports.Machine = (*Machine)(nil)

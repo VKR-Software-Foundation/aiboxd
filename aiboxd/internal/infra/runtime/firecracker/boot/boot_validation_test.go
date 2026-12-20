@@ -1,0 +1,244 @@
+package boot
+
+import (
+	"aiboxd/internal/contexts/sandbox/model"
+	"aiboxd/internal/contexts/sandbox/ports"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// chownCall is one recorded Chown invocation.
+
+// Construction and boot reject an incomplete config, an invalid attachment, a writable equal to the rootfs, a cancelled context, and stage a real file rather than a symlink.
+
+// TestBootFailsWhenTheJailerExitsNonZero requires a typed error that carries
+// the jailer's stderr: a bare "failed to start" makes a tap-permission problem
+// indistinguishable from a missing kernel.
+func TestBootFailsWhenTheJailerExitsNonZero(t *testing.T) {
+	const stderr = "Failed to open tap device: Operation not permitted"
+	h := newHarness(t, map[string]string{"FAKE_EXIT": "3", "FAKE_STDERR": stderr})
+	_, err := h.rt.Boot(context.Background(), h.spec)
+	if err == nil {
+		t.Fatal("Boot = nil error, want an error when the jailer exits 3")
+	}
+	var exitErr *JailerExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("Boot err = %v (%T), want *JailerExitError", err, err)
+	}
+	if exitErr.Code != 3 {
+		t.Errorf("JailerExitError.Code = %d, want 3", exitErr.Code)
+	}
+	if !strings.Contains(exitErr.Stderr, stderr) {
+		t.Errorf("JailerExitError.Stderr = %q, want the jailer's own stderr", exitErr.Stderr)
+	}
+	if !strings.Contains(err.Error(), stderr) {
+		t.Errorf("error text %q does not carry the jailer stderr", err.Error())
+	}
+}
+
+// TestBootFailsWhenThePidFileIsMissing: a jailer that exits 0 without writing
+// its pid file must be an error, because returning Ref()==0 would make
+// MachineRef look like a valid identity.
+func TestBootFailsWhenThePidFileIsMissing(t *testing.T) {
+	h := newHarness(t, map[string]string{"FAKE_PID": "none"})
+	_, err := h.rt.Boot(context.Background(), h.spec)
+	if !errors.Is(err, ErrPidFileMissing) {
+		t.Fatalf("Boot err = %v, want ErrPidFileMissing", err)
+	}
+}
+
+// TestBootFailsWhenThePidFileIsNotAPid: a truncated or garbage pid file is the
+// same class of failure as a missing one, not a ref of 0.
+func TestBootFailsWhenThePidFileIsNotAPid(t *testing.T) {
+	for _, value := range []string{"", "not-a-pid", "0", "-5"} {
+		t.Run("value="+value, func(t *testing.T) {
+			h := newHarness(t, map[string]string{"FAKE_PID": value})
+			_, err := h.rt.Boot(context.Background(), h.spec)
+			if !errors.Is(err, ErrPidFileMissing) {
+				t.Fatalf("Boot with pid file %q err = %v, want ErrPidFileMissing", value, err)
+			}
+		})
+	}
+}
+
+// TestNewRejectsIncompleteConfig: the jailer and exec paths are the injected
+// seam, so an unset one is a wiring bug caught at construction.
+func TestNewRejectsIncompleteConfig(t *testing.T) {
+	base := func() Config {
+		return Config{
+			JailerPath: "/x/jailer",
+			ExecPath:   "/x/firecracker",
+			ChrootBase: "/var/lib/aiboxd",
+			NetNSDir:   "/var/run/netns",
+		}
+	}
+	cases := map[string]func(*Config){
+		"no jailer":       func(c *Config) { c.JailerPath = "" },
+		"no exec file":    func(c *Config) { c.ExecPath = "" },
+		"no chroot base":  func(c *Config) { c.ChrootBase = "" },
+		"no netns dir":    func(c *Config) { c.NetNSDir = "" },
+		"dot-dot sandbox": func(c *Config) { c.ChrootBase = "/var/lib/../etc" },
+	}
+	for name, mut := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg := base()
+			mut(&cfg)
+			if _, err := New(cfg); err == nil {
+				t.Fatal("New = nil error, want a configuration error")
+			}
+		})
+	}
+	if _, err := New(base()); err != nil {
+		t.Fatalf("New(valid) = %v, want nil", err)
+	}
+}
+
+// TestBootRejectsAnInvalidAttachment: the MAC, TAP and guest address are what the
+// VMM config carries verbatim, and the attachment VALUE OBJECT already refuses
+// to be constructed without them (model.NewAttachment). So the reachable
+// failure here is a spec with NO attachment at all — the shape a caller gets by
+// omitting the field — and Boot must refuse it rather than write a VM config
+// with an empty NIC.
+//
+// The three field-level cases this test used to enumerate are now unreachable BY
+// CONSTRUCTION, which is the stronger guarantee and the reason they moved: a
+// model.Attachment cannot hold an empty MAC, TAP or IP, so there is no spec to
+// hand Boot. TestTheConstructorRefusesWhatBootValidationRefused pins that below.
+func TestBootRejectsAnInvalidAttachment(t *testing.T) {
+	for name, mut := range map[string]func(*ports.BootSpec){
+		"no attachment": func(s *ports.BootSpec) { s.Network = model.Attachment{} },
+		"no vcpus":      func(s *ports.BootSpec) { s.VCPUs = 0 },
+		"no memory":     func(s *ports.BootSpec) { s.MemoryMiB = 0 },
+		"no kernel":     func(s *ports.BootSpec) { s.KernelPath = "" },
+		"no rootfs":     func(s *ports.BootSpec) { s.RootFSPath = "" },
+		"no sandbox id": func(s *ports.BootSpec) { s.SandboxID = "" },
+		"dot-dot id":    func(s *ports.BootSpec) { s.SandboxID = "../../etc" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			spec := h.spec
+			mut(&spec)
+			if _, err := h.rt.Boot(context.Background(), spec); err == nil {
+				t.Fatal("Boot = nil, want a validation error")
+			}
+			if _, err := os.Stat(h.argvFile); err == nil {
+				t.Fatal("Boot rejected the spec but still launched the jailer")
+			}
+		})
+	}
+}
+
+// TestBootRejectsWritablePathEqualToRootFS: vdb is opened read-write, and the
+// rootfs is a shared image, so pointing the writable drive at it would let one
+// sandbox write into every sandbox's image.
+func TestBootRejectsWritablePathEqualToRootFS(t *testing.T) {
+	h := newHarness(t, nil)
+	spec := h.spec
+	spec.WritablePath = spec.RootFSPath
+	if _, err := h.rt.Boot(context.Background(), spec); err == nil {
+		t.Fatal("Boot with WritablePath == RootFSPath = nil, want an error")
+	}
+}
+
+// TestBootHonoursAContextAlreadyCancelled keeps Boot from launching a VM for a
+// request the caller has already abandoned.
+func TestBootHonoursAContextAlreadyCancelled(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.rt.Boot(ctx, h.spec); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Boot with a cancelled context = %v, want context.Canceled", err)
+	}
+}
+
+// TestStagedKernelIsARealFileNotASymlink is §4.
+//
+// os.Link does not dereference: hard-linking a symlinked kernel stages a copy of
+// the SYMLINK. The demo's vmlinux.container IS a symlink into the kata root/
+// tree (run.sh:377-380), so on a filesystem where the link branch is taken the
+// jail would hold a relative link pointing at a host path that does not exist
+// inside the chroot -- and Firecracker could not open `/vmlinux`.
+//
+// It did not fire in the first real boot only because /var/home (dev 55) and
+// /var/lib (dev 53) differ, forcing the copy branch. That makes the behaviour
+// depend on which filesystem the operator chose, which is not a property this
+// adapter may have.
+//
+// Mutation that must turn this red: keep the unconditional os.Link(src, dst) in
+// linkOrCopy.
+func TestStagedKernelIsARealFileNotASymlink(t *testing.T) {
+	h := newHarness(t, nil)
+	dir := filepath.Dir(h.spec.KernelPath)
+
+	// A kernel behind a RELATIVE symlink, exactly like vmlinux.container.
+	target := writeFile(t, dir, "vmlinux.real", "kernel-bytes-through-the-link")
+	link := filepath.Join(dir, "vmlinux.container")
+	if err := os.Symlink(filepath.Base(target), link); err != nil {
+		t.Skipf("cannot create a symlink here: %v", err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the source %s is not a symlink: %v", link, err)
+	}
+
+	spec := h.spec
+	spec.KernelPath = link
+	if _, err := h.rt.Boot(context.Background(), spec); err != nil {
+		t.Fatalf("Boot: %v", err)
+	}
+
+	staged := filepath.Join(h.sandboxDir, "root", "vmlinux")
+	fi, err := os.Lstat(staged)
+	if err != nil {
+		t.Fatalf("staged kernel %s: %v", staged, err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		dest, _ := os.Readlink(staged)
+		t.Fatalf("staged kernel %s is a symlink (to %q), not a file: the chroot cannot "+
+			"follow it and Firecracker cannot open /vmlinux", staged, dest)
+	}
+	if !fi.Mode().IsRegular() {
+		t.Fatalf("staged kernel %s has mode %v, want a regular file", staged, fi.Mode())
+	}
+	body, err := os.ReadFile(staged)
+	if err != nil {
+		t.Fatalf("read staged kernel: %v", err)
+	}
+	if string(body) != "kernel-bytes-through-the-link" {
+		t.Fatalf("staged kernel content = %q, want the symlink TARGET's content", body)
+	}
+}
+
+// TestStagedRootFSFollowsASymlink: the same rule for the guest rootfs, because
+// nothing in the layout stops an operator from pointing -rootfs at a link.
+func TestStagedRootFSFollowsASymlink(t *testing.T) {
+	h := newHarness(t, nil)
+	dir := filepath.Dir(h.spec.KernelPath)
+
+	rootfsTarget := writeFile(t, dir, "p1.real.erofs", "erofs-through-the-link")
+	rootfsLink := filepath.Join(dir, "p1.link.erofs")
+	if err := os.Symlink(filepath.Base(rootfsTarget), rootfsLink); err != nil {
+		t.Skipf("cannot create a symlink here: %v", err)
+	}
+	spec := h.spec
+	spec.RootFSPath = rootfsLink
+
+	if _, err := h.rt.Boot(context.Background(), spec); err != nil {
+		t.Fatalf("Boot: %v", err)
+	}
+	staged := filepath.Join(h.sandboxDir, "root", "rootfs.erofs")
+	fi, err := os.Lstat(staged)
+	if err != nil {
+		t.Fatalf("staged rootfs %s: %v", staged, err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("staged rootfs %s is a symlink, want a regular file", staged)
+	}
+	body, err := os.ReadFile(staged)
+	if err != nil || string(body) != "erofs-through-the-link" {
+		t.Fatalf("staged rootfs content = %q (%v), want the target's content", body, err)
+	}
+}

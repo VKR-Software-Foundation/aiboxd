@@ -1,7 +1,7 @@
 // Command resume-spike is the standalone gate that proves a stopped sandbox's
 // preserved writable disk survives a fresh-VM resume.
 //
-// The flow, its ordering and its assertions live in internal/resumespike so they
+// The flow, its ordering and its assertions live in aiboxd/internal/tools/resumespike so they
 // can be tested without root; this file is only the process entry point. See that
 // package's doc for what the spike proves and what only a real run can.
 //
@@ -14,7 +14,7 @@ import (
 	"context"
 	"os"
 
-	"aiboxd/internal/resumespike"
+	"aiboxd/internal/tools/resumespike"
 )
 
 func main() {

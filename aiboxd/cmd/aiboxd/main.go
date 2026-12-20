@@ -2,14 +2,14 @@
 // Sandbox API.
 //
 // It is an entrypoint and nothing else: every flag, verb and command body lives
-// in aiboxd/internal/cli, so this file exists only to bind the process's argv,
+// in aiboxd/internal/delivery/cli, so this file exists only to bind the process's argv,
 // streams and exit status to that library.
 package main
 
 import (
 	"os"
 
-	"aiboxd/internal/cli"
+	"aiboxd/internal/delivery/cli"
 )
 
 func main() {

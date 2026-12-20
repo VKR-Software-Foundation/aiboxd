@@ -1,0 +1,290 @@
+package tests
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"aiboxd/internal/infra/host/install"
+)
+
+// This file pins `aiboxd install`, the Go half of what `make install` used to do
+// in shell.
+//
+// WHY IT MOVED. The target installed a unit whose ExecStart has to be an ABSOLUTE
+// path, substituted into a template; it built a config example; it copied exactly
+// five assets and re-created one symlink. Every one of those steps was a promise
+// the binary now has to keep itself, so that an operator with the binary and no
+// node, npm or make gets the same tree.
+//
+// EVERY TEST INSTALLS INTO A DESTDIR UNDER t.TempDir(). Nothing here touches
+// /usr/local, /etc or /usr/share: a test that ever did would be the incident the
+// provisioner's own TestMain exists to prevent, one directory up.
+//
+// The asset tree is seeded from install.Assets rather than hand-written, so the
+// five files the test expects and the five the installer copies cannot drift apart.
+
+// installOptions returns the options an install uses for a staging DESTDIR,
+// pointed at a seeded asset tree.
+func installOptions(assetsDir, destdir string) *install.Opts {
+	return &install.Opts{
+		Prefix:       "/usr/local",
+		DestDir:      destdir,
+		AssetsPrefix: "/usr/share/aiboxd/assets",
+		AssetsDir:    assetsDir,
+		UnitDir:      "/usr/local/lib/systemd/system",
+		ConfigDir:    "/etc/aiboxd",
+		SourceDir:    repoRootForTest(),
+	}
+}
+
+// repoRootForTest is the aiboxd MODULE root, resolved from this source file: the
+// directory holding go.mod, contrib/ and the built binary.
+func repoRootForTest() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	// This package lives at aiboxd/internal/infra/host/install/tests: five levels in.
+	return filepath.Clean(filepath.Join(dir, "..", "..", "..", "..", ".."))
+}
+
+// readFile is one file's bytes, failing the test rather than returning an error
+// the caller would have to invent a message for.
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return b
+}
+
+// uninstallOptions is the same layout, as the destdir an uninstall removes from.
+func uninstallOptions(destdir string) *install.Opts {
+	opts := install.DefaultOpts()
+	opts.DestDir = destdir
+	return opts
+}
+
+// seedInstallAssets writes the five installed outputs into a temp asset root,
+// with the container names a real fetch produces. It returns the root.
+//
+// vmlinux.container is a SYMLINK to vmlinux-6.18.62-211, exactly as the fetch
+// creates it: the installer must preserve the link, not dereference it into a
+// second copy of a kernel.
+func seedInstallAssets(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, rel := range install.Assets {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir for %s: %v", rel, err)
+		}
+		if strings.HasSuffix(rel, "vmlinux.container") {
+			target := "vmlinux-6.18.62-211"
+			if err := os.Symlink(target, p); err != nil {
+				t.Fatalf("symlink %s: %v", rel, err)
+			}
+			continue
+		}
+		if err := os.WriteFile(p, []byte("asset:"+rel), 0o755); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	return root
+}
+
+// TestInstallRefusesBeforeWritingWhenAssetsAreMissing is the loud-failure
+// contract: a unit installed beside no assets is a service that cannot start, so
+// the install must stop BEFORE it writes a single file.
+//
+// Mutation that makes it red: checking the tree after the first install(1) call,
+// which leaves a half-installed tree behind on failure.
+func TestInstallRefusesBeforeWritingWhenAssetsAreMissing(t *testing.T) {
+	assets := t.TempDir() // empty: nothing seeded
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+
+	var out, errb bytes.Buffer
+	code := install.Run(opts, &out, &errb)
+	if code == 0 {
+		t.Fatalf("install succeeded with an empty asset tree\n%s", out.String())
+	}
+	if !strings.Contains(errb.String(), "MISSING") {
+		t.Errorf("the failure does not name what is missing:\n%s", errb.String())
+	}
+	// Nothing was written: the bin dir does not exist.
+	if _, err := os.Stat(filepath.Join(dest, "usr", "local", "bin")); err == nil {
+		t.Errorf("install wrote %s/usr/local/bin despite refusing", dest)
+	}
+}
+
+// TestInstallWritesExactlyThePlannedFiles: the five assets, the binary, the unit
+// and the config example — and nothing else.
+func TestInstallWritesExactlyThePlannedFiles(t *testing.T) {
+	assets := seedInstallAssets(t)
+	// A stand-in binary so the installer has something to copy into DESTDIR.
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+
+	want := []string{
+		"usr/local/bin/aiboxd",
+		"usr/local/lib/systemd/system/aiboxd.service",
+		"etc/aiboxd/config.toml.example",
+	}
+	for _, rel := range install.Assets {
+		want = append(want, filepath.Join("usr/share/aiboxd/assets", rel))
+	}
+	for _, rel := range want {
+		if _, err := os.Lstat(filepath.Join(dest, rel)); err != nil {
+			t.Errorf("install did not write %s: %v", rel, err)
+		}
+	}
+}
+
+// TestInstallSubstitutesAnAbsoluteExecStart: the unit template carries a
+// <BINARY> placeholder, and the installed unit must carry the absolute binary
+// path in its place — a relative one is a unit that cannot start under systemd.
+//
+// MUTATION: substitute the prefix instead of the full binary path and the
+// template's own "/aiboxd" suffix doubles it into ".../bin/aiboxd/aiboxd"; the
+// second assertion reds.
+func TestInstallSubstitutesAnAbsoluteExecStart(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+
+	unit := string(readFile(t, filepath.Join(dest, "usr/local/lib/systemd/system/aiboxd.service")))
+	for _, placeholder := range []string{"<BINARY>", "<CONFIG_PATH>", "<ASSETS_DIR>"} {
+		if strings.Contains(unit, placeholder) {
+			t.Fatalf("the installed unit still has %s:\n%s", placeholder, unit)
+		}
+	}
+	if !strings.Contains(unit, "ExecStart=/usr/local/bin/aiboxd ") {
+		t.Errorf("the installed unit's ExecStart is not the absolute binary path:\n%s", unit)
+	}
+	// The doubled-path regression, pinned by name: a prefix-substituted template
+	// whose own suffix survives reads ".../bin/aiboxd/aiboxd".
+	if strings.Contains(unit, "/aiboxd/aiboxd") {
+		t.Errorf("the installed ExecStart doubles the binary name:\n%s", unit)
+	}
+}
+
+// TestInstallPreservesTheKernelSymlink: vmlinux.container must be installed as a
+// symlink to the same target, not as a copy, because the daemon's -kernel default
+// points at it and a second kernel copy would silently shadow the pinned one.
+func TestInstallPreservesTheKernelSymlink(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+
+	link := filepath.Join(dest, "usr/share/aiboxd/assets/kata/root/opt/kata/share/kata-containers/vmlinux.container")
+	fi, err := os.Lstat(link)
+	if err != nil {
+		t.Fatalf("stat installed symlink: %v", err)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("installed vmlinux.container is not a symlink (mode %v)", fi.Mode())
+	}
+	if target, err := os.Readlink(link); err != nil || target != "vmlinux-6.18.62-211" {
+		t.Errorf("symlink target = %q, %v; want vmlinux-6.18.62-211", target, err)
+	}
+}
+
+// TestInstallIsIdempotent: running it twice leaves the same tree and still exits
+// 0. A package manager re-runs postinst on upgrade; a second install that failed
+// would make an upgrade look like a broken package.
+func TestInstallIsIdempotent(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	for i := 0; i < 2; i++ {
+		var out, errb bytes.Buffer
+		if code := install.Run(opts, &out, &errb); code != 0 {
+			t.Fatalf("install #%d exited %d\n%s%s", i+1, code, out.String(), errb.String())
+		}
+	}
+	unit := string(readFile(t, filepath.Join(dest, "usr/local/lib/systemd/system/aiboxd.service")))
+	if strings.Count(unit, "ExecStart=") != 1 {
+		t.Errorf("a second install appended to the unit:\n%s", unit)
+	}
+}
+
+// TestUninstallRemovesExactlyWhatInstallWrote: the counterpart, and it must not
+// remove the asset ROOT (an operator's own tree may live there).
+func TestUninstallRemovesExactlyWhatInstallWrote(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := install.Uninstall(uninstallOptions(dest), &out, &errb); code != 0 {
+		t.Fatalf("uninstall exited %d\n%s%s", code, out.String(), errb.String())
+	}
+
+	gone := []string{"usr/local/bin/aiboxd", "usr/local/lib/systemd/system/aiboxd.service",
+		"etc/aiboxd/config.toml.example"}
+	for _, rel := range install.Assets {
+		gone = append(gone, filepath.Join("usr/share/aiboxd/assets", rel))
+	}
+	for _, rel := range gone {
+		if _, err := os.Lstat(filepath.Join(dest, rel)); err == nil {
+			t.Errorf("uninstall left %s behind", rel)
+		}
+	}
+	// The asset root itself survives.
+	if _, err := os.Stat(filepath.Join(dest, "usr/share/aiboxd/assets")); err != nil {
+		t.Errorf("uninstall removed the asset root directory: %v", err)
+	}
+}
