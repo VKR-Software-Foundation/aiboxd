@@ -133,10 +133,8 @@ func (s *Sandbox) advance(to State) error {
 // SetMachineRef records the pid the runtime reported for the booted VM. It is
 // the BOOT half of the machine lifecycle: a machine ref describes a process, so
 // it is legal only in the two states a Boot can start in (Booting, Ready) and is
-// refused with ErrInvalidTransition anywhere else, applying NOTHING.
-//
-// It is retained under its exported name for the slices that boot (provision,
-// resume's compensation); the teardown half is ForgetMachine.
+// refused with ErrInvalidTransition anywhere else, applying NOTHING. The teardown
+// half is ForgetMachine.
 func (s *Sandbox) SetMachineRef(ref MachineRef) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -146,10 +144,6 @@ func (s *Sandbox) SetMachineRef(ref MachineRef) error {
 	s.machine = ref
 	return nil
 }
-
-// RecordMachine is the state-checked spelling of SetMachineRef, for callers that
-// read the boot rule as a name rather than a setter.
-func (s *Sandbox) RecordMachine(ref MachineRef) error { return s.SetMachineRef(ref) }
 
 // ForgetMachine drops the machine ref after the VMM it names has been stopped.
 //

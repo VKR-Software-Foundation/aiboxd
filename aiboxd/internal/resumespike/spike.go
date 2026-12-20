@@ -10,7 +10,7 @@
 // has the previous lifetime's FILES, keeps those files and does not wipe the
 // container rootfs.
 //
-// WHAT IT DOES. It replays the boot order app/create.go's provision performs
+// WHAT IT DOES. It replays the boot order internal/sandbox/usecase/create.go's provision performs
 // twice against ONE writable disk:
 //
 //  1. materialise the image, mint the per-sandbox writable (ArtifactStore.Writable)

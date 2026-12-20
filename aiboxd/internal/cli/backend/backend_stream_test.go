@@ -45,7 +45,7 @@ func TestStreamSelectionFollowsTheBackend(t *testing.T) {
 		}
 		if got != cmdp.ExecStreamer(a) {
 			t.Errorf("options.SelectStream(real) = %T, want the kata agent %p itself: kata.Agent "+
-				"implements cmdp.ExecStreamer (kata/stream.go:15), and a separate object would "+
+				"implements cmdp.ExecStreamer (internal/runtime/kata/guest/stream.go:17), and a separate object would "+
 				"be a second dialler with its own exec counter", got, a)
 		}
 	})

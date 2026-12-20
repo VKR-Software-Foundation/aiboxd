@@ -1,7 +1,6 @@
 package install
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -294,79 +293,4 @@ func Symlink(opts *Opts, linkPath, target string) error {
 // content is Content under the package's own name.
 func content(opts *Opts, dst, body string, mode os.FileMode, stderr io.Writer) int {
 	return Content(opts, dst, body, mode, stderr)
-}
-
-// UninstallPaths is exactly what install wrote, and nothing else. The asset ROOT
-// is absent on purpose: it may hold files this command did not put there.
-func UninstallPaths(opts *Opts) []string {
-	paths := []string{
-		filepath.Join(opts.Prefix, "bin", "aiboxd"),
-		filepath.Join(opts.UnitDir, "aiboxd.service"),
-		filepath.Join(opts.ConfigDir, "config.toml.example"),
-	}
-	for _, rel := range Assets {
-		paths = append(paths, filepath.Join(opts.AssetsPrefix, rel))
-	}
-	return paths
-}
-
-// Uninstall removes exactly what install wrote, one path at a time. A path that
-// is already absent is not an error: a second uninstall is a no-op, which is what
-// an operator retrying one expects.
-func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
-	fmt.Fprintln(stdout, "removing the files this command installs (not the asset root itself)")
-	for _, p := range UninstallPaths(opts) {
-		if err := os.Remove(opts.under(p)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(stderr, "aiboxd uninstall: remove %s: %v\n", opts.under(p), err)
-			return ExitFail
-		}
-	}
-	fmt.Fprintf(stdout, "kept on purpose: /var/lib/aiboxd (token, jail), /var/log/aiboxd.log, %s\n",
-		filepath.Join(opts.ConfigDir, "config.toml"))
-	return ExitOK
-}
-
-// ConfigExample is the generated /etc/aiboxd/config.toml.example. It names the
-// assets prefix the install used, so the staged tree and the file agree.
-func ConfigExample(assetsPrefix string) string {
-	return `# aiboxd configuration. Installed by ` + "`aiboxd install`" + `; see ` + "`aiboxd help`" + ` and
-# ` + "`aiboxd run -h`" + ` for every key. Precedence: flag > environment > this file >
-# default.
-#
-# backend = "fake" runs with no Firecracker, no root and no network — the way to
-# prove this unit and this file before switching to "real".
-backend = "fake"
-
-# The Vercel-compatible API. Empty runs the built-in demo instead of serving.
-http = "127.0.0.1:8081"
-
-# How many sandboxes this daemon will hold at once. 0 (the default) is uncapped.
-# At the limit a create is refused with HTTP 503 sandbox_capacity_exhausted BEFORE
-# anything is provisioned. Note the client retries 5xx, so a refused create is
-# seen as up to three POSTs.
-# max-sandboxes = 8
-
-# The jailer's no-file limit. 0 derives min(the daemon's hard RLIMIT_NOFILE, the
-# ceiling below); raise the ceiling only if the VMM needs more descriptors than
-# that, and prefer raising the daemon's hard limit (LimitNOFILE= in the unit).
-# vmm-no-file = 0
-# vmm-no-file-ceiling = 1048576
-
-# The guest's resolver list. Left unset, it is derived from /etc/resolv.conf
-# with every 127.0.0.0/8 entry skipped.
-# dns = ["192.0.2.53"]
-
-# auth-token is NOT set here on purpose: run generates 32 random bytes on first
-# start and persists them 0600 under StateDirectory=, printing only the path.
-# Setting it in this file is supported but puts the secret in /etc; prefer the
-# generated file at /var/lib/aiboxd/token.
-
-# -backend=real only. Each is required before anything is constructed.
-# chroot-base = "/var/lib/aiboxd/jail"
-# cache-dir   = "/var/lib/aiboxd/cache"
-# assets-dir  = "` + assetsPrefix + `"
-
-[log]
-file = "/var/log/aiboxd.log"
-`
 }

@@ -612,8 +612,8 @@ func TestStopWithoutPreservableMachineDoesNotSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A ref with no resident handle: a wiring fault.
-	if err := sb.RecordMachine(4242); err != nil {
-		t.Fatalf("RecordMachine: %v", err)
+	if err := sb.SetMachineRef(4242); err != nil {
+		t.Fatalf("SetMachineRef: %v", err)
 	}
 
 	err = sandbox.NewStopSandbox(h.deps(), repoWith(sb)).StopSandbox(context.Background(), sb.ID())

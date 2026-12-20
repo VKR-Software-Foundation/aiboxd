@@ -16,7 +16,8 @@
 //
 // The payload builders are grouped by the part of the agent protocol they
 // describe: payload_spec.go (the OCI spec and its env), payload_container.go
-// (storages and the pause/real containers), payload_network.go (the guest NIC
-// and its route), payload_sandbox.go (CreateSandbox and its resolvers) and
-// payload_process.go (exec capabilities and the process half of an exec).
+// (storages and the pause/real containers), payload_interface.go (the guest
+// NIC), payload_routes.go (the default route), payload_sandbox.go
+// (CreateSandbox and its resolvers) and payload_process.go (exec capabilities
+// and the process half of an exec).
 package payload

@@ -56,7 +56,7 @@ func Open(backendName string, opts *options.Options, policy kernel.UserGroupPoli
 		// snapshot is the same reflink into the same tree, under snapshots/<id>.
 		Snapshots: store,
 		// The same object serves the streaming port: kata.Agent implements
-		// ports.ExecStreamer (kata/stream.go:15), so one dialler and one exec
+		// command.ExecStreamer (internal/runtime/kata/guest/stream.go:17), so one dialler and one exec
 		// counter cover both paths.
 		StreamAgent: kataAgent,
 	}, nil

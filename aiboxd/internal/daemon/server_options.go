@@ -20,7 +20,7 @@ import (
 // the call that expresses it.
 func (s *Server) SetCommandRunner(run *command.RunCommand) {
 	if run == nil {
-		panic("httpapi: SetCommandRunner needs a run command use case")
+		panic("daemon: SetCommandRunner needs a run command use case")
 	}
 	s.deps.Run = run
 }
@@ -31,7 +31,7 @@ func (s *Server) SetCommandRunner(run *command.RunCommand) {
 // called the stop route answers 501, not a 500.
 func (s *Server) SetStopRunner(stop *sandbox.StopSandbox) {
 	if stop == nil {
-		panic("httpapi: SetStopRunner needs a stop use case")
+		panic("daemon: SetStopRunner needs a stop use case")
 	}
 	s.deps.Stop = stop
 }
@@ -41,7 +41,7 @@ func (s *Server) SetStopRunner(stop *sandbox.StopSandbox) {
 // and a plain GET is unaffected — only the resume path needs the use case.
 func (s *Server) SetResumeRunner(resume *sandbox.ResumeSandbox) {
 	if resume == nil {
-		panic("httpapi: SetResumeRunner needs a resume use case")
+		panic("daemon: SetResumeRunner needs a resume use case")
 	}
 	s.deps.Resume = resume
 }
@@ -53,7 +53,7 @@ func (s *Server) SetResumeRunner(resume *sandbox.ResumeSandbox) {
 // panic.
 func (s *Server) SetSnapshots(snapshots *snapshot.SnapshotService) {
 	if snapshots == nil {
-		panic("httpapi: SetSnapshots needs a snapshot service")
+		panic("daemon: SetSnapshots needs a snapshot service")
 	}
 	s.deps.Snapshots = snapshots
 }
@@ -73,10 +73,10 @@ func (s *Server) SetSnapshots(snapshots *snapshot.SnapshotService) {
 // answer 501, not 500.
 func (s *Server) SetFileSystem(agent command.ExecAgent, machines *sandbox.Machines) {
 	if agent == nil {
-		panic("httpapi: SetFileSystem needs an agent")
+		panic("daemon: SetFileSystem needs an agent")
 	}
 	if machines == nil {
-		panic("httpapi: SetFileSystem needs the machine registry")
+		panic("daemon: SetFileSystem needs the machine registry")
 	}
 	s.deps.Fs = agent
 	s.deps.Machines = machines

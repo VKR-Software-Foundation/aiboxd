@@ -2,6 +2,8 @@ package guest
 
 import (
 	"aiboxd/internal/command"
+	"aiboxd/internal/runtime/kata/guest/execstream"
+	"aiboxd/internal/runtime/kata/guest/readstream"
 	"aiboxd/internal/runtime/kata/payload"
 	"aiboxd/internal/sandbox/ports"
 	"context"
@@ -52,7 +54,7 @@ func (a *Agent) Sync(ctx context.Context, m ports.Machine) error {
 	// Draining before waiting is the same ordering Exec needs: an unread pipe
 	// can fill and block sync, and WaitProcess has nothing to wait for until it
 	// exits.
-	if _, _, err := readBoth(ctx, c, containerID, execID); err != nil {
+	if _, _, err := readstream.ReadBoth(ctx, c, agentService, containerID, execID); err != nil {
 		return fmt.Errorf("sync machine %d: %w", m.Ref(), err)
 	}
 
@@ -61,7 +63,7 @@ func (a *Agent) Sync(ctx context.Context, m ports.Machine) error {
 		&agentgrpc.WaitProcessRequest{ContainerId: containerID, ExecId: execID}, &waited); err != nil {
 		return fmt.Errorf("sync machine %d: wait: %w", m.Ref(), err)
 	}
-	if code := waitProcessStatus(waited.GetStatus()); code != 0 {
+	if code := execstream.WaitProcessStatus(waited.GetStatus()); code != 0 {
 		return fmt.Errorf("sync machine %d: sync exited %d", m.Ref(), code)
 	}
 	return nil

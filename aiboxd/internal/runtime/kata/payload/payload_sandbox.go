@@ -5,8 +5,8 @@ import (
 	"fmt"
 )
 
-// CreateSandbox builds the CreateSandbox request for a sandbox that resolves
-// through resolvers.
+// CreateSandboxChecked builds the CreateSandbox request for a sandbox that
+// resolves through resolvers, refusing an empty resolver list.
 //
 // resolvers are the ADDRESSES the composition root chose — -dns, AIBOXD_DNS,
 // or what it derived from the host's resolv.conf — in the guest's fallback
@@ -15,11 +15,10 @@ import (
 // of the operator's reach, and the only symptom of it being wrong was
 // `wget: bad address 'httpbin.org'`.
 //
-// An empty list PANICS, because every caller of this form has constant, non-empty
-// values and a panic cannot be silently swallowed into a DNS-less request; code
-// that can supply nothing must call CreateSandboxChecked and handle the error. A
-// sandbox with no resolver boots Ready and fails at the first name lookup, which
-// is the broken-but-healthy case this change exists to remove.
+// The refusal is HERE and not in the agent adapter so no builder can construct a
+// DNS-less request at all: a sandbox with no resolver boots Ready and fails at
+// the first name lookup, which is the broken-but-healthy case this change exists
+// to remove.
 //
 // kata-agent writes CreateSandboxRequest.dns to
 // /run/kata-containers/sandbox/resolv.conf and bind-mounts it onto the guest's
@@ -31,19 +30,6 @@ import (
 // Hostname, Dns, Storages, SandboxPidns, SandboxId, GuestHookPath,
 // KernelModules), which is why the network is pushed afterwards by the separate
 // UpdateInterface and UpdateRoutes RPCs. Nothing here may invent such a field.
-func CreateSandbox(sandboxID, hostname string, resolvers ...string) *agentgrpc.CreateSandboxRequest {
-	req, err := CreateSandboxChecked(sandboxID, hostname, resolvers)
-	if err != nil {
-		panic(err)
-	}
-	return req
-}
-
-// CreateSandboxChecked is CreateSandbox for callers that must fail rather than
-// panic: it refuses an empty resolver list.
-//
-// The refusal is HERE and not in the agent adapter so no builder can construct a
-// DNS-less request at all.
 func CreateSandboxChecked(sandboxID, hostname string, resolvers []string) (*agentgrpc.CreateSandboxRequest, error) {
 	if len(resolvers) == 0 {
 		return nil, fmt.Errorf("create sandbox %q: no resolver: the guest would have an "+

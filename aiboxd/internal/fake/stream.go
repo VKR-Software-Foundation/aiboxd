@@ -56,7 +56,7 @@ type Streamer struct {
 	// startSeq mints the exec ids. It is guarded by mu (Start holds it), and it
 	// exists because the guest's process map is keyed by exec id, so two Starts
 	// must not collide (kata mints them at nextExecSeq, called from
-	// internal/runtime/kata/stream.go's Stream and agent_exec.go's Exec).
+	// internal/runtime/kata/guest/stream.go's Stream and agent_exec.go's Exec).
 	startSeq int
 }
 

@@ -1,0 +1,216 @@
+package fetch
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Pinned versions and sources. The URLs are the release assets themselves; the
+// version is interpolated so a bump is one line and the URL cannot drift from
+// the directory it installs into.
+const (
+	FirecrackerVersion = "1.17.0"
+	KataVersion        = "4.4.0"
+
+	firecrackerURL = "https://github.com/firecracker-microvm/firecracker/releases/download/v" +
+		FirecrackerVersion + "/firecracker-v" + FirecrackerVersion + "-x86_64.tgz"
+	kataURL = "https://github.com/kata-containers/kata-containers/releases/download/" +
+		KataVersion + "/kata-static-" + KataVersion + "-amd64.tar.zst"
+)
+
+// Firecracker publishes SHA256SUMS alongside the v1.17.0 tarball; these two
+// values are that file's entries for the binaries (not for the .tgz, which it
+// does not list). Source: release-v1.17.0-x86_64/SHA256SUMS lines 12 and 15,
+// confirmed by hashing the installed binaries.
+const (
+	FirecrackerSHA256 = "99ad0f5cd0514a88aad0e9ae8cfdb3cc3b4ab9d190e1194602406c786b5de7a5"
+	JailerSHA256      = "65ef226e96f0ceda55ba643f445801ef2cc0ea667ef67cad8ac4f406c9c8434f"
+)
+
+// TOFU — TRUST ON FIRST USE, not published.
+//
+// kata-containers publishes NO checksum file alongside
+// kata-static-4.4.0-amd64.tar.zst. The two values below were therefore OBSERVED
+// rather than announced: the archive was downloaded once and the observed
+// sha256 is pinned here (observed 2026-12-18); the erofs is pinned from the
+// image carved out of that archive, which is also what the README's p1.erofs
+// is. A lone hash nobody can cross-check is still worth pinning, because it
+// catches a corrupted download, a truncated file and a silently changed
+// re-release — the failures that actually happen on a re-run. It does NOT
+// prove provenance against a compromised upstream. If kata ever publishes a
+// SHA256SUMS, replace these and say "published" here.
+//
+// Measured facts, so a future edit does not have to re-derive them:
+//   - archive: 1046924760 bytes
+//   - kata-containers.img is a SYMLINK to kata-ubuntu-resolute.image (101711872
+//     bytes) inside the archive; the real disk image is the symlink target.
+//   - that image is MBR (no GPT), partition 1 is type 0x83 at LBA 6144 for
+//     190464 sectors = 97517568 bytes, and that window's 1024th byte is the
+//     erofs magic. Its erofs is the carved output.
+const (
+	KataTarballSHA256 = "ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986" // TOFU, observed 2026-12-18
+	KataErofsSHA256   = "a5bd4c295d83ba3460c1363436131513afcae8a146f90978132a1d9fec5a09b3" // TOFU, observed 2026-12-18
+	KataVmlinuxSHA256 = "011100a36d401b7eff9c4ab132bd570c9a4f9bd7a70550d32b0aaa6cb1455027" // TOFU, observed 2026-12-18
+)
+
+// Names inside the kata archive. The kernel member is the symlink TARGET: the
+// daemon's -kernel default is vmlinux.container, which must be a symlink to
+// this name, so both members are extracted.
+const (
+	KataKernelName = "vmlinux-6.18.62-211"
+	KataKernelLink = "vmlinux.container"
+	KataDiskImage  = "kata-containers.img"
+	KataMembersDir = "opt/kata/share/kata-containers/"
+)
+
+// Asset is one output file. It is the single description of what fetch
+// produces and what verify/status/clean look at, so the three commands cannot
+// disagree about the tree.
+type Asset struct {
+	// Name is the short label used in the progress lines.
+	Name string
+	// Path is the absolute-ish path under -dir.
+	Path string
+	// URL is where its bytes come from, empty for a carved asset.
+	URL string
+	// Pin is the expected lowercase sha256, or "" when no hash is pinned.
+	Pin string
+	// LinkTarget, when non-empty, makes this a symlink to that name in the
+	// same directory rather than a regular file.
+	LinkTarget string
+	// Group is firecracker or kata: the unit of download/extract.
+	Group string
+}
+
+// IsSymlink reports whether the asset is a symlink rather than a regular file.
+func (a Asset) IsSymlink() bool { return a.LinkTarget != "" }
+
+const (
+	GroupFirecracker = "firecracker"
+	GroupKata        = "kata"
+)
+
+// Asset state words used by status. They are also the verbs verify prints.
+const (
+	StateOK           = "ok"
+	StateAbsent       = "absent"
+	StateMismatch     = "mismatch"
+	StateUnverifiable = "unverifiable"
+)
+
+// TestPins lets a test substitute the pin for a given path, so seeded content
+// and the expected digest come from one source instead of being derived from
+// the code under test. Nil in the real binary.
+var TestPins map[string]string
+
+// PinFor is the pin a file asset is checked against. A test may override it by
+// path (TestPins); otherwise it is the pinned constant. A symlink has no bytes
+// of its own, so it has no pin.
+func PinFor(a Asset) string {
+	if a.IsSymlink() {
+		return ""
+	}
+	if TestPins != nil {
+		if p, ok := TestPins[a.Path]; ok {
+			return p
+		}
+	}
+	return a.Pin
+}
+
+// Plan is every output this tool produces, in the order it prints.
+//
+// The paths are the daemon's defaults verbatim
+// (aiboxd/cmd/aiboxd/backend.go:45-48): -firecracker, -jailer, -kernel
+// (a symlink) and -rootfs. Changing them here without changing the daemon's
+// consts gives a tree `-backend=real` reports as missing.
+func Plan(dir string) []Asset {
+	fcRel := filepath.Join("firecracker-1.17", "release-v"+FirecrackerVersion+"-x86_64")
+	kernelDir := filepath.Join("kata", "root", filepath.FromSlash(KataMembersDir))
+
+	return []Asset{
+		{
+			Name:  "firecracker-v" + FirecrackerVersion + "-x86_64",
+			Path:  filepath.Join(dir, fcRel, "firecracker-v"+FirecrackerVersion+"-x86_64"),
+			URL:   firecrackerURL,
+			Pin:   FirecrackerSHA256,
+			Group: GroupFirecracker,
+		},
+		{
+			Name:  "jailer-v" + FirecrackerVersion + "-x86_64",
+			Path:  filepath.Join(dir, fcRel, "jailer-v"+FirecrackerVersion+"-x86_64"),
+			URL:   firecrackerURL,
+			Pin:   JailerSHA256,
+			Group: GroupFirecracker,
+		},
+		{
+			Name:  KataKernelName,
+			Path:  filepath.Join(dir, kernelDir, KataKernelName),
+			URL:   kataURL,
+			Pin:   KataVmlinuxSHA256,
+			Group: GroupKata,
+		},
+		{
+			Name:       KataKernelLink,
+			Path:       filepath.Join(dir, kernelDir, KataKernelLink),
+			URL:        kataURL,
+			Pin:        "",
+			LinkTarget: KataKernelName,
+			Group:      GroupKata,
+		},
+		{
+			Name:  "p1.erofs",
+			Path:  filepath.Join(dir, "kata", "p1.erofs"),
+			URL:   kataURL,
+			Pin:   KataErofsSHA256,
+			Group: GroupKata,
+		},
+	}
+}
+
+// Inspect reports an asset's state and its actual digest. A symlink is checked
+// by resolving it and comparing the TARGET's name; its bytes are the target's.
+func Inspect(a Asset) (state, actual string, err error) {
+	fi, statErr := os.Lstat(a.Path)
+	if statErr != nil {
+		if os.IsNotExist(statErr) {
+			return StateAbsent, "-", nil
+		}
+		return StateAbsent, "-", statErr
+	}
+
+	if a.IsSymlink() {
+		if fi.Mode()&os.ModeSymlink == 0 {
+			return StateMismatch, "-", fmt.Errorf("%s is not a symlink (mode %v), want -> %s", a.Path, fi.Mode(), a.LinkTarget)
+		}
+		target, rerr := os.Readlink(a.Path)
+		if rerr != nil {
+			return StateMismatch, "-", rerr
+		}
+		if target != a.LinkTarget {
+			return StateMismatch, "-", fmt.Errorf("symlink points to %q, want %q", target, a.LinkTarget)
+		}
+		return StateOK, "-> " + target, nil
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return StateMismatch, "-", fmt.Errorf("%s is a symlink, want a regular file", a.Path)
+	}
+
+	actual, err = FileSHA256(a.Path)
+	if err != nil {
+		return StateUnverifiable, "-", err
+	}
+	pin := PinFor(a)
+	if pin == "" {
+		// TOFU with no pin: present and hashed, but nothing to compare
+		// against. It is not a failure — the tree is usable — but the missing
+		// pin is visible in the pinned line.
+		return StateOK, actual, nil
+	}
+	if !strings.EqualFold(actual, pin) {
+		return StateMismatch, actual, fmt.Errorf("sha256 mismatch")
+	}
+	return StateOK, actual, nil
+}

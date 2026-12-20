@@ -15,7 +15,7 @@ import (
 
 // This file pins the client's reading of the wire, against httptest servers that
 // answer the SAME bodies internal/daemon renders. The bodies below are
-// written out by hand rather than imported from httpapi for the reason the
+// written out by hand rather than imported from internal/daemon for the reason the
 // package comment gives: a client that imported the server could not notice the
 // server changing.
 //

@@ -66,7 +66,7 @@ func (s *Deps) handleCommand(w http.ResponseWriter, r *http.Request, p httpx.Par
 	}
 
 	// The launch context is the request's: Start's ctx bounds the LAUNCH only
-	// (ports/exec_stream.go), so this is the only lifetime guarantee it carries.
+	// (internal/command/exec_stream.go:19-24), so this is the only lifetime guarantee it carries.
 	stream, err := s.Run.RunCommand(r.Context(), sandboxID, cmd)
 	if err != nil {
 		return commandError(err, sessionID)
@@ -146,7 +146,7 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 	// the WRITER, not the reading: the stream's channels are buffered and the
 	// guest may already have produced output nobody has read yet, so cancelling
 	// the readers there would discard exactly the bytes the logs replay exists to
-	// serve (ports/exec_stream.go:48-51). They stop when the channel they feed
+	// serve (internal/command/exec_stream.go:46-51). They stop when the channel they feed
 	// has no consumer left, which is what `detach` arranges.
 	lines := make(chan lineRef, 1)
 	go s.readStream(lines, "stdout", stream.Stdout())
@@ -154,16 +154,16 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 
 	// The exit code comes from a goroutine of its own so a blocked reader cannot
 	// delay it, and it is UNCHANGED: command.ExecResult.ExitCode is the guest's
-	// exit code, not a raw wait status (ports/exec_stream.go, and kata's
+	// exit code, not a raw wait status (internal/command/exec_stream.go:98-100, and kata's
 	// WaitProcessResponse.Status is p.exit_code). A >>8 here would turn 1 into 0.
 	//
 	// Wait runs CONCURRENTLY with the handler's Close and no lock is held across
 	// it. That is deliberate, and the basis is the REAL adapter
-	// (internal/adapters/kata/stream.go), not the fake:
+	// (internal/runtime/kata/guest/stream.go), not the fake:
 	//
 	//   - Wait itself does NOT race the output: it first waits for both readers
 	//     to reach EOF, and only then issues WaitProcess
-	//     (internal/adapters/kata/stream.go, "Read first, then wait"). That gate
+	//     (internal/runtime/kata/guest/stream.go:226, "Read first, then wait"). That gate
 	//     is what keeps this concurrent waiter from dropping the output of a
 	//     fast command: kata-agent 4.4.0's do_wait_process removes the process
 	//     from its map (rpc.rs:704,713), and a read after that answers "process
@@ -190,7 +190,7 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 	// forever (TestFinishMarkerAnswersTheFailureNot409).
 	//
 	// The port REQUIRES Close to be safe while Wait is blocked
-	// (ports/exec_stream.go:85-88), and the adapter honours it by closing the
+	// (internal/command/exec_stream.go:116-121), and the adapter honours it by closing the
 	// connection, which makes the in-flight Wait return. Serialising here would
 	// be redundant — and it was removed only after this reading, never because
 	// the fake happens to tolerate it.

@@ -88,7 +88,7 @@ type ExecStream interface {
 	// own readers to reach EOF BEFORE it asks the guest for the code: on the
 	// kata backend's agent, a wait that reaches the guest first removes the
 	// process and every later read answers "process not found"
-	// (internal/runtime/kata/stream.go, "Read first, then wait"). The kata
+	// (internal/runtime/kata/guest/stream.go:226, "Read first, then wait"). The kata
 	// adapter therefore gates on its readers, and that is what lets a caller
 	// call Wait concurrently with reading the channels and still receive all the
 	// output. An implementation whose wait is independent of its output (the

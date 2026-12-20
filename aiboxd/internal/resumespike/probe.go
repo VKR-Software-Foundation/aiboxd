@@ -230,8 +230,9 @@ func (s *state) cleanup(ctx context.Context, store ArtifactStore, m mode,
 // what a fresh read sees.
 //
 // It is an exec INSIDE the container, the same primitive fs/write uses
-// (httpapi/handlers_fs.go), because that is the only write that lands where the
-// container can see it (kata/files.go documents why CopyFile cannot).
+// (internal/daemon/handlers/fs.go), because that is the only write that lands
+// where the container can see it (internal/runtime/kata/payload/payload_guest_paths.go documents
+// why CopyFile cannot).
 //
 // The script is `printf` with NO stdin, for two reasons: Exec carries no stdin
 // (command.ExecAgent takes only a Command), so a `cat >` form would hang on both

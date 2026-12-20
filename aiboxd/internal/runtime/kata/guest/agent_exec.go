@@ -2,13 +2,13 @@ package guest
 
 import (
 	"aiboxd/internal/command"
+	"aiboxd/internal/runtime/kata/guest/execstream"
+	"aiboxd/internal/runtime/kata/guest/readstream"
 	"aiboxd/internal/runtime/kata/payload"
 	agentgrpc "aiboxd/internal/runtime/kata/protocols/grpc"
 	"aiboxd/internal/sandbox/ports"
 	"context"
 	"fmt"
-
-	"aiboxd/internal/kernel"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -47,7 +47,7 @@ func (a *Agent) Exec(ctx context.Context, m ports.Machine, cmd command.Command) 
 		return command.ExecResult{}, fmt.Errorf("exec %q in machine %d: %w", cmd.Path, m.Ref(), err)
 	}
 
-	stdout, stderr, err := readBoth(ctx, c, containerID, execID)
+	stdout, stderr, err := readstream.ReadBoth(ctx, c, agentService, containerID, execID)
 	if err != nil {
 		return command.ExecResult{}, fmt.Errorf("exec %q in machine %d: %w", cmd.Path, m.Ref(), err)
 	}
@@ -60,31 +60,10 @@ func (a *Agent) Exec(ctx context.Context, m ports.Machine, cmd command.Command) 
 
 	return command.ExecResult{
 		// Exit code passes through untransformed. See the doc comment on
-		// waitProcessStatus for why, and read it before adding anything here.
-		ExitCode: waitProcessStatus(waited.GetStatus()),
+		// execstream.WaitProcessStatus for why, and read it before adding
+		// anything here.
+		ExitCode: execstream.WaitProcessStatus(waited.GetStatus()),
 		Stdout:   stdout,
 		Stderr:   stderr,
 	}, nil
-}
-
-// waitProcessStatus converts WaitProcessResponse.Status to a domain exit code.
-//
-// It is the identity on purpose, and it must stay that way.
-//
-// kata-containers 4.4.0 src/agent/src/rpc.rs:706 sets
-//
-//	resp.status = p.exit_code
-//
-// and src/agent/src/signal.rs:36-37 fills p.exit_code from
-// WaitStatus::Exited(_, code) => code and WaitStatus::Signaled(_, sig, _) =>
-// 128 + sig. The wire value is therefore the exit code itself: exit 1 arrives as
-// 1, and a SIGKILL death as 137.
-//
-// A `>>8` (the classic decode of a RAW wait status word) turns 1 into 0 and 137
-// into 0 — every failure would be reported as success. There is no
-// "256 problem" to fix, and no masking of any kind happens here. The test
-// TestAgentExitStatusIsTheExitCodeNotARawWaitStatus exists to catch exactly that
-// edit.
-func waitProcessStatus(status int32) kernel.ExitCode {
-	return kernel.ExitCode(status)
 }

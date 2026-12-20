@@ -86,7 +86,7 @@ func (f *fakeMode) attach(_ context.Context, id string) (Attachment, error) {
 }
 
 // start is the create order: Boot → Carrier → Egress → WaitReady → Provision,
-// the same sequence app/create.go's provision runs.
+// the same sequence internal/sandbox/usecase/create.go's provision runs.
 func (f *fakeMode) start(ctx context.Context, id string, att Attachment, art Artifact, dns []string,
 	policy UserGroupPolicy) (Machine, Attachment, error) {
 	if f.writable == "" {

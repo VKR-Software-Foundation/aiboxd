@@ -164,10 +164,10 @@ func (s *Deps) handleCommandStdin(w http.ResponseWriter, r *http.Request, p http
 // server without it could not address the guest the exec lives in.
 func (s *Deps) SetStdinWriter(stdin command.StdinWriter, machines *sandbox.Machines) {
 	if stdin == nil {
-		panic("httpapi: SetStdinWriter needs a stdin writer")
+		panic("daemon/handlers: SetStdinWriter needs a stdin writer")
 	}
 	if machines == nil {
-		panic("httpapi: SetStdinWriter needs the machine registry")
+		panic("daemon/handlers: SetStdinWriter needs the machine registry")
 	}
 	s.Stdin = stdin
 	s.Machines = machines

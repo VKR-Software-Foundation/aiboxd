@@ -32,10 +32,10 @@ func TestMachineDeviceIsRecordedOnlyByTheBootThatProducedIt(t *testing.T) {
 		t.Run("record/"+from.String(), func(t *testing.T) {
 			sb := newTestSandbox(t)
 			moveTo(t, sb, from)
-			err := sb.RecordMachine(sandbox.MachineRef(4242))
+			err := sb.SetMachineRef(sandbox.MachineRef(4242))
 			if recordLegal[from] {
 				if err != nil {
-					t.Fatalf("RecordMachine from %v = %v, want nil", from, err)
+					t.Fatalf("SetMachineRef from %v = %v, want nil", from, err)
 				}
 				if got := sb.MachineRef(); got != 4242 {
 					t.Fatalf("MachineRef = %d, want 4242", got)
@@ -43,7 +43,7 @@ func TestMachineDeviceIsRecordedOnlyByTheBootThatProducedIt(t *testing.T) {
 				return
 			}
 			if !errors.Is(err, sandbox.ErrInvalidTransition) {
-				t.Fatalf("RecordMachine from %v = %v, want ErrInvalidTransition", from, err)
+				t.Fatalf("SetMachineRef from %v = %v, want ErrInvalidTransition", from, err)
 			}
 			if got := sb.MachineRef(); got != 0 {
 				t.Fatalf("MachineRef = %d after a refused record from %v, want 0", got, from)
@@ -63,8 +63,8 @@ func TestMachineDeviceIsRecordedOnlyByTheBootThatProducedIt(t *testing.T) {
 			// carries a ref for the clear to forget.
 			moveToWith(t, sb, from, func(cur *sandbox.Sandbox) {
 				if cur.State() == sandbox.StateBooting && cur.MachineRef() == 0 {
-					if err := cur.RecordMachine(sandbox.MachineRef(4242)); err != nil {
-						t.Fatalf("RecordMachine in Booting: %v", err)
+					if err := cur.SetMachineRef(sandbox.MachineRef(4242)); err != nil {
+						t.Fatalf("SetMachineRef in Booting: %v", err)
 					}
 				}
 			})
@@ -90,8 +90,8 @@ func TestMachineDeviceIsRecordedOnlyByTheBootThatProducedIt(t *testing.T) {
 func TestForgetMachineKeepsNothingWhenRefused(t *testing.T) {
 	sb := newTestSandbox(t)
 	moveTo(t, sb, sandbox.StateReady)
-	if err := sb.RecordMachine(sandbox.MachineRef(4242)); err != nil {
-		t.Fatalf("RecordMachine: %v", err)
+	if err := sb.SetMachineRef(sandbox.MachineRef(4242)); err != nil {
+		t.Fatalf("SetMachineRef: %v", err)
 	}
 	if err := sb.ForgetMachine(); !errors.Is(err, sandbox.ErrInvalidTransition) {
 		t.Fatalf("ForgetMachine on a Ready sandbox = %v, want ErrInvalidTransition", err)

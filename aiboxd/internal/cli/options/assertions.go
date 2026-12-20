@@ -6,7 +6,9 @@ package options
 // None of it is configuration logic. Each accessor answers one question that the
 // chain's own tests ask, so the tests can state a value's SOURCE and its RAW
 // spelling without reaching into an unexported field and without this package
-// exporting its whole struct.
+// exporting its whole struct. The guard TestOptionsTestSeamsAreCalledOnlyByTests
+// in internal/cli/tests/options_seam_test.go pins that no production file calls
+// it, and TestOptionsTestSeamsAreDeclaredExactly pins the exported surface.
 
 // AuthTokenValue is the resolved credential's string, or "" when none was
 // supplied. It is the string a request carries, and no command ever prints it.

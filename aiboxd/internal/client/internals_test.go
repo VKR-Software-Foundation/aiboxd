@@ -403,7 +403,7 @@ func TestExecPollsTheFinishMarkerInsteadOfReadingATruncatedStream(t *testing.T) 
 // `markerHits` is a guard for any future mutation that handles the record
 // without returning. It also does not reproduce a 5-minute hang: the marker
 // answers 200, so pollFinish would return on its first answer. The 409-forever
-// hang is guarded in httpapi (TestFinishMarkerAnswersTheFailureNot409).
+// hang is guarded in internal/daemon/tests (TestFinishMarkerAnswersTheFailureNot409).
 func TestExecFailsFastOnAnErrorRecordInTheStream(t *testing.T) {
 	var markerHits atomic.Int32
 	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {

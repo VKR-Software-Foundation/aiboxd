@@ -9,7 +9,7 @@ import (
 )
 
 // This file pins the ONE wire fact a sandbox read's snapshot fields depend on:
-// httpapi.SandboxAndSessionResponse (dto.go:38-43) answers
+// daemon.SandboxAndSessionResponse (internal/daemon/dto/dto.go:48-53) answers
 //
 //	{"sandbox": {...}, "session": {...}, "routes": []}
 //

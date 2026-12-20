@@ -11,15 +11,15 @@ import (
 )
 
 // TestDefaultWorkingDirectoryIsOneConstant pins that the working directory the
-// HTTP layer SERVES is the one domain defines, so there is exactly one literal
+// HTTP layer SERVES is the one internal/kernel defines, so there is exactly one literal
 // in the module.
 //
 // It is asserted from the HTTP layer's own output — the session.cwd a create
 // returns — and not by reading defaultCwd, because reading the identifier back
 // would pass no matter which literal it held. kernel.DefaultWorkingDir is also
 // what internal/artifacts materialises inside every artifact, and
-// httpapi must not import that package (TestDaemonImportsOnlyItsAllowedSlices), so the
-// constant lives in domain and both reference it.
+// internal/daemon must not import that package (TestDaemonImportsOnlyItsAllowedSlices), so the
+// constant lives in internal/kernel and both reference it.
 //
 // The value must match domain's non-empty, or the assertion would pass on two
 // empty strings. A literal duplicated as "/vercel/sandbox" elsewhere in this

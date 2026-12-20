@@ -9,7 +9,9 @@ package tests
 //  1. EVERY production directory imports only the slices it is allowed to — and
 //     the allow-lists are per directory, because the whole point of the split is
 //     that a subpackage may not reach back into the root;
-//  2. no production file anywhere imports the module's fake;
+//  2. no production file in the daemon adapter's directories (root + subpackages)
+//     imports the module's fake; module-wide decoupling from fake is deferred
+//     (wiring/cli still import it);
 //  3. the wire tests live in this directory, not beside the production files;
 //  4. the white-box remainder stays capped in number, counted RECURSIVELY so a
 //     subpackage cannot reintroduce one-file-per-source by being a new directory.
@@ -209,8 +211,9 @@ func TestNoSubpackageImportsTheRoot(t *testing.T) {
 }
 
 // TestDaemonProductionFilesDoNotImportFakes: fake is the module's own
-// implementation of the ports and must never be reachable from production, in
-// any of the adapter's directories.
+// implementation of the ports and must never be reachable from the daemon
+// adapter's production files (root + subpackages). Module-wide decoupling from
+// fake is deferred: wiring/cli still import it.
 func TestDaemonProductionFilesDoNotImportFakes(t *testing.T) {
 	for rel := range allowedImports {
 		dir := filepath.Join(daemonDir, rel)

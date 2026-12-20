@@ -157,16 +157,15 @@ var allowed = map[string]guard{
 // forbidden is the set of directions the slice must not grow back toward, for
 // EVERY production directory.
 var forbidden = map[string]bool{
-	"aiboxd/internal/adapters": true,
-	"aiboxd/cmd":               true,
-	"aiboxd/internal/runtime":  true,
-	"aiboxd/internal/network":  true,
-	"aiboxd/internal/fake":     true,
-	"aiboxd/internal/command":  true,
-	"aiboxd/internal/guestfs":  true,
-	"aiboxd/internal/wiring":   true,
-	"aiboxd/internal/daemon":   true,
-	"aiboxd/internal/cli":      true,
+	"aiboxd/cmd":              true,
+	"aiboxd/internal/runtime": true,
+	"aiboxd/internal/network": true,
+	"aiboxd/internal/fake":    true,
+	"aiboxd/internal/command": true,
+	"aiboxd/internal/guestfs": true,
+	"aiboxd/internal/wiring":  true,
+	"aiboxd/internal/daemon":  true,
+	"aiboxd/internal/cli":     true,
 }
 
 // TestArtifactsImportsOnlyItsAllowedSiblings is the architectural guard for this

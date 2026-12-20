@@ -103,8 +103,8 @@ func newTearDownFixture(t *testing.T) *tearDownFixture {
 	// half of the machine lifecycle, and it is the only state the boot's record
 	// is legal in. Moving to Stopping first would make the fixture itself the
 	// wiring fault under test.
-	if err := sb.RecordMachine(tdRef); err != nil {
-		t.Fatalf("RecordMachine: %v", err)
+	if err := sb.SetMachineRef(tdRef); err != nil {
+		t.Fatalf("SetMachineRef: %v", err)
 	}
 	if err := sb.Advance(sandbox.StateStopping); err != nil {
 		t.Fatalf("advance to Stopping: %v", err)

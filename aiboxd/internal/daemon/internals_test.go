@@ -631,7 +631,7 @@ func (h *harness) fsWrite(t *testing.T, sessionID, cwd string, entries []tarEntr
 
 // tarEntry is the minimal tar fixture this file needs. The external test
 // package has an equivalent (fswrite_payload_test.go:356), but it is in
-// package httpapi_test and not visible here, and this test is internal on
+// package tests and not visible here, and this test is internal on
 // purpose: it reads h.srv.deps.Fs to prove the unset state before asserting 501.
 type tarEntry struct {
 	name string
@@ -2520,11 +2520,11 @@ func (cs *commandServer) stopSession(t *testing.T, sessionID string) *http.Respo
 // across Wait is therefore a READING, not an assertion — recorded as a
 // hypothesis in memory, not represented here as a test.
 //
-// The reading: kata's Wait (internal/runtime/kata/stream.go:170-184) reads only
+// The reading: kata's Wait (internal/runtime/kata/guest/stream.go:261-288) reads only
 // s.conn, s.containerID and s.execID — immutable after Start — over a
 // transport.Client documented safe for concurrent use (transport.go:28-31); the
-// port requires Close to be safe while Wait is blocked (ports/exec_stream.go);
-// and kata's only mutable field, s.closeErr (stream.go:201/:203), is written and
+// port requires Close to be safe while Wait is blocked (internal/command/exec_stream.go:116-121);
+// and kata's only mutable field, s.closeErr (guest/stream.go:82, written :314, read :316), is written and
 // read inside a single Close, which this handler performs exactly once per
 // stream.
 func TestCommandWaitOverlapsCloseOnDisconnect(t *testing.T) {
@@ -2596,7 +2596,7 @@ func TestCommandWaitOverlapsCloseOnDisconnect(t *testing.T) {
 //
 // The SDK recovers a truncated body by re-reading GET .../logs and
 // GET .../cmd/{id}?wait=true (api-client.js:278-290), and that only works if the
-// guest process kept running and its output kept being recorded. ports/exec_stream.go
+// guest process kept running and its output kept being recorded. internal/command/exec_stream.go:46-51
 // states the same rule for the port: "Cancelling a caller's context — for
 // example because an HTTP client disconnected — must not kill the guest process."
 //

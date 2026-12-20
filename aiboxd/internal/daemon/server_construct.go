@@ -59,10 +59,10 @@ type ServerOptions struct {
 // which is the safe direction for a root-owned control plane.
 func NewSandboxServer(create *sandbox.CreateSandbox, repo *sandbox.Repo, images views.ImageMapSource, opts ServerOptions) *Server {
 	if create == nil || repo == nil {
-		panic("httpapi: NewSandboxServer needs a create use case and a repo")
+		panic("daemon: NewSandboxServer needs a create use case and a repo")
 	}
 	if len(images.Images) == 0 {
-		panic("httpapi: NewSandboxServer needs a non-empty image map")
+		panic("daemon: NewSandboxServer needs a non-empty image map")
 	}
 	s := &Server{
 		table: routes(),

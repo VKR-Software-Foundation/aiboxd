@@ -21,8 +21,9 @@ import (
 //     beside a source, so a create-from-snapshot would have been a 400.
 
 // snapshotGetBody is the fixture's GET body with the current session reporting a
-// snapshot stop, in the REAL daemon shape (httpapi SandboxAndSessionResponse,
-// dto.go:38-43): the session is a SIBLING of the sandbox, not nested inside it.
+// snapshot stop, in the REAL daemon shape (daemon.SandboxAndSessionResponse,
+// internal/daemon/dto/dto.go:48-53): the session is a SIBLING of the sandbox,
+// not nested inside it.
 // A fixture that nested it would prove the wrong decode — the real daemon never
 // sends `sandbox.session`, so `get` would print nothing even though the test
 // passed.

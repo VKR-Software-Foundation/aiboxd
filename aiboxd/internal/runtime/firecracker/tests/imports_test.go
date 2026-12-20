@@ -59,7 +59,6 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 	// walk below matches it against every package of the slice, so one entry
 	// forbids "a subpackage imports the root" everywhere rather than in the root.
 	forbiddenRoot := map[string]bool{
-		"aiboxd/internal/adapters":     true,
 		"aiboxd/cmd":                   true,
 		"aiboxd/internal/network":      true,
 		"aiboxd/internal/artifacts":    true,

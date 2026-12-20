@@ -104,7 +104,6 @@ func TestNetworkImportsOnlyItsAllowedSiblings(t *testing.T) {
 
 	// These are the directions the slice must not grow back toward.
 	forbidden := map[string]bool{
-		"aiboxd/internal/adapters":  true,
 		"aiboxd/cmd":                true,
 		"aiboxd/internal/runtime":   true,
 		"aiboxd/internal/artifacts": true,

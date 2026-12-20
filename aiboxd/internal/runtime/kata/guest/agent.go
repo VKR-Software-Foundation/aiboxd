@@ -2,6 +2,7 @@ package guest
 
 import (
 	"aiboxd/internal/command"
+	"aiboxd/internal/runtime/kata/guest/ready"
 	"aiboxd/internal/runtime/kata/transport"
 	"aiboxd/internal/sandbox/ports"
 	"context"
@@ -28,30 +29,6 @@ const defaultAgentVsockPort uint32 = 1024
 // port change and is deliberately NOT made here.
 const containerID = "ctr-1"
 
-// readChunkBytes is the Len requested on every ReadStdout/ReadStderr call. The
-// proven demo used 4096 (demo/agent-probe/main.go:441).
-const readChunkBytes uint32 = 4096
-
-// streamChunkBuffer is the capacity, in chunks, of each of an ExecStream's two
-// channels.
-//
-// Buffered so the HTTP writer can be several flushes behind the guest without a
-// read stalling: every stall is a stalled read, and a stalled read of one stream
-// is time the guest pipes are not being drained.
-//
-// Bounded, and deliberately small, so a chatty command cannot allocate without
-// limit while a slow consumer is not looking. The bound is in CHUNKS and each
-// chunk is at most readChunkBytes, so the worst case per stream is
-// streamChunkBuffer*readChunkBytes (16 KiB) whether the command writes one byte
-// or a gigabyte.
-//
-// When the consumer is slower than the producer the reader BLOCKS on the send
-// rather than growing a queue or dropping output: guest output cannot be
-// reconstructed once discarded, so backpressure into the guest is the only
-// correct answer. The cost is that a completely stopped consumer eventually stops
-// the read, which is why Close exists.
-const streamChunkBuffer = 4
-
 // Agent is the kata-agent implementation of command.Agent.
 //
 // It holds no connection and no global state: every port method dials the
@@ -73,7 +50,7 @@ type Agent struct {
 	execSeq atomic.Uint64
 
 	// WaitBudget bounds how long WaitReady keeps retrying for an agent that is
-	// not yet answering. Zero means defaultWaitReadyBudget.
+	// not yet answering. Zero means ready.DefaultWaitReadyBudget.
 	//
 	// It is exported because it is a DEPLOYMENT value, not an implementation
 	// detail: how long boot may take before a create is failed is the
@@ -97,12 +74,21 @@ type Agent struct {
 	dialFn func(context.Context, ports.Machine) (*transport.Client, error)
 
 	// clock supplies the waits between attempts and the elapsed-time
-	// accounting. Nil means realClock.
+	// accounting. Nil means ready.RealClock.
 	//
 	// It is a seam for the same reason dialFn is: a backoff sequence and a
 	// budget expiry are asserted as VALUES (recorded delays, a virtual clock),
 	// so no test spends ten seconds proving that ten seconds pass.
-	clock clock
+	clock ready.Clock
+}
+
+// Options are the seams NewAgentWithOptions exposes.
+type Options struct {
+	// Dial is the dial seam. Nil means transport.NewVsock.
+	Dial func(context.Context, ports.Machine) (*transport.Client, error)
+	// Clock supplies the waits between attempts and the elapsed-time
+	// accounting. Nil means ready.RealClock.
+	Clock ready.Clock
 }
 
 // nextExecSeq returns the next execution id number for this adapter.
@@ -111,10 +97,20 @@ func (a *Agent) nextExecSeq() uint64 { return a.execSeq.Add(1) }
 // NewAgent returns an adapter that talks to kata-agent on guestPort. A zero
 // port means the agent's default, 1024.
 func NewAgent(guestPort uint32) *Agent {
+	return NewAgentWithOptions(guestPort, Options{})
+}
+
+// NewAgentWithOptions returns an adapter that talks to kata-agent on guestPort,
+// with the seams in opts. A zero port means the agent's default, 1024.
+func NewAgentWithOptions(guestPort uint32, opts Options) *Agent {
 	if guestPort == 0 {
 		guestPort = defaultAgentVsockPort
 	}
-	return &Agent{guestPort: guestPort}
+	a := &Agent{guestPort: guestPort, dialFn: opts.Dial, clock: opts.Clock}
+	if a.clock == nil {
+		a.clock = ready.RealClock{}
+	}
+	return a
 }
 
 // The agent satisfies BOTH halves of the split port. It is ONE adapter: the
@@ -144,3 +140,5 @@ func (a *Agent) dial(ctx context.Context, m ports.Machine) (*transport.Client, e
 	}
 	return transport.NewVsock(ctx, m.VsockPath(), a.guestPort)
 }
+
+var _ command.ExecStreamer = (*Agent)(nil)

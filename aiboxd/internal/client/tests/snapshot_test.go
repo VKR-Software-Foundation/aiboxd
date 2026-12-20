@@ -14,7 +14,7 @@ import (
 // The client half of snapshots: the snapshot routes, and the fields a create-from-
 // snapshot and a stop-with-snapshot carry.
 //
-// The bodies below are written by hand, not imported from httpapi, for the
+// The bodies below are written by hand, not imported from internal/daemon, for the
 // reason the package comment gives: a client that borrowed the server's types
 // could not notice the server changing. Their SHAPE is the SDK's (validators.js:
 // client.Snapshot requires id, sourceSessionId, region, status, sizeBytes, createdAt,

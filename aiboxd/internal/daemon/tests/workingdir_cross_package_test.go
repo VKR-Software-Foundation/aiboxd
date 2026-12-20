@@ -15,7 +15,7 @@ import (
 // TestDefaultWorkingDirectoryIsOneConstantInEveryPackage is the cross-package
 // half of the one-constant rule.
 //
-// httpapi's own two tests pin its use; this one pins the OTHER consumer. The
+// internal/daemon's own two tests pin its use; this one pins the OTHER consumer. The
 // artifact pipeline materialises the directory inside every image it packs
 // (internal/artifacts/artifacts.go, ensureWorkingDir), and it declared
 // the path as its own `InGuestWorkingDir = "/vercel/sandbox"` literal. Two
@@ -24,8 +24,8 @@ import (
 // the SDK's default exec then fails with ENOENT in the guest, far from the
 // cause.
 //
-// httpapi cannot import artifacts (TestDaemonImportsOnlyItsAllowedSlices) and artifacts
-// must not import httpapi, so the value lives in internal/kernel and both
+// internal/daemon cannot import artifacts (TestDaemonImportsOnlyItsAllowedSlices) and artifacts
+// must not import internal/daemon, so the value lives in internal/kernel and both
 // reference it. This test reads artifacts' source — a non-test file — and
 // refuses a string literal equal to the path, the same technique
 // TestNoDuplicateWorkingDirLiteral uses on its own package.

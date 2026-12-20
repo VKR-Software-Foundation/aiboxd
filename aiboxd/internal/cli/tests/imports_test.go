@@ -35,6 +35,7 @@ func stdlib(path string) bool {
 //	daemonverbs → sandboxverbs
 //	install → sdkcmd
 //	backend → options
+//	testhelp → options (test-only seam)
 //	everything → options, ui
 //
 // and NOTHING below the root may name `aiboxd/internal/cli` — including a verb
@@ -171,6 +172,13 @@ var cliPackages = []cliPkg{
 			"aiboxd/internal/cli/ui",
 		},
 	},
+	{
+		path: "aiboxd/internal/cli/testhelp",
+		dir:  "testhelp",
+		allowed: []string{
+			"aiboxd/internal/cli/options",
+		},
+	},
 }
 
 // TestCLIImportsOnlyItsAllowedDependencies is the architectural guard for the
@@ -303,7 +311,8 @@ func TestNoVerbPackageImportsItsRoot(t *testing.T) {
 //   - internal/cli/ui is a SIBLING leaf (the renderer), not a parent: it is its
 //     own package, and the installer and this surface both draw with it. The same
 //     goes for internal/cli/testhelp, the shared TEST seam, which only _test.go
-//     files may import.
+//     files may import — pinned by TestTesthelpIsImportedOnlyByTests in
+//     testhelp_imports_test.go.
 func TestNothingBelowImportsTheCLI(t *testing.T) {
 	root := moduleRoot(t)
 	// The package itself, matched exactly. A prefix match would also catch the

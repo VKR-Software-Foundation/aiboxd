@@ -6,7 +6,7 @@ package kernel
 // It lives here because two slices need the same value and must not reference
 // each other: internal/artifacts materialises it inside every image it
 // packs (InGuestWorkingDir), and internal/daemon serves it as the
-// session default. httpapi cannot import artifacts
+// session default. internal/daemon cannot import artifacts
 // (TestDaemonImportsOnlyItsAllowedSlices), so the constant sits below both and each
 // references it. Two literals would let the served default name a directory the
 // artifact does not contain, and the SDK's default exec would then fail with

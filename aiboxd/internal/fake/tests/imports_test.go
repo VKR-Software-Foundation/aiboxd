@@ -52,12 +52,11 @@ func TestFakeImportsOnlyTheContextsItImpersonates(t *testing.T) {
 	// These are the directions the fakes must never grow toward: an adapter (a
 	// fake must not build on the real thing it replaces), a use case, or the CLI.
 	forbidden := map[string]bool{
-		"aiboxd/internal/adapters": true,
-		"aiboxd/cmd":               true,
-		"os/exec":                  true,
-		"net":                      true,
-		"net/http":                 true,
-		"syscall":                  true,
+		"aiboxd/cmd": true,
+		"os/exec":    true,
+		"net":        true,
+		"net/http":   true,
+		"syscall":    true,
 	}
 
 	// The adapter-shaped home is gone for good, not merely forbidden: a shim

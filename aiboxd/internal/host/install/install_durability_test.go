@@ -12,6 +12,15 @@ import (
 // errTestInjected is the failure a seam returns to prove the failure path.
 var errTestInjected = errors.New("injected failure")
 
+// installOptions returns the options an install uses for a staging DESTDIR,
+// pointed at a seeded asset tree. Minimal local copy for this white-box test.
+func installOptions(assetsDir, destdir string) *Opts {
+	opts := DefaultOpts()
+	opts.AssetsDir = assetsDir
+	opts.DestDir = destdir
+	return opts
+}
+
 // This file pins the DURABILITY half of `aiboxd install`: installContent's doc
 // says the destination is written, fsync'd and renamed, so a power loss after a
 // successful install cannot leave a half-written unit or config behind. The
