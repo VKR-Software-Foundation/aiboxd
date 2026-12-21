@@ -15,6 +15,11 @@ UNSHARE ?= unshare
 AIBOXD_DIR := aiboxd
 CONFORMANCE_DIR := conformance
 
+# The release version reported by `aiboxd version`. It is injected into
+# cli.Version at link time, so every build of cmd/aiboxd must pass LDFLAGS.
+VERSION ?= 0.1.0
+LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)
+
 # Free port picked by node binding :0 and reporting the assignment. The server
 # and the driver both read this one value, so a conflict cannot silently pass.
 pick-port = $(shell $(NODE) -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
@@ -109,7 +114,7 @@ conformance: ## Run the real SDK against aiboxd end to end.
 	port=$(pick-port); \
 	if [ -z "$$port" ]; then echo "FAILED: could not pick a free port" >&2; exit 1; fi; \
 	echo "building aiboxd -> $$bin"; \
-	( cd $(AIBOXD_DIR) && $(GO) build -o "$$bin" ./cmd/aiboxd ); \
+	( cd $(AIBOXD_DIR) && $(GO) build -ldflags "$(LDFLAGS)" -o "$$bin" ./cmd/aiboxd ); \
 	url="http://127.0.0.1:$$port"; \
 	printf 'backend = "fake"\nhttp = "127.0.0.1:%s"\ndns = ["%s"]\n\n[log]\nfile = "%s"\n' \
 	  "$$port" "$(dns_servers)" "$$log" >"$$cfg"; \
@@ -644,8 +649,8 @@ INSTALL_ASSETS := \
 # internal/adapters/outbound/host/install/install.go, which is why there is no node(1) or install(1) here.
 INSTALL_CMD = cd $(AIBOXD_DIR) && $(GO) run ./cmd/aiboxd
 
-install: ## Install the binary, unit, config example and assets.
-	cd $(AIBOXD_DIR) && $(GO) build -o aiboxd ./cmd/aiboxd
+install: ## Install the binary, unit, config and assets.
+	cd $(AIBOXD_DIR) && $(GO) build -ldflags "$(LDFLAGS)" -o aiboxd ./cmd/aiboxd
 	$(INSTALL_CMD) install -prefix "$(PREFIX)" -destdir "$(DESTDIR)" \
 	  -assets-prefix "$(ASSETS_PREFIX)" -assets-dir "$(abspath $(ASSETS_DIR))" \
 	  -unitdir "$(UNITDIR)" -configdir "$(CONFIGDIR)" -binary "$(abspath $(AIBOXD_DIR)/aiboxd)"

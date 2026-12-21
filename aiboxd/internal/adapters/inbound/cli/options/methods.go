@@ -103,6 +103,11 @@ func (o *Options) SelectedToken() (TokenSource, string) {
 	return auth.SelectedToken(&o.Options)
 }
 
+func (o *Options) TokenPath() string { return auth.TokenPath(&o.Options) }
+
+func TokenFileFlagName() string { return model.TokenFileFlag }
+func TokenFileEnvName() string  { return model.TokenFileEnv }
+
 func (o *Options) ResolveStartupToken() (string, TokenSource, error) {
 	return auth.ResolveStartupToken(&o.Options)
 }

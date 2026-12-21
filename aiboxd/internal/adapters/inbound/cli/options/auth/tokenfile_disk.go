@@ -10,7 +10,6 @@ import (
 	"strings"
 	"syscall"
 
-	"aiboxd/internal/adapters/inbound/cli/options/assets"
 	"aiboxd/internal/adapters/inbound/cli/options/model"
 )
 
@@ -129,7 +128,7 @@ func (s TokenFileState) state() string {
 
 // ResolveObservedToken is `status`'s view of which token the daemon would use.
 func ResolveObservedToken(o *model.Options) (TokenSource, TokenFileState) {
-	st := tokenFileStateOf(assets.DefaultTokenPath())
+	st := tokenFileStateOf(TokenPath(o))
 	if src, _ := SelectedToken(o); src != TokenNone {
 		return src, st
 	}
@@ -144,5 +143,5 @@ func AuthSummary(o *model.Options, token string, src TokenSource) string {
 	if strings.TrimSpace(token) == "" {
 		return authEnabledSummary + " (no token: the API is not served)"
 	}
-	return authEnabledSummary + " " + src.describe() + " (" + assets.DefaultTokenPath() + ")"
+	return authEnabledSummary + " " + src.describe() + " (" + TokenPath(o) + ")"
 }

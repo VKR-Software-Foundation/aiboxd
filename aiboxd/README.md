@@ -538,9 +538,9 @@ process root (`/proc/<pid>/root/fc.json` exists), that the host tree is **not**
 `firecracker.Runtime.CheckConfinement`, which measures reachability and identity
 rather than a path string (`internal/adapters/outbound/runtime/firecracker/jail/check.go:14-42`).
 The startup sweep's ownership proof is the second enforcement of this
-constraint: `internal/adapters/outbound/runtime/firecracker/sweep/ownership.go:20-25` states the
+constraint: `internal/adapters/outbound/runtime/firecracker/sweep/ownership.go:21-24` states the
 rejection and builds the proof from `/proc/<pid>/root` reachability and
-`/proc/<pid>/exe` identity instead (`:84-133`). See "Startup: the chroot-base
+`/proc/<pid>/exe` identity instead (`:81-130`). See "Startup: the chroot-base
 lock and the orphan sweep".
 
 ### 3. A TAP must be owned by the uid the VMM runs as
@@ -803,7 +803,8 @@ Flags that exist under either backend:
 | `-gid-policy` | `root` or `from-uid`, for an image whose `User` names only a uid; `AIBOXD_GID_POLICY` is consulted when the flag was not set explicitly; validated at startup and carried into the container spec and the artifact store |
 | `-http` | listen address for the Vercel-compatible API (e.g. `127.0.0.1:8081`); empty runs the demo instead. The server serves only the API — the demo's sandbox is not created, so a list does not depend on whether the demo ran. `AIBOXD_HTTP` is consulted when the flag was not set explicitly. The daemon-client verbs (`create`, `list`, `get`, `exec`, `stop`, `start`, `stdin`, `logs`, `fs`) read the same chain — `-http`, then `AIBOXD_HTTP`, then the config file's `http` — and dial `127.0.0.1:8081` when none of them supplies an address, so `aiboxd list` works against the installed service with no environment |
 | `-image-map` | path to an `imagemap.json` replacing the compiled-in table; the map is loaded before anything else so a bad table fails startup with the entry named |
-| `-auth-token` | the shared bearer token every request must present as `Authorization: Bearer <token>`. `AIBOXD_AUTH_TOKEN` is consulted when the flag was not set explicitly; the flag wins if both are. **If none of flag, env or config supplies one, `run` generates 32 random bytes and persists them `0600` at `/var/lib/aiboxd/token`**, printing only the path — so there is nothing to invent or paste. An existing file is reused byte-for-byte across restarts. A supplied token wins over the file. There is no unauthenticated mode and no default token; an explicitly empty value is an error, not "generate instead". The value is never logged |
+| `-auth-token` | the shared bearer token every request must present as `Authorization: Bearer <token>`. `AIBOXD_AUTH_TOKEN` is consulted when the flag was not set explicitly; the flag wins if both are. **If none of flag, env or config supplies one, `run` generates 32 random bytes and persists them `0600` at the token file** (default `/var/lib/aiboxd/token`, see `-token-file`), printing only the path — so there is nothing to invent or paste. An existing file is reused byte-for-byte across restarts. A supplied token wins over the file. There is no unauthenticated mode and no default token; an explicitly empty value is an error, not "generate instead". The value is never logged |
+| `-token-file` | path of the token file `run` generates or reads and the daemon clients read. Resolution order: `-token-file`, then `AIBOXD_TOKEN_FILE`, then the config file's `token-file` key, then `/var/lib/aiboxd/token`. Moving it off `/var/lib/aiboxd` means its directory must exist and be root-owned (the unit's `StateDirectory=aiboxd` only creates `/var/lib/aiboxd`) |
 | `-dns` | the guest's resolver list. Repeatable and comma-separated (`-dns A,B -dns C` accumulates **in order**, because resolv.conf is tried front to back — a plain `StringVar` would keep only the last). Resolution order: `-dns` when set, else `AIBOXD_DNS`, else derived from `/etc/resolv.conf`, **skipping every `127.0.0.0/8` entry** as unreachable from a sandbox netns. A list that leaves nothing usable is a startup error naming the flag and the variable, not an empty resolver. Loopback is refused from all three sources with the same named sentinel error (`errSystemdResolvedStub`) (`internal/adapters/inbound/cli/options/dns/dns.go`) |
 
 These exist under `-backend=real` only. The two binaries and the guest images
@@ -840,7 +841,8 @@ they see the sandboxes the daemon holds. The address comes from `-http`, then
 `127.0.0.1:8081` — the address the example config and the unit use — so a plain
 `aiboxd list` reaches a daemon started there; the credential from `-auth-token`,
 then `AIBOXD_AUTH_TOKEN`, then the config file, then the token file `run`
-generates. The token is sent to whatever listens at the resolved address, the
+generates (path from `-token-file`, then `AIBOXD_TOKEN_FILE`, then the config
+file's `token-file` key, default `/var/lib/aiboxd/token`). The token is sent to whatever listens at the resolved address, the
 default included: on a shared host treat `127.0.0.1:8081` as daemon-owned, since a
 local process that binds it while the daemon is stopped receives the credential.
 
@@ -911,6 +913,11 @@ The four paths derive from `-assets-dir` (default `/usr/share/aiboxd/assets`),
 resolved once after the flag/env/config chain. They are **not** relative to the
 working directory, so `systemctl start` and `sudo` work without chdir.
 
+The pinned assets support **amd64 / x86_64 only**: Firecracker ships x86_64
+binaries and the Kata archive is amd64. `aiboxd assets` refuses any other host
+architecture with an error naming the observed and supported architectures
+(`internal/adapters/outbound/host/assets/fetch/model.go:29-46`).
+
 | file | what it is for | source |
 |---|---|---|
 | `firecracker-v1.17.0-x86_64` | the VMM the jailer execs (`-firecracker`); its basename names the jail and the pid file | Firecracker release v1.17.0 |
@@ -973,14 +980,19 @@ aiboxd install -destdir /tmp/stage               # same tree under /tmp/stage
 aiboxd install -prefix /usr -assets-prefix /srv/aiboxd/assets
 ```
 
-`make install` is a one-line wrapper around this, so the Makefile variables
-`PREFIX`, `DESTDIR` and `ASSETS_PREFIX` still work.
+With no `-binary`, `aiboxd install` installs the executable that is running the
+command; `-unitdir` defaults to `<prefix>/lib/systemd/system`, so a `-prefix`
+install puts the unit under the same prefix as the binary. The systemd unit
+template is embedded in the binary (`contrib/embed.go`), so an installed binary
+needs no checkout beside it. `make install` is a wrapper around this, so the
+Makefile variables `PREFIX`, `DESTDIR` and `ASSETS_PREFIX` still work.
 
 | what | where | how |
 |---|---|---|
 | the binary | `$(DESTDIR)$(PREFIX)/bin/aiboxd` | built with `go build`, then copied with mode 0755 |
-| the unit | `$(DESTDIR)$(PREFIX)/lib/systemd/system/aiboxd.service` | generated from `contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` replaced by the install options, so a relocated install cannot produce a unit pointing elsewhere |
-| a config example | `$(DESTDIR)/etc/aiboxd/config.toml.example` | mode 0644; the installed unit reads `/etc/aiboxd/config.toml`, which you copy from it |
+| the unit | `$(DESTDIR)$(PREFIX)/lib/systemd/system/aiboxd.service` | generated from the embedded `contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` replaced by the install options, so a relocated install cannot produce a unit pointing elsewhere |
+| a config example | `$(DESTDIR)/etc/aiboxd/config.toml.example` | mode 0644, always written |
+| the config | `$(DESTDIR)/etc/aiboxd/config.toml` | mode 0644, written on first install only when absent and never overwritten; the installed unit reads this path |
 | the assets | `$(DESTDIR)$(ASSETS_PREFIX)/` | **five files only**, ~138 MB |
 
 `ASSETS_PREFIX` defaults to `/usr/share/aiboxd/assets` — the binary's own
@@ -989,10 +1001,22 @@ it would put the assets at `/usr/local/share/aiboxd/assets` while the binary and
 the unit still looked in `/usr/share`, which is exactly the defect this target
 exists to prevent. Change it only together with `assets-dir` in the config.
 
+**Host runtime dependencies and packaging.** At runtime `-backend=real` invokes
+these host tools: `ip` (`iproute2`) for netns, veth, TAP and route lookup;
+`iptables` and/or `nft` (`iptables`, `nftables`) for egress NAT, preferring
+iptables and falling back to nft; `sysctl` (`procps-ng` on Arch, `procps` on
+Debian) for forwarding and proxy-ARP; `cp --reflink=always` (`coreutils`) for
+per-sandbox disk reflinks; `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI
+layers into ext4 artifacts; and `systemd` for the unit. The Debian and Arch
+templates in `../packaging/` (see [`../packaging/README.md`](../packaging/README.md))
+list those dependencies, pin the asset hashes and stage assets at build time
+with `aiboxd assets fetch` — no post-install network hook. They are templates,
+not a tested package build.
+
 **The five files, and what is deliberately not copied.** `INSTALL_ASSETS` is the
-list `aiboxd install` copies (the authoritative copy is `installAssets` in
-`internal/adapters/outbound/host/install/install.go`), and it is the five outputs of the asset plan
-(`assetPlan`, `internal/adapters/outbound/host/assets/fetch/model.go:129-171`) — which are also the daemon's four
+list `aiboxd install` copies (the authoritative copy is `Assets`/`planAssets` in
+`internal/adapters/outbound/host/install/install.go:44-58`), and it is the five outputs of `fetch.Plan`
+(`internal/adapters/outbound/host/assets/fetch/model.go:172`) — which are also the daemon's four
 defaults plus the kernel symlink. Everything else in `assets/` is an **input** to
 the provisioner, not something the daemon reads:
 
@@ -1005,21 +1029,26 @@ the provisioner, not something the daemon reads:
 
 The whole of `assets/` is 1.3 GB; the installed tree is 138 MB.
 
-`install` is idempotent (`install(1)` overwrites) and **fails loudly before
-writing anything** if any of the five is absent, because a unit installed beside
-no assets is a `Restart=on-failure` loop. It only `Lstat`-checks presence and
-does not hash-verify: run `aiboxd assets verify` / `make assets-verify` first.
-Each file is written to a temp file in the destination directory, `fsync`'d,
-renamed into place, and the destination directory is `fsync`'d; a symlink is
-replaced atomically the same way, so an interrupted install cannot leave a
-half-written binary, unit or link (`internal/adapters/outbound/host/install/install.go:235-276`; the
-directory `fsync` ignores `EINVAL`/`ENOTSUP` at `internal/adapters/outbound/host/install/install.go:286-312`, `internal/adapters/outbound/host/install/install.go:39-50`).
+`install` is idempotent (atomic temp-file writes replace an existing file) and
+**fails loudly before writing anything** if any of the five is absent, because a
+unit installed beside no assets is a `Restart=on-failure` loop. It only
+`Lstat`-checks presence and does not hash-verify: run `aiboxd assets verify` /
+`make assets-verify` first. Each file is written to a temp file in the
+destination directory, `fsync`'d, renamed into place, and the destination
+directory is `fsync`'d; a symlink is replaced atomically the same way, so an
+interrupted install cannot leave a half-written binary, unit or link
+(`internal/adapters/outbound/host/install/install.go:255-340`; the directory
+`fsync` ignores `EINVAL`/`ENOTSUP` at
+`internal/adapters/outbound/host/install/fs.go:65-85`). The config file is the
+one write guarded by an existence check: an existing `config.toml` is never
+overwritten (`internal/adapters/outbound/host/install/install.go:230-242`).
 
-`make uninstall` removes exactly the eight files it wrote and leaves empty
-directories in place. It never `rm -rf`s the asset root: that path may hold an
-operator's own files, and deleting the wrong tree is worse than having no
-uninstall. `/var/lib/aiboxd` (the generated token, the jail) and
-`/var/log/aiboxd.log` are kept for the same reason — they are state, not
+`make uninstall` removes the eight installed files it wrote (binary, unit,
+config example and five assets) and leaves empty directories in place. It never
+`rm -rf`s the asset root: that path may hold an operator's own files, and
+deleting the wrong tree is worse than having no uninstall. `/etc/aiboxd/config.toml`,
+`/var/lib/aiboxd` (the generated token, the jail) and `/var/log/aiboxd.log` are
+kept for the same reason — they are state or operator settings, not
 installation.
 
 **Checksums.** `aiboxd assets fetch` verifies every asset against a hash pinned in
@@ -1208,9 +1237,9 @@ process group (`internal/adapters/outbound/runtime/firecracker/sweep/sweep.go:11
 The safety rule in this table is why constraint 2 below is load-bearing here
 too: the proof is reachability and identity through the process's own root and
 its own executable, **not** a string compare of `readlink /proc/<pid>/root`
-against the jail path. `internal/adapters/outbound/runtime/firecracker/sweep/ownership.go:20-25` states that rejection and cites
-`internal/domain/sandbox/ports/runtime.go:99-102` and the demo run (`demo/jailer-net/run.sh:718-723`) where the
-comparison failed on a correctly confined child.
+against the jail path. `internal/adapters/outbound/runtime/firecracker/sweep/ownership.go:21-24` states that rejection and cites
+`internal/domain/sandbox/ports/runtime.go:99-102` and the demo's confinement section
+(`demo/jailer-net/run.sh:718-737`), which prints that readlink string for the record only and asserts reachability instead (see constraint 2).
 
 Failure rules differ, and deliberately so (`internal/adapters/inbound/cli/backend/sweep/startup_sweep.go:61-63`):
 

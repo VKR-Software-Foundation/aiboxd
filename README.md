@@ -164,6 +164,23 @@ Prerequisites:
   is needed for privileged commands; asset paths resolve against
   `-assets-dir` (an absolute root), not the working directory, so privileged
   commands do not depend on the CWD (`aiboxd/README.md:910-912`).
+- **`-backend=real` runtime tools.** The daemon invokes host tools at runtime:
+  `ip` (`iproute2`) for netns, veth, TAP and route lookup; `iptables` and/or
+  `nft` (`iptables`, `nftables`) for egress NAT — iptables is preferred and nft
+  is the fallback; `sysctl` (`procps-ng` on Arch, `procps` on Debian) for
+  forwarding and proxy-ARP; `cp --reflink=always` (`coreutils`) for per-sandbox
+  disk reflinks; `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI layers into
+  ext4 artifacts; and `systemd` for the unit.
+- **Architecture.** The pinned VM assets support **amd64 / x86_64 only**:
+  Firecracker ships x86_64 binaries and the Kata archive is amd64. `aiboxd
+  assets` refuses any other host architecture with an error naming the observed
+  and supported architectures
+  (`aiboxd/internal/adapters/outbound/host/assets/fetch/model.go:29-46`).
+- **Packaging templates.** `packaging/` holds Debian (`packaging/debian/`) and
+  Arch (`packaging/arch/PKGBUILD`) templates with a pinned asset manifest
+  (`packaging/assets.sha256`) and a runtime-dependency list; see
+  [packaging/README.md](packaging/README.md). They are templates, not a tested
+  package build, and stage assets at build time (no post-install network).
 
 Build the daemon:
 
@@ -208,14 +225,19 @@ sudo ./aiboxd/aiboxd install
 
 `make install` builds `aiboxd/aiboxd` and wraps `aiboxd install`; both use the
 same flags (`-prefix`, `-destdir`, `-assets-prefix`, `-assets-dir`, `-unitdir`,
-`-configdir`, `-source`, `-binary`; `aiboxd/internal/adapters/inbound/cli/install/install.go:28-35`).
-What it installs (`aiboxd/README.md:979-984`):
+`-configdir`, `-binary`; `aiboxd/internal/adapters/inbound/cli/install/install.go:26-34`).
+With no `-binary`, `aiboxd install` installs the executable that is running the
+command; the systemd unit template is embedded in the binary, so neither needs a
+checkout beside it. `-unitdir` defaults to `<prefix>/lib/systemd/system`, so a
+`-prefix` install puts the unit under the same prefix as the binary. What it
+installs (`aiboxd/README.md:979-984`):
 
 | what | where |
 |---|---|
 | binary (0755) | `$(DESTDIR)$(PREFIX)/bin/aiboxd` |
-| systemd unit | `$(DESTDIR)$(PREFIX)/lib/systemd/system/aiboxd.service`, generated from `aiboxd/contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` substituted with the live paths (`aiboxd/internal/adapters/outbound/host/install/install.go:140-169`) |
-| config example (0644) | `$(DESTDIR)/etc/aiboxd/config.toml.example`; the unit reads `/etc/aiboxd/config.toml`, which you copy from it |
+| systemd unit | `$(DESTDIR)$(PREFIX)/lib/systemd/system/aiboxd.service`, generated from the embedded `aiboxd/contrib/aiboxd.service` (`aiboxd/contrib/embed.go`) with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` substituted with the live paths (`aiboxd/internal/adapters/outbound/host/install/install.go:152-178`) |
+| config example (0644) | `$(DESTDIR)/etc/aiboxd/config.toml.example` |
+| config file (0644) | `$(DESTDIR)/etc/aiboxd/config.toml`, written on first install only when absent and never overwritten; the unit reads this path (`aiboxd/internal/adapters/outbound/host/install/install.go:230-242`) |
 | the five assets (~138 MB) | `$(DESTDIR)$(ASSETS_PREFIX)/` (default `/usr/share/aiboxd/assets`) |
 
 `-assets-dir` is the source tree `install` copies from (default `assets`);
@@ -225,14 +247,17 @@ defaults to `/usr/share/aiboxd/assets` (`aiboxd/README.md:820`, `:910`, `:986-99
 required only under `-backend=real`; the generated config example lists them
 commented (`aiboxd/internal/adapters/outbound/host/install/uninstall.go:41-84`). `install` is idempotent and
 fails loudly before writing anything if any of the five assets is absent
-(`aiboxd/README.md:1008-1011`; `aiboxd/internal/adapters/outbound/host/install/install.go:117-138`), but it
+(`aiboxd/README.md:1008-1011`; `aiboxd/internal/adapters/outbound/host/install/install.go:129-150`), but it
 only `Lstat`-checks presence — it does not hash-verify them. Run
 `make assets-verify` (or `aiboxd assets verify`) first to refuse stale or
-corrupted assets. `make uninstall` removes exactly what `install` wrote
+corrupted assets. `make uninstall` removes exactly the eight files `install`
+wrote and keeps an existing `config.toml`, the state directory and the log
 (`aiboxd/README.md:1018-1023`). Each file `install` writes goes through a temp
 file in the destination directory, `fsync`, rename, then a destination-directory
 `fsync`; a symlink is replaced atomically the same way
-(`aiboxd/internal/adapters/outbound/host/install/install.go:227-312`).
+(`aiboxd/internal/adapters/outbound/host/install/install.go:255-340`; the
+directory `fsync` ignores `EINVAL`/`ENOTSUP` at
+`aiboxd/internal/adapters/outbound/host/install/fs.go:65-85`).
 
 ## Usage
 
@@ -262,13 +287,19 @@ the API listen address; empty runs the in-process demo instead
 **Auth token.** Every request must present `Authorization: Bearer <token>`;
 there is no unauthenticated mode (`aiboxd/README.md:806`). Resolution order is
 `-auth-token`, then `AIBOXD_AUTH_TOKEN`, then the config file, then the token
-file (`aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile.go:58-98`). If none supplies one, `run`
-generates 32 random bytes, persists them `0600` at `/var/lib/aiboxd/token`
+file (`aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile.go:68-107`).
+The token file path is configurable: `-token-file`, then `AIBOXD_TOKEN_FILE`,
+then the config file's `token-file` key, defaulting to
+`/var/lib/aiboxd/token`
+(`aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile.go:58-65`). If none supplies one, `run`
+generates 32 random bytes, persists them `0600` at that path
 (creating the file needs root), prints only the path, and reuses the file
 byte-for-byte on later starts (`aiboxd/README.md:806`;
-`aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile.go:115-144`; `aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile_disk.go:17-79`). The file ends with a newline. The
+`aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile.go:84-153`; `aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile_disk.go:16-55`). The file ends with a newline. The
 daemon never trims the credential and compares it verbatim, so clients must
-send the exact value.
+send the exact value. If the path is moved off `/var/lib/aiboxd`, its directory
+must exist and be root-owned (the unit's `StateDirectory=aiboxd` creates only
+`/var/lib/aiboxd`).
 
 **DNS and the systemd-resolved trap.** The guest resolver list comes from
 `-dns` (repeatable and comma-separated), else `AIBOXD_DNS`, else
@@ -281,11 +312,12 @@ upstream address (the `192.0.2.53` above is the TEST-NET-1 placeholder the
 Makefile uses for the fake conformance run, `Makefile:58-75`).
 
 **systemd.** The installed unit is a template and is not enabled by the
-installer (`aiboxd/contrib/aiboxd.service:19-20`). Copy the config example, edit
-it, then enable and start:
+installer (`aiboxd/contrib/aiboxd.service:19-23`). `install` writes
+`/etc/aiboxd/config.toml` on first install when it is absent and never
+overwrites an existing one (the example is always written beside it as
+`config.toml.example`), so edit the config, then enable and start:
 
 ```sh
-sudo cp /etc/aiboxd/config.toml.example /etc/aiboxd/config.toml
 sudo "${EDITOR:-vi}" /etc/aiboxd/config.toml
 sudo systemctl daemon-reload
 sudo systemctl enable --now aiboxd
@@ -296,9 +328,9 @@ The unit runs `Type=simple`, `User=root`, `Restart=on-failure`,
 `StateDirectory=aiboxd` (which is what makes `/var/lib/aiboxd/token` persist),
 and `LimitNOFILE=65536`; its `ExecStart` is
 `<BINARY> -config <CONFIG_PATH> run -assets-dir=<ASSETS_DIR>`
-(`aiboxd/contrib/aiboxd.service:68-123`). To prove the unit and config first,
+(`aiboxd/contrib/aiboxd.service:67-128`). To prove the unit and config first,
 run `-backend=fake`, then switch the config's `backend = "real"`
-(`aiboxd/contrib/aiboxd.service:58-60`).
+(`aiboxd/contrib/aiboxd.service:63-65`).
 
 ### First sandbox from the CLI
 
@@ -311,8 +343,9 @@ and `help` wire nothing, while the live verbs (`create`, `exec`, `stop`) refuse
 `-backend=real` with exit 2, because a real VM belongs to the running daemon and
 its daemon-backed verbs — see `aiboxd/internal/adapters/inbound/cli/sandboxverbs/invoke/invocation.go:136-142`);
 the credential is `-auth-token` / `AIBOXD_AUTH_TOKEN` /
-the config file, falling back to the token file `run` generated
-(`aiboxd/README.md:829-882`). `NAME` is the sandbox name for `get`, `start`,
+the config file, falling back to the token file `run` generated (path set by
+`-token-file` / `AIBOXD_TOKEN_FILE` / the config file's `token-file`, default
+`/var/lib/aiboxd/token`; `aiboxd/README.md:829-882`). `NAME` is the sandbox name for `get`, `start`,
 `exec`, `stop`, `stdin`, `logs` and the `fs` verbs; `stdin` and `logs` also take
 the command id `CMDID` printed by `exec -detach`.
 
@@ -809,7 +842,8 @@ defaults.
 | flag | meaning |
 |---|---|
 | `-http` | listen address for the API, e.g. `127.0.0.1:8081`; empty runs the in-process demo instead. `AIBOXD_HTTP` is consulted when unset |
-| `-auth-token` | the bearer token every request must present. `AIBOXD_AUTH_TOKEN` is consulted when the flag is unset; the flag wins if both are set. If nothing supplies one, `run` generates 32 random bytes and persists them `0600` at `/var/lib/aiboxd/token`, printing only the path. There is no unauthenticated mode and no default token |
+| `-auth-token` | the bearer token every request must present. `AIBOXD_AUTH_TOKEN` is consulted when the flag is unset; the flag wins if both are set. If nothing supplies one, `run` generates 32 random bytes and persists them `0600` at the token file (default `/var/lib/aiboxd/token`, see `-token-file`), printing only the path. There is no unauthenticated mode and no default token |
+| `-token-file` | path of the token file `run` generates or reads and the daemon clients read. `AIBOXD_TOKEN_FILE` is consulted when the flag is unset, then the config file's `token-file` key; the flag wins over both. Default `/var/lib/aiboxd/token` |
 | `-backend` | `fake` (default) or `real`; an unknown value fails startup |
 | `-mem` | guest memory in MiB (default `256`, the measured guest floor) |
 | `-vcpus` | guest vCPU count (default `1`) |
@@ -854,6 +888,7 @@ aiboxd/        Go daemon: hexagonal ports & adapters (domain, adapters, composit
 conformance/   wire-contract proof: the real SDK run against this daemon
 demo/          Firecracker/Kata experiments the daemon was extracted from
 docs/          FEASIBILITY.md, the research document
+packaging/     Debian and Arch packaging templates, pinned asset manifest and runtime-dependency list
 ```
 
 The wire layer (`aiboxd/internal/adapters/inbound/daemon`) is what the SDK talks to. The

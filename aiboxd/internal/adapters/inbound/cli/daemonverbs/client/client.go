@@ -128,7 +128,7 @@ func DialTarget(opts *options.Options) (addr, token, tokenPath string, err error
 	if addr == "" {
 		addr = DefaultAddr
 	}
-	tokenPath = options.DefaultTokenPath()
+	tokenPath = opts.TokenPath()
 	if src, supplied := opts.SelectedToken(); src != options.TokenNone {
 		return addr, supplied, tokenPath, nil
 	}

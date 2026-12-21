@@ -5,9 +5,9 @@
 /demo/work/qa-ingest
 
 # VM images and unpacked rootfs trees
-# Every pattern below is ROOT-ANCHORED (leading /). A bare `assets/` matches at
-# ANY depth — it swallowed aiboxd/cmd/assets/ (the provisioner itself), which
-# is then absent from a fresh clone. Keep these anchored.
+# The directory patterns below are ROOT-ANCHORED (leading /). A bare `assets/`
+# matches at ANY depth — it swallowed aiboxd/internal/adapters/outbound/host/assets/
+# (absent from a fresh clone). The `**/` image patterns are depth-independent on purpose.
 /assets/
 /images/
 /sandboxes/

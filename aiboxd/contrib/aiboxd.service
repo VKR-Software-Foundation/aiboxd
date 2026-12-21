@@ -16,9 +16,11 @@
 # daemon's settings; see `aiboxd run -h` for every key, and `aiboxd help` for the
 # flag > env > config > default precedence.
 #
-# NOT ENABLED. This file is a template: `make install` (or `aiboxd install`)
-# substitutes the placeholders and installs it, but nothing in the repository
-# enables or starts it — run `systemctl enable --now aiboxd` yourself.
+# NOT ENABLED. This file is a template embedded in the binary: `aiboxd install`
+# (or `make install`, which calls it) substitutes the placeholders and installs
+# it, but nothing in the repository enables or starts it — run
+# `systemctl enable --now aiboxd` yourself. The installer also writes the config
+# file named by -config when it is absent, and never overwrites an existing one.
 #
 # THE PRIVILEGES ARE READ FROM THE CODE, not guessed:
 #
@@ -64,7 +66,7 @@
 
 [Unit]
 Description=aiboxd — Firecracker/Kata agent sandbox control plane
-Documentation=file:/usr/share/doc/aiboxd/README.md
+Documentation=https://git.vkr.software/Valikmeister/aiboxd
 After=network-online.target
 Wants=network-online.target
 
@@ -88,8 +90,8 @@ WorkingDirectory=/
 # the flag (a flag wins over the config file). The assets placeholder is
 # substituted at install time with the directory the five assets were actually
 # written to, so a relocated install cannot produce a unit pointing somewhere
-# else. The default root is /usr/share/aiboxd/assets, where `make install` puts
-# the tree.
+# else. The default root is /usr/share/aiboxd/assets, where `aiboxd install`
+# puts the tree.
 ExecStart=<BINARY> -config <CONFIG_PATH> run -assets-dir=<ASSETS_DIR>
 
 # The generated bearer token lives here. StateDirectory creates it root-owned

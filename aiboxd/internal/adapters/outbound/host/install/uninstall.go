@@ -13,7 +13,7 @@ import (
 func UninstallPaths(opts *Opts) []string {
 	paths := []string{
 		filepath.Join(opts.Prefix, "bin", "aiboxd"),
-		filepath.Join(opts.UnitDir, "aiboxd.service"),
+		filepath.Join(opts.ResolvedUnitDir(), "aiboxd.service"),
 		filepath.Join(opts.ConfigDir, "config.toml.example"),
 	}
 	for _, rel := range Assets {
@@ -71,7 +71,7 @@ http = "127.0.0.1:8081"
 # auth-token is NOT set here on purpose: run generates 32 random bytes on first
 # start and persists them 0600 under StateDirectory=, printing only the path.
 # Setting it in this file is supported but puts the secret in /etc; prefer the
-# generated file at /var/lib/aiboxd/token.
+# generated file at /var/lib/aiboxd/token (moved with token-file).
 
 # -backend=real only. Each is required before anything is constructed.
 # chroot-base = "/var/lib/aiboxd/jail"

@@ -20,10 +20,11 @@ import (
 // It takes no -config and reads no file. A broken config must not be able to stop a
 // bug being reported, and `version` must work on a host where nothing else does.
 
-// Version is the binary's own version. It is a constant rather than a linker flag
-// because nothing in this build sets one; when a release process adds -X, this
-// remains the fallback a `go build` and a `go run` see.
-const Version = "0.1.0"
+// Version is the binary's own version. It is a var so a release build can set
+// it with `-ldflags -X aiboxd/internal/adapters/inbound/cli.Version=<version>`
+// (the Makefile's LDFLAGS does this); a plain `go build` or `go run` sees this
+// fallback.
+var Version = "0.1.0"
 
 // The pinned asset versions, duplicated from the assets package's constants.
 //

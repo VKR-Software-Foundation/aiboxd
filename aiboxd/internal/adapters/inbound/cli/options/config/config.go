@@ -67,6 +67,7 @@ var configKeys = map[string]bool{
 	"mem":                 true,
 	"netns-dir":           true,
 	"rootfs":              true,
+	"token-file":          true,
 	"vcpus":               true,
 	"vmm-gid":             true,
 	"vmm-no-file":         true,
@@ -81,6 +82,7 @@ var configTables = map[string]map[string]bool{
 var configEnvFlags = map[string]string{
 	model.HTTPFlag:      model.HTTPEnv,
 	model.AuthTokenFlag: model.AuthTokenEnv,
+	model.TokenFileFlag: model.TokenFileEnv,
 	model.GIDPolicyFlag: model.GIDPolicyEnv,
 	model.DNSFlag:       model.DNSEnv,
 }
@@ -205,6 +207,9 @@ func applyEnvironment(fs *flag.FlagSet, env EnvLookup) {
 	}
 	if v, ok := env(model.AuthTokenEnv); ok && strings.TrimSpace(v) != "" {
 		model.SetInputValue(fs.Lookup(model.AuthTokenFlag).Value.(*model.InputValue), v, model.SourceEnv)
+	}
+	if v, ok := env(model.TokenFileEnv); ok && strings.TrimSpace(v) != "" {
+		model.SetInputValue(fs.Lookup(model.TokenFileFlag).Value.(*model.InputValue), v, model.SourceEnv)
 	}
 	if v, ok := env(model.GIDPolicyEnv); ok && strings.TrimSpace(v) != "" {
 		model.SetGIDPolicy(fs.Lookup(model.GIDPolicyFlag).Value.(*model.GIDPolicyValue), v, model.SourceEnv)

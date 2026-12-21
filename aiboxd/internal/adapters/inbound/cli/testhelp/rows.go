@@ -16,6 +16,7 @@ import (
 func EnvNames() []string {
 	return []string{
 		options.AuthTokenEnvName(),
+		options.TokenFileEnvName(),
 		options.DNSEnvName(),
 		options.GIDPolicyEnvName(),
 		options.ConfigEnvName(),

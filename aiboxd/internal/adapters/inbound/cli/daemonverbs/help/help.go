@@ -88,7 +88,8 @@ func daemonAddressSection() options.Section {
 			", the address the example config and the unit use — so a plain `aiboxd " +
 			"list` reaches a daemon started there. The credential is -" + options.AuthTokenFlagName() +
 			", then " + options.AuthTokenEnvName() + ", then the config file, and with none of them the " +
-			"token file " + options.DefaultTokenPath() + " that `aiboxd run` generates. This drives " +
+			"token file (default " + options.DefaultTokenPath() + ", set by -" + options.TokenFileFlagName() +
+			") that `aiboxd run` generates. This drives " +
 			"a RUNNING daemon; `aiboxd sandbox` creates sandboxes in this process only.")}
 }
 

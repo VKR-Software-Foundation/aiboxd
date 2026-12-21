@@ -141,6 +141,28 @@ func TestContribServiceUnitIsSimpleAndRunsThePrimitive(t *testing.T) {
 	}
 }
 
+// TestContribServiceUnitDocumentationPointsToRealDocs: Documentation= must name
+// a URL an operator can reach, not a file path no install target ever writes.
+func TestContribServiceUnitDocumentationPointsToRealDocs(t *testing.T) {
+	src := idReadFile(t, "../../../../../../contrib/aiboxd.service")
+	line, ok := directiveLine(src, "Documentation=")
+	if !ok {
+		t.Fatal("contrib/aiboxd.service has no Documentation= directive")
+	}
+	if strings.HasPrefix(line, "Documentation=file:") {
+		t.Errorf("%s points at a local file the packaging never installs", line)
+	}
+	if !strings.Contains(line, "Documentation=https://") {
+		t.Errorf("%s is not an https documentation URL", line)
+	}
+	if !strings.Contains(src, "embedded") {
+		t.Errorf("the header does not say the template is embedded in the binary")
+	}
+	if !strings.Contains(src, "aiboxd install") {
+		t.Errorf("the header does not name the installer that substitutes the placeholders")
+	}
+}
+
 // directives is src without comment and blank lines, so a test can refuse a token
 // in the unit's DIRECTIVES while the header stays free to explain it.
 func directives(src string) string {

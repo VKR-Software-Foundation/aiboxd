@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/contrib"
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 	"aiboxd/internal/adapters/outbound/host/install"
 )
@@ -37,19 +38,7 @@ func installOptions(assetsDir, destdir string) *install.Opts {
 		AssetsDir:    assetsDir,
 		UnitDir:      "/usr/local/lib/systemd/system",
 		ConfigDir:    "/etc/aiboxd",
-		SourceDir:    repoRootForTest(),
 	}
-}
-
-// repoRootForTest is the aiboxd MODULE root, resolved from this source file: the
-// directory holding go.mod, contrib/ and the built binary.
-func repoRootForTest() string {
-	dir, err := os.Getwd()
-	if err != nil {
-		return ""
-	}
-	// This package lives at aiboxd/internal/adapters/outbound/host/install/tests: six levels in.
-	return filepath.Clean(filepath.Join(dir, "..", "..", "..", "..", "..", ".."))
 }
 
 // readFile is one file's bytes, failing the test rather than returning an error
@@ -197,6 +186,7 @@ func TestInstallWritesExactlyThePlannedFiles(t *testing.T) {
 		"usr/local/bin/aiboxd",
 		"usr/local/lib/systemd/system/aiboxd.service",
 		"etc/aiboxd/config.toml.example",
+		"etc/aiboxd/config.toml",
 	}
 	for _, rel := range install.Assets {
 		want = append(want, filepath.Join("usr/share/aiboxd/assets", rel))
@@ -338,6 +328,148 @@ func TestUninstallRemovesExactlyWhatInstallWrote(t *testing.T) {
 	// The asset root itself survives.
 	if _, err := os.Stat(filepath.Join(dest, "usr/share/aiboxd/assets")); err != nil {
 		t.Errorf("uninstall removed the asset root directory: %v", err)
+	}
+	// The real config is state and must survive uninstall.
+	if _, err := os.Stat(filepath.Join(dest, "etc/aiboxd/config.toml")); err != nil {
+		t.Errorf("uninstall removed the operator's config.toml: %v", err)
+	}
+}
+
+// TestInstallWritesRealConfigTomlWhenAbsent: the unit starts with -config
+// <configdir>/config.toml, so an install must put a runnable config there on
+// first install rather than only an example the operator has to copy.
+func TestInstallWritesRealConfigTomlWhenAbsent(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	fi, err := os.Stat(cfg)
+	if err != nil {
+		t.Fatalf("install did not write %s: %v", cfg, err)
+	}
+	if fi.Mode().Perm() != 0o644 {
+		t.Errorf("config.toml mode = %04o, want 0644", fi.Mode().Perm())
+	}
+	got := string(readFile(t, cfg))
+	want := install.ConfigExample("/usr/share/aiboxd/assets")
+	if got != want {
+		t.Errorf("config.toml body differs from ConfigExample:\n got: %q\nwant: %q", got, want)
+	}
+}
+
+// TestInstallPreservesExistingConfigToml: on upgrade or reinstall an operator's
+// config is never overwritten, while the example is refreshed.
+func TestInstallPreservesExistingConfigToml(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	const operator = "# operator-owned config\nbackend = \"real\"\n"
+	if err := os.WriteFile(cfg, []byte(operator), 0o640); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	if got := string(readFile(t, cfg)); got != operator {
+		t.Errorf("install overwrote an existing config.toml: %q", got)
+	}
+	if fi, err := os.Stat(cfg); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("install changed the existing config.toml mode: %v, %v", fi, err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "etc/aiboxd/config.toml.example")); err != nil {
+		t.Errorf("install did not write config.toml.example: %v", err)
+	}
+}
+
+// TestInstallDerivesUnitDirFromPrefixWhenUnset: -unitdir is optional; when it
+// is not given the unit goes under <prefix>/lib/systemd/system, matching the
+// Makefile's UNITDIR default. A prefix change must move the unit with it.
+func TestInstallDerivesUnitDirFromPrefixWhenUnset(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.Prefix = "/usr"
+	opts.UnitDir = ""
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	unitPath := filepath.Join(dest, "usr/lib/systemd/system/aiboxd.service")
+	unit := string(readFile(t, unitPath))
+	if !strings.Contains(unit, "ExecStart=/usr/bin/aiboxd ") {
+		t.Errorf("unit ExecStart does not name the /usr prefix:\n%s", unit)
+	}
+	if _, err := os.Lstat(filepath.Join(dest, "aiboxd.service")); err == nil {
+		t.Error("install wrote aiboxd.service at the destination root instead of deriving it from Prefix")
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := install.Uninstall(opts, &out, &errb); code != 0 {
+		t.Fatalf("uninstall exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	if _, err := os.Lstat(unitPath); err == nil {
+		t.Error("uninstall did not remove the derived unit path")
+	}
+}
+
+// TestInstallUsesEmbeddedUnitTemplate: the unit template ships inside the
+// binary, so install works from an installed binary with no checkout.
+func TestInstallUsesEmbeddedUnitTemplate(t *testing.T) {
+	if !strings.Contains(contrib.ServiceUnit, "<BINARY>") ||
+		!strings.Contains(contrib.ServiceUnit, "<CONFIG_PATH>") ||
+		!strings.Contains(contrib.ServiceUnit, "<ASSETS_DIR>") {
+		t.Fatalf("embedded service template is missing its install placeholders:\n%s", contrib.ServiceUnit)
+	}
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	got := string(readFile(t, filepath.Join(dest, "usr/local/lib/systemd/system/aiboxd.service")))
+	want := strings.NewReplacer(
+		"<BINARY>", "/usr/local/bin/aiboxd",
+		"<CONFIG_PATH>", "/etc/aiboxd/config.toml",
+		"<ASSETS_DIR>", "/usr/share/aiboxd/assets",
+	).Replace(contrib.ServiceUnit)
+	if got != want {
+		t.Errorf("installed unit does not match the embedded template with placeholders substituted")
 	}
 }
 

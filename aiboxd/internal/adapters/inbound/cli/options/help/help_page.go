@@ -127,8 +127,8 @@ func RealBackendSection() Section {
 			"rather than the working directory, so a service unit may start in any " +
 			"directory. Serving the API (-http) needs a token from -auth-token, " +
 			"AIBOXD_AUTH_TOKEN or the config file; with none of them the daemon " +
-			"generates one, writes it mode 0600 to " + assets.DefaultTokenPath() + ", and " +
-			"prints that path, never the value. An explicitly empty -auth-token is " +
+			"generates one, writes it mode 0600 to the token file (default " + assets.DefaultTokenPath() +
+			", set by -" + model.TokenFileFlag + "), and prints that path, never the value. An explicitly empty -auth-token is " +
 			"refused rather than generated over. The fake backend needs none of this, " +
 			"which is why it is the default and what `make conformance` exercises.")}
 }

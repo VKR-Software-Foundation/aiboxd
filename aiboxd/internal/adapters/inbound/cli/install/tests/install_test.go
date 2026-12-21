@@ -122,6 +122,41 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 	}
 }
 
+// TestMakefileInjectsVersionThroughLdflags: `aiboxd version` reads
+// cli.Version, which is a var precisely so the build can set it with -X. Every
+// build of cmd/aiboxd in the Makefile must pass the shared LDFLAGS, or one
+// binary reports the fallback version while another reports VERSION.
+func TestMakefileInjectsVersionThroughLdflags(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
+	mk := string(readFileTest(t, filepath.Join(root, "Makefile")))
+
+	version := makeVariable(mk, "VERSION")
+	if version == "" {
+		t.Fatal("the Makefile does not define VERSION")
+	}
+	ldflags := makeVariable(mk, "LDFLAGS")
+	if !strings.Contains(ldflags, "-X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)") {
+		t.Errorf("LDFLAGS = %q, want it to inject aiboxd/internal/adapters/inbound/cli.Version from $(VERSION)", ldflags)
+	}
+	builds := 0
+	for _, line := range strings.Split(mk, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if !strings.Contains(line, "./cmd/aiboxd") || !strings.Contains(line, "build") {
+			continue
+		}
+		builds++
+		if !strings.Contains(line, `-ldflags "$(LDFLAGS)"`) {
+			t.Errorf("cmd/aiboxd build line does not pass -ldflags \"$(LDFLAGS)\":\n%s", line)
+		}
+	}
+	if builds == 0 {
+		t.Fatal("found no cmd/aiboxd build line in the Makefile; the guard would pass vacuously")
+	}
+}
+
 // TestInstallAssetsAreTheDaemonsDefaults pins the set of asset files the
 // install target copies. It is exactly the five outputs of the host/assets plan
 // (fetch.Plan), which are also the daemon's four defaults plus the

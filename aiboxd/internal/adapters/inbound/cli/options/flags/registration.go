@@ -86,6 +86,11 @@ func RegisterDaemonFlags(fs *flag.FlagSet, o *model.Options) {
 		"gid the jailed VMM runs as")
 	fs.Var(&o.AuthToken, model.AuthTokenFlag,
 		"bearer token; else "+model.AuthTokenEnv+", else a file")
+	if o.TokenFile.Value == "" {
+		o.TokenFile.Value = assets.DefaultTokenPath()
+	}
+	fs.Var(&o.TokenFile, model.TokenFileFlag,
+		"bearer token file; default /var/lib/aiboxd/token")
 	RegisterGIDPolicyFlag(fs, &o.GIDPolicy)
 	dns.RegisterDNSFlag(fs, &o.DNS)
 	fs.IntVar(&o.MaxSandboxes, "max-sandboxes", 0,

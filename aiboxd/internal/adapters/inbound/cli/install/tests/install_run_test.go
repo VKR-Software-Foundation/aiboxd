@@ -40,40 +40,42 @@ func seedStagedAssets(t *testing.T) string {
 	return root
 }
 
-// TestInstallRunDefaultsBinaryToSourceDirAiboxd: with no -binary, the staged
-// installer must take <SourceDir>/aiboxd (the built binary `make install`
-// produces), not <SourceDir>/aiboxd/aiboxd.
-func TestInstallRunDefaultsBinaryToSourceDirAiboxd(t *testing.T) {
-	src := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(src, "contrib"), 0o755); err != nil {
-		t.Fatalf("mkdir contrib: %v", err)
-	}
-	unit := "[Service]\nExecStart=<BINARY> -config <CONFIG_PATH> run -assets-dir <ASSETS_DIR>\n"
-	if err := os.WriteFile(filepath.Join(src, "contrib", "aiboxd.service"), []byte(unit), 0o644); err != nil {
-		t.Fatalf("write unit: %v", err)
-	}
-	const binBody = "#!/bin/sh\necho staged\n"
-	if err := os.WriteFile(filepath.Join(src, "aiboxd"), []byte(binBody), 0o755); err != nil {
-		t.Fatalf("write binary: %v", err)
-	}
+// TestInstallRunDefaultsBinaryToRunningExecutable: with no -binary and no
+// checkout, the staged installer takes the executable that is running it and
+// the embedded unit template.
+func TestInstallRunDefaultsBinaryToRunningExecutable(t *testing.T) {
 	assets := seedStagedAssets(t)
 	dest := t.TempDir()
 
 	var out, errb bytes.Buffer
 	code := inboundinstall.Run([]string{
-		"-source", src,
 		"-destdir", dest,
 		"-assets-dir", assets,
 	}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("staged install exited %d, want 0 (stdout %q stderr %q)", code, out.String(), errb.String())
 	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatalf("locate the running test executable: %v", err)
+	}
+	want, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatalf("read the running test executable: %v", err)
+	}
 	got, err := os.ReadFile(filepath.Join(dest, "usr", "local", "bin", "aiboxd"))
 	if err != nil {
 		t.Fatalf("read installed binary: %v", err)
 	}
-	if string(got) != binBody {
-		t.Errorf("installed binary = %q, want %q", got, binBody)
+	if !bytes.Equal(got, want) {
+		t.Errorf("installed binary is not the running executable (%d bytes vs %d)", len(got), len(want))
+	}
+	unit, err := os.ReadFile(filepath.Join(dest, "usr", "local", "lib", "systemd", "system", "aiboxd.service"))
+	if err != nil {
+		t.Fatalf("read installed unit: %v", err)
+	}
+	if !strings.Contains(string(unit), "ExecStart=/usr/local/bin/aiboxd ") {
+		t.Errorf("installed unit does not come from the embedded template:\n%s", unit)
 	}
 }
 
@@ -90,7 +92,7 @@ func TestInstallUsageDocumentsEveryAcceptedFlag(t *testing.T) {
 			page: inboundinstall.Usage(),
 			flags: []string{
 				"prefix", "destdir", "assets-prefix", "assets-dir", "unitdir",
-				"configdir", "source", "binary", "config", "h", "help",
+				"configdir", "binary", "config", "h", "help",
 			},
 		},
 		{

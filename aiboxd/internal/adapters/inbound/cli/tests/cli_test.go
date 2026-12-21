@@ -40,7 +40,7 @@ func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout,
 // AIBOXD_DNS would be green for the wrong rung.
 func clearDaemonEnv(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{options.AuthTokenEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName()} {
+	for _, name := range []string{options.AuthTokenEnvName(), options.TokenFileEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName()} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatalf("unset %s: %v", name, err)

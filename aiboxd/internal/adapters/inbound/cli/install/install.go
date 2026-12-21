@@ -4,10 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
-	"aiboxd/internal/adapters/inbound/cli/sdkcmd"
 	"aiboxd/internal/adapters/outbound/host/install"
 )
 
@@ -29,10 +27,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.DestDir, "destdir", opts.DestDir, "staging root prepended to every written path")
 	fs.StringVar(&opts.AssetsPrefix, "assets-prefix", opts.AssetsPrefix, "where the five assets are installed")
 	fs.StringVar(&opts.AssetsDir, "assets-dir", opts.AssetsDir, "the asset tree to copy from")
-	fs.StringVar(&opts.UnitDir, "unitdir", opts.UnitDir, "where aiboxd.service is installed")
-	fs.StringVar(&opts.ConfigDir, "configdir", opts.ConfigDir, "where config.toml.example is installed")
-	fs.StringVar(&opts.SourceDir, "source", "", "checkout holding contrib/aiboxd.service and the built binary")
-	fs.StringVar(&opts.BinarySource, "binary", "", "the aiboxd binary to install")
+	fs.StringVar(&opts.UnitDir, "unitdir", opts.UnitDir, "where aiboxd.service is installed (default <prefix>/lib/systemd/system)")
+	fs.StringVar(&opts.ConfigDir, "configdir", opts.ConfigDir, "where config.toml and config.toml.example are installed")
+	fs.StringVar(&opts.BinarySource, "binary", "", "the aiboxd binary to install (default: the running executable)")
 	var configPath string
 	fs.StringVar(&configPath, options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
 	help := false
@@ -52,30 +49,16 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return options.ExitOK
 	}
 
-	// Default the two source paths from the checkout when they were not given.
-	// The module may be the repo root or one level in (this repository's
-	// aiboxd/), so the candidate is accepted only when contrib/ is actually there.
-	if opts.SourceDir == "" {
-		root, err := sdkcmd.FindRepoRoot()
-		if err != nil {
-			fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
-			fmt.Fprintln(stderr, "        pass -source with the checkout that holds contrib/aiboxd.service")
-			return options.ExitFail
-		}
-		for _, cand := range []string{root, filepath.Join(root, "aiboxd")} {
-			if sdkcmd.FileExists(filepath.Join(cand, "contrib", "aiboxd.service")) {
-				opts.SourceDir = cand
-				break
-			}
-		}
-		if opts.SourceDir == "" {
-			fmt.Fprintf(stderr, "aiboxd install: no contrib/aiboxd.service under %s\n", root)
-			fmt.Fprintln(stderr, "        pass -source with the checkout that holds it")
-			return options.ExitFail
-		}
-	}
+	// With no -binary, install the executable that is running this command. The
+	// unit template is embedded, so neither half needs a checkout beside it.
 	if opts.BinarySource == "" {
-		opts.BinarySource = filepath.Join(opts.SourceDir, "aiboxd")
+		exe, err := os.Executable()
+		if err != nil {
+			fmt.Fprintf(stderr, "aiboxd install: locate the running executable: %v\n", err)
+			fmt.Fprintln(stderr, "        pass -binary with the aiboxd binary to install")
+			return options.ExitFail
+		}
+		opts.BinarySource = exe
 	}
 
 	if os.Geteuid() != 0 && opts.DestDir == "" {
@@ -94,8 +77,8 @@ func UninstallRun(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.Prefix, "prefix", opts.Prefix, "installation prefix")
 	fs.StringVar(&opts.DestDir, "destdir", opts.DestDir, "staging root prepended to every removed path")
 	fs.StringVar(&opts.AssetsPrefix, "assets-prefix", opts.AssetsPrefix, "where the five assets were installed")
-	fs.StringVar(&opts.UnitDir, "unitdir", opts.UnitDir, "where aiboxd.service was installed")
-	fs.StringVar(&opts.ConfigDir, "configdir", opts.ConfigDir, "where config.toml.example was installed")
+	fs.StringVar(&opts.UnitDir, "unitdir", opts.UnitDir, "where aiboxd.service was installed (default <prefix>/lib/systemd/system)")
+	fs.StringVar(&opts.ConfigDir, "configdir", opts.ConfigDir, "where config.toml and config.toml.example were installed")
 	var configPath string
 	fs.StringVar(&configPath, options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
 	help := false
@@ -130,15 +113,14 @@ func Usage() string {
 	fs.String("destdir", o.DestDir, "staging root prepended to every written path")
 	fs.String("assets-prefix", o.AssetsPrefix, "where the five assets are installed")
 	fs.String("assets-dir", o.AssetsDir, "the asset tree to copy from")
-	fs.String("unitdir", o.UnitDir, "where aiboxd.service is installed")
-	fs.String("configdir", o.ConfigDir, "where config.toml.example is installed")
-	fs.String("source", "", "checkout holding contrib/aiboxd.service and the built binary")
-	fs.String("binary", "", "the aiboxd binary to install")
+	fs.String("unitdir", o.UnitDir, "where aiboxd.service is installed (default <prefix>/lib/systemd/system)")
+	fs.String("configdir", o.ConfigDir, "where config.toml and config.toml.example are installed")
+	fs.String("binary", "", "the aiboxd binary to install (default: the running executable)")
 	fs.String(options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
 	fs.Bool("h", false, "print this page")
 	fs.Bool("help", false, "print this page")
 	return options.PlainCommandPage("install",
-		"Install the binary, systemd unit, config example and the five VM assets.",
+		"Install the binary, systemd unit, config and the five VM assets.",
 		fs, []string{
 			"  aiboxd install -assets-dir assets",
 			"  aiboxd install -destdir /tmp/stage -prefix /usr",
@@ -153,8 +135,8 @@ func UninstallUsage() string {
 	fs.String("prefix", o.Prefix, "installation prefix")
 	fs.String("destdir", o.DestDir, "staging root prepended to every removed path")
 	fs.String("assets-prefix", o.AssetsPrefix, "where the five assets were installed")
-	fs.String("unitdir", o.UnitDir, "where aiboxd.service was installed")
-	fs.String("configdir", o.ConfigDir, "where config.toml.example was installed")
+	fs.String("unitdir", o.UnitDir, "where aiboxd.service was installed (default <prefix>/lib/systemd/system)")
+	fs.String("configdir", o.ConfigDir, "where config.toml and config.toml.example were installed")
 	fs.String(options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
 	fs.Bool("h", false, "print this page")
 	fs.Bool("help", false, "print this page")

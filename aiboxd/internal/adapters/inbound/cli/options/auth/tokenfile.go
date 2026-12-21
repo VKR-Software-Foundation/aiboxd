@@ -55,6 +55,15 @@ func (s TokenSource) describe() string {
 	return "no token configured"
 }
 
+// TokenPath is the configured token file: -token-file, AIBOXD_TOKEN_FILE, the
+// config file's token-file key, else the built-in default (or the test seam).
+func TokenPath(o *model.Options) string {
+	if o != nil && strings.TrimSpace(o.TokenFile.Value) != "" {
+		return o.TokenFile.Value
+	}
+	return assets.DefaultTokenPath()
+}
+
 // SelectedToken resolves WHICH rung of the chain holds the token.
 func SelectedToken(o *model.Options) (TokenSource, string) {
 	v := strings.TrimSpace(o.AuthToken.Value)
@@ -86,7 +95,7 @@ func ResolveStartupToken(o *model.Options) (string, TokenSource, error) {
 		return tok, src, nil
 	}
 
-	path := assets.DefaultTokenPath()
+	path := TokenPath(o)
 	tok, created, err := readOrCreateToken(path)
 	if err != nil {
 		return "", TokenNone, err
@@ -100,7 +109,7 @@ func ResolveStartupToken(o *model.Options) (string, TokenSource, error) {
 // PersistSuppliedToken makes a supplied token readable back from the same place
 // a generated one is, when there is nothing there yet.
 func PersistSuppliedToken(o *model.Options, tok string) error {
-	path := assets.DefaultTokenPath()
+	path := TokenPath(o)
 	if _, err := os.Lstat(path); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {

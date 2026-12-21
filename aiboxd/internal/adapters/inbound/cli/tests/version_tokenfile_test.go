@@ -33,6 +33,23 @@ func TestVersionWritesNoTokenFile(t *testing.T) {
 	}
 }
 
+// TestVersionIsOverridableAtLinkTime: the version is a var so a release build
+// can set it with -ldflags -X. A const cannot be overridden and would report
+// the fallback forever.
+func TestVersionIsOverridableAtLinkTime(t *testing.T) {
+	orig := rootcli.Version
+	t.Cleanup(func() { rootcli.Version = orig })
+	rootcli.Version = "9.9.9-link-time"
+
+	code, stdout, stderr := runVersion(t)
+	if code != options.ExitOK {
+		t.Fatalf("version exited %d: %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "aiboxd 9.9.9-link-time") {
+		t.Errorf("version did not print the overridden version:\n%s", stdout)
+	}
+}
+
 // runVersion runs `aiboxd version` in-process.
 func runVersion(t *testing.T) (code int, stdout, stderr string) {
 	t.Helper()

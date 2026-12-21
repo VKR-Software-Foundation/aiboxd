@@ -1,12 +1,14 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"aiboxd/contrib"
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
@@ -81,14 +83,14 @@ type Opts struct {
 	AssetsPrefix string
 	// AssetsDir is the tree the five assets are copied FROM.
 	AssetsDir string
-	// UnitDir is where aiboxd.service goes, as an absolute path.
+	// UnitDir is where aiboxd.service goes, as an absolute path. Empty derives
+	// <Prefix>/lib/systemd/system, matching the Makefile's UNITDIR default.
 	UnitDir string
-	// ConfigDir is where config.toml.example goes, as an absolute path.
+	// ConfigDir is where config.toml and config.toml.example go, as an absolute
+	// path.
 	ConfigDir string
-	// SourceDir is the checkout holding contrib/aiboxd.service.
-	SourceDir string
-	// BinarySource is the already-built aiboxd to install. Empty means
-	// <SourceDir>/aiboxd, which `make install` builds first.
+	// BinarySource is the already-built aiboxd to install. Empty means the
+	// running executable (the command surface fills this in).
 	BinarySource string
 }
 
@@ -100,9 +102,19 @@ func DefaultOpts() *Opts {
 		DestDir:      "",
 		AssetsPrefix: InstalledAssetsDir,
 		AssetsDir:    "assets",
-		UnitDir:      "/usr/local/lib/systemd/system",
+		UnitDir:      "",
 		ConfigDir:    "/etc/aiboxd",
 	}
+}
+
+// ResolvedUnitDir is UnitDir when set, otherwise <Prefix>/lib/systemd/system.
+// Deriving it from Prefix is what makes a -prefix install put the unit under
+// the same prefix as the binary.
+func (o *Opts) ResolvedUnitDir() string {
+	if o.UnitDir != "" {
+		return o.UnitDir
+	}
+	return filepath.Join(o.Prefix, "lib", "systemd", "system")
 }
 
 // Under joins DESTDIR with an absolute install path, which is how packaging stages
@@ -137,16 +149,13 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return ExitFail
 	}
 
-	// The unit template, with <BINARY>, <CONFIG_PATH> and <ASSETS_DIR>
+	// The unit template is embedded in the binary, so an installed binary needs
+	// no checkout beside it. <BINARY>, <CONFIG_PATH> and <ASSETS_DIR> are
 	// substituted with the LIVE paths, never the DESTDIR-prefixed ones.
-	tmpl, err := os.ReadFile(filepath.Join(opts.SourceDir, "contrib", "aiboxd.service"))
-	if err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: read the unit template: %v\n", err)
-		return ExitFail
-	}
+	tmpl := contrib.ServiceUnit
 	for _, placeholder := range []string{"<BINARY>", "<CONFIG_PATH>", "<ASSETS_DIR>"} {
-		if !strings.Contains(string(tmpl), placeholder) {
-			fmt.Fprintf(stderr, "aiboxd install: contrib/aiboxd.service has no %s placeholder\n", placeholder)
+		if !strings.Contains(tmpl, placeholder) {
+			fmt.Fprintf(stderr, "aiboxd install: embedded aiboxd.service has no %s placeholder\n", placeholder)
 			return ExitFail
 		}
 	}
@@ -166,7 +175,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		"<BINARY>", execStart,
 		"<CONFIG_PATH>", configPath,
 		"<ASSETS_DIR>", opts.AssetsPrefix,
-	).Replace(string(tmpl))
+	).Replace(tmpl)
 
 	// 1. The binary.
 	binDst := filepath.Join(opts.Prefix, "bin", "aiboxd")
@@ -174,12 +183,16 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return code
 	}
 	// 2. The unit.
-	if code := content(opts, filepath.Join(opts.UnitDir, "aiboxd.service"), unit, 0o644, stderr); code != 0 {
+	unitDir := opts.ResolvedUnitDir()
+	if code := content(opts, filepath.Join(unitDir, "aiboxd.service"), unit, 0o644, stderr); code != 0 {
 		return code
 	}
-	// 3. The config example.
-	if code := content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"),
-		ConfigExample(opts.AssetsPrefix), 0o644, stderr); code != 0 {
+	// 3. The config example, and the real config when absent.
+	configBody := ConfigExample(opts.AssetsPrefix)
+	if code := content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"), configBody, 0o644, stderr); code != 0 {
+		return code
+	}
+	if code := configIfAbsent(opts, filepath.Join(opts.ConfigDir, "config.toml"), configBody, stderr); code != 0 {
 		return code
 	}
 	// 4. The five assets, the kernel link last and as a LINK.
@@ -207,10 +220,25 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 
 	fmt.Fprintln(stdout, "\ninstalled:")
 	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.Prefix, "bin", "aiboxd")))
-	fmt.Fprintf(stdout, "  %s  (ExecStart=%s)\n", opts.Under(filepath.Join(opts.UnitDir, "aiboxd.service")), execStart)
+	fmt.Fprintf(stdout, "  %s  (ExecStart=%s)\n", opts.Under(filepath.Join(unitDir, "aiboxd.service")), execStart)
 	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.ConfigDir, "config.toml.example")))
+	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.ConfigDir, "config.toml")))
 	fmt.Fprintf(stdout, "  %s/  (5 files)\n\n", opts.Under(opts.AssetsPrefix))
 	return ExitOK
+}
+
+// configIfAbsent writes the real config.toml only when the path does not exist:
+// a first install leaves a runnable file the unit's -config names, while an
+// upgrade never overwrites the operator's settings.
+func configIfAbsent(opts *Opts, dst, body string, stderr io.Writer) int {
+	full := opts.Under(dst)
+	if _, err := lstat(full); err == nil {
+		return ExitOK
+	} else if !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintf(stderr, "aiboxd install: stat %s: %v\n", full, err)
+		return ExitFail
+	}
+	return Content(opts, dst, body, 0o644, stderr)
 }
 
 // file copies src to dst with mode, creating parents and replacing an existing

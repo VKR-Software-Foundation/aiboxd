@@ -20,8 +20,8 @@ import (
 //
 // What is NOT used, deliberately: a string comparison of readlink
 // /proc/<pid>/root against the jail root. domain/sandbox/ports/runtime.go:99-102 bans it and
-// the demo demonstrates why (run.sh:631-636): a correctly confined child printed
-// "/" as its root, so the comparison fails exactly when the process is right.
+// the demo prints that readlink for the record only, asserting reachability
+// (demo/jailer-net/run.sh:718-737): a correctly confined child once printed "/" as its root.
 // The probes here are reachability and identity through the process's own root
 // and its own executable, which are namespace-independent.
 //

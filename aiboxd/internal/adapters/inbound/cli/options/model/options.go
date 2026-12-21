@@ -34,6 +34,8 @@ const (
 	ConfigEnv     = config.RootEnv
 	AuthTokenEnv  = "AIBOXD_AUTH_TOKEN"
 	AuthTokenFlag = "auth-token"
+	TokenFileEnv  = "AIBOXD_TOKEN_FILE"
+	TokenFileFlag = "token-file"
 	HTTPFlag      = "http"
 	HTTPEnv       = "AIBOXD_HTTP"
 	GIDPolicyEnv  = "AIBOXD_GID_POLICY"
@@ -98,6 +100,7 @@ type Options struct {
 	VMMGID uint
 
 	AuthToken InputValue
+	TokenFile InputValue
 	GIDPolicy GIDPolicyValue
 	DNS       DNSValue
 
