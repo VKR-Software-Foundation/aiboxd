@@ -1,12 +1,15 @@
-# aiboxd pinned VM asset manifest (Wave 5B packaging scaffold).
+# aiboxd pinned VM asset manifest (packaging).
 #
 # Source of truth for the pins is
 # aiboxd/internal/adapters/outbound/host/assets/fetch/model.go.
 # aiboxd/internal/adapters/outbound/host/assets/tests/packaging_test.go fails
 # if this file drifts from the fetch constants or versions.
+# packaging/arch/PKGBUILD pins the same two archive hashes in sha256sums.
 #
 # Firecracker 1.17.0 (x86_64). The two binary hashes are PUBLISHED in
-# release-v1.17.0-x86_64/SHA256SUMS lines 12 and 15.
+# release-v1.17.0-x86_64/SHA256SUMS lines 12 and 15; the tarball hash is
+# PUBLISHED in firecracker-v1.17.0-x86_64.tgz.sha256.txt.
+06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558  firecracker-v1.17.0-x86_64.tgz
 99ad0f5cd0514a88aad0e9ae8cfdb3cc3b4ab9d190e1194602406c786b5de7a5  firecracker-v1.17.0-x86_64
 65ef226e96f0ceda55ba643f445801ef2cc0ea667ef67cad8ac4f406c9c8434f  jailer-v1.17.0-x86_64
 #

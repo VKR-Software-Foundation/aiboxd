@@ -1,18 +1,34 @@
 #!/usr/bin/make -f
-# Wave 5B packaging scaffold. Template only: not tested against a real
-# dpkg-buildpackage run. See packaging/README.md.
+# Debian source-package rules for aiboxd (debhelper compat 13, 3.0 (quilt)).
+# Verify against a real dpkg-buildpackage run before shipping: these rules
+# have not been executed against debhelper in this repository's environment.
+# See packaging/README.md.
 
 # Must match cli.Version's fallback in
-# aiboxd/internal/adapters/inbound/cli/version.go; bump both together.
+# aiboxd/internal/adapters/inbound/cli/version.go and PKGBUILD's pkgver;
+# bump all three together (packaging_test.go guards the drift).
 VERSION ?= 0.1.0
+
+# go.mod requires Go 1.27.5. Fail on an older distro toolchain instead of
+# letting Go download a newer one over the network during the package build.
+export GOTOOLCHAIN=local
 
 %:
 	dh $@
 
+# The Go test suite is the CI gate, not a packaging step; it needs network and
+# host privileges that a Debian build must not require.
+override_dh_auto_test:
+
+override_dh_auto_clean:
+	rm -f aiboxd/aiboxd
+
 override_dh_auto_build:
 	cd aiboxd && go build -ldflags "-X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)" -o aiboxd ./cmd/aiboxd
-	# Fetch at package-build time, never in postinst. Needs network unless
-	# assets are pre-seeded from the pins in packaging/assets.sha256.
+	# Fetch at package-build time, never in a maintainer script. Needs network
+	# unless the archives are pre-seeded under $(CURDIR)/assets from the pins in
+	# packaging/assets.sha256; fetch verifies existing archives against its own
+	# pins and extracts them without downloading.
 	cd aiboxd && ./aiboxd assets fetch -dir $(CURDIR)/assets
 
 override_dh_auto_install:

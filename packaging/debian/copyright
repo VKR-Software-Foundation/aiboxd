@@ -1,0 +1,33 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: aiboxd
+Upstream-Contact: VKR Foundation LLC <v.kostuykovskiy@vkr.software>
+Source: https://git.vkr.software/Valikmeister/aiboxd
+
+Files: *
+Copyright: 2026 VKR Foundation LLC
+License: AGPL-3.0-only
+
+License: AGPL-3.0-only
+ The aiboxd work as a whole is licensed under the GNU Affero General Public
+ License, version 3 only. The full license text is in the LICENSE file at the
+ root of the upstream source tree.
+ .
+ On Debian systems, the complete text of the GNU Affero General Public
+ License version 3 can be found in "/usr/share/common-licenses/AGPL-3".
+
+Files: aiboxd/internal/adapters/outbound/runtime/kata/protocols/*
+       demo/agent-probe/internal/kata/protocols/*
+Copyright: 2017 HyperHQ Inc.
+ 2017-2018 Intel Corporation
+ 2019-2020 Ant Group
+ 2022 Databricks Inc.
+License: Apache-2.0
+
+License: Apache-2.0
+ These files are the kata-agent protobuf/gRPC bindings vendored into the
+ repository; they are not part of the project's AGPL-3.0-only grant (see
+ NOTICE). Each file carries its own copyright header and the line
+ "SPDX-License-Identifier: Apache-2.0".
+ .
+ On Debian systems, the complete text of the Apache License, Version 2.0 can
+ be found in "/usr/share/common-licenses/Apache-2.0".

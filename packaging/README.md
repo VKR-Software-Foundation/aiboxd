@@ -1,15 +1,36 @@
 # Packaging aiboxd
 
-Packaging scaffolding for Wave 5B. These are **templates**, not a tested
-package build: verify them against the target distribution's tooling before
-shipping a package.
+Packaging metadata for **amd64 / x86_64** hosts: a complete Debian source
+package (`packaging/debian/`) and an Arch Linux `PKGBUILD`
+(`packaging/arch/PKGBUILD`). They are **templates that have not been run
+through `dpkg-buildpackage` / `makepkg` in this repository's environment** (the
+tooling was absent where they were written). Verify them against the target
+distribution's tooling before shipping a package.
 
-Both templates name `VKR Foundation LLC` as maintainer without contact
-details; the distro maintainer must fill in the required contact fields (for
-example an email address) before shipping a package. Both inject
-`aiboxd/internal/adapters/inbound/cli.Version` through `-ldflags` with a
-default of `0.1.0`, matching `cli.Version`'s fallback; bump the packaging
-version and `cli.Version` together.
+Maintainer contact in every file is
+`VKR Foundation LLC <v.kostuykovskiy@vkr.software>`. The address is the
+repository owner's git configuration email on the project's `vkr.software`
+domain; replace it with an organization role address when one is published.
+`packaging_test.go` fails if the four metadata files disagree about it.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `packaging/README.md` | this document |
+| `packaging/assets.sha256` | packaging-facing manifest of the pinned VM assets |
+| `packaging/arch/PKGBUILD` | Arch Linux package template |
+| `packaging/debian/control` | Debian source and binary package control |
+| `packaging/debian/rules` | debhelper 13 build/install rules (mode 755) |
+| `packaging/debian/changelog` | `aiboxd (0.1.0-1) unstable; urgency=medium` |
+| `packaging/debian/copyright` | DEP-5 copyright and license |
+| `packaging/debian/source/format` | `3.0 (quilt)` |
+
+There is deliberately **no `debian/install`**. `debian/rules`'s
+`override_dh_auto_install` invokes `aiboxd install -destdir debian/aiboxd`,
+which writes the binary, unit, config example and five assets directly into the
+package staging directory. No files are left in `debian/tmp`, so `dh_install`
+has nothing to copy and `dh_missing` has nothing to report.
 
 ## Supported architecture
 
@@ -18,7 +39,7 @@ ships x86_64 binaries and the Kata release archive is amd64. `aiboxd assets`
 refuses any other host architecture with an error naming the observed and
 supported architectures instead of planning paths for the wrong architecture.
 
-The Debian template declares `Architecture: amd64`; the Arch template declares
+The Debian package declares `Architecture: amd64`; the Arch template declares
 `arch=('x86_64')`.
 
 ## Pinned assets
@@ -28,7 +49,10 @@ The Debian template declares `Architecture: amd64`; the Arch template declares
 `TestPackagingManifestMatchesFetchPins` fails on drift between the two.
 
 - Firecracker `1.17.0` binary hashes are published in the release's
-  `SHA256SUMS`.
+  `SHA256SUMS`; the tarball hash is published in the release's
+  `firecracker-v1.17.0-x86_64.tgz.sha256.txt` asset. Both are pinned as
+  constants and verified at fetch time: the archive checksum before extraction,
+  each binary after extraction.
 - Kata `4.4.0` hashes (archive, kernel, `p1.erofs`) are **TOFU** (trust on
   first use): upstream publishes no checksum file. They detect corruption and
   silent re-releases, not a compromised upstream.
@@ -48,14 +72,88 @@ The daemon invokes these host tools at runtime:
 
 ## Build-time asset staging (no post-install network)
 
-Neither template downloads anything in a post-install hook. Each fetches the
-pinned assets during the package build, then stages the install with the
-built binary's own installer:
+Neither package downloads anything in a post-install hook; neither has a
+`postinst` or a `post_install`/`post_upgrade` PKGBUILD function. Assets are
+fetched/extracted during the package build, then installed with the built
+binary's own installer:
 
 1. build `aiboxd`;
-2. `aiboxd assets fetch -dir <staging-assets>` (needs network at build time,
-   or pre-seed `<staging-assets>` from the pinned archives);
+2. `aiboxd assets fetch -dir <staging-assets>` — verifies the pinned archive
+   checksums, extracts the five outputs and carves `p1.erofs`;
 3. `aiboxd install -prefix /usr -destdir <pkgdir> -assets-dir <staging-assets> ...`.
 
-`packaging/arch/PKGBUILD` is the Arch Linux template. `packaging/debian/`
-holds the Debian `control` and `rules` template.
+`aiboxd assets fetch` needs network only when the two input archives are
+absent. If the archives are pre-seeded at the layout fetch looks for —
+`<staging-assets>/firecracker-1.17/firecracker-v1.17.0-x86_64.tgz` and
+`<staging-assets>/kata/kata-static-4.4.0-amd64.tar.zst` — fetch verifies them
+against its own pins and extracts offline.
+
+## Debian source package
+
+`debian/source/format` is `3.0 (quilt)` and the changelog version is
+`0.1.0-1` (upstream `0.1.0`, Debian revision `-1`): the project is an upstream
+with its own release cadence, not a Debian-native package, so the conventional
+quilt format with an orig tarball and an optional `debian/patches/` series is
+the coherent choice. Build from a source tree or from an unpacked
+`aiboxd_0.1.0.orig.tar.gz` plus this `debian/` directory:
+
+```sh
+dpkg-buildpackage -us -uc
+```
+
+`debian/rules` exports `GOTOOLCHAIN=local` and runs `go build` with
+`-X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)`, where
+`VERSION ?= 0.1.0`. `override_dh_auto_test` intentionally skips the full Go
+test suite during a package build: that suite is the CI gate and needs network
+and host privileges a Debian build must not require. `override_dh_auto_clean`
+removes only the built `aiboxd/aiboxd` binary, leaving any pre-seeded `assets/`
+tree intact.
+
+`Build-Depends` lists `golang-go`, but `aiboxd/go.mod` declares `go 1.27.5`.
+On a distribution whose `golang-go` is older, the build fails explicitly
+(`GOTOOLCHAIN=local`) rather than downloading a newer toolchain; use a
+backported/parallel Go 1.27.5+ toolchain for that target.
+
+## Arch Linux package
+
+```sh
+makepkg -si
+```
+
+`source` contains the git tag `git+https://git.vkr.software/Valikmeister/aiboxd.git#tag=v$pkgver`
+and the two upstream VM asset archives. The git entry uses `sha256sums` `SKIP`
+(makepkg's rule for VCS sources); the Firecracker and Kata archives carry the
+real hashes pinned in `fetch/model.go` and `packaging/assets.sha256`, so
+makepkg verifies them. The repository currently has no tagged release
+(`SECURITY.md`: pre-1.0, no tags), so tag `v0.1.0` before building with this
+template, or replace the `#tag=v$pkgver` fragment with `#commit=<sha>`.
+
+`build()` builds the binary, symlinks the two makepkg-verified archives into
+`$srcdir/assets/firecracker-1.17/` and `$srcdir/assets/kata/`, and runs
+`aiboxd assets fetch -dir "$srcdir/assets"`, which verifies the pins and
+extracts offline. `package()` runs `aiboxd install` into `$pkgdir`; it never
+fetches.
+
+## Version sync
+
+`cli.Version`'s fallback (`0.1.0`), `debian/rules`'s `VERSION ?= 0.1.0`,
+`PKGBUILD`'s `pkgver=0.1.0` and the upstream part of the `debian/changelog`
+version (`0.1.0-1`) must be bumped together. `TestPackagingVersionsStayInSync`
+fails on drift, and `TestPackagingDebianMetadataIsComplete`,
+`TestPackagingMaintainerContactIsConsistent`,
+`TestPackagingPinsUpstreamAssetArchives` and
+`TestPackagingRulesExecutableAndNoPostInstallHooks` pin the rest of the
+metadata.
+
+## What was verified in this environment
+
+- `bash -n packaging/arch/PKGBUILD` (syntax only).
+- `make -n -f packaging/debian/rules override_dh_auto_build override_dh_auto_install`
+  (rule expansion only; `dh` itself is not installed).
+- `go test ./internal/adapters/outbound/host/assets/tests -run TestPackaging -count=1`.
+- `git ls-files -s packaging/debian/rules` shows mode `100755` and the working
+  tree file is mode 755.
+
+**Not executed:** `makepkg`, `dpkg-buildpackage`, `dpkg-source`, `debuild` and
+`dh` are absent from this environment, so no real package was built. These
+remain templates until built against the target distribution.

@@ -1,10 +1,13 @@
-# Maintainer: VKR Foundation LLC
-# Wave 5B packaging scaffold. Template only: not tested against a real makepkg
-# run. See packaging/README.md for the asset pins and runtime dependencies.
+# Maintainer: VKR Foundation LLC <v.kostuykovskiy@vkr.software>
+# Arch Linux packaging template. Verify against a real makepkg run before
+# shipping: these rules have not been executed against makepkg in this
+# repository's environment. See packaging/README.md for the asset pins and
+# runtime dependencies.
 
 pkgname=aiboxd
 # Must match cli.Version's fallback in
-# aiboxd/internal/adapters/inbound/cli/version.go; bump both together.
+# aiboxd/internal/adapters/inbound/cli/version.go and debian/rules VERSION;
+# bump together (packaging_test.go guards the drift).
 pkgver=0.1.0
 pkgrel=1
 pkgdesc="Self-hosted control plane for AI agent sandboxes on Firecracker/Kata"
@@ -13,16 +16,33 @@ url="https://git.vkr.software/Valikmeister/aiboxd"
 license=('AGPL-3.0-only')
 depends=('iproute2' 'iptables' 'nftables' 'procps-ng' 'coreutils' 'e2fsprogs>=1.43.3' 'systemd')
 makedepends=('go')
-source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('SKIP')
+# The application source is a git tag, so SKIP is makepkg's checksum rule for
+# VCS sources. The two VM asset archives are upstream release downloads and
+# carry the real hashes pinned in fetch/model.go and packaging/assets.sha256;
+# makepkg verifies them before build() extracts them.
+source=(
+  "git+https://git.vkr.software/Valikmeister/aiboxd.git#tag=v$pkgver"
+  "https://github.com/firecracker-microvm/firecracker/releases/download/v1.17.0/firecracker-v1.17.0-x86_64.tgz"
+  "https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-4.4.0-amd64.tar.zst"
+)
+sha256sums=(
+  'SKIP'
+  '06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558'
+  'ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986'
+)
 
 build() {
-  cd "$srcdir/$pkgname-$pkgver"
-  (cd aiboxd && go build -ldflags "-s -w -X aiboxd/internal/adapters/inbound/cli.Version=$pkgver" -o "$srcdir/aiboxd-bin" ./cmd/aiboxd)
+  cd "$srcdir/$pkgname/aiboxd"
+  go build -ldflags "-s -w -X aiboxd/internal/adapters/inbound/cli.Version=$pkgver" -o "$srcdir/aiboxd-bin" ./cmd/aiboxd
 
-  # Assets are fetched at BUILD time, never in a post-install hook. The build
-  # needs network unless $srcdir/assets is pre-seeded from the pinned archives
-  # listed in packaging/assets.sha256.
+  # Assets are fetched/extracted at BUILD time, never in a post-install hook.
+  # Stage the makepkg-verified archives where `assets fetch` looks for them;
+  # fetch verifies them against its own pins and extracts them without network.
+  mkdir -p "$srcdir/assets/firecracker-1.17" "$srcdir/assets/kata"
+  ln -sf "$srcdir/firecracker-v1.17.0-x86_64.tgz" \
+    "$srcdir/assets/firecracker-1.17/firecracker-v1.17.0-x86_64.tgz"
+  ln -sf "$srcdir/kata-static-4.4.0-amd64.tar.zst" \
+    "$srcdir/assets/kata/kata-static-4.4.0-amd64.tar.zst"
   "$srcdir/aiboxd-bin" assets fetch -dir "$srcdir/assets"
 }
 
