@@ -23,7 +23,7 @@ import (
 // create is here rather than with the mutating verbs because its body is a
 // single request whose answer is printed, exactly like list and get: it holds no
 // session and resumes nothing. exec, start and stop — which act on a session that
-// outlives the invocation — are in daemonverbs_mutate.go.
+// outlives the invocation — are in exec.go and startstop.go.
 
 // human line goes to stderr, where it is read and not parsed.
 func CreateCmd(args []string, stdout, stderr io.Writer) int {

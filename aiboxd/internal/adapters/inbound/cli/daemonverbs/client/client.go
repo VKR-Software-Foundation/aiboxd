@@ -197,9 +197,3 @@ func CurrentSession(ctx context.Context, inv *flags.Invocation, name string) (st
 	}
 	return sb.CurrentSessionID, nil
 }
-
-// --- create -------------------------------------------------------------------
-
-// createCmd is `aiboxd create`: one sandbox on the RUNNING daemon.
-//
-// STDOUT CARRIES THE ID ALONE, matching `sandbox create`: `id=$(aiboxd create)` is

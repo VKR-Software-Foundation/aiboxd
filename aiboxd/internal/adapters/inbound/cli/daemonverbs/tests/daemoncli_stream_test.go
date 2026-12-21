@@ -325,14 +325,6 @@ func TestStdinJSONPrintsResponse(t *testing.T) {
 //
 // MUTATION: close at EOF regardless → red, because a close request appears and
 // the daemon's ledger records closed for a pipe the operator asked to keep.
-//
-// KNOWN DEFECT (daemonclient/client.go:747, not this file's to fix): `Stdin`
-// declares `res, err := c.postStdin(...)` INSIDE its read loop, which SHADOWS
-// the outer res from the probe. The close path reassigns the outer one, so the
-// default form reports the truth, but the -no-close path returns the PROBE's
-// response — bytesWritten 0 — however much was written. The daemon's ledger in
-// this test is the proof: it records every byte, and this side reports none.
-// This test is left RED on purpose; it is the record of the defect.
 func TestStdinNoCloseOmitsClose(t *testing.T) {
 	f, addr := newDaemonFixture(t)
 

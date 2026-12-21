@@ -4,7 +4,6 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs/fs"
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs/verbs"
 	"io"
-	"strings"
 )
 
 // Dispatch is one daemon verb by NAME, threaded with the caller's stdin.
@@ -42,12 +41,4 @@ func Dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	_, _ = io.WriteString(stderr, "FAILED: unknown daemon verb "+args[0]+"\n")
 	return 2
-}
-
-// splitVerb is args split into the verb name and its own argv.
-func splitVerb(args []string) (verb string, rest []string) {
-	if len(args) == 0 {
-		return "", nil
-	}
-	return strings.TrimSpace(args[0]), args[1:]
 }
