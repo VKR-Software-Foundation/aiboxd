@@ -25,16 +25,6 @@ const (
 	snapshotMetaTempName = "meta.json.tmp"
 )
 
-// metaPath is snapshotID's manifest inside its own subtree.
-func metaPath(root, snapshotID string) string {
-	return filepath.Join(layout.SnapshotDir(root, snapshotID), snapshotMetaFileName)
-}
-
-// snapshotRootFSPath is snapshotID's immutable capture.
-func snapshotRootFSPath(root, snapshotID string) string {
-	return filepath.Join(layout.SnapshotDir(root, snapshotID), snapshotRootFSFileName)
-}
-
 // Create reflinks sandboxID's PRESERVED disk into snapshots/<snapshotID>/ and
 // writes the manifest beside it.
 //
@@ -83,8 +73,11 @@ func Create(ctx context.Context, root string, cloner *disk.Cloner, snapshotID, s
 
 	info, err := os.Stat(dst)
 	if err != nil {
-		_ = os.RemoveAll(dir)
-		return 0, fmt.Errorf("artifacts: size the snapshot rootfs for %s: %w", snapshotID, err)
+		sizeErr := fmt.Errorf("artifacts: size the snapshot rootfs for %s: %w", snapshotID, err)
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			return 0, errors.Join(sizeErr, fmt.Errorf("artifacts: remove partial snapshot %s: %w", dir, rmErr))
+		}
+		return 0, sizeErr
 	}
 	return info.Size(), nil
 }
@@ -177,10 +170,3 @@ func Delete(_ context.Context, root, snapshotID string) error {
 	}
 	return nil
 }
-
-// MetaPath is snapshotID's manifest path, exported for the store's facade.
-func MetaPath(root, snapshotID string) string { return metaPath(root, snapshotID) }
-
-// SnapshotRootFSPath is snapshotID's immutable capture, exported for the
-// store's facade.
-func SnapshotRootFSPath(root, snapshotID string) string { return snapshotRootFSPath(root, snapshotID) }

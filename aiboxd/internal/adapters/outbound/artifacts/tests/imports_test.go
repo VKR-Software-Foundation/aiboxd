@@ -38,7 +38,7 @@ var testAllowed = map[string]map[string]bool{
 		"aiboxd/internal/adapters/outbound/artifacts/testkit",
 	),
 	"registry/tests": set(
-		"testing",
+		"io", "testing",
 		"aiboxd/internal/adapters/outbound/artifacts/registry",
 		"aiboxd/internal/shared/image",
 	),
@@ -82,7 +82,7 @@ var allowed = map[string]guard{
 	// libraries or syscall; those belong to the directories that use them.
 	"": {
 		stdlib: set(
-			"context", "errors", "fmt", "os", "path/filepath", "sync",
+			"context", "errors", "fmt", "os", "path/filepath", "sync", "time",
 		),
 		modules: set(
 			// The user-namespace predicate is defaulted in New, so the facade

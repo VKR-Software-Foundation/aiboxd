@@ -40,12 +40,11 @@ func EqualStrings(a, b []string) bool {
 	return true
 }
 
-// AssertInImage fails unless path exists in the ext4 image at image.
+// AssertInImage fails unless path exists in the ext4 image at image. It reads
+// the entry's owner via InImageOwner, which also fails when the path is absent.
 func AssertInImage(t *testing.T, image, path string) {
 	t.Helper()
-	uid, gid := InImageOwner(t, image, path)
-	_ = uid
-	_ = gid
+	InImageOwner(t, image, path)
 }
 
 // InImageOwner returns the uid and gid of path in the ext4 image, read with

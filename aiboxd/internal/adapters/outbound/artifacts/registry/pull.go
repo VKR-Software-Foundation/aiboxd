@@ -14,6 +14,28 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
+// MaxLayerBytes bounds the uncompressed bytes one layer may hold in memory.
+// The packed artifact is capped at 1 GiB (ingest.MaxSizeBytes), so a larger
+// layer cannot produce an artifact that fits; refusing it here stops io.ReadAll
+// from growing until the daemon is out of memory.
+const MaxLayerBytes = 1 << 30
+
+// ReadLayer reads one uncompressed layer from r, refusing more than limit
+// bytes (limit <= 0 means MaxLayerBytes).
+func ReadLayer(r io.Reader, limit int64) ([]byte, error) {
+	if limit <= 0 {
+		limit = MaxLayerBytes
+	}
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("layer exceeds %d bytes", limit)
+	}
+	return b, nil
+}
+
 // LayerBlob is one layer, in manifest order, with its uncompressed tar bytes
 // available lazily. Reading is deferred so a very large layer is read only when
 // it is about to be applied, and Read reports its own failure rather than
@@ -39,9 +61,8 @@ type Puller interface {
 // platform, and digest verification of every blob it returns. Importing it does
 // not start anything: it is a client library.
 type Source struct {
-	// keychain and options default to the ambient docker config and HTTPS.
+	// keychain defaults to the ambient docker config.
 	keychain authn.Keychain
-	opts     []remote.Option
 }
 
 // NewSource returns the production registry source.
@@ -60,9 +81,7 @@ func (s *Source) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfi
 		return image.ImageConfig{}, nil, fmt.Errorf("parse reference: %w", err)
 	}
 
-	opts := append([]remote.Option{remote.WithContext(ctx), remote.WithAuthFromKeychain(s.keychain)}, s.opts...)
-
-	img, err := remote.Image(tag, opts...)
+	img, err := remote.Image(tag, remote.WithContext(ctx), remote.WithAuthFromKeychain(s.keychain))
 	if err != nil {
 		return image.ImageConfig{}, nil, fmt.Errorf("pull image: %w", err)
 	}
@@ -87,7 +106,7 @@ func (s *Source) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfi
 					return nil, fmt.Errorf("uncompress: %w", err)
 				}
 				defer rc.Close()
-				b, err := io.ReadAll(rc)
+				b, err := ReadLayer(rc, MaxLayerBytes)
 				if err != nil {
 					return nil, fmt.Errorf("read: %w", err)
 				}

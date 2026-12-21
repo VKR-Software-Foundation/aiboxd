@@ -159,7 +159,7 @@ func groupAssets(plan []Asset, group string) []Asset {
 func groupPresent(group []Asset, force bool, stdout io.Writer) (bool, error) {
 	all := true
 	for _, a := range group {
-		state, actual, err := Inspect(a)
+		state, _, err := Inspect(a)
 		switch state {
 		case StateOK:
 			fmt.Fprintf(stdout, "verified %s\n", a.Name)
@@ -174,7 +174,6 @@ func groupPresent(group []Asset, force bool, stdout io.Writer) (bool, error) {
 			fmt.Fprintf(stdout, "replacing %s: %v\n", a.Name, err)
 			all = false
 		}
-		_ = actual
 	}
 	return all, nil
 }

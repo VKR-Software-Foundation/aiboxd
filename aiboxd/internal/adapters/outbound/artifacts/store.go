@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"aiboxd/internal/adapters/outbound/artifacts/disk"
 	"aiboxd/internal/adapters/outbound/artifacts/ingest"
@@ -25,24 +26,14 @@ import (
 // alias of kernel.DefaultWorkingDir (see that constant's comment for why).
 const InGuestWorkingDir = ingest.InGuestWorkingDir
 
-// The re-exports keep the facade a facade: a caller that imported this package
-// before the split still names the same identifiers, and the value is defined
-// once in the subpackage that owns it.
-type (
-	// Cloner is the per-sandbox reflink step.
-	Cloner = disk.Cloner
-)
-
+// The error re-exports keep the facade a facade: a caller that imported this
+// package before the split still names the same identifiers, and the value is
+// defined once in the subpackage that owns it.
 var (
-	// NewCloner returns the reflink step bound to r (runner.Exec when nil).
-	NewCloner = disk.NewCloner
 	// ErrReflinkUnsupported is returned when the filesystem cannot reflink.
 	ErrReflinkUnsupported = disk.ErrReflinkUnsupported
 	// ErrDeviceNodeInImage is the refusal for an image carrying a device node.
 	ErrDeviceNodeInImage = ingest.ErrDeviceNodeInImage
-	// StripPrivilegedMetadata is the sanitiser the build runs on the finished
-	// tree, before it is packed.
-	StripPrivilegedMetadata = ingest.StripPrivilegedMetadata
 )
 
 // Config is the adapter's wiring.
@@ -58,8 +49,9 @@ type Config struct {
 	// -rootfs. Required, and NOT the image's filesystem: the guest boots this as
 	// vda and mounts the image's ext4 (ImagePath) as vdb.
 	GuestRootFSPath string
-	// SizeBytes is the ext4 artifact size to start from, grown on ENOSPC when
-	// zero (ingest.DefaultSizeBytes).
+	// SizeBytes is the ext4 artifact size to start from. Zero means
+	// ingest.DefaultSizeBytes; the packer grows it on ENOSPC up to
+	// ingest.MaxSizeBytes.
 	SizeBytes int64
 	// Resolvers are the nameservers written into the container's
 	// /etc/resolv.conf inside every artifact this store builds. They are the
@@ -200,43 +192,55 @@ var _ sandbox.ArtifactStore = (*Store)(nil)
 // runs in a user namespace. It observes the default New wires for Config.InUserNS.
 func (s *Store) InUserNS() bool { return s.runInUserNS() }
 
+// buildTimeout bounds a shared build after it is detached from the first
+// caller's cancellation, so a stuck pull cannot leak the entry forever.
+const buildTimeout = 30 * time.Minute
+
 // Materialize returns the cached artifact for ref, building it on first use.
 //
 // Concurrent callers for the same ref share one build: the first inserts an
 // entry and others wait on it, so a burst of sandboxes from one image does not
-// flatten it N times.
+// flatten it N times. The shared build is detached from the first caller's
+// cancellation and bounded by buildTimeout: a cancelled caller returns its own
+// context error without failing the other waiters or evicting the entry.
 func (s *Store) Materialize(ctx context.Context, ref image.ImageRef) (sandbox.Artifact, error) {
 	key := cacheKey(ref)
 
 	s.mu.Lock()
 	if e, ok := s.cache[key]; ok {
 		s.mu.Unlock()
-		select {
-		case <-e.done:
-			art := e.artifact
-			art.ImageConfig = copyConfig(e.artifact.ImageConfig)
-			return art, e.err
-		case <-ctx.Done():
-			return sandbox.Artifact{}, ctx.Err()
-		}
+		return waitArtifact(ctx, e)
 	}
 	e := &entry{done: make(chan struct{})}
 	s.cache[key] = e
 	s.mu.Unlock()
 
-	e.artifact, e.err = s.build(ctx, ref)
-	close(e.done)
+	buildCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), buildTimeout)
+	go func() {
+		defer cancel()
+		e.artifact, e.err = s.build(buildCtx, ref)
+		if e.err != nil {
+			// A failed build must not poison the cache: the next caller retries.
+			s.mu.Lock()
+			delete(s.cache, key)
+			s.mu.Unlock()
+		}
+		close(e.done)
+	}()
+	return waitArtifact(ctx, e)
+}
 
-	if e.err != nil {
-		// A failed build must not poison the cache: the next caller retries.
-		s.mu.Lock()
-		delete(s.cache, key)
-		s.mu.Unlock()
-		return sandbox.Artifact{}, e.err
+// waitArtifact waits for e's build or the caller's own cancellation. It copies
+// the cached config so a caller cannot mutate the shared entry.
+func waitArtifact(ctx context.Context, e *entry) (sandbox.Artifact, error) {
+	select {
+	case <-e.done:
+		art := e.artifact
+		art.ImageConfig = copyConfig(e.artifact.ImageConfig)
+		return art, e.err
+	case <-ctx.Done():
+		return sandbox.Artifact{}, ctx.Err()
 	}
-	art := e.artifact
-	art.ImageConfig = copyConfig(e.artifact.ImageConfig)
-	return art, nil
 }
 
 // Writable mints one sandbox's writable disk from art. See disk.Writable.
