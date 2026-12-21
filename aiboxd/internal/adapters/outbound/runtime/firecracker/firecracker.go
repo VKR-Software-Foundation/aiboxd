@@ -18,6 +18,9 @@
 //   - config: Config, its construction-time validation, the BootSpec
 //     validation, the jail layout helpers and the sentinel errors every
 //     component wraps. It launches nothing and reads no /proc.
+//   - proc: the shared process, jail-tree and log helpers (liveness, SIGKILL
+//     and wait, tree removal, log tails) that boot, process and sweep delegate
+//     to.
 //   - boot: the launch path — stage the jail, write the VMM config, exec the
 //     jailer, take the machine ref from the pid file — and the sandbox.Machine
 //     handle it returns.
@@ -28,7 +31,7 @@
 //
 // This file is the composition: Runtime holds the components, and each of its
 // methods forwards. That is the whole reason the subpackages never import this
-// package: the direction is config -> boot/sweep/process/jail -> root.
+// package: the direction is config -> proc -> boot/sweep/process/jail -> root.
 //
 // The exported surface is unchanged: Config, the sentinel errors and
 // JailerExitError are re-exported below, so a caller that named them through

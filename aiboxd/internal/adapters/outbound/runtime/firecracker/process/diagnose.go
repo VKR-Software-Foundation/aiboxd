@@ -2,10 +2,9 @@ package process
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/boot"
-	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
 	"aiboxd/internal/domain/sandbox/ports"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -23,34 +22,13 @@ import (
 // There is deliberately no logging framework here: a bounded tail in an error
 // is enough to explain a failure, and a framework would outlive the need for it.
 
-// logTail returns the last at most config.LogTailLines lines of the file at path,
-// prefixed with the path, or "" when the file cannot be read or is empty.
-//
-// It is bounded for a reason: a VMM that panicked can emit thousands of lines,
-// and an error string is read by a human.
-func logTail(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	s := strings.TrimRight(string(data), "\n")
-	if s == "" {
-		return ""
-	}
-	lines := strings.Split(s, "\n")
-	if len(lines) > config.LogTailLines {
-		lines = lines[len(lines)-config.LogTailLines:]
-	}
-	return fmt.Sprintf("%s (last %d lines):\n%s", path, len(lines), strings.Join(lines, "\n"))
-}
-
 // Diagnose describes a booted machine's current state for an error raised AFTER
 // Boot returned: is the VMM still running, and what did it last write?
 //
 // It is the exported form, for the optional Diagnoser capability the application
 // layer asserts for.
 //
-// Liveness reuses the same rule Stop uses (processExists + isZombie): a
+// Liveness reuses the shared rule in proc (ProcessExists + IsZombie): a
 // signal-0 probe and a /proc/<pid>/status state read. Neither matches argv or a
 // command name, so this is not the process-table match README constraint 1
 // forbids — the only input is the pid the jailer's pid file named.
@@ -64,9 +42,9 @@ func (c *Controller) Diagnose(m ports.Machine) string {
 	switch {
 	case pid <= 0:
 		fmt.Fprintf(&out, "machine ref %d is not a pid", fm.Ref())
-	case !processExists(pid):
+	case !proc.ProcessExists(pid):
 		fmt.Fprintf(&out, "pid %d is no longer running: the VMM exited after Boot returned", pid)
-	case isZombie(pid):
+	case proc.IsZombie(pid):
 		fmt.Fprintf(&out, "pid %d is a zombie: the VMM exited and awaits reaping", pid)
 	default:
 		fmt.Fprintf(&out, "pid %d is still running", pid)
@@ -76,7 +54,7 @@ func (c *Controller) Diagnose(m ports.Machine) string {
 	if fm.JailDir() != "" {
 		id := filepath.Base(fm.JailDir())
 		for _, path := range []string{c.cfg.StderrLogPath(id), c.cfg.SerialLogPath(id)} {
-			if tail := logTail(path); tail != "" {
+			if tail := proc.LogTail(path); tail != "" {
 				out.WriteString("\n")
 				out.WriteString(tail)
 			}

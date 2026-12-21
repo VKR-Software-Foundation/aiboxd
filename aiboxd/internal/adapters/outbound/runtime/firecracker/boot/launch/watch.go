@@ -2,6 +2,7 @@ package launch
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
 	"aiboxd/internal/domain/sandbox/model"
 	"context"
 	"errors"
@@ -238,21 +239,21 @@ func (l *Launcher) AwaitFailed(ctx context.Context, sandboxID string, w *Watch, 
 			// The jailer turned itself into the VMM (or wrote its own pid): the
 			// reaper already owns this child's Wait, so it is killed and the
 			// reaper's result awaited rather than waited on twice.
-			if err := kill(w.Pid()); err != nil {
+			if err := proc.Kill(w.Pid(), "stop"); err != nil {
 				survivors = append(survivors, err)
 			}
 			if err := waitForExit(CleanupContext(ctx), w); err != nil {
 				survivors = append(survivors, fmt.Errorf("pid %d: %w", pid, err))
 			}
-		} else if err := kill(pid); err != nil {
+		} else if err := proc.Kill(pid, "stop"); err != nil {
 			survivors = append(survivors, err)
-		} else if err := awaitGone(CleanupContext(ctx), pid); err != nil {
+		} else if err := proc.AwaitGone(CleanupContext(ctx), pid); err != nil {
 			survivors = append(survivors, fmt.Errorf("pid %d: %w", pid, err))
 		}
 	}
 	// Then the jailer, if it is still running.
 	if exited, _ := w.Status(); !exited && w.Pid() != 0 {
-		if err := kill(w.Pid()); err != nil {
+		if err := proc.Kill(w.Pid(), "stop"); err != nil {
 			survivors = append(survivors, err)
 		}
 		if err := waitForExit(CleanupContext(ctx), w); err != nil {
@@ -266,31 +267,10 @@ func (l *Launcher) AwaitFailed(ctx context.Context, sandboxID string, w *Watch, 
 	// The jailer's stderr and the guest console are quoted in the error
 	// (bootDiagnosis / JailerExitError), so removing the staged ~196 MiB of
 	// kernel and rootfs does not also remove the explanation.
-	if err := RemoveJailTree(dir); err != nil {
+	if err := proc.RemoveJailTree(dir); err != nil {
 		return errors.Join(cause, err)
 	}
 	return cause
-}
-
-// logTail returns the last at most config.LogTailLines lines of the file at path,
-// prefixed with the path, or "" when the file cannot be read or is empty.
-//
-// It is bounded for a reason: a VMM that panicked can emit thousands of lines,
-// and an error string is read by a human.
-func logTail(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	s := strings.TrimRight(string(data), "\n")
-	if s == "" {
-		return ""
-	}
-	lines := strings.Split(s, "\n")
-	if len(lines) > config.LogTailLines {
-		lines = lines[len(lines)-config.LogTailLines:]
-	}
-	return fmt.Sprintf("%s (last %d lines):\n%s", path, len(lines), strings.Join(lines, "\n"))
 }
 
 // bootDiagnosis is what a FAILED boot appends to its error: the stderr the
@@ -302,10 +282,10 @@ func logTail(path string) string {
 // not need one.
 func bootDiagnosis(stderrPath, serialPath string) string {
 	var parts []string
-	if tail := logTail(stderrPath); tail != "" {
+	if tail := proc.LogTail(stderrPath); tail != "" {
 		parts = append(parts, tail)
 	}
-	if tail := logTail(serialPath); tail != "" {
+	if tail := proc.LogTail(serialPath); tail != "" {
 		parts = append(parts, tail)
 	}
 	return strings.Join(parts, "\n")

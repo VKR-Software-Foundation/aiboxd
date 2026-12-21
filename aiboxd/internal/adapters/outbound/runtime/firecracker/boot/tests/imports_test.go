@@ -31,15 +31,13 @@ var bootSliceDirs = map[string]bootDirSpec{
 		path: bootSliceImportPath,
 		allowed: []string{
 			"context",
-			"errors",
 			"fmt",
-			"os",
 			"path/filepath",
 			"strings",
-			"syscall",
 			"aiboxd/internal/domain/sandbox/model",
 			"aiboxd/internal/domain/sandbox/ports",
 			"aiboxd/internal/adapters/outbound/runtime/firecracker/config",
+			"aiboxd/internal/adapters/outbound/runtime/firecracker/proc",
 			bootSliceImportPath + "/config",
 			bootSliceImportPath + "/stage",
 			bootSliceImportPath + "/launch",
@@ -66,6 +64,7 @@ var bootSliceDirs = map[string]bootDirSpec{
 			"strings",
 			"aiboxd/internal/domain/sandbox/ports",
 			"aiboxd/internal/adapters/outbound/runtime/firecracker/config",
+			"aiboxd/internal/adapters/outbound/runtime/firecracker/proc",
 		},
 	},
 	"../launch": {
@@ -84,6 +83,7 @@ var bootSliceDirs = map[string]bootDirSpec{
 			"aiboxd/internal/domain/sandbox/model",
 			"aiboxd/internal/domain/sandbox/ports",
 			"aiboxd/internal/adapters/outbound/runtime/firecracker/config",
+			"aiboxd/internal/adapters/outbound/runtime/firecracker/proc",
 		},
 	},
 }

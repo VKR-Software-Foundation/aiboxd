@@ -2,6 +2,7 @@ package stage
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
 	"aiboxd/internal/domain/sandbox/ports"
 	"fmt"
 	"io"
@@ -40,7 +41,7 @@ func Stage(cfg config.Config, spec ports.BootSpec) error {
 	// serial.log is created before the VMM starts, the way run.sh:391 touches
 	// it, so a missing serial_out_path is never the thing that fails a boot.
 	serialPath := cfg.SerialLogPath(spec.SandboxID)
-	if err := truncateForRun(serialPath); err != nil {
+	if err := proc.TruncateForRun(serialPath); err != nil {
 		return fmt.Errorf("firecracker: create console log %s: %w", serialPath, err)
 	}
 	if spec.WritablePath != "" {
@@ -127,14 +128,4 @@ func LinkOrCopy(src, dst string) error {
 		return err
 	}
 	return out.Close()
-}
-
-// truncateForRun creates path if absent and empties it, so a run starts with a
-// log that only contains what this run wrote.
-func truncateForRun(path string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	return f.Close()
 }

@@ -2,6 +2,7 @@ package launch
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
 	"aiboxd/internal/domain/sandbox/model"
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
@@ -89,7 +90,7 @@ func (l *Launcher) Launch(spec ports.BootSpec) (*Watch, error) {
 	// the run begins: a stale console from a previous attempt at the same
 	// sandbox id would otherwise be quoted as if the current VMM had written it.
 	serialPath := l.cfg.SerialLogPath(spec.SandboxID)
-	if err := TruncateForRun(serialPath); err != nil {
+	if err := proc.TruncateForRun(serialPath); err != nil {
 		return nil, fmt.Errorf("firecracker: create console log %s: %w", serialPath, err)
 	}
 
@@ -149,10 +150,10 @@ func (l *Launcher) Launch(spec ports.BootSpec) (*Watch, error) {
 func (l *Launcher) reapStarted(sandboxID string, cmd *exec.Cmd) error {
 	pid := cmd.Process.Pid
 	var errs []error
-	if err := kill(pid); err != nil {
+	if err := proc.Kill(pid, "stop"); err != nil {
 		errs = append(errs, err)
 	}
-	if err := awaitGone(CleanupContext(context.Background()), pid); err != nil {
+	if err := proc.AwaitGone(CleanupContext(context.Background()), pid); err != nil {
 		errs = append(errs, fmt.Errorf("%w: jailer pid %d for sandbox %q", err, pid, sandboxID))
 	}
 	// Wait is what reaps it, and it must run even if the kill failed: the

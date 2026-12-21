@@ -16,13 +16,9 @@ import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/boot/launch"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/boot/stage"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
-	"errors"
-	"fmt"
-	"os"
-	"strings"
-	"syscall"
 )
 
 // Booter launches one VM per call.
@@ -111,12 +107,12 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 	if err := stage.Stage(b.cfg, spec); err != nil {
 		// StageOne can fail midway: whatever it already copied is this
 		// attempt's and nothing else's.
-		_ = launch.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
+		_ = proc.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
 		return nil, err
 	}
 	cfg := bootconfig.Build(spec, b.cfg.KernelArg, b.cfg.RootFSArg, b.cfg.WritableArg)
 	if err := bootconfig.Write(b.cfg.JailRoot(spec.SandboxID), cfg); err != nil {
-		_ = launch.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
+		_ = proc.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
 		return nil, err
 	}
 	w, err := b.launcher.Launch(spec)
@@ -126,7 +122,7 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		// after it, Launch either reaped the child itself or returned a watch
 		// the caller owns (see Launch's doc).
 		if w == nil {
-			_ = launch.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
+			_ = proc.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
 		}
 		return nil, err
 	}
@@ -157,42 +153,4 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		// kernel and rootfs copies live above root/.
 		jailDir: b.cfg.SandboxDir(spec.SandboxID),
 	}, nil
-}
-
-// processExists reports whether pid is signalable.
-//
-// This is the same liveness rule boot/launch and process use; it lives here too
-// because Diagnose reads liveness without going through the launcher, and the
-// duplicated proc helpers are extracted in a separate change.
-func processExists(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	// EPERM means it exists but belongs to another uid, which is not gone.
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
-
-// isZombie reports whether pid has exited and is awaiting reaping, read from
-// /proc/<pid>/status. It is liveness only, never identity: no argv or command
-// name is inspected, so this cannot become the process-table match that
-// constraint 1 forbids.
-func isZombie(pid int) bool {
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
-	if err != nil {
-		// The process is gone: treat a missing status file as gone.
-		return true
-	}
-	const key = "State:"
-	for _, line := range strings.Split(string(data), "\n") {
-		if !strings.HasPrefix(line, key) {
-			continue
-		}
-		state := strings.Fields(strings.TrimSpace(line[len(key):]))
-		if len(state) == 0 {
-			return false
-		}
-		// status(5) prints "State:<TAB>Z (zombie)" / "X (dead)". The letter is
-		// the field, not the whole value; comparing the untokenised remainder
-		// to "Z" never matches, which made every zombie look alive.
-		return state[0] == "Z" || state[0] == "X"
-	}
-	return false
 }

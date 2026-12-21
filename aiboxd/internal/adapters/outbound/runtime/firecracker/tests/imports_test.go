@@ -19,15 +19,16 @@ import (
 // internal/shared/image for the reference that spec names.
 //
 // The slice is walked as a whole (root + config + boot (with config/stage/launch)
-// + sweep + process + jail), because a subpackage is exactly where an import
-// that the root's list forbids can hide. Each directory has its OWN closed
-// allow-list and forbidden list, and the lists are written out in full rather
-// than merged: a merged list would let `boot` import `sweep` unseen.
+// + sweep + process + jail + proc), because a subpackage is exactly where an
+// import that the root's list forbids can hide. Each directory has its OWN
+// closed allow-list and forbidden list, and the lists are written out in full
+// rather than merged: a merged list would let `boot` import `sweep` unseen.
 //
 // The per-directory split also encodes the direction: config and jail may not
-// read a sibling, boot and sweep share config but not each other, and only the
-// root (the composition) may name all six. No subpackage may import the root,
-// and no boot subpackage may import the boot root.
+// read a sibling, boot, sweep and process share config and proc but not each
+// other, and only the root (the composition) may name all of them. No
+// subpackage may import the root, and no boot subpackage may import the boot
+// root.
 //
 // The one deliberate back-edge is process -> boot: Stop type-asserts the
 // concrete handle Boot returned, because the jail directory is the adapter's own
@@ -72,7 +73,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 
 	// slice are the packages the root composes. dir is relative to this test
 	// (which lives in tests/), so ".." is the root package.
-	slice := []string{".", "config", "boot", "sweep", "process", "jail", "boot/config", "boot/stage", "boot/launch"}
+	slice := []string{".", "config", "boot", "sweep", "process", "jail", "proc", "boot/config", "boot/stage", "boot/launch"}
 
 	// rootAllowed is the composition's own list: it names every component
 	// because composing them is its whole job.
@@ -122,12 +123,9 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 	// the Machine handle, the Booter facade and Diagnose.
 	bootAllowed := map[string]bool{
 		"context":       true,
-		"errors":        true,
 		"fmt":           true,
-		"os":            true,
 		"path/filepath": true,
 		"strings":       true,
-		"syscall":       true,
 
 		"aiboxd/internal/domain/sandbox/model": true,
 		"aiboxd/internal/domain/sandbox/ports": true,
@@ -136,6 +134,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		mod + "/boot/stage":  true,
 		mod + "/boot/launch": true,
 		mod + "/config":      true,
+		mod + "/proc":        true,
 	}
 
 	// bootConfigAllowed: the generated fc.json, over the boot spec and config's
@@ -163,6 +162,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		"aiboxd/internal/domain/sandbox/ports": true,
 
 		mod + "/config": true,
+		mod + "/proc":   true,
 	}
 
 	// bootLaunchAllowed: the jailer exec, the pid-file wait, the watch bookkeeping
@@ -183,6 +183,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		"aiboxd/internal/domain/sandbox/ports": true,
 
 		mod + "/config": true,
+		mod + "/proc":   true,
 	}
 
 	// sweepAllowed: the startup orphan sweep, over the same Config and the same
@@ -195,11 +196,9 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		"path":          true,
 		"path/filepath": true,
 		"strconv":       true,
-		"strings":       true,
-		"syscall":       true,
-		"time":          true,
 
 		mod + "/config": true,
+		mod + "/proc":   true,
 	}
 
 	// processAllowed: Stop and Diagnose, which act on a booted machine. It reads
@@ -209,15 +208,27 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		"context":       true,
 		"errors":        true,
 		"fmt":           true,
-		"os":            true,
 		"path/filepath": true,
 		"strings":       true,
-		"syscall":       true,
-		"time":          true,
 
 		"aiboxd/internal/domain/sandbox/ports": true,
 
 		mod + "/boot":   true,
+		mod + "/config": true,
+		mod + "/proc":   true,
+	}
+
+	// procAllowed: the shared process, tree and log helpers boot, process and
+	// sweep delegate to.
+	procAllowed := map[string]bool{
+		"context": true,
+		"errors":  true,
+		"fmt":     true,
+		"os":      true,
+		"strings": true,
+		"syscall": true,
+		"time":    true,
+
 		mod + "/config": true,
 	}
 
@@ -228,6 +239,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		"boot":        bootAllowed,
 		"sweep":       sweepAllowed,
 		"process":     processAllowed,
+		"proc":        procAllowed,
 		"boot/config": bootConfigAllowed,
 		"boot/stage":  bootStageAllowed,
 		"boot/launch": bootLaunchAllowed,
@@ -259,6 +271,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		"sweep":       true,
 		"process":     true,
 		"jail":        true,
+		"proc":        true,
 		"tests":       true,
 		"boot/config": true,
 		"boot/stage":  true,

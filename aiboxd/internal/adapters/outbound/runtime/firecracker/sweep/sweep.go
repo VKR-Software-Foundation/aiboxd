@@ -10,6 +10,7 @@ package sweep
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
 	"context"
 	"errors"
 	"fmt"
@@ -99,7 +100,7 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 		d := decideSweep(entry, probes)
 		switch d.verdict {
 		case sweepRemove:
-			if rerr := removeJailTree(entry.Dir); rerr != nil {
+			if rerr := proc.RemoveJailTree(entry.Dir); rerr != nil {
 				log("sweep: %s: %v", entry.Dir, rerr)
 				continue
 			}
@@ -114,7 +115,7 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 				kept++
 				continue
 			}
-			if gerr := awaitGone(ctx, d.pid); gerr != nil {
+			if gerr := proc.AwaitGone(ctx, d.pid); gerr != nil {
 				// Same rule as Stop: the process outlived the signal, so keep
 				// the tree — it is the evidence, and unlinking it from under a
 				// live VMM would be worse than leaving it.
@@ -123,7 +124,7 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 				continue
 			}
 			killed++
-			if rerr := removeJailTree(entry.Dir); rerr != nil {
+			if rerr := proc.RemoveJailTree(entry.Dir); rerr != nil {
 				log("sweep: killed pid %d but %v", d.pid, rerr)
 				continue
 			}

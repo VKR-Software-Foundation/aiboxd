@@ -1,10 +1,9 @@
 package boot
 
 import (
-	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
 	"aiboxd/internal/domain/sandbox/ports"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -25,27 +24,6 @@ import (
 // There is deliberately no logging framework here: a bounded tail in an error
 // is enough to explain a failure, and a framework would outlive the need for it.
 
-// logTail returns the last at most config.LogTailLines lines of the file at path,
-// prefixed with the path, or "" when the file cannot be read or is empty.
-//
-// It is bounded for a reason: a VMM that panicked can emit thousands of lines,
-// and an error string is read by a human.
-func logTail(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	s := strings.TrimRight(string(data), "\n")
-	if s == "" {
-		return ""
-	}
-	lines := strings.Split(s, "\n")
-	if len(lines) > config.LogTailLines {
-		lines = lines[len(lines)-config.LogTailLines:]
-	}
-	return fmt.Sprintf("%s (last %d lines):\n%s", path, len(lines), strings.Join(lines, "\n"))
-}
-
 // bootDiagnosis is what a FAILED boot appends to its error: the stderr the
 // jailer and the VMM wrote, and the guest console if the VMM got far enough to
 // write one.
@@ -55,10 +33,10 @@ func logTail(path string) string {
 // not need one.
 func bootDiagnosis(stderrPath, serialPath string) string {
 	var parts []string
-	if tail := logTail(stderrPath); tail != "" {
+	if tail := proc.LogTail(stderrPath); tail != "" {
 		parts = append(parts, tail)
 	}
-	if tail := logTail(serialPath); tail != "" {
+	if tail := proc.LogTail(serialPath); tail != "" {
 		parts = append(parts, tail)
 	}
 	return strings.Join(parts, "\n")
@@ -70,7 +48,7 @@ func bootDiagnosis(stderrPath, serialPath string) string {
 // It is the exported form, for the optional Diagnoser capability the application
 // layer asserts for.
 //
-// Liveness reuses the same rule Stop uses (processExists + isZombie): a
+// Liveness reuses the shared rule in proc (ProcessExists + IsZombie): a
 // signal-0 probe and a /proc/<pid>/status state read. Neither matches argv or a
 // command name, so this is not the process-table match README constraint 1
 // forbids — the only input is the pid the jailer's pid file named.
@@ -84,9 +62,9 @@ func (b *Booter) Diagnose(m ports.Machine) string {
 	switch {
 	case pid <= 0:
 		fmt.Fprintf(&out, "machine ref %d is not a pid", fm.ref)
-	case !processExists(pid):
+	case !proc.ProcessExists(pid):
 		fmt.Fprintf(&out, "pid %d is no longer running: the VMM exited after Boot returned", pid)
-	case isZombie(pid):
+	case proc.IsZombie(pid):
 		fmt.Fprintf(&out, "pid %d is a zombie: the VMM exited and awaits reaping", pid)
 	default:
 		fmt.Fprintf(&out, "pid %d is still running", pid)
@@ -96,7 +74,7 @@ func (b *Booter) Diagnose(m ports.Machine) string {
 	if fm.jailDir != "" {
 		id := filepath.Base(fm.jailDir)
 		for _, path := range []string{b.cfg.StderrLogPath(id), b.cfg.SerialLogPath(id)} {
-			if tail := logTail(path); tail != "" {
+			if tail := proc.LogTail(path); tail != "" {
 				out.WriteString("\n")
 				out.WriteString(tail)
 			}
