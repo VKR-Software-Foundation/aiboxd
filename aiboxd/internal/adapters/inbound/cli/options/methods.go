@@ -150,12 +150,6 @@ func RegisterFlagsExcept(fs *flag.FlagSet, skip []string) *Options {
 	return o
 }
 
-func RegisterSharedFlags(fs *flag.FlagSet) *Options {
-	o := &Options{}
-	flags.RegisterSharedFlagsInto(fs, &o.Options)
-	return o
-}
-
 func RegisterSandboxGroupFlags(fs *flag.FlagSet) *Options {
 	o := &Options{}
 	flags.RegisterSandboxGroupFlagsInto(fs, &o.Options)

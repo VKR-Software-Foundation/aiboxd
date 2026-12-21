@@ -114,7 +114,3 @@ func StopCmd(args []string, stdout, stderr io.Writer) int {
 func Fail(stderr io.Writer, err error) int {
 	return options.ExitFor(stderr, err)
 }
-
-// ExecExitStatus is `exec`'s EXIT STATUS block, owned by help and re-exported
-// here for the verbs package's surface.
-var ExecExitStatus = help.ExecExitStatus

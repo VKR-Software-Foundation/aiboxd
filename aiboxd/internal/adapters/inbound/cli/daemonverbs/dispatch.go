@@ -10,9 +10,9 @@ import (
 //
 // The root's dispatch table names a verb's own entry point (CreateCmd and its
 // siblings); this is the one-way door for a caller that has a VERB NAME rather
-// than a chosen function — the demo harness, and a test that states its argv the
-// way an operator types it. Both routes end in the same bodies, so neither can
-// answer differently.
+// than a chosen function. Test seam: only the daemonverbs tests dispatch an argv
+// by verb name through it; production calls the entry points directly. Both
+// routes end in the same bodies, so neither can answer differently.
 func Dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stderr, "FAILED: a daemon verb was dispatched with no argv\n")

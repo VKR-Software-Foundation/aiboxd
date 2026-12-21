@@ -32,12 +32,11 @@ import (
 // DESTDIR installs into the live system, and a staged one lets a test prove the
 // whole tree under t.TempDir() without touching a single system path.
 
-// The exit codes, matching the rest of the CLI so a caller can tell the three
-// apart without parsing English.
+// The exit codes, matching the rest of the CLI so a caller can tell success
+// from failure without parsing English.
 const (
-	ExitOK    = 0
-	ExitFail  = 1
-	ExitUsage = 2
+	ExitOK   = 0
+	ExitFail = 1
 )
 
 // Assets is the five outputs of the asset plan, relative to the asset root.

@@ -53,9 +53,6 @@ var ErrSandboxSnapshotting = errors.New("sandbox is snapshotting")
 // change — 409 sandbox_not_resumable.
 var ErrSandboxNotResumable = errors.New("sandbox has no preserved rootfs to resume")
 
-// ErrMisconfigured is returned when Deps is missing a port.
-var ErrMisconfigured = errors.New("misconfigured sandbox use cases")
-
 // ErrCompensated is wrapped into the error returned by CreateSandbox when a later
 // step failed and earlier side effects were rolled back. The original cause stays
 // reachable via errors.Is/As, and any compensation error is joined in so a caller

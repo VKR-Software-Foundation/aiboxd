@@ -9,7 +9,7 @@ import (
 
 // Machines maps a MachineRef back to the runtime handle that owns it. It is
 // the bridge the aggregate deliberately does not carry: the aggregate stores an
-// opaque ref, and the application keeps the handle.
+// opaque ref, and this registry keeps the handle.
 //
 // It also carries the RESOLVED USER each sandbox was created with, for the same
 // reason: the aggregate does not model container identity (gidPolicy is passed to

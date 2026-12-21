@@ -159,7 +159,8 @@ func VerbNames() []string {
 	return names
 }
 
-// VerbSummary is one verb's one-line summary.
+// VerbSummary is one verb's one-line summary. Test seam: only the sandboxverbs
+// tests call it.
 func VerbSummary(verb string) string { return docs[verb].summary }
 
 func hasVerb(verb string) bool {

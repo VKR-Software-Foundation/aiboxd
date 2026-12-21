@@ -134,9 +134,6 @@ func Build(ctx context.Context, cfg image.ImageConfig, layers []registry.LayerBl
 	return out, nil
 }
 
-// RunFunc is the external-command seam Pack uses (mkfs.ext4).
-type RunFunc = runner.Runner
-
 // ApplyLayers applies the layers in manifest order.
 //
 // A DEVICE ENTRY IS REFUSED HERE, from the layer's own headers, and this is

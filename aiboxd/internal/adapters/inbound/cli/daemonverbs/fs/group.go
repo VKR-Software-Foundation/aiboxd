@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -174,12 +173,8 @@ func splitFsArgs(args []string) (verb string, before, after []string) {
 	return "", args, nil
 }
 
-// Cmd is `aiboxd fs`: dispatch one verb, or print a page.
-func Cmd(args []string, stdout, stderr io.Writer) int {
-	return CmdWithStdin(args, os.Stdin, stdout, stderr)
-}
-
-// CmdWithStdin is Cmd with the reader `fs write -source -` consumes.
+// CmdWithStdin is `aiboxd fs`: dispatch one verb, or print a page, with the
+// reader `fs write -source -` consumes.
 //
 // The group has TWO dispatch sites, like `sandbox`: a bare `fs` or `fs help` is a
 // request for a page, and a verb is a request for work. The page path parses the

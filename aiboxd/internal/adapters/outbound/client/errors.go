@@ -71,8 +71,6 @@ const (
 	// CodeUnauthorized is what a request with the wrong (or no accepted)
 	// credential gets. The CLI wraps this one with the chain it tried.
 	CodeUnauthorized = "unauthorized"
-	// CodeSandboxNotFound is the 404 for an unknown sandbox name.
-	CodeSandboxNotFound = "sandbox_not_found"
 	// CodeSandboxStopped is the 410 the session routes answer for a sandbox whose
 	// guest is gone. It is the SDK's withResume signal, and the one code `exec`
 	// auto-resumes on — see the CLI's resumeIfStopped.

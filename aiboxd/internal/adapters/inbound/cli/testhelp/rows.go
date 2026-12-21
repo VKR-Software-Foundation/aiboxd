@@ -46,17 +46,6 @@ func ConfigFile(t *testing.T, cfg string) string {
 	return path
 }
 
-// SeedFile writes a file called name under dir, so a configuration whose asset
-// paths must EXIST can name one.
-func SeedFile(t *testing.T, dir, name string) string {
-	t.Helper()
-	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
-		t.Fatalf("seed %s: %v", p, err)
-	}
-	return p
-}
-
 // FirstLine is the first line of s, which is what a usage error's message is
 // asserted against.
 func FirstLine(s string) string {

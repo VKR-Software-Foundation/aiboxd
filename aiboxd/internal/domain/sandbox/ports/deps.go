@@ -13,10 +13,11 @@ var ErrMisconfigured = errors.New("misconfigured sandbox use cases")
 // Deps is everything the sandbox lifecycle use cases need, injected once at
 // wiring time.
 //
-// It holds ONLY what the lifecycle owns. The command slice's Stream, the
-// explicit-snapshot store and the snapshot registry are app.Deps' fields, not
-// this struct's: a lifecycle use case that could reach a command's stream or a
-// snapshot's disk would be able to grow the coupling the split removed.
+// It holds ONLY what the lifecycle owns. The command slice's Stream and Control
+// and the explicit-snapshot store and snapshot registry belong to the command
+// and snapshot slices' Deps, not this struct's: a lifecycle use case that could
+// reach a command's stream or a snapshot's disk would be able to grow the
+// coupling the split removed.
 type Deps struct {
 	Runtime Runtime
 	Network Network

@@ -42,24 +42,10 @@ func RegisterFlagsExceptInto(fs *flag.FlagSet, o *model.Options, skip []string) 
 	RegisterDemoFlagsExcept(fs, o, skip)
 }
 
-// RegisterSharedFlags binds every flag the daemon and the sandbox group both take.
-func RegisterSharedFlags(fs *flag.FlagSet) *model.Options {
-	o := &model.Options{}
-	RegisterSharedFlagsInto(fs, o)
-	return o
-}
-
 // RegisterSharedFlagsInto binds every shared flag onto fs and fills o.
 func RegisterSharedFlagsInto(fs *flag.FlagSet, o *model.Options) {
 	o.AssetsDir.Value = assets.DefaultAssetsDir()
 	RegisterDaemonFlags(fs, o)
-}
-
-// RegisterSandboxGroupFlags binds the sandbox group's own set.
-func RegisterSandboxGroupFlags(fs *flag.FlagSet) *model.Options {
-	o := &model.Options{}
-	RegisterSandboxGroupFlagsInto(fs, o)
-	return o
 }
 
 // RegisterSandboxGroupFlagsInto binds the sandbox group's own set onto fs and fills o.

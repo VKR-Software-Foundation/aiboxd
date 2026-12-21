@@ -265,6 +265,7 @@ func (s *Sandbox) SetSnapshottedAt(at time.Time) error {
 //
 // Like the other bookkeeping setters it is legal only in a settled state
 // (Stopping, Stopped or Failed): a sandbox that never stopped has no reason.
+// Test seam: only the model and snapshot tests call it.
 func (s *Sandbox) SetStopReason(reason string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

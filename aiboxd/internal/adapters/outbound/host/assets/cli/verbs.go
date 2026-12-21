@@ -8,7 +8,6 @@ import (
 // Exit codes shared by the assets command surface.
 const (
 	ExitOK    = 0
-	ExitFail  = 1
 	ExitUsage = 2
 )
 

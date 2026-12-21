@@ -216,8 +216,9 @@ func daemonVerbDocFor(verb string) daemonVerbDoc {
 }
 
 // Names is the top-level daemon verbs in listing order: the ones the
-// dispatch table spells as bare `aiboxd <verb>`. It is the ORDER the tests use;
-// the SET is the dispatch table's, so a verb cannot be listed here without being
-// reachable. The `fs` group is a command of its own with its own page, so its
-// verbs are not spellings of `aiboxd <verb>` and do not belong here.
+// dispatch table spells as bare `aiboxd <verb>`. Test seam: only the
+// daemonverbs tests read Names; the SET is the dispatch table's, so a verb
+// cannot be listed here without being reachable. The `fs` group is a command of
+// its own with its own page, so its verbs are not spellings of `aiboxd <verb>`
+// and do not belong here.
 var Names = []string{"create", "list", "get", "exec", "stop", "start", "stdin", "logs"}

@@ -82,8 +82,10 @@ type SharedState struct {
 	Locks     *sandbox.Locks
 }
 
-// NewSharedState mints the tables. It is called EXACTLY ONCE per process, by the
-// composition root; a second call is the bug the identity test exists to catch.
+// NewSharedState mints the tables. Test seam: the wiring tests build a
+// SharedState through it to assert the slices share one handle and lock table by
+// identity; production wiring builds SharedState directly with the process's
+// tables.
 func NewSharedState(sandboxes sandbox.SandboxRepository, capacity sandbox.MaxSandboxes) SharedState {
 	return SharedState{
 		Sandboxes: sandboxes,

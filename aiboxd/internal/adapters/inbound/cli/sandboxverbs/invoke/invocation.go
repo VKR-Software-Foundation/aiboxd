@@ -179,11 +179,6 @@ func New(verb string, before, after []string) (*Invocation, error) {
 	return inv, nil
 }
 
-// SplitNameArg is options' names-vs-flags split under this package's name.
-func SplitNameArg(args []string, fs *flag.FlagSet) (names, rest []string) {
-	return options.SplitNameArg(args, fs)
-}
-
 // splitExecArgs separates the sandbox name from the guest command, which must
 // follow `--`, using the sandbox GROUP's flags and messages.
 //

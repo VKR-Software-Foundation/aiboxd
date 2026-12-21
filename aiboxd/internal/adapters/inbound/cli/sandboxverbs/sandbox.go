@@ -104,7 +104,8 @@ func init() {
 	}
 }
 
-// VerbNames lists the table's keys in render order.
+// VerbNames lists the table's keys in render order. Test seam: only the
+// sandboxverbs tests call it.
 func VerbNames() []string {
 	names := make([]string, 0, len(sandboxVerbs))
 	for _, name := range help.VerbOrder {

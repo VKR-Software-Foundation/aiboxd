@@ -162,8 +162,8 @@ func (s *Sandbox) ForgetMachine() error {
 	return nil
 }
 
-// RequireReady is the guard a use case applies before anything that needs a
-// booted guest.
+// RequireReady refuses unless the sandbox is Ready. Test seam: only the model
+// tests call it.
 func (s *Sandbox) RequireReady() error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
