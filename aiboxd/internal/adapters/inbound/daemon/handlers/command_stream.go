@@ -10,63 +10,90 @@ import (
 	"aiboxd/internal/domain/command"
 )
 
-// detachRest takes over a stream whose client has gone: it keeps reading the SAME
-// channel (one consumer per channel, always) and records what arrives, so the
-// logs replay and the finish marker are complete. It returns when both streams
-// have ended.
+// drainState is everything a background drain needs after the handler stops
+// consuming a stream: the stream itself, the readers' channel, how many EOF
+// markers are still owed, and the Wait outcome (or the channel it will arrive
+// on). One drain helper consumes it so the detached form and the handoff from
+// the waiting form share one set of invariants: one consumer per channel,
+// Close exactly once, Finish/failRecord exactly once after all logs are
+// appended.
+type drainState struct {
+	stream   command.ExecStream
+	lines    <-chan lineRef
+	open     int
+	done     <-chan int
+	haveCode bool
+	code     int
+	failed   bool
+}
+
+// drainStream drains the readers to both EOFs, remembers the Wait outcome as it
+// arrives, records Finish or failRecord only AFTER the drain (so a logs replay
+// is complete when the finish marker answers), and closes the stream once.
 //
-// It is the disconnect path and the failed-Wait path. Neither kills the command:
-// internal/domain/command/ports/exec_stream.go:46-54 — "Cancelling a caller's context — for example because an
-// HTTP client disconnected — must not kill the guest process."
-func (s *Deps) detachRest(stream command.ExecStream, rec *command.CommandRecord, lines <-chan lineRef, open *int, done chan int) {
-	// `done` is nil when the caller already has the code (the select consumed
-	// it). Receiving from a nil channel blocks forever, so every send below is
-	// guarded by exactly that: "nobody has the code yet".
-	waiting := done != nil
-	for *open > 0 {
-		l := <-lines
+// `done` is nil when the caller already consumed the code or the failure;
+// a non-nil `done` is the waiting form's channel: a send carries the code and
+// a close carries a failed Wait.
+func (s *Deps) drainStream(st drainState, rec *command.CommandRecord) {
+	waiting := st.done != nil
+	for st.open > 0 {
+		l := <-st.lines
 		if l.chunk != nil {
 			rec.AppendLog(l.stream, string(l.chunk))
 		}
 		if l.eof {
-			*open--
+			st.open--
 		}
-		// A code that arrives mid-drain must be recorded as soon as it is
-		// available; without this probe every disconnect would wait for both
-		// readers before the finish marker could answer.
-		//
-		// A CLOSED `done` is a failed Wait, not "no code yet": the record takes
-		// its terminal FAILED state here too. This is the disconnect and
-		// write-failure path, and leaving it unfinished is the same 409-forever
-		// hang the waiting form's failure handling removes — the marker would
-		// answer "not finished" for a command whose failure is already known.
+		// Consume a Wait outcome as soon as it arrives, but remember it: the
+		// record must not answer finished while buffered output is still
+		// unappended.
 		if waiting {
 			select {
-			case c, ok := <-done:
+			case c, ok := <-st.done:
 				waiting = false
 				if ok {
-					rec.Finish(c)
+					st.haveCode = true
+					st.code = c
 				} else {
-					s.failRecord(rec)
+					st.failed = true
 				}
 			default:
 			}
 		}
 	}
-	// Both readers are done. Wait may still be outstanding — it is its own
-	// goroutine and can lose the race against a fast pump — so the code is
-	// collected here rather than only during the drain. A failed Wait closes
-	// `done` instead of sending: the record then takes its terminal FAILED
-	// state, so the finish marker answers why there is no code instead of 409
-	// forever.
 	if waiting {
-		if c, ok := <-done; ok {
-			rec.Finish(c)
+		if c, ok := <-st.done; ok {
+			st.haveCode = true
+			st.code = c
 		} else {
-			s.failRecord(rec)
+			st.failed = true
 		}
 	}
-	_ = stream.Close()
+	switch {
+	case st.haveCode:
+		rec.Finish(st.code)
+	case st.failed:
+		s.failRecord(rec)
+	}
+	_ = st.stream.Close()
+}
+
+// detachRest hands a stream whose client has gone to a tracked background drain.
+// It returns immediately so the handler is never pinned on a wedged guest
+// stream; the drain keeps reading the SAME channel (one consumer per channel,
+// always) and records what arrives, so the logs replay and the finish marker
+// are complete.
+//
+// It is the disconnect path, the failed-Wait path and the write-error path.
+// None kills the command: internal/domain/command/ports/exec_stream.go:46-54 —
+// "Cancelling a caller's context — for example because an HTTP client
+// disconnected — must not kill the guest process."
+func (s *Deps) detachRest(st drainState, rec *command.CommandRecord) {
+	s.detached.Add(1)
+	go func() {
+		defer s.detached.Done()
+		s.drainStream(st, rec)
+	}()
 }
 
 // failRecord gives rec its terminal failed state: the exit code could not be
@@ -75,9 +102,17 @@ func (s *Deps) detachRest(stream command.ExecStream, rec *command.CommandRecord,
 // It is the ONE description of that outcome, so the NDJSON body, the finish
 // marker and every recovery path say the same thing about the same command.
 func (s *Deps) failRecord(rec *command.CommandRecord) *httpx.APIError {
-	apiErr := httpx.Errorf(httpx.CodeInternal, "command %q: the exit code could not be obtained", s.Records.DTOOf(rec).ID)
+	apiErr := s.failureError(rec)
 	rec.Fail(&command.Failure{Code: apiErr.Err.Code, Message: apiErr.Err.Message})
 	return apiErr
+}
+
+// failureError builds the failed-command error without recording it yet. It is
+// split out so failCommand can write the body's in-band error record now while
+// the tracked drain records the same failure after the remaining output is
+// appended.
+func (s *Deps) failureError(rec *command.CommandRecord) *httpx.APIError {
+	return httpx.Errorf(httpx.CodeInternal, "command %q: the exit code could not be obtained", s.Records.DTOOf(rec).ID)
 }
 
 // failCommand is the waiting form's failed-Wait branch: no exit code will ever
@@ -91,9 +126,11 @@ func (s *Deps) failRecord(rec *command.CommandRecord) *httpx.APIError {
 // envelope after this one — the duplicate that made the failure unreadable in the
 // first place. A failed write means the client is gone, which is not an error to
 // report on a body that no longer has a reader.
-func (s *Deps) failCommand(w http.ResponseWriter, flusher http.Flusher, stream command.ExecStream, rec *command.CommandRecord, lines <-chan lineRef, open *int, done chan int) error {
-	apiErr := s.failRecord(rec)
-	s.detachRest(stream, rec, lines, open, done)
+func (s *Deps) failCommand(w http.ResponseWriter, flusher http.Flusher, rec *command.CommandRecord, st drainState) error {
+	apiErr := s.failureError(rec)
+	st.failed = true
+	st.done = nil
+	s.detachRest(st, rec)
 	_ = WriteNDJSON(w, flusher, errorRecord(apiErr))
 	return nil
 }
@@ -130,35 +167,56 @@ func (s *Deps) readStream(out chan<- lineRef, name string, chunks <-chan []byte)
 // exit code cannot answer the finish marker. It closes the stream only after the
 // readers are done: Close discards whatever the guest produces afterwards
 // (internal/domain/command/ports/exec_stream.go:110-114).
+//
+// The work is tracked before detach returns, so a daemon shutdown waits for a
+// detached command's Finish/Close rather than abandoning it mid-flight.
 func (s *Deps) detach(stream command.ExecStream, rec *command.CommandRecord) {
+	lines := make(chan lineRef, 1)
+	done := make(chan int, 1)
+	s.detached.Add(1)
 	go func() {
-		lines := make(chan lineRef, 1)
+		defer s.detached.Done()
 		go s.readStream(lines, "stdout", stream.Stdout())
 		go s.readStream(lines, "stderr", stream.Stderr())
-
-		open := 2
 		go func() {
 			res, err := stream.Wait(context.Background())
-			if err == nil {
-				rec.Finish(int(res.ExitCode))
-			} else {
+			if err != nil {
 				// No reader of this body will ever be told: the command was
 				// answered before it ran. The failure still has to be the
 				// record's outcome, or the finish marker answers 409 forever.
-				s.failRecord(rec)
+				close(done)
+				return
 			}
-			for open > 0 {
-				l := <-lines
-				if l.chunk != nil {
-					rec.AppendLog(l.stream, string(l.chunk))
-				}
-				if l.eof {
-					open--
-				}
-			}
-			_ = stream.Close()
+			done <- int(res.ExitCode)
 		}()
+		s.drainStream(drainState{stream: stream, lines: lines, open: 2, done: done}, rec)
 	}()
+}
+
+// finishWaiting writes the waiting form's terminal body record after both
+// readers reached EOF: the SDK error record for a failed Wait, or the finish
+// record carrying the guest's exit code. Every path above leaves the code
+// recorded in the registry; Close is called exactly once on every branch.
+func (s *Deps) finishWaiting(w http.ResponseWriter, flusher http.Flusher, rec *command.CommandRecord, stream command.ExecStream, failed, haveCode bool, code int) error {
+	if failed {
+		s.failRecord(rec)
+		if err := WriteNDJSON(w, flusher, errorRecordFor(rec.Failure())); err != nil {
+			_ = stream.Close()
+			return nil
+		}
+		_ = stream.Close()
+		return nil
+	}
+	if haveCode {
+		rec.Finish(code)
+	}
+	// The finish record is the LAST write, and its exit code is the guest's,
+	// unmasked (validators.js:150 requires a number here).
+	if err := WriteNDJSON(w, flusher, dto.CommandResponse{Command: s.finishedDTO(rec)}); err != nil {
+		_ = stream.Close()
+		return nil
+	}
+	return stream.Close()
 }
 
 // writeNDJSON writes one record and flushes it. One Write for the record keeps a

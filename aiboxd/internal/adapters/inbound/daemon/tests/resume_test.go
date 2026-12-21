@@ -74,11 +74,10 @@ type sessionRouteTrigger struct {
 // check (StopSession) rather than the adapter, so its contract is pinned
 // separately (TestStopRefusalsFollowTheStateTable, TestStaleSessionIDOnStopIs410).
 //
-// A valid request is the point: each of these routes validates its body before
-// it looks the session up, so an invalid one would answer 400 and the state
-// table below would be tested against the wrong refusal. fs/write is the clearest
-// case — it decodes the whole tar and returns 400 on a bad one before
-// sessionLookup runs.
+// A valid request is the point: an invalid one would test body validation
+// rather than the state table below. The fs routes resolve the session before
+// decoding, so a ghost or stopped session refuses 404/410 without reading the
+// body; the valid fixtures still keep each row focused on the state refusal.
 func sessionRoutes() []sessionRouteTrigger {
 	tarball := func(t *testing.T) []byte {
 		return buildTarGz(t, []tarEntry{{name: "f.txt", typ: tar.TypeReg, mode: 0o644, data: []byte("x")}})

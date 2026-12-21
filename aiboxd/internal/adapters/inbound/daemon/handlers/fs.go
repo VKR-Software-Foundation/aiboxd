@@ -48,6 +48,13 @@ import (
 
 // handleFsWrite serves POST /v2/sandboxes/sessions/{sessionID}/fs/write.
 //
+// The order is: the typed 501 guard when no guest channel is wired, the x-cwd
+// presence and absolute-path checks, the session lookup, and only then the
+// archive decode. Resolving the session first refuses an unknown or stopped
+// session with 404/410 without pulling or decompressing attacker-controlled
+// input; leaving the request body unread is fine for net/http, which closes it
+// when the handler returns.
+//
 // It decodes the gzip'd tar, resolves every entry against x-cwd, refuses the
 // whole archive if ANY entry escapes that base, and only then writes the entries
 // through the guest file channel in tar order.
@@ -73,6 +80,11 @@ func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Par
 		return httpx.Errorf(httpx.CodeBadRequest, "x-cwd must be an absolute path, got %q", base)
 	}
 
+	_, sessionID, err := s.sessionLookup(p)
+	if err != nil {
+		return err
+	}
+
 	files, err := guestfs.ReadTarGz(r.Body, base)
 	if err != nil {
 		var escape *guestfs.PathEscapesBaseError
@@ -85,10 +97,6 @@ func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Par
 		// takes this path like any other malformed archive; it exists as a
 		// sentinel so the message names WHICH bound was exceeded.
 		return httpx.Errorf(httpx.CodeBadRequest, "invalid tar.gz body: %v", err)
-	}
-	_, sessionID, err := s.sessionLookup(p)
-	if err != nil {
-		return err
 	}
 	if len(files) == 0 {
 		// An empty archive is a successful no-op for a session that can be

@@ -188,6 +188,14 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shut down the HTTP server: %w", err)
 	}
+	// Detached commands and disconnected streams are tracked background work
+	// that Shutdown does not know about. Wait for their drains under the SAME
+	// shutdown deadline, so Finish/Close are recorded for commands already
+	// answered 200 while the total wait stays bounded; a timeout is reported
+	// rather than hanging.
+	if err := srv.Drain(shutdownCtx); err != nil {
+		return fmt.Errorf("wait for detached command streams to drain: %w", err)
+	}
 	fmt.Fprintln(writerOr(logw, os.Stdout), "HTTP server stopped")
 	return nil
 }

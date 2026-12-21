@@ -219,32 +219,34 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 	// output the client is entitled to see and then end the body, which the SDK
 	// treats as a truncated stream (api-client.js:267-277) and answers with a
 	// logs replay that this response has made pointless.
-	// The code is recorded in the registry as soon as it arrives, so the loop
-	// only tracks how many readers are left. The finish record reads the code
-	// back from the record (finishedDTO), which is also what the finish marker
-	// serves.
+	// The code is remembered in the loop and only recorded in the registry after
+	// both readers are done (or by the tracked drain helper if the client leaves
+	// early), so the finish marker cannot answer finished while buffered output
+	// is still unappended. The finish record reads the code back from the record
+	// (finishedDTO), which is also what the finish marker serves.
 	haveCode := false
+	code := 0
+	failed := false
 	open := 2
 	for open > 0 {
 		var l lineRef
 		select {
 		case <-r.Context().Done():
 			// The client hung up. The output still has to be recorded, so the
-			// loop does not get to stop: the records are read off the same
-			// channel and written to the registry instead of the socket. A
-			// code already received is already recorded, so nothing is lost by
-			// leaving now.
-			s.detachRest(stream, rec, lines, &open, done)
+			// remaining stream is handed to a tracked background drain and the
+			// handler returns promptly instead of being pinned on a wedged
+			// guest. A code already received is carried in the state.
+			s.detachRest(drainState{stream: stream, lines: lines, open: open, done: done, haveCode: haveCode, code: code, failed: failed}, rec)
 			return nil
 		case c, ok := <-done:
 			if !ok {
-				return s.failCommand(w, flusher, stream, rec, lines, &open, nil)
+				return s.failCommand(w, flusher, rec, drainState{stream: stream, lines: lines, open: open, done: nil, haveCode: haveCode, code: code, failed: true})
 			}
-			// Recorded the moment it is known, not on the success path only:
+			// Remembered the moment it is known, not on the success path only:
 			// the code is a property of the COMMAND, and a client that leaves
 			// must not be able to take it with it.
-			rec.Finish(c)
 			haveCode = true
+			code = c
 			// A nil channel never fires in a select, so clearing `done` is
 			// what disables this arm once the code is known.
 			done = nil
@@ -254,13 +256,7 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 		if l.chunk != nil {
 			rec.AppendLog(l.stream, string(l.chunk))
 			if err := WriteNDJSON(w, flusher, dto.LogDTO{Stream: l.stream, Data: string(l.chunk)}); err != nil {
-				pending := done
-				if haveCode {
-					// Already consumed: handing the drained channel to
-					// detachRest would block it forever.
-					pending = nil
-				}
-				s.detachRest(stream, rec, lines, &open, pending)
+				s.detachRest(drainState{stream: stream, lines: lines, open: open, done: done, haveCode: haveCode, code: code, failed: failed}, rec)
 				return nil
 			}
 		}
@@ -272,32 +268,29 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 	// Both readers are done, which is NOT the same as the code having arrived:
 	// the fake (and a real fast exit) can close both channels before Wait's
 	// result is taken, and the code then sits in `done` unclaimed. Collect it
-	// here, after the loop rather than only inside it.
-	if !haveCode {
-		c, ok := <-done
-		if !ok {
-			// The readers are done; nothing unread is left on `lines`, so the
-			// failure is recorded and answered here rather than drained.
-			s.failRecord(rec)
-			if err := WriteNDJSON(w, flusher, errorRecordFor(rec.Failure())); err != nil {
-				_ = stream.Close()
-				return nil
-			}
-			_ = stream.Close()
+	// here, after the loop rather than only inside it — and select on the
+	// client's context too, so a disconnect while Wait is still pending returns
+	// promptly and hands the pending Wait to the tracked drain.
+	if !haveCode && !failed {
+		select {
+		case <-r.Context().Done():
+			s.detachRest(drainState{stream: stream, lines: lines, open: open, done: done, haveCode: haveCode, code: code, failed: failed}, rec)
 			return nil
+		case c, ok := <-done:
+			if !ok {
+				// The readers are done; nothing unread is left on `lines`, so the
+				// failure is recorded and answered here rather than drained.
+				failed = true
+				done = nil
+			} else {
+				haveCode = true
+				code = c
+				done = nil
+			}
 		}
-		rec.Finish(c)
-		haveCode = true
 	}
 
-	// Every path above leaves the code recorded in the registry.
-	// The finish record is the LAST write, and its exit code is the guest's,
-	// unmasked (validators.js:150 requires a number here).
-	if err := WriteNDJSON(w, flusher, dto.CommandResponse{Command: s.finishedDTO(rec)}); err != nil {
-		_ = stream.Close()
-		return nil
-	}
-	return stream.Close()
+	return s.finishWaiting(w, flusher, rec, stream, failed, haveCode, code)
 }
 
 // commandLookup resolves the path parameters to a sandbox id, or returns the

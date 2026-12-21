@@ -3,6 +3,7 @@ package tests
 import (
 	"aiboxd/internal/adapters/inbound/daemon"
 
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -150,6 +151,13 @@ func TestFinishMarkerAnswersTheFailureNot409(t *testing.T) {
 	}
 	cmdID := firstCommandID(t, raw)
 
+	// The drain that records the failed Wait is tracked background work: the
+	// handler returns as soon as it writes the body's error record, so wait for
+	// the drain before asserting the finish marker's terminal state.
+	if err := cs.h.srv.Drain(context.Background()); err != nil {
+		t.Fatalf("drain the failed command stream: %v", err)
+	}
+
 	got := getRaw(t, cs, cmdPath(sessionID)+"/"+cmdID+"?wait=true")
 	defer func() { _ = got.Body.Close() }()
 	body, err := io.ReadAll(got.Body)
@@ -193,6 +201,12 @@ func TestFailedCommandStillReplaysItsOutput(t *testing.T) {
 		t.Fatalf("read body: %v", err)
 	}
 	cmdID := firstCommandID(t, raw)
+
+	// The remaining output is appended by the tracked drain after the handler
+	// returns, so wait for it before asserting the logs replay.
+	if err := cs.h.srv.Drain(context.Background()); err != nil {
+		t.Fatalf("drain the failed command stream: %v", err)
+	}
 
 	logResp := getRaw(t, cs, cmdPath(sessionID)+"/"+cmdID+"/logs")
 	defer func() { _ = logResp.Body.Close() }()

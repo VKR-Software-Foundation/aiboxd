@@ -19,6 +19,9 @@
 package handlers
 
 import (
+	"context"
+	"sync"
+
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
@@ -75,4 +78,26 @@ type Deps struct {
 	DNS []string
 	// Token is the shared bearer token every request must present.
 	Token string
+
+	// detached tracks background stream work owned by the command routes:
+	// detached commands and the drains of streams whose client is gone. Drain
+	// waits on it so daemon shutdown can wait for Finish/Close to be recorded.
+	detached sync.WaitGroup
+}
+
+// Drain waits for all tracked detached stream work to finish, or returns
+// ctx.Err() if ctx is done first. It is bounded by the caller's context: a
+// wedged guest stream cannot hang shutdown past that deadline.
+func (d *Deps) Drain(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		d.detached.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

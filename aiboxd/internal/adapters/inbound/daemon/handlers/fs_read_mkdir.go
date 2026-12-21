@@ -18,7 +18,7 @@ import (
 // The RULES — that mkdir is idempotent, that a missing file and an unreadable one
 // are different answers, that the bytes come back undecoded, and that a path may
 // not leave the sandbox root — are internal/domain/guestfs's (read.go, mkdir.go,
-// paths.go). This file decodes the body, resolves the session, supplies the exec
+// paths.go). This file resolves the session, decodes the body, supplies the exec
 // seam, and renders the status each refusal maps to.
 //
 // # The wire shape, from the SDK rather than from taste
@@ -154,17 +154,19 @@ func (s *Deps) handleFsRead(w http.ResponseWriter, r *http.Request, p httpx.Para
 	return nil
 }
 
-// fsRequest decodes the body and resolves the session, in that order: a
-// malformed body is the caller's error whether or not the sandbox exists, and
-// decoding first keeps the lookup out of the path of an unparseable request.
+// fsRequest resolves the session and decodes the body, in that order: an
+// unknown or stopped session answers 404/410 before the request body is read,
+// so a state refusal never depends on decoding caller input. The body stays
+// bounded by fsRequestMaxBytes, and a malformed body on an active session is
+// still the caller's 400.
 func (s *Deps) fsRequest(r *http.Request, p httpx.Params) (fsPathRequest, string, error) {
 	var req fsPathRequest
-	body := http.MaxBytesReader(nil, r.Body, fsRequestMaxBytes)
-	if err := httpx.DecodeJSON(body, &req); err != nil {
-		return req, "", err
-	}
 	_, sessionID, err := s.sessionLookup(p)
 	if err != nil {
+		return req, "", err
+	}
+	body := http.MaxBytesReader(nil, r.Body, fsRequestMaxBytes)
+	if err := httpx.DecodeJSON(body, &req); err != nil {
 		return req, "", err
 	}
 	if req.Path == "" {
