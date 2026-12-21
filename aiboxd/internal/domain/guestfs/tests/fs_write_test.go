@@ -30,17 +30,27 @@ import (
 // real command catches that.
 
 // fsWorstCasePath is the longest legal guest path this route can address, made
-// from real components rather than padding: several long directory names and a
-// long file name, all within Linux's NAME_MAX (255 bytes per component) and
-// PATH_MAX (4096).
+// from real components rather than padding: directory names of at most NAME_MAX
+// (255 bytes per component) filled up to PATH_MAX-1 bytes (4095; PATH_MAX is 4096
+// including the terminating NUL).
 //
 // The bound must hold for the LONGEST path, not for the one path that was
-// observed during debugging, because the staging path embeds the entry path in
-// hex (guestfs.ChunkTmp), which DOUBLES its length inside the append command.
+// observed during debugging.
 func fsWorstCasePath() string {
-	segment := strings.Repeat("d", 200)
-	name := strings.Repeat("f", 200)
-	return "/vercel/sandbox/" + strings.Join([]string{segment, segment, segment, segment, segment}, "/") + "/" + name
+	const maxPath = 4095 // PATH_MAX (4096) includes the terminating NUL
+	var b strings.Builder
+	b.WriteString("/vercel/sandbox")
+	for b.Len() < maxPath {
+		remaining := maxPath - b.Len()
+		if remaining <= 256 {
+			b.WriteByte('/')
+			b.WriteString(strings.Repeat("f", remaining-1))
+			break
+		}
+		b.WriteByte('/')
+		b.WriteString(strings.Repeat("d", 255))
+	}
+	return b.String()
 }
 
 // TestFsWriteAppendArgvFitsMaxArgStrLen is THE guard the previous tests lacked.

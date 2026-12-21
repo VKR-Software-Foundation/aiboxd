@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/internal/shared/kernel"
 	"aiboxd/internal/tools/resumespike"
 )
 
@@ -279,6 +280,76 @@ func (m *emptyListingMode) Exec(ctx context.Context, machine resumespike.Machine
 		return resumespike.ExecResult{ExitCode: 0}, nil
 	}
 	return m.mode.Exec(ctx, machine, cmd)
+}
+
+// TestRealAssetPathsDeriveFromAssetsDir pins that -assets-dir is not a required
+// but unused flag: the four asset paths derive from it when not supplied, and an
+// explicit path still wins.
+func TestRealAssetPathsDeriveFromAssetsDir(t *testing.T) {
+	const defaultRoot = "/usr/share/aiboxd/assets"
+	o, err := resumespike.Parse(nil)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	jailer, firecracker, kernelPath, rootfs := o.AssetPaths()
+	want := []string{
+		defaultRoot + "/firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64",
+		defaultRoot + "/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64",
+		defaultRoot + "/kata/root/opt/kata/share/kata-containers/vmlinux.container",
+		defaultRoot + "/kata/p1.erofs",
+	}
+	got := []string{jailer, firecracker, kernelPath, rootfs}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("default asset path %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+
+	o, err = resumespike.Parse([]string{
+		"-assets-dir", "/srv/aiboxd/assets/",
+		"-jailer", "/opt/jailer",
+		"-kernel", "/opt/kernel",
+	})
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	jailer, firecracker, kernelPath, rootfs = o.AssetPaths()
+	got = []string{jailer, firecracker, kernelPath, rootfs}
+	want = []string{
+		"/opt/jailer",
+		"/srv/aiboxd/assets/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64",
+		"/opt/kernel",
+		"/srv/aiboxd/assets/kata/p1.erofs",
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("overridden asset path %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+// TestBackendNamesComeFromTheSharedKernelLeaf pins that the spike does not
+// restate the daemon's backend spelling.
+func TestBackendNamesComeFromTheSharedKernelLeaf(t *testing.T) {
+	if resumespike.BackendFake != kernel.BackendFake {
+		t.Errorf("BackendFake = %q, want kernel.BackendFake %q", resumespike.BackendFake, kernel.BackendFake)
+	}
+}
+
+// TestInvalidLaunchValuesAreUsageErrors pins that -image/-memory/-vcpus are
+// command-line faults (exit 2) on BOTH backends, not runtime failures.
+func TestInvalidLaunchValuesAreUsageErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"-image", ""},
+		{"-memory", "-1"},
+		{"-vcpus", "-1"},
+		{"-backend=real", "-image", "", "-assets-dir", "/tmp/a", "-chroot-base", "/tmp/c", "-cache-dir", "/tmp/cache", "-dns", "1.1.1.1"},
+	} {
+		var out, errb bytes.Buffer
+		if code := resumespike.Run(context.Background(), args, &out, &errb); code != 2 {
+			t.Errorf("run(%v) = %d, want 2\nstderr: %s", args, code, errb.String())
+		}
+	}
 }
 
 func TestUsageErrorsExit2(t *testing.T) {

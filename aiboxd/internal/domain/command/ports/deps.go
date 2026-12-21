@@ -73,8 +73,3 @@ func (d Deps) Validate() error {
 	}
 	return d.Deps.Validate()
 }
-
-// validate is the unexported alias of Validate, kept so in-package callers read
-// the same as when the deps bundle and its validation were one package: the
-// exported Validate is the gate.
-func (d Deps) validate() error { return d.Validate() }

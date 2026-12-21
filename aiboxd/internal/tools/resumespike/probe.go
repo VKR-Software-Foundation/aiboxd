@@ -14,7 +14,6 @@ import (
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/guestfs"
 	"aiboxd/internal/domain/sandbox"
-	"aiboxd/internal/shared/image"
 )
 
 // The slice ports and value objects runProbe works through, aliased so a reader
@@ -57,17 +56,9 @@ type Mode interface {
 
 // RunProbe is the flow both backends share.
 func (s *State) RunProbe(ctx context.Context, o *Options, store ArtifactStore, m Mode, w io.Writer) (err error) {
-	ref, err := image.ParseImageRef(o.image)
+	ref, mem, vcpus, err := o.launchSpec()
 	if err != nil {
-		return fmt.Errorf("parse -image: %w", err)
-	}
-	mem, err := sandbox.NewMemoryMiB(orDefault(o.memory, sandbox.MinMemoryMiB))
-	if err != nil {
-		return fmt.Errorf("-memory: %w", err)
-	}
-	vcpus, err := sandbox.NewVCPUs(orDefault(o.vcpus, 1))
-	if err != nil {
-		return fmt.Errorf("-vcpus: %w", err)
+		return err
 	}
 	if _, err := sandbox.NewSandbox(o.testID, ref, mem, vcpus); err != nil {
 		return fmt.Errorf("sandbox %q: %w", o.testID, err)

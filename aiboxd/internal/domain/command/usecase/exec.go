@@ -48,7 +48,7 @@ func resolveMachine(deps ports.Deps, repo sandbox.SandboxRepository, sandboxID s
 	// The pre-state matrix. A Ready sandbox proceeds; anything else answers with
 	// the code the HTTP session routes use, so the client acts on the sandbox
 	// rather than on a "machine not found" that names nothing it can do.
-	if err := refuseByState(sb, sandboxID); err != nil {
+	if err := refuseByState(sb); err != nil {
 		return nil, zero, err
 	}
 
@@ -63,7 +63,7 @@ func resolveMachine(deps ports.Deps, repo sandbox.SandboxRepository, sandboxID s
 		if getErr != nil {
 			return nil, zero, getErr
 		}
-		if refuseErr := refuseByState(now, sandboxID); refuseErr != nil {
+		if refuseErr := refuseByState(now); refuseErr != nil {
 			return nil, zero, errors.Join(refuseErr, err)
 		}
 		return nil, zero, err
@@ -76,7 +76,7 @@ func resolveMachine(deps ports.Deps, repo sandbox.SandboxRepository, sandboxID s
 // Assess owns the table, beside the states it names, and this stays only so the
 // callers in this package (and their tests) keep reading the way they always
 // have.
-func refuseByState(sb *sandbox.Sandbox, _ string) error {
+func refuseByState(sb *sandbox.Sandbox) error {
 	return sandbox.Assess(sb)
 }
 
@@ -126,5 +126,5 @@ func StateAfterFailure(repo sandbox.SandboxRepository, sandboxID string) error {
 	if err != nil {
 		return err
 	}
-	return refuseByState(sb, sandboxID)
+	return refuseByState(sb)
 }

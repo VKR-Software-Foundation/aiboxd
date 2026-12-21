@@ -8,7 +8,19 @@ import (
 	"strings"
 
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/shared/image"
 	"aiboxd/internal/shared/kernel"
+)
+
+// The asset tree's layout, the same relative defaults the daemon derives from
+// -assets-dir (internal/adapters/inbound/cli/options/assets/assetroot.go).
+const (
+	defaultAssetsDir = "/usr/share/aiboxd/assets"
+
+	demoFirecrackerRel = "firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64"
+	demoJailerRel      = "firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64"
+	demoKernelRel      = "kata/root/opt/kata/share/kata-containers/vmlinux.container"
+	demoRootFSRel      = "kata/p1.erofs"
 )
 
 // errUsage marks a command-line fault, which exits 2.
@@ -49,7 +61,7 @@ func newFlagSet(o *Options) (*flag.FlagSet, func([]string, error) bool) {
 	fs := flag.NewFlagSet("resume-spike", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&o.backend, "backend", BackendFake, "adapter set: fake (no KVM) or real (root)")
-	fs.StringVar(&o.assetsDir, "assets-dir", "", "root the default asset paths hang off")
+	fs.StringVar(&o.assetsDir, "assets-dir", defaultAssetsDir, "root the default asset paths hang off")
 	fs.StringVar(&o.jailer, "jailer", "", "jailer binary")
 	fs.StringVar(&o.firecracker, "firecracker", "", "firecracker binary")
 	fs.StringVar(&o.kernel, "kernel", "", "guest kernel")
@@ -126,24 +138,28 @@ func (o *Options) validate() error {
 		return fmt.Errorf("%w: -test-id=%q must be 1-%d characters of [A-Za-z0-9.-] "+
 			"(no underscore: the jailer refuses one)", errUsage, o.testID, maxSandboxIDLen)
 	}
-	if _, err := sandbox.NewMemoryMiB(orDefault(o.memory, sandbox.MinMemoryMiB)); err != nil {
-		return fmt.Errorf("%w: -memory: %v", errUsage, err)
-	}
-	if _, err := sandbox.NewVCPUs(orDefault(o.vcpus, 1)); err != nil {
-		return fmt.Errorf("%w: -vcpus: %v", errUsage, err)
+	if _, _, _, err := o.launchSpec(); err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
 	}
 	if _, err := o.policy(); err != nil {
 		return fmt.Errorf("%w: %v", errUsage, err)
 	}
 	if o.backend == backendReal {
 		// The real path cannot invent an asset tree, so a missing path is a
-		// mis-stated command line rather than a runtime failure.
+		// mis-stated command line rather than a runtime failure. The four asset
+		// paths derive from -assets-dir unless supplied explicitly.
+		if strings.TrimSpace(o.assetsDir) == "" &&
+			(strings.TrimSpace(o.jailer) == "" || strings.TrimSpace(o.firecracker) == "" ||
+				strings.TrimSpace(o.kernel) == "" || strings.TrimSpace(o.rootfs) == "") {
+			return fmt.Errorf("%w: -backend=real needs -assets-dir or explicit "+
+				"-jailer/-firecracker/-kernel/-rootfs", errUsage)
+		}
+		jailer, firecracker, kernelPath, rootfs := o.AssetPaths()
 		for _, a := range []struct{ name, value string }{
-			{"-assets-dir", o.assetsDir},
-			{"-jailer", o.jailer},
-			{"-firecracker", o.firecracker},
-			{"-kernel", o.kernel},
-			{"-rootfs", o.rootfs},
+			{"-jailer", jailer},
+			{"-firecracker", firecracker},
+			{"-kernel", kernelPath},
+			{"-rootfs", rootfs},
 			{"-chroot-base", o.chrootBase},
 			{"-cache-dir", o.cacheDir},
 		} {
@@ -156,6 +172,45 @@ func (o *Options) validate() error {
 		}
 	}
 	return nil
+}
+
+// AssetPaths resolves the four VM asset paths: an explicit flag wins, otherwise
+// the path is derived under -assets-dir. It is the one place the spike decides
+// where an asset lives, used by validation and by runReal's adapter wiring.
+func (o Options) AssetPaths() (jailer, firecracker, kernelPath, rootfs string) {
+	return assetOrDefault(o.jailer, o.assetsDir, demoJailerRel),
+		assetOrDefault(o.firecracker, o.assetsDir, demoFirecrackerRel),
+		assetOrDefault(o.kernel, o.assetsDir, demoKernelRel),
+		assetOrDefault(o.rootfs, o.assetsDir, demoRootFSRel)
+}
+
+func assetOrDefault(explicit, root, rel string) string {
+	if strings.TrimSpace(explicit) != "" {
+		return explicit
+	}
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return ""
+	}
+	return strings.TrimRight(root, "/") + "/" + rel
+}
+
+// launchSpec parses and validates the three per-run launch values in ONE place,
+// so validate(), RunProbe and newRealMode cannot disagree about what is legal.
+func (o *Options) launchSpec() (ref image.ImageRef, mem sandbox.MemoryMiB, vcpus sandbox.VCPUs, err error) {
+	ref, err = image.ParseImageRef(o.image)
+	if err != nil {
+		return ref, mem, vcpus, fmt.Errorf("-image: %w", err)
+	}
+	mem, err = sandbox.NewMemoryMiB(orDefault(o.memory, sandbox.MinMemoryMiB))
+	if err != nil {
+		return ref, mem, vcpus, fmt.Errorf("-memory: %w", err)
+	}
+	vcpus, err = sandbox.NewVCPUs(orDefault(o.vcpus, 1))
+	if err != nil {
+		return ref, mem, vcpus, fmt.Errorf("-vcpus: %w", err)
+	}
+	return ref, mem, vcpus, nil
 }
 
 func orDefault(v, def int) int {

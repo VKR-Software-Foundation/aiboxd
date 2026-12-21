@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -282,6 +283,23 @@ func TestAfterRunsLast(t *testing.T) {
 	}
 	if _, err := s.Resolve(); err != nil {
 		t.Fatalf("Resolve: %v", err)
+	}
+}
+
+// TestUsageErrPreservesCause pins that UsageErr wraps the underlying error with
+// %w rather than swallowing it with %v, so callers can still match the cause
+// with errors.Is/errors.As while also matching the usage sentinel.
+func TestUsageErrPreservesCause(t *testing.T) {
+	cause := errors.New("flag needs an argument")
+	err := config.UsageErr(cause)
+	if !errors.Is(err, config.UsageError) {
+		t.Errorf("UsageErr(%v) does not match UsageError: %v", cause, err)
+	}
+	if !errors.Is(err, cause) {
+		t.Errorf("UsageErr(%v) does not preserve the cause: %v", cause, err)
+	}
+	if !strings.Contains(err.Error(), cause.Error()) {
+		t.Errorf("UsageErr(%v) message %q does not include the cause", cause, err)
 	}
 }
 

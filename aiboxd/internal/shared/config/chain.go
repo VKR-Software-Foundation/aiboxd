@@ -168,7 +168,7 @@ func newQuietFlagSet() *flag.FlagSet {
 var UsageError = fmt.Errorf("usage")
 
 // UsageErr wraps err so a dispatcher reports it as a usage failure.
-func UsageErr(err error) error { return fmt.Errorf("%w: %v", UsageError, err) }
+func UsageErr(err error) error { return fmt.Errorf("%w: %w", UsageError, err) }
 
 func usageErr(err error) error { return UsageErr(err) }
 

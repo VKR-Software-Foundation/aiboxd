@@ -37,17 +37,9 @@ type realMode struct {
 // constructed by the caller: one sequence builds the host ports, and this type
 // only adds the per-run values.
 func newRealMode(o *Options, adapters wiring.Adapters) (*realMode, error) {
-	ref, err := image.ParseImageRef(o.image)
+	ref, mem, vcpus, err := o.launchSpec()
 	if err != nil {
-		return nil, fmt.Errorf("-image: %w", err)
-	}
-	mem, err := sandbox.NewMemoryMiB(orDefault(o.memory, sandbox.MinMemoryMiB))
-	if err != nil {
-		return nil, fmt.Errorf("-memory: %w", err)
-	}
-	vcpus, err := sandbox.NewVCPUs(orDefault(o.vcpus, 1))
-	if err != nil {
-		return nil, fmt.Errorf("-vcpus: %w", err)
+		return nil, err
 	}
 	return &realMode{adapters: adapters, image: ref, memory: mem, vcpus: vcpus}, nil
 }

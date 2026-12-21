@@ -59,6 +59,10 @@ func ReadTarGz(r io.Reader, base string) ([]GuestFile, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(abs) >= writePathMax {
+			return nil, fmt.Errorf("%w: entry %q resolves to a %d-byte path; the guest PATH_MAX "+
+				"is %d bytes including its NUL", ErrBadPath, h.Name, len(abs), writePathMax)
+		}
 
 		switch h.Typeflag {
 		case tar.TypeDir:
@@ -115,8 +119,23 @@ type decompressedCounter struct {
 }
 
 func (c *decompressedCounter) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	if c.remaining <= 0 {
-		return 0, ErrTooLarge
+		// The stream has consumed MaxTotal bytes. That is legal if the archive
+		// ends here: probe one byte to tell EOF apart from an over-limit stream,
+		// and report ErrTooLarge only when a byte actually exists past the bound.
+		var probe [1]byte
+		for {
+			n, err := c.r.Read(probe[:])
+			if n > 0 {
+				return 0, ErrTooLarge
+			}
+			if err != nil {
+				return 0, err
+			}
+		}
 	}
 	if len(p) > c.remaining {
 		p = p[:c.remaining]

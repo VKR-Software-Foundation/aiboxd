@@ -41,11 +41,12 @@ import (
 	"aiboxd/internal/adapters/outbound/artifacts"
 	"aiboxd/internal/adapters/outbound/host"
 	"aiboxd/internal/composition/wiring"
+	"aiboxd/internal/shared/kernel"
 )
 
 const (
-	BackendFake = "fake"
-	backendReal = "real"
+	BackendFake = kernel.BackendFake
+	backendReal = kernel.BackendReal
 
 	// DefaultTestID is the id the spike runs as. It is fixed rather than minted
 	// so a leftover disk is findable at <cache-dir>/sandboxes/<id>/artifact.ext4.
@@ -177,14 +178,15 @@ func runReal(ctx context.Context, o *Options, s *State, w io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("read RLIMIT_NOFILE: %w", err)
 	}
+	jailer, firecracker, kernelPath, rootfs := o.AssetPaths()
 	adapters, err := wiring.RealAdapters(wiring.RealConfig{
 		ArtifactsRoot:   o.cacheDir,
-		KernelPath:      o.kernel,
-		GuestRootFSPath: o.rootfs,
+		KernelPath:      kernelPath,
+		GuestRootFSPath: rootfs,
 		UserGroupPolicy: policy,
 		Resolvers:       dns,
-		JailerPath:      o.jailer,
-		ExecPath:        o.firecracker,
+		JailerPath:      jailer,
+		ExecPath:        firecracker,
 		ChrootBase:      o.chrootBase,
 		NetNSDir:        o.netNSDir,
 		RunUID:          uint32(o.vmmUID),

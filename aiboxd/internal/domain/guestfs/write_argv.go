@@ -24,6 +24,7 @@ package guestfs
 // write_decode.go.
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -52,13 +53,22 @@ const TmpDir = writeTmp
 // (TestFsWriteArgvBudgetHoldsOnThisHost re-measures it wherever /bin/sh exists).
 const maxArgStrLen = 32 * 4096 // MAX_ARG_STRLEN, PAGE_SIZE = 4096
 
-// writePathMax is the longest guest path this route will build a staging name
-// for. Linux allows PATH_MAX (4096) bytes for a path, but the section the append
-// statement must carry is the STAGING path, and writeChunkTmp expands the entry
-// path to HEX — so it is twice the entry path plus its own prefix. Nothing on the
-// route bounds an entry NAME (ReadTarGz caps entry SIZE), so PATH_MAX is what
-// limits it: a longer staging path is a path the guest's syscalls cannot address.
+// writePathMax is PATH_MAX on Linux, INCLUDING the terminating NUL: the longest
+// legal path is writePathMax-1 = 4095 bytes. A longer path is one the guest's
+// syscalls cannot address (ENAMETOOLONG), so FileWriteCommands and ReadTarGz
+// refuse it rather than handing the guest a path it cannot use.
 const writePathMax = 4096
+
+// The staging name is a fixed-length SHA-256 digest of the entry path, not the
+// hex-encoded path itself: hex-encoding a legal 4095-byte path would produce an
+// 8209-byte staging path, over PATH_MAX. The digest keeps the collision-free
+// property (different entry paths give different staging names) at a constant 83
+// bytes: writeTmp + chunkTmpPrefix + 64 hex chars.
+const (
+	chunkTmpPrefix = "/.aiboxd-write-"
+	chunkTmpDigest = sha256.Size * 2 // hex chars in one SHA-256 digest
+	chunkTmpMaxLen = len(writeTmp) + len(chunkTmpPrefix) + chunkTmpDigest
+)
 
 // writeAppendTail is the part of an append statement that is NOT the payload, with
 // empty quoting around the payload and the staging path:
@@ -73,10 +83,12 @@ const writeAppendTail = "printf %s '' | base64 -d >> ''"
 
 // writeAppendOverhead is the non-payload part of the largest append argv element
 // this route can build: the tail, plus the worst-case quoted staging path.
-// ShellQuote can at worst double a word (every byte a quote), and the staging path
-// is at most 2×writePathMax of hex plus its /tmp prefix, so 4×writePathMax covers
-// it with room; the bound therefore does not depend on hex bytes being quote-free.
-const writeAppendOverhead = len(writeAppendTail) + 4*writePathMax
+// ShellQuote's worst case is every byte a single quote, which becomes '\” (4
+// bytes), so quoting can add 4 bytes per input byte; the two outer quotes are
+// already counted in writeAppendTail. The staging path has a fixed maximum length
+// (chunkTmpMaxLen), so 4×chunkTmpMaxLen covers any bytes in it — the bound does
+// not depend on the digest being quote-free.
+const writeAppendOverhead = len(writeAppendTail) + 4*chunkTmpMaxLen
 
 // PayloadMax is the most CONTENT one exec may carry.
 //
@@ -132,17 +144,19 @@ func ChunkCount(size int) int {
 	return (size + PayloadMax - 1) / PayloadMax
 }
 
-// ChunkTmp is the staging path for one entry: writeTmp plus a name derived from
-// the ENTRY's full path, not from its base name alone.
+// ChunkTmp is the staging path for one entry: writeTmp plus a fixed-length name
+// derived from the ENTRY's full path, not from its base name alone.
 //
 // ChunkTmp("/a/x") and ChunkTmp("/b/x") must differ, or two archives writing the
 // same base name concurrently would interleave their chunks into one staging file
-// and the rename would install the mix. The encoding is hex of the path, so it is
-// a single [0-9a-f] word a single-quoted shell word can never misinterpret, and it
-// still lives in /tmp — the container's own filesystem, so the final rename cannot
-// be EXDEV.
+// and the rename would install the mix. The name is the hex SHA-256 of the path,
+// so it is a single [0-9a-f] word a single-quoted shell word can never
+// misinterpret, it stays well under PATH_MAX for any legal entry path, and it
+// still lives in /tmp — the container's own filesystem, so the final rename
+// cannot be EXDEV.
 func ChunkTmp(entry string) string {
-	return writeTmp + "/.aiboxd-write-" + hex.EncodeToString([]byte(entry))
+	sum := sha256.Sum256([]byte(entry))
+	return writeTmp + chunkTmpPrefix + hex.EncodeToString(sum[:])
 }
 
 // FileWriteCommands builds the execs that install f inside the container, and
@@ -152,12 +166,18 @@ func ChunkTmp(entry string) string {
 //
 //  1. sh -c 'mkdir -p -- <parent> && : > <staging>'
 //  2. sh -c "printf %s <b64 chunk k> | base64 -d >> <staging>"      (per chunk)
-//  3. sh -c 'chmod -- <mode> <staging> && mv -f -- <staging> <target>'
+//  3. sh -c '[chown -- <uid>:<gid> <staging> &&] chmod -- <mode> <staging> && mv -f -- <staging> <target>'
+//
+// A directory entry has no content and no staging file: it is one exec,
+//
+//	sh -c 'mkdir -p -- <dir> && [chown -- <uid>:<gid> <dir> &&] chmod -- <mode> <dir>'
 //
 // The staging file is opened with `: >`, TRUNCATING any leftover from an earlier
 // interrupted attempt, which is what makes a retry start clean; every chunk is
 // APPENDED; and the install is the single statement pair that makes the target
-// exist.
+// exist. A non-zero uid/gid is applied with chown before chmod (chown can clear
+// mode bits); the default 0:0 entry emits no chown, so an unprivileged exec user
+// is not asked to change ownership it cannot change.
 //
 // # Why the target is never partially written
 //
@@ -204,10 +224,27 @@ func ChunkTmp(entry string) string {
 // decompression bound. That refusal is the ONLY size refusal left on this path:
 // the payload bound no longer rejects, it chunks.
 func FileWriteCommands(f GuestFile) ([]Command, string, error) {
+	if len(f.Path) >= writePathMax {
+		return nil, "", fmt.Errorf("%w: path %q is %d bytes; the guest PATH_MAX is %d bytes "+
+			"including its NUL", ErrBadPath, f.Path, len(f.Path), writePathMax)
+	}
 	base := path.Base(f.Path)
 	if base == "." || base == "/" || base == ".." || strings.ContainsRune(base, 0) {
 		return nil, "", ErrUnwritableName
 	}
+	quotedPath := ShellQuote(f.Path)
+	mode := fmt.Sprintf("%04o", f.Mode&0o7777)
+	owner := ""
+	if f.Uid != 0 || f.Gid != 0 {
+		owner = fmt.Sprintf("chown -- %d:%d %s && ", f.Uid, f.Gid, quotedPath)
+	}
+
+	if f.Dir {
+		return []Command{ShScript(
+			"mkdir -p -- " + quotedPath + " && " + owner +
+				"chmod -- " + mode + " " + quotedPath)}, "", nil
+	}
+
 	if len(f.Content) > MaxEntry {
 		return nil, "", fmt.Errorf("%w: file %q is %d bytes, more than the %d this endpoint "+
 			"accepts per entry", ErrTooLarge, f.Path, len(f.Content), int64(MaxEntry))
@@ -215,7 +252,10 @@ func FileWriteCommands(f GuestFile) ([]Command, string, error) {
 
 	tmp := ChunkTmp(f.Path)
 	quotedTmp := ShellQuote(tmp)
-	quotedPath := ShellQuote(f.Path)
+	fileOwner := ""
+	if f.Uid != 0 || f.Gid != 0 {
+		fileOwner = fmt.Sprintf("chown -- %d:%d %s && ", f.Uid, f.Gid, quotedTmp)
+	}
 
 	cmds := make([]Command, 0, ChunkCount(len(f.Content))+2)
 	cmds = append(cmds, ShScript(
@@ -233,7 +273,7 @@ func FileWriteCommands(f GuestFile) ([]Command, string, error) {
 	}
 
 	cmds = append(cmds, ShScript(
-		"chmod -- "+fmt.Sprintf("%04o", f.Mode&0o7777)+" "+quotedTmp+
+		fileOwner+"chmod -- "+mode+" "+quotedTmp+
 			" && mv -f -- "+quotedTmp+" "+quotedPath))
 
 	return cmds, tmp, nil

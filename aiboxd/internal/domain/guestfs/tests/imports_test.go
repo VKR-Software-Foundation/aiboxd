@@ -32,6 +32,7 @@ func TestGuestfsImportsOnlyStdlibAndAllowed(t *testing.T) {
 		"archive/tar":     true,
 		"bytes":           true,
 		"compress/gzip":   true,
+		"crypto/sha256":   true,
 		"encoding/base64": true,
 		"encoding/hex":    true,
 		"errors":          true,
