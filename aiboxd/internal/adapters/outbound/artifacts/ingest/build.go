@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"aiboxd/internal/shared/image"
 	"aiboxd/internal/shared/kernel"
@@ -188,9 +189,11 @@ func ApplyLayers(ctx context.Context, tree string, layers []registry.LayerBlob) 
 // image that declares no user gets a root-owned directory — which is what the
 // image asked for.
 //
-// It is idempotent: MkdirAll succeeds when the directory already exists (an
-// image that already ships the path), and MkdirAll's chown is applied either way,
-// so re-running an ingest over an existing tree converges rather than fails.
+// It is idempotent: an existing directory is opened and its ownership
+// reapplied, so re-running an ingest over an existing tree converges rather
+// than fails. Every path component is opened with O_NOFOLLOW and the final
+// directory is chowned through its descriptor, so a symlink shipped by the
+// image cannot redirect the create or the chown outside the staging tree.
 func EnsureWorkingDir(tree string, cfg image.ImageConfig, policy kernel.UserGroupPolicy) error {
 	uid, gid, err := cfg.UserIDs(policy)
 	if err != nil {
@@ -201,11 +204,13 @@ func EnsureWorkingDir(tree string, cfg image.ImageConfig, policy kernel.UserGrou
 		return fmt.Errorf("resolve User %q for %s: %w", cfg.User, InGuestWorkingDir, err)
 	}
 
-	dir := filepath.Join(tree, strings.TrimPrefix(InGuestWorkingDir, "/"))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	rel := strings.TrimPrefix(InGuestWorkingDir, "/")
+	dirFd, err := openDirPath(tree, rel, true)
+	if err != nil {
 		return fmt.Errorf("create %s: %w", InGuestWorkingDir, err)
 	}
-	if err := os.Chown(dir, int(uid), int(gid)); err != nil {
+	defer syscall.Close(dirFd)
+	if err := syscall.Fchown(dirFd, int(uid), int(gid)); err != nil {
 		return fmt.Errorf("chown %s to %d:%d: %w", InGuestWorkingDir, uid, gid, err)
 	}
 	return nil

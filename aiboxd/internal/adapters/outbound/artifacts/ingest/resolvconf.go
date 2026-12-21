@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // The container's resolver file, relative to the assembled rootfs.
@@ -56,66 +57,53 @@ const resolvconfMode os.FileMode = 0o644
 //     which is "bad address" again; and
 //   - write outside the path the image intended to describe.
 //
-// Neither is acceptable, so the link is removed first. os.Remove on a symlink
-// unlinks the LINK, never the target, which is why this is safe for a link
-// pointing anywhere.
+// Neither is acceptable, so the link is unlinked first. Unlinkat removes the
+// LINK, never the target, which is why this is safe for a link pointing
+// anywhere. A symlink in a PARENT component (for example /etc itself) is
+// refused outright: following it would place the file outside the staging
+// tree. The final open uses O_NOFOLLOW and the mode and owner are set through
+// the opened descriptor, so no check-then-open race can follow a link.
 //
-// The file is created (not truncated in place) so its mode is exactly
-// resolvconfMode regardless of what the image shipped or left behind, then
-// chowned to 0:0: the rootfs is root-owned, and a file owned by the image's user
-// could be rewritten from inside the container to point subsequent execs at an
-// arbitrary resolver.
+// The file's mode is exactly resolvconfMode regardless of what the image shipped
+// or left behind, and it is chowned to 0:0: the rootfs is root-owned, and a file
+// owned by the image's user could be rewritten from inside the container to
+// point subsequent execs at an arbitrary resolver.
 func WriteResolvConf(tree string, resolvers []string) error {
 	if len(resolvers) == 0 {
 		return nil
 	}
 
-	// An image with no /etc directory is unusual but not an error to fix here
-	// beyond what MkdirAll does; the parent must exist before the file can.
-	if err := os.MkdirAll(filepath.Join(tree, filepath.Dir(resolvconfRelPath)), 0o755); err != nil {
+	dirRel := filepath.Dir(resolvconfRelPath)
+	dirFd, err := openDirPath(tree, dirRel, true)
+	if err != nil {
 		return fmt.Errorf("create %s's directory: %w", resolvconfRelPath, err)
 	}
+	defer syscall.Close(dirFd)
 
-	path := filepath.Join(tree, resolvconfRelPath)
-	// Lstat: a symlink must be seen as a symlink, which Stat would not report.
-	info, err := os.Lstat(path)
-	switch {
-	case err == nil:
-		if info.Mode()&os.ModeSymlink != 0 {
-			// Remove unlinks the LINK. The target is deliberately not touched.
-			if rerr := os.Remove(path); rerr != nil {
-				return fmt.Errorf("replace the %s symlink: %w", resolvconfRelPath, rerr)
-			}
-		}
-	case !os.IsNotExist(err):
-		return fmt.Errorf("inspect %s: %w", resolvconfRelPath, err)
-	}
-
-	// O_TRUNC, not O_EXCL: a file the image shipped is REPLACED with ours, which is
-	// the whole point of this hop. The symlink case was already dealt with above
-	// (the link is unlinked, never followed); a directory at the path makes this
-	// open fail, which is the correct refusal.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, resolvconfMode)
+	fd, err := openResolvconfAt(dirFd, filepath.Base(resolvconfRelPath))
 	if err != nil {
 		return fmt.Errorf("create %s: %w", resolvconfRelPath, err)
 	}
-	body := resolvconfBody(resolvers)
-	if _, werr := f.WriteString(body); werr != nil {
+	f := os.NewFile(uintptr(fd), resolvconfRelPath)
+	if _, werr := f.WriteString(resolvconfBody(resolvers)); werr != nil {
 		f.Close()
 		return fmt.Errorf("write %s: %w", resolvconfRelPath, werr)
 	}
-	if cerr := f.Close(); cerr != nil {
-		return fmt.Errorf("close %s: %w", resolvconfRelPath, cerr)
-	}
-	// O_CREATE honours umask, so the mode is set explicitly. This is also what
-	// normalises a file the image shipped at a different mode.
-	if err := os.Chmod(path, resolvconfMode); err != nil {
+	// O_CREATE honours umask, so the mode is set explicitly on the open
+	// descriptor. This is also what normalises a file the image shipped at a
+	// different mode.
+	if err := f.Chmod(resolvconfMode); err != nil {
+		f.Close()
 		return fmt.Errorf("chmod %s to %04o: %w", resolvconfRelPath, resolvconfMode, err)
 	}
 	// Root, unconditionally: the file decides the sandbox's resolver, so the
 	// container's own user must not be able to rewrite it.
-	if err := os.Chown(path, 0, 0); err != nil {
+	if err := f.Chown(0, 0); err != nil {
+		f.Close()
 		return fmt.Errorf("chown %s to 0:0: %w", resolvconfRelPath, err)
+	}
+	if cerr := f.Close(); cerr != nil {
+		return fmt.Errorf("close %s: %w", resolvconfRelPath, cerr)
 	}
 	return nil
 }

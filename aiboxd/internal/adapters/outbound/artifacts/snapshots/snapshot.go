@@ -20,9 +20,10 @@ import (
 // preserved size.
 //
 // The rename is within one directory, so it is atomic: a crash mid-way leaves
-// either the writable or the preserved disk, never a truncated one. An existing
-// snapshot.ext4 is removed first so "the newest preserve wins" holds explicitly
-// rather than relying on os.Rename's replace semantics.
+// either the writable or the preserved disk, never a truncated one. os.Rename
+// replaces an existing snapshot.ext4 in the same step, so "the newest preserve
+// wins" without unlinking the prior preserved disk first; if the rename fails,
+// the prior snapshot remains intact.
 //
 // The size is read AFTER the rename, so it describes the file a resume will
 // actually boot.
@@ -40,9 +41,6 @@ func Preserve(_ context.Context, root, sandboxID string) (int64, error) {
 			return 0, fmt.Errorf("artifacts: preserve %s: no writable at %s", sandboxID, src)
 		}
 		return 0, fmt.Errorf("artifacts: preserve %s: %w", sandboxID, err)
-	}
-	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return 0, fmt.Errorf("artifacts: replace preserved disk for %s: %w", sandboxID, err)
 	}
 	if err := os.Rename(src, dst); err != nil {
 		return 0, fmt.Errorf("artifacts: preserve writable for %s: %w", sandboxID, err)
