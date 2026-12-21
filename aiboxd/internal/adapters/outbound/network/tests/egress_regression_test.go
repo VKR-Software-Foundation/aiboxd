@@ -169,6 +169,56 @@ func TestDetachRuleUsesRecordedUplinkAfterHostSwitch(t *testing.T) {
 	}
 }
 
+// TestDetachRuleAfterRestartUsesAttachmentUplink pins that teardown after a
+// process restart uses the uplink recorded on the attachment, not the host's
+// current default route. A fresh adapter has no in-memory uplink record, so an
+// attachment that carries the uplink is the only thing that names the device the
+// rule was inserted on.
+func TestDetachRuleAfterRestartUsesAttachmentUplink(t *testing.T) {
+	rec := &testkit.Runner{}
+	testkit.UplinkTo(rec)
+	testkit.FilterTable(rec)
+	nat := iptablesNatTable(rec)
+	att := egressAttachOK(t)
+	got, err := egressSliceAdapter(rec, iptablesBackend).Egress(ctx(), att)
+	if err != nil {
+		t.Fatalf("Egress: %v", err)
+	}
+	if got.Uplink() != provenUplink {
+		t.Fatalf("Egress attachment Uplink = %q, want %q", got.Uplink(), provenUplink)
+	}
+
+	// A fresh adapter has no in-memory record, and the host's default route has
+	// switched to eth1 by the time teardown runs.
+	inner := rec.Respond
+	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
+		if c.Name == "ip" && hasPrefixArgs(c.Args, "-4", "route", "show", "default") {
+			return []byte("default via 192.168.1.1 dev eth1 proto dhcp metric 600\n"), nil
+		}
+		return inner(c, n)
+	}
+	before := len(rec.Lines())
+	var errs []error
+	egressSliceAdapter(rec, iptablesBackend).DetachRule(ctx(), got, &errs)
+	if len(errs) != 0 {
+		t.Fatalf("DetachRule: %v", errs)
+	}
+	after := rec.Lines()[before:]
+	subnet := wantedGuestNetwork(t, "sb-1")
+	if findIndex(after, "-D POSTROUTING", "-o "+provenUplink, subnet) < 0 {
+		t.Errorf("DetachRule after restart did not delete the rule naming the attachment's uplink %s:\n  %s",
+			provenUplink, strings.Join(after, "\n  "))
+	}
+	if findIndex(after, "-D POSTROUTING", "-o eth1") >= 0 {
+		t.Errorf("DetachRule after restart deleted a rule naming the current default route eth1:\n  %s",
+			strings.Join(after, "\n  "))
+	}
+	wantNat := "-s " + subnet + " -o " + provenUplink + " -j MASQUERADE"
+	if got := nat.count(wantNat); got != 0 {
+		t.Errorf("%d MASQUERADE rule(s) leaked on %s after restart teardown: %v", got, provenUplink, nat.rules)
+	}
+}
+
 // TestNftDetachRuleUsesRecordedUplinkAfterHostSwitch is the nft half of the
 // uplink-recording regression.
 func TestNftDetachRuleUsesRecordedUplinkAfterHostSwitch(t *testing.T) {

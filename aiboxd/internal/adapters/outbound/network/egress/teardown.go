@@ -24,8 +24,12 @@ import (
 // with no owner left to justify it.
 func (e *Egress) DetachRule(ctx context.Context, att model.Attachment, errs *[]error) {
 	networkID := att.NetworkID()
-	up, recorded := e.recordedUplink(networkID)
-	if att.HostPeer() == "" && !recorded {
+	up := att.Uplink()
+	known := up != ""
+	if !known {
+		up, known = e.recordedUplink(networkID)
+	}
+	if att.HostPeer() == "" && !known {
 		// Egress never ran for this attachment in this process (a create that
 		// failed before it, or one recorded before egress existed). Running
 		// `iptables -D` now would report a rule that was never installed and
@@ -39,9 +43,10 @@ func (e *Egress) DetachRule(ctx context.Context, att model.Attachment, errs *[]e
 		*errs = append(*errs, err)
 		return
 	}
-	if !recorded {
-		// No record (for example an attachment persisted by an earlier
-		// process): fall back to the host's current default route.
+	if !known {
+		// No uplink recorded on the attachment or in this process (for example
+		// an attachment persisted before uplink was stored): fall back to the
+		// host's current default route.
 		var uerr error
 		up, uerr = tool.Uplink(ctx, e.run)
 		if uerr != nil {

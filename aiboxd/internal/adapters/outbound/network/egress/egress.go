@@ -182,7 +182,11 @@ func (e *Egress) Egress(ctx context.Context, att model.Attachment) (model.Attach
 	if err != nil {
 		return s.att, s.fail("record the host veth on the attachment", err)
 	}
-	return withPeer, nil
+	withUplink, err := withPeer.WithUplink(s.up)
+	if err != nil {
+		return s.att, s.fail("record the uplink on the attachment", err)
+	}
+	return withUplink, nil
 }
 
 // run executes one argv through the runner.

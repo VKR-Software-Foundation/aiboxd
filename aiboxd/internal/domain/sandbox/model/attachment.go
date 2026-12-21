@@ -36,6 +36,11 @@ type Attachment struct {
 	// the life of the host.
 	hostPeer   string
 	hostPeerIP string
+	// uplink is the host device the sandbox's MASQUERADE rule was installed on,
+	// and "" when no egress rule was installed. It is recorded ON the attachment
+	// so teardown after a process restart deletes the rule that was actually
+	// inserted instead of one matching the host's current default route.
+	uplink string
 }
 
 // AttachmentSpec is the construction input for an Attachment: the fields a
@@ -50,6 +55,7 @@ type AttachmentSpec struct {
 	MAC        string
 	HostPeer   string
 	HostPeerIP string
+	Uplink     string
 }
 
 // NewAttachment validates spec and returns the value object it describes. The
@@ -69,6 +75,7 @@ func NewAttachment(spec AttachmentSpec) (Attachment, error) {
 		mac:        strings.ToLower(spec.MAC),
 		hostPeer:   spec.HostPeer,
 		hostPeerIP: spec.HostPeerIP,
+		uplink:     spec.Uplink,
 	}
 	if err := a.validate(); err != nil {
 		return Attachment{}, err
@@ -97,6 +104,11 @@ func (a Attachment) HostPeer() string { return a.hostPeer }
 // HostPeerIP is the address on HostPeer, or "" with it.
 func (a Attachment) HostPeerIP() string { return a.hostPeerIP }
 
+// Uplink is the host device the sandbox's MASQUERADE rule was installed on, or
+// "" when no egress rule was installed (including attachments recorded before
+// the uplink was stored).
+func (a Attachment) Uplink() string { return a.uplink }
+
 // IsZero reports whether a carries nothing. It is what a failed Attach returns,
 // and Detach treats it as "nothing was created".
 func (a Attachment) IsZero() bool { return a == Attachment{} }
@@ -111,6 +123,21 @@ func (a Attachment) WithHostPeer(peer, ip string) (Attachment, error) {
 			ErrInvalidAttachment, peer, ip)
 	}
 	a.hostPeer, a.hostPeerIP = peer, ip
+	return a, nil
+}
+
+// WithUplink returns a copy of a with the host uplink recorded. It is what
+// Egress applies once the NAT rule exists, and it requires a host peer because
+// an uplink without one names no egress path teardown could unwind.
+func (a Attachment) WithUplink(uplink string) (Attachment, error) {
+	if uplink == "" {
+		return Attachment{}, fmt.Errorf("%w: attachment has no uplink", ErrInvalidAttachment)
+	}
+	if a.hostPeer == "" {
+		return Attachment{}, fmt.Errorf("%w: uplink %q recorded without a host peer",
+			ErrInvalidAttachment, uplink)
+	}
+	a.uplink = uplink
 	return a, nil
 }
 
@@ -169,6 +196,10 @@ func (a Attachment) validate() error {
 	if a.hostPeer == "" != (a.hostPeerIP == "") {
 		return fmt.Errorf("%w: host peer %q and address %q must both be set or both be empty",
 			ErrInvalidAttachment, a.hostPeer, a.hostPeerIP)
+	}
+	if a.uplink != "" && a.hostPeer == "" {
+		return fmt.Errorf("%w: uplink %q recorded without a host peer",
+			ErrInvalidAttachment, a.uplink)
 	}
 	return nil
 }
