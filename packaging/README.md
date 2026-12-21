@@ -8,9 +8,7 @@ tooling was absent where they were written). Verify them against the target
 distribution's tooling before shipping a package.
 
 Maintainer contact in every file is
-`VKR Foundation LLC <v.kostuykovskiy@vkr.software>`. The address is the
-repository owner's git configuration email on the project's `vkr.software`
-domain; replace it with an organization role address when one is published.
+`VKR Foundation LLC <package@vkr.software>`.
 `packaging_test.go` fails if the four metadata files disagree about it.
 
 ## Files
