@@ -2,7 +2,7 @@ package usecase
 
 import (
 	"context"
-	"fmt"
+	"time"
 
 	"aiboxd/internal/domain/snapshot/model"
 )
@@ -31,21 +31,26 @@ func (u *SnapshotService) DeleteSnapshot(ctx context.Context, id string) (model.
 	// The registry is the authority: already deleted and never created are the
 	// same answer.
 	if _, err := u.deps.Registry.Get(id); err != nil {
+		// An EXPIRED snapshot is hidden from Get, but its disk is still on the
+		// host. A client DELETE is one request that names it, so reclaim the
+		// disk under the lock already held and still answer ErrSnapshotNotFound
+		// (the wire stays 410). A deleted or never-created id has no raw record
+		// in the created state and never reaches the store.
+		raw, gerr := u.deps.Registry.GetIncludingDeleted(id)
+		if gerr == nil && raw.Status == model.SnapshotStatusCreated && snapshotExpired(raw, time.Now()) {
+			if _, rerr := u.reclaim(ctx, id); rerr != nil {
+				if u.deps.Logf != nil {
+					u.deps.Logf("delete expired snapshot %q: %v (the reaper will retry)", id, rerr)
+				}
+			}
+		}
 		return model.Snapshot{}, err
 	}
 
-	if err := u.deps.Snapshots.Delete(ctx, id); err != nil {
-		// The record survives, so the delete can be retried: reporting the
-		// snapshot deleted while its disk remains would be a lie a client cannot
-		// see through.
-		return model.Snapshot{}, fmt.Errorf("delete snapshot %q: %w", id, err)
-	}
-	deleted, err := u.deps.Registry.MarkDeleted(id)
+	deleted, err := u.reclaim(ctx, id)
 	if err != nil {
 		return model.Snapshot{}, err
 	}
-
-	u.clearReferences(ctx, id)
 	return deleted, nil
 }
 

@@ -55,6 +55,23 @@ func expired(s model.Snapshot, now time.Time) bool {
 	return !s.ExpiresAt.IsZero() && !now.Before(s.ExpiresAt)
 }
 
+// Expired returns the ids of the created snapshots whose retention deadline has
+// passed at now, in ID order. It is the reaper's work list: a deleted,
+// unexpired or zero-deadline record is not a candidate, and the caller still
+// re-reads each record under its snapshot lock before reclaiming it.
+func (r *SnapshotRegistry) Expired(now time.Time) []string {
+	r.mu.RLock()
+	out := make([]string, 0, len(r.byID))
+	for _, s := range r.byID {
+		if s.Status == model.SnapshotStatusCreated && expired(s, now) {
+			out = append(out, s.ID)
+		}
+	}
+	r.mu.RUnlock()
+	sort.Strings(out)
+	return out
+}
+
 // Get returns a created, unexpired snapshot. A missing, deleted or expired one
 // is ErrSnapshotNotFound: a client is never handed a record the disk behind it
 // no longer matches or that its retention deadline has passed.

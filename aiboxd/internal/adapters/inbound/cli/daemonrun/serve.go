@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"aiboxd/internal/adapters/inbound/daemon"
@@ -27,6 +28,11 @@ import (
 // It is separate from the lifecycle because the listener is the one thing an
 // operator can observe from outside, and its shutdown is what makes `status`
 // meaningful.
+
+// snapshotReapInterval is how often the daemon reclaims the disk behind expired
+// snapshots. A ticker is what the running process needs; the startup artifact
+// sweep already handles a restart.
+const snapshotReapInterval = time.Minute
 
 // ServeHTTP runs the Vercel-compatible API until ctx is cancelled.
 //
@@ -74,7 +80,8 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	// client takes to capture a session and then boot a new sandbox from it, and
 	// an unwired server would answer every one of them 501 while the use cases
 	// underneath were perfectly capable.
-	srv.SetSnapshots(snapshot.NewSnapshotService(snapDeps, repo))
+	snapSvc := snapshot.NewSnapshotService(snapDeps, repo)
+	srv.SetSnapshots(snapSvc)
 	// The -gid-policy the process was started with reaches every sandbox created
 	// through the API. This is the path `make conformance` and every SDK client
 	// take, so without it the flag would be observable only in run()'s demo and
@@ -140,6 +147,34 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
+
+	// Expired snapshots are hidden from every client-facing reader, but hiding
+	// a record does not reclaim its rootfs copy. A periodic ticker does it while
+	// the process runs; it starts only after every refusal path, the startup
+	// sweep and the listener are behind us, and it is stopped and waited for
+	// before ServeHTTP returns.
+	reapCtx, stopReap := context.WithCancel(ctx)
+	var reapWG sync.WaitGroup
+	reapWG.Add(1)
+	go func() {
+		defer reapWG.Done()
+		ticker := time.NewTicker(snapshotReapInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-reapCtx.Done():
+				return
+			case <-ticker.C:
+				if _, err := snapSvc.ReapExpired(reapCtx); err != nil {
+					fmt.Fprintf(writerOr(logw, os.Stderr), "snapshot reaper: %v\n", err)
+				}
+			}
+		}
+	}()
+	defer func() {
+		stopReap()
+		reapWG.Wait()
+	}()
 
 	server := &http.Server{
 		Handler: srv,

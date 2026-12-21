@@ -26,7 +26,7 @@ var expectedFiles = map[string][]string{
 	"model":   {"snapshot.go"},
 	"ports":   {"deps.go", "ports.go"},
 	"store":   {"registry.go"},
-	"usecase": {"delete.go", "service.go", "session.go", "snapshot_source.go"},
+	"usecase": {"delete.go", "reap.go", "service.go", "session.go", "snapshot_source.go"},
 }
 
 type dirGuard struct {
