@@ -287,11 +287,15 @@ sudo aiboxd run -backend=real \
   -dns 192.0.2.53   # replace with a reachable upstream resolver on your host
 ```
 
-`-config` is the root flag and precedes the command:
-`aiboxd -config /etc/aiboxd/config.toml run`. Precedence is flag >
-environment > config file > default. `-http` is the API listen address; empty
-runs the in-process demo instead. The five assets are found under `-assets-dir`
-(default `/usr/share/aiboxd/assets`).
+`-config` may be written before or after the command:
+`aiboxd -config /etc/aiboxd/config.toml run` and
+`aiboxd run -config /etc/aiboxd/config.toml` are equivalent. Precedence is
+flag > environment > config file > default. `run` and `config` have no default
+config path, and `AIBOXD_CONFIG` is never read; the daemon-client verbs and
+`status` auto-discover `/etc/aiboxd/config.toml` when it exists and no explicit
+`-config` is given (an explicit flag wins). `-http` is the API listen address;
+empty runs the in-process demo instead. The five assets are found under
+`-assets-dir` (default `/usr/share/aiboxd/assets`).
 
 **DNS and the systemd-resolved trap.** The guest resolver list comes from
 `-dns` (repeatable and comma-separated), else `AIBOXD_DNS`, else
@@ -323,17 +327,22 @@ and config first, run `-backend=fake`, then switch the config's
 
 ### First sandbox from the CLI
 
-The top-level `create`, `list`, `get`, `start`, `exec` and `stop` verbs, plus
-`stdin`, `logs` and the `fs` group (`fs write`, `fs read`, `fs mkdir`), are
-**clients of the running daemon** over `-http` / `AIBOXD_HTTP` / the config
-file's `http`, defaulting to `127.0.0.1:8081` when none of them is given (not
-the in-process `aiboxd sandbox` group, which is in-process and fake-backend
-only: `list`, `get` and `help` wire nothing, while the live verbs (`create`,
-`exec`, `stop`) refuse `-backend=real` with exit 2, because a real VM belongs to
-the running daemon and its daemon-backed verbs). The credential is `-auth-token`
-/ `AIBOXD_AUTH_TOKEN` / the config file, falling back to the token file `run`
-generated (path set by `-token-file` / `AIBOXD_TOKEN_FILE` / the config file's
-`token-file`, default `/var/lib/aiboxd/token`). The token is sent to whatever
+The top-level `create`, `list`, `get`, `start`, `exec`, `stop`, `stdin` and
+`logs` verbs, the `fs` group (`fs write`, `fs read`, `fs mkdir`) and the
+`sandbox` group (`aiboxd sandbox create|ls|inspect|exec|logs|start|stop|stdin|help`;
+aliases `list`/`ps` → `ls`, `get` → `inspect`) are **clients of the running
+daemon** over `-http` / `AIBOXD_HTTP` / the config file's `http`, defaulting to
+`127.0.0.1:8081` when none of them is given. The top-level verbs are shortcuts
+to the same daemon verbs; `ps` (→ `list`) and `inspect` (→ `get`) are hidden
+top-level aliases. They are not the in-process `aiboxd sandbox-dev` group, which
+is fake-backend only: `list`, `get` and `help` wire nothing, while the live verbs
+(`create`, `exec`, `stop`) refuse `-backend=real` with exit 2, because a real VM
+belongs to the running daemon and its daemon-backed verbs. The config file is
+`/etc/aiboxd/config.toml` when it exists and no explicit `-config` is given. The
+credential is `-auth-token` / `AIBOXD_AUTH_TOKEN` / the config file, falling back
+to the token file `run` generated (path set by `-token-file` /
+`AIBOXD_TOKEN_FILE` / the config file's `token-file`, default
+`/var/lib/aiboxd/token`). The token is sent to whatever
 listens at the resolved address, the default included: on a shared host treat
 `127.0.0.1:8081` as daemon-owned, since a local process that binds it while the
 daemon is stopped receives the credential. `NAME` is the sandbox name for `get`,
@@ -389,25 +398,26 @@ real-backend transcript is in [Quick Start](#quick-start).
 
 ```
 COMMANDS
-  assets     provision the VM assets -backend=real needs
-  config     validate a config file and print its parsed values
-  create     create a sandbox on the running daemon
-  exec       run a command in a sandbox on the running daemon
-  fs         read and write files on the running daemon
-  get        show one sandbox on the running daemon
-  install    install the binary, unit, config example and assets
-  list       list the running daemon's sandboxes
-  logs       print a command's logs from the running daemon
-  run        run the daemon in the foreground
-  sandbox    drive sandboxes in process, without a daemon
-  sdk        report on the pinned @vercel/sandbox dependency
-  start      resume a stopped sandbox on the running daemon
-  status     report daemon state; exit 0 when healthy
-  stdin      stream stdin into a command on the running daemon
-  stop       stop a sandbox's session on the running daemon
-  uninstall  remove exactly what install wrote
-  version    print version, toolchain and pinned assets
-  help       print this page, or one command's page
+  assets       provision the VM assets -backend=real needs
+  config       validate a config file and print its parsed values
+  create       create a sandbox on the running daemon
+  exec         run a command in a sandbox on the running daemon
+  fs           read and write files on the running daemon
+  get          show one sandbox on the running daemon
+  install      install the binary, unit, config example and assets
+  list         list the running daemon's sandboxes
+  logs         print a command's logs from the running daemon
+  run          run the daemon in the foreground
+  sandbox      manage sandboxes on the running daemon
+  sandbox-dev  drive sandboxes in process, without a daemon [fake, in-process]
+  sdk          report on the pinned @vercel/sandbox dependency
+  start        resume a stopped sandbox on the running daemon
+  status       report daemon state; exit 0 when healthy
+  stdin        stream stdin into a command on the running daemon
+  stop         stop a sandbox's session on the running daemon
+  uninstall    remove exactly what install wrote
+  version      print version, toolchain and pinned assets
+  help         print this page, or one command's page
 ```
 
 `exec` passes the guest's exit status through unchanged, which is the headline
@@ -420,6 +430,20 @@ EXIT STATUS
 ```
 
 </details>
+
+The root page's DESCRIPTION warns that `sandbox-dev` is an in-process fake
+backend and is not the daemon path; use `aiboxd sandbox` or the top-level daemon
+verbs for a real daemon. Bare `aiboxd` prints the full help on stdout and exits
+0; a bare group (`sandbox`, `sandbox-dev`, `fs`, `sdk`, `assets`) prints its
+group page on stdout and exits 0. An unknown top-level command prints a
+`Did you mean this?` suggestion block when one is close enough, then the usage
+page, and exits 2; an unknown group verb (`sandbox foo`, `fs foo`,
+`sandbox-dev foo`) or `help` argument prints the error and the group or usage
+page without a suggestion block, and exits 2. Daemon-client command help pages
+(and `status -h`, which adds `-quiet`) show only the connection flags (`-http`,
+`-auth-token`, `-token-file`, `-config`) plus the command's own flags; `run -h`
+shows the daemon's `RUN OPTIONS`, and the root page shows `GLOBAL OPTIONS` and
+`RUN OPTIONS`. `(required)` markers appear only on the root page and `run -h`.
 
 ### First sandbox from the SDK
 
@@ -575,10 +599,14 @@ Quirks, stated because they are real and deliberate:
 
 ## Configuration
 
-Key flags for `aiboxd run`. `-config` is the root flag and precedes the command:
-`aiboxd -config /etc/aiboxd/config.toml run`. Precedence, highest first:
-command-line flags, then the environment, then the `-config` file, then built-in
-defaults.
+Key flags for `aiboxd run`. `-config` may be written before or after the
+command: `aiboxd -config /etc/aiboxd/config.toml run` and
+`aiboxd run -config /etc/aiboxd/config.toml` are equivalent. Precedence, highest
+first: command-line flags, then the environment, then the `-config` file, then
+built-in defaults. `run` and `config` have no default config path, and
+`AIBOXD_CONFIG` is never read; the daemon-client verbs and `status`
+auto-discover `/etc/aiboxd/config.toml` when it exists and no explicit `-config`
+is given (an explicit flag wins).
 
 ### Flags
 
@@ -606,9 +634,11 @@ the `real`-only paths and capacity controls, are in
 
 `aiboxd config -config PATH [-json]` is offline and read-only: it needs no
 daemon, applies no environment or run flags, and does not stat assets, open logs
-or touch tokens. `-config` is required — there is no default path and
-`AIBOXD_CONFIG` is not read. It parses the same strict TOML subset as `run` and
-prints the values the file actually set, sorted:
+or touch tokens. `-config` is required — `config` has no default path (unlike
+the daemon-client verbs and `status`, it does not auto-discover
+`/etc/aiboxd/config.toml`), and `AIBOXD_CONFIG` is never read. It parses the
+same strict TOML subset as `run` and prints the values the file actually set,
+sorted:
 
 ```
 config: /etc/aiboxd/config.toml

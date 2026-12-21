@@ -788,16 +788,21 @@ direct graph.
 aiboxd run -backend=fake
 ```
 
-`-config` is the **root** flag and precedes the command:
-`aiboxd -config /etc/aiboxd/config.toml run`. Precedence, highest first:
-command-line flags, then the environment, then the `-config` file, then the
-built-in defaults.
+`-config` may be written before or after the command:
+`aiboxd -config /etc/aiboxd/config.toml run` and
+`aiboxd run -config /etc/aiboxd/config.toml` are equivalent. Precedence, highest
+first: command-line flags, then the environment, then the `-config` file, then
+the built-in defaults. `run` and `config` have no default config path, and
+`AIBOXD_CONFIG` is never read; the daemon-client verbs and `status`
+auto-discover `/etc/aiboxd/config.toml` when it exists and no explicit `-config`
+is given (an explicit flag wins).
 
 `aiboxd config -config PATH [-json]` validates a config file **offline** — no
 daemon, no environment, no run flags and no host reads: it does not stat the
 assets, open the log file or touch the token file. `-config` is required and has
-no default; `AIBOXD_CONFIG` is not read. It parses the same strict TOML subset
-as `run` and prints the values the file actually set, sorted, with `auth-token`
+no default path — `config` does not auto-discover `/etc/aiboxd/config.toml` —
+and `AIBOXD_CONFIG` is never read. It parses the same strict TOML subset as
+`run` and prints the values the file actually set, sorted, with `auth-token`
 always `(redacted)`. `-json` emits `{"config":…,"values":{…},"log":{…}}` and
 omits `log` when there is no `[log]` table. Exit 0 valid, 1 file/config error,
 2 usage.
@@ -813,7 +818,9 @@ Every flag that exists under either backend, the `-backend=real`-only flags,
   `-exec` (`/bin/sh -c true`).
 - `-http` — API listen address (e.g. `127.0.0.1:8081`); empty runs the in-process
   demo. `AIBOXD_HTTP` is consulted when unset. The daemon-client verbs read the
-  same chain and dial `127.0.0.1:8081` when none supplies an address.
+  same chain (with `/etc/aiboxd/config.toml` auto-discovered when present and no
+  explicit `-config` is given) and dial `127.0.0.1:8081` when none supplies an
+  address.
 - `-auth-token` — the shared bearer token. `AIBOXD_AUTH_TOKEN` is consulted when
   unset; if none of flag, env or config supplies one, `run` generates 32 random
   bytes and persists them `0600` at the token file, printing only the path. An
@@ -832,27 +839,44 @@ Every flag that exists under either backend, the `-backend=real`-only flags,
 
 The daemon's own help is the manual page: `aiboxd help`, `aiboxd <command> -h`.
 Each is rendered from the same flag registrations the binary parses, so an option
-cannot be documented without existing.
+cannot be documented without existing. Bare `aiboxd` prints the full help on
+stdout and exits 0; a bare group (`sandbox`, `sandbox-dev`, `fs`, `sdk`,
+`assets`) prints its group page on stdout and exits 0; an unknown top-level
+command prints a `Did you mean this?` suggestion block when one is close, then
+the usage page, and exits 2; an unknown group verb (`sandbox foo`, `fs foo`,
+`sandbox-dev foo`) or `help` argument prints the error and the group or usage
+page without a suggestion block, and exits 2. Daemon-client command help pages
+(and `status -h`, which adds `-quiet`) show only the connection flags (`-http`,
+`-auth-token`, `-token-file`, `-config`) plus the command's own flags; `run -h`
+shows the daemon's `RUN OPTIONS`, and the root page shows `GLOBAL OPTIONS` and
+`RUN OPTIONS`. `(required)` markers appear only on the root page and `run -h`.
 
 ### Driving a running daemon
 
-`aiboxd sandbox …` is **in-process** and **fake-backend only**: the sandbox it
-creates lives in that one invocation, so a later call starts with an empty list,
-and `-backend=real` is refused with a clear error because a real VM must be owned
-by the running daemon. The top-level daemon clients — `create`, `list`, `get`,
-`exec`, `stop`, `start`, `stdin`, `logs` and the `fs` group (`fs write`,
-`fs read`, `fs mkdir`) — are the opposite: they are **clients** of a running
-daemon, over its HTTP API (`internal/adapters/outbound/client`), so they see the
-sandboxes the daemon holds. The address comes from `-http`, then `AIBOXD_HTTP`,
-then the config file's `http`, then the default `127.0.0.1:8081` — the address
-the example config and the unit use — so a plain `aiboxd list` reaches a daemon
-started there; the credential from `-auth-token`, then `AIBOXD_AUTH_TOKEN`, then
-the config file, then the token file `run` generates (path from `-token-file`,
-then `AIBOXD_TOKEN_FILE`, then the config file's `token-file` key, default
-`/var/lib/aiboxd/token`). The token is sent to whatever listens at the resolved
-address, the default included: on a shared host treat `127.0.0.1:8081` as
-daemon-owned, since a local process that binds it while the daemon is stopped
-receives the credential.
+`aiboxd sandbox-dev …` is **in-process** and **fake-backend only**: the sandbox
+it creates lives in that one invocation, so a later call starts with an empty
+list, and `-backend=real` is refused with a clear error because a real VM must be
+owned by the running daemon. The daemon clients are the opposite: they are
+**clients** of a running daemon, over its HTTP API
+(`internal/adapters/outbound/client`), so they see the sandboxes the daemon
+holds. They are the top-level verbs — `create`, `list`, `get`, `exec`, `stop`,
+`start`, `stdin`, `logs` — the `fs` group (`fs write`, `fs read`, `fs mkdir`)
+and the `sandbox` group:
+`aiboxd sandbox create|ls|inspect|exec|logs|start|stop|stdin|help` (aliases
+`list`/`ps` → `ls`, `get` → `inspect`). The top-level verbs remain shortcuts to
+the same daemon verbs; `ps` (→ `list`) and `inspect` (→ `get`) are hidden
+top-level aliases. The address comes from `-http`, then `AIBOXD_HTTP`, then the
+config file's `http`, then the default `127.0.0.1:8081` — the address the example
+config and the unit use — so a plain `aiboxd list` reaches a daemon started
+there. The config file is `/etc/aiboxd/config.toml` when it exists and no
+explicit `-config` is given; an explicit `-config` (before or after the command)
+wins, and `AIBOXD_CONFIG` is never read. The credential comes from `-auth-token`,
+then `AIBOXD_AUTH_TOKEN`, then the config file, then the token file `run`
+generates (path from `-token-file`, then `AIBOXD_TOKEN_FILE`, then the config
+file's `token-file` key, default `/var/lib/aiboxd/token`). The token is sent to
+whatever listens at the resolved address, the default included: on a shared host
+treat `127.0.0.1:8081` as daemon-owned, since a local process that binds it while
+the daemon is stopped receives the credential.
 
 ```
 aiboxd create -image alpine:3.20                      # prints the id alone on stdout
@@ -1077,10 +1101,15 @@ jail sweep and netns reconcile in order:
 
 1. **The lock.** `-backend=real` takes `LOCK_EX|LOCK_NB` on
    `<ChrootBase>/.aiboxd.lock` and holds it for the process lifetime; a second
-   daemon pointed at the same base fails to start with
-   `another aiboxd holds the chroot base lock: <path>` (`ErrLockHeld`), not a
-   warning and not a wait. `-backend=fake` takes no lock and creates no lock
-   file.
+   daemon pointed at the same base fails to start — it does not warn and does
+   not wait. When the holder is a systemd service the error is
+   `aiboxd is already running as a systemd service (pid N); use systemctl status aiboxd or systemctl restart aiboxd (lock: <path>)`
+   (or the equivalent naming another unit); otherwise it is
+   `another aiboxd holds the chroot base lock: <path>` (`ErrLockHeld`).
+   `-backend=fake` takes no lock and creates no lock file. `aiboxd status`
+   probes the same lock read-only with a non-blocking shared lock; a root-owned
+   0644 lock probed by a non-root uid reports held with an unknown holder
+   rather than "not running".
 2. **The sweep**, under that lock. `Runtime.SweepOrphans` reads one level,
    `<ChrootBase>/<exec-base>/`, and never walks deeper. Per jail there are three
    verdicts: remove without signalling (no pid file / not alive / zombie);
