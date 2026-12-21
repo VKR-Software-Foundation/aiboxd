@@ -59,13 +59,35 @@ var vmidsSeamMethods = map[string]bool{
 }
 
 // seamFuncs is the set F: package-level helpers a test calls through the
-// options import.
+// options import. SetTestAssetsDir and SetTestTokenPath are declared in
+// options/methods.go (not the two seam files) but are called by tests.
 var seamFuncs = map[string]bool{
+	"RequireAsset":     true,
+	"NewVMIDsFor":      true,
+	"SetTestAssetsDir": true,
+	"SetTestTokenPath": true,
+}
+
+// seamFileFuncs is the subset of F declared in the two seam declaration files
+// test_construction.go and test_assertions.go. The remaining seamFuncs entries
+// live in options/methods.go alongside the package's public API.
+var seamFileFuncs = map[string]bool{
 	"RequireAsset": true,
 	"NewVMIDsFor":  true,
 }
 
+// deadSeamFuncs lists exported test seams that no test calls. SetTestAssetRoots
+// is declared in options/methods.go with zero callers repo-wide; deleting it is
+// a production change outside this guard's scope, so it is recorded here and
+// reported as a defect. It is still checked for production callers, for
+// presence, and for the absence of test callers so the exemption cannot rot.
+var deadSeamFuncs = map[string]bool{
+	"SetTestAssetRoots": true,
+}
+
 func isSeamName(name string) bool { return seamMethods[name] || seamFuncs[name] }
+
+func isSeamFunc(name string) bool { return seamFuncs[name] || deadSeamFuncs[name] }
 
 func seamAllNames() []string {
 	names := make([]string, 0, len(seamMethods)+len(seamFuncs))
@@ -73,6 +95,20 @@ func seamAllNames() []string {
 		names = append(names, n)
 	}
 	for n := range seamFuncs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// seamFileNames is the set of exported names the two seam files may declare:
+// every method in S plus the package-level seam funcs defined there.
+func seamFileNames() []string {
+	names := make([]string, 0, len(seamMethods)+len(seamFileFuncs))
+	for n := range seamMethods {
+		names = append(names, n)
+	}
+	for n := range seamFileFuncs {
 		names = append(names, n)
 	}
 	sort.Strings(names)
@@ -706,7 +742,7 @@ func (r *resolver) walkCall(call *ast.CallExpr) []tc {
 		if id, ok := fun.X.(*ast.Ident); ok && r.isPackageLocal(id.Name) {
 			name := fun.Sel.Name
 			results = r.optionsPkg.funcs[name]
-			if seamFuncs[name] {
+			if isSeamFunc(name) {
 				seam = name
 			}
 		} else {
@@ -729,7 +765,7 @@ func (r *resolver) walkCall(call *ast.CallExpr) []tc {
 		name := fun.Name
 		if r.inOptionsDir {
 			results = r.optionsPkg.funcs[name]
-			if seamFuncs[name] {
+			if isSeamFunc(name) {
 				seam = name
 			}
 		} else {
@@ -837,7 +873,7 @@ func (r *resolver) walkExpr(e ast.Expr) tc {
 
 // TestOptionsTestSeamsAreCalledOnlyByTests guards that the options test seam is
 // production-dead: no non-test file outside the two seam declaration files may
-// call a name in S∪F.
+// call a name in S∪F or a documented dead seam.
 //
 // Calls are resolved through the options package's own declarations and each
 // file's import binding/scope, so a same-named method on an unrelated type is
@@ -945,6 +981,9 @@ func TestOptionsTestSeamsHaveTestCallers(t *testing.T) {
 	for _, name := range seamAllNames() {
 		counts[name] = 0
 	}
+	for name := range deadSeamFuncs {
+		counts[name] = 0
+	}
 
 	err := filepath.WalkDir(cliDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -1002,11 +1041,19 @@ func TestOptionsTestSeamsHaveTestCallers(t *testing.T) {
 			t.Errorf("options test seam %q has no _test.go caller under internal/adapters/inbound/cli: an unused seam entry is dead and must be deleted", name)
 		}
 	}
+	for name := range deadSeamFuncs {
+		if counts[name] > 0 {
+			t.Errorf("options test seam %q is listed in deadSeamFuncs but has %d _test.go caller(s); move it to seamFuncs", name, counts[name])
+		}
+	}
 }
 
 // TestOptionsTestSeamsAreDeclaredExactly pins the seam's surface: the exported
-// functions in the two seam files are exactly S∪F, no exported types are
-// declared, and AssetInputs returns the unexported []assetInput.
+// functions in the two seam files are exactly S∪seamFileFuncs, no exported
+// types are declared, AssetInputs returns the unexported []assetInput, and
+// every exported test-seam declaration anywhere in the options package —
+// including options/methods.go, which also carries the package's public API —
+// is accounted for in S∪F or the documented dead-seam list.
 func TestOptionsTestSeamsAreDeclaredExactly(t *testing.T) {
 	root := moduleRoot(t)
 	optionsDir := filepath.Join(root, "internal", "adapters", "inbound", "cli", "options")
@@ -1055,15 +1102,72 @@ func TestOptionsTestSeamsAreDeclaredExactly(t *testing.T) {
 		}
 	}
 
-	want := seamAllNames()
+	want := seamFileNames()
 	for _, name := range want {
 		if !gotFuncs[name] {
 			t.Errorf("options test seam %q is missing from the declaration files", name)
 		}
 	}
 	for name := range gotFuncs {
-		if !isSeamName(name) {
-			t.Errorf("exported function %q is not in the documented seam S∪F", name)
+		if !seamMethods[name] && !seamFileFuncs[name] {
+			t.Errorf("exported function %q is not in the documented seam-file surface S∪seamFileFuncs", name)
+		}
+	}
+
+	entries, err := os.ReadDir(optionsDir)
+	if err != nil {
+		t.Fatalf("read %s: %v", optionsDir, err)
+	}
+	seamFiles := map[string]bool{
+		"test_construction.go": true,
+		"test_assertions.go":   true,
+	}
+	declaredTestSeams := map[string]string{}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		path := filepath.Join(optionsDir, name)
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		for _, decl := range f.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd.Recv != nil || !fd.Name.IsExported() {
+				continue
+			}
+			seamName := fd.Name.Name
+			if !strings.HasPrefix(seamName, "SetTest") {
+				continue
+			}
+			declaredTestSeams[seamName] = name
+			if !isSeamFunc(seamName) {
+				t.Errorf("%s declares exported test seam %q, which is not declared in seamFuncs or deadSeamFuncs",
+					name, seamName)
+			}
+		}
+	}
+	for name := range seamFuncs {
+		file, ok := declaredTestSeams[name]
+		if seamFileFuncs[name] {
+			continue
+		}
+		if !ok {
+			t.Errorf("seamFuncs names %q, but no non-seam production file in options declares it", name)
+			continue
+		}
+		if seamFiles[file] {
+			t.Errorf("seamFuncs entry %q is declared in seam file %s; add it to seamFileFuncs", name, file)
+		}
+	}
+	for name := range deadSeamFuncs {
+		if seamFuncs[name] {
+			t.Errorf("deadSeamFuncs entry %q is also in seamFuncs; keep exactly one classification", name)
+		}
+		if _, ok := declaredTestSeams[name]; !ok {
+			t.Errorf("deadSeamFuncs names %q, but no production file in options declares it; remove the stale exemption", name)
 		}
 	}
 }

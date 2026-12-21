@@ -18,13 +18,14 @@ import (
 // bucket file names, and no subpackage importing its slice root.
 
 type dirInfo struct {
-	rel        string
-	goFiles    []string
-	prodFiles  []string
-	testFiles  []string
-	prodLines  int
-	isTestOnly bool
-	isProd     bool
+	rel           string
+	goFiles       []string
+	prodFiles     []string
+	testFiles     []string
+	prodLines     int
+	prodFileLines map[string]int
+	isTestOnly    bool
+	isProd        bool
 }
 
 type scanResult struct {
@@ -32,23 +33,19 @@ type scanResult struct {
 	dirs       map[string]*dirInfo
 }
 
-// Closed leaf exemptions from 06-convention.md §4: genuine leaves,
-// test-only trees and generated bindings. Exempt from R1 (thin root) only;
-// they still obey R2/R3.
+// Closed leaf exemptions from 06-convention.md §4: genuine production leaves
+// exempt from R1 (thin root) only; they still obey R2/R3 and the 350-line
+// per-file cap. Every entry must be a slice root that exceeds the thin-root
+// cap (TestSliceRootsStayThin enforces both).
 var thinRootLeafExemptions = map[string]bool{
 	"internal/shared/kernel":            true,
-	"internal/shared/image":             true,
 	"internal/shared/config":            true,
 	"internal/domain/guestfs":           true,
 	"internal/adapters/outbound/client": true,
-	// Production in-memory backend / genuine leaf (9 files, ~1283 lines):
+	// Production in-memory backend / genuine leaf (9 files, ~1284 lines):
 	// exempt from the R1 thin-root cap; R2/R3 still enforced.
-	"internal/adapters/outbound/fake":                        true,
-	"internal/adapters/outbound/network/testkit":             true,
-	"internal/adapters/outbound/artifacts/testkit":           true,
-	"internal/adapters/outbound/runtime/kata/protocols":      true,
-	"internal/adapters/outbound/runtime/kata/protocols/grpc": true,
-	"internal/tools/resumespike":                             true,
+	"internal/adapters/outbound/fake": true,
+	"internal/tools/resumespike":      true,
 }
 
 // Closed LEGACY exemption list: the one remaining slice root
@@ -104,8 +101,9 @@ var bannedSuffixBasenames = []string{
 }
 
 // isBannedBasename implements R2 from 06-convention.md: generic bucket names
-// anywhere under internal/, excluding generated *.pb.go, doc.go, errors.go,
-// root-only dispatch.go/exports.go, and *_test.go helpers.
+// anywhere under internal/ and cmd/, excluding generated *.pb.go, doc.go,
+// errors.go, dispatch.go/exports.go (exempt at any depth; real files live in
+// cli/daemonverbs), and *_test.go helpers.
 func isBannedBasename(name string) bool {
 	if strings.HasSuffix(name, "_test.go") {
 		return false
@@ -163,55 +161,60 @@ func isSliceRoot(rel string, dirs map[string]*dirInfo) bool {
 	return p == nil || !p.isProd
 }
 
-func scanInternal(t *testing.T) *scanResult {
+// scanModule walks every Go file under internal/ and cmd/ so the layout rules
+// cover both the library slices and the command entry points.
+func scanModule(t *testing.T) *scanResult {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
 	moduleRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
-	internalRoot := filepath.Join(moduleRoot, "internal")
 
 	res := &scanResult{moduleRoot: moduleRoot, dirs: map[string]*dirInfo{}}
-	err := filepath.WalkDir(internalRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
+	for _, tree := range []string{"internal", "cmd"} {
+		treeRoot := filepath.Join(moduleRoot, tree)
+		err := filepath.WalkDir(treeRoot, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".go") {
+				return nil
+			}
+			relDir, err := filepath.Rel(moduleRoot, filepath.Dir(path))
+			if err != nil {
+				return err
+			}
+			relDir = filepath.ToSlash(relDir)
+			info := res.dirs[relDir]
+			if info == nil {
+				info = &dirInfo{rel: relDir, prodFileLines: map[string]int{}}
+				res.dirs[relDir] = info
+			}
+			info.goFiles = append(info.goFiles, d.Name())
+			if strings.HasSuffix(d.Name(), "_test.go") {
+				info.testFiles = append(info.testFiles, d.Name())
+				return nil
+			}
+			info.prodFiles = append(info.prodFiles, d.Name())
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			lines := bytes.Count(data, []byte{'\n'})
+			if len(data) > 0 && data[len(data)-1] != '\n' {
+				lines++
+			}
+			info.prodLines += lines
+			info.prodFileLines[d.Name()] = lines
 			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".go") {
-			return nil
-		}
-		relDir, err := filepath.Rel(moduleRoot, filepath.Dir(path))
+		})
 		if err != nil {
-			return err
+			t.Fatalf("walk %s: %v", treeRoot, err)
 		}
-		relDir = filepath.ToSlash(relDir)
-		info := res.dirs[relDir]
-		if info == nil {
-			info = &dirInfo{rel: relDir}
-			res.dirs[relDir] = info
-		}
-		info.goFiles = append(info.goFiles, d.Name())
-		if strings.HasSuffix(d.Name(), "_test.go") {
-			info.testFiles = append(info.testFiles, d.Name())
-			return nil
-		}
-		info.prodFiles = append(info.prodFiles, d.Name())
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		lines := bytes.Count(data, []byte{'\n'})
-		if len(data) > 0 && data[len(data)-1] != '\n' {
-			lines++
-		}
-		info.prodLines += lines
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk %s: %v", internalRoot, err)
 	}
 	for _, info := range res.dirs {
 		sort.Strings(info.goFiles)
@@ -245,14 +248,20 @@ func sortedSliceRoots(scan *scanResult) []string {
 	return rels
 }
 
+func exceedsThinRootCap(info *dirInfo) bool {
+	return len(info.prodFiles) > 4 || info.prodLines > 600
+}
+
 func TestSliceRootsStayThin(t *testing.T) {
-	scan := scanInternal(t)
-	roots := sortedSliceRoots(scan)
-	if len(roots) == 0 {
-		t.Fatal("no slice roots found")
-	}
-	t.Logf("thin-root check inspected %d slice roots", len(roots))
-	for _, rel := range roots {
+	scan := scanModule(t)
+	roots := 0
+	for _, rel := range sortedSliceRoots(scan) {
+		if !strings.HasPrefix(rel, "internal/") {
+			// Thin-root accounting covers library slices; cmd/ entry points
+			// are checked by the other layout rules.
+			continue
+		}
+		roots++
 		if thinRootLeafExemptions[rel] || thinRootLegacyExemptions[rel] {
 			continue
 		}
@@ -266,25 +275,55 @@ func TestSliceRootsStayThin(t *testing.T) {
 				rel, info.prodLines)
 		}
 	}
+	if roots == 0 {
+		t.Fatal("no slice roots found")
+	}
+	t.Logf("thin-root check inspected %d slice roots", roots)
 	for rel := range thinRootLegacyExemptions {
 		if !isSliceRoot(rel, scan.dirs) {
 			t.Errorf("legacy thin-root exemption %s is not a slice root; remove stale entry", rel)
 			continue
 		}
-		info := scan.dirs[rel]
-		if len(info.prodFiles) <= 4 && info.prodLines <= 600 {
+		if !exceedsThinRootCap(scan.dirs[rel]) {
 			t.Errorf("legacy thin-root exemption %s is already compliant; remove stale entry", rel)
 		}
 	}
 	for rel := range thinRootLeafExemptions {
-		if _, ok := scan.dirs[rel]; !ok {
-			t.Errorf("leaf thin-root exemption %s does not exist; remove stale entry", rel)
+		info := scan.dirs[rel]
+		if info == nil || !isSliceRoot(rel, scan.dirs) {
+			t.Errorf("leaf thin-root exemption %s is not a slice root; remove stale entry", rel)
+			continue
+		}
+		if !exceedsThinRootCap(info) {
+			t.Errorf("leaf thin-root exemption %s is already compliant; remove stale entry", rel)
 		}
 	}
+
+	t.Run("production files stay under the per-file line cap", func(t *testing.T) {
+		checked := 0
+		for _, rel := range sortedProdDirs(scan) {
+			info := scan.dirs[rel]
+			for _, name := range info.prodFiles {
+				if strings.HasSuffix(name, ".pb.go") {
+					// Generated protobuf/ttrpc bindings are exempt from the
+					// hand-written per-file cap (06-convention.md §4).
+					continue
+				}
+				checked++
+				if n := info.prodFileLines[name]; n > 350 {
+					t.Errorf("%s/%s is %d lines; production files hold at most 350",
+						rel, name, n)
+				}
+			}
+		}
+		if checked == 0 {
+			t.Fatal("checked no production file: the per-file line cap would pass vacuously")
+		}
+	})
 }
 
 func TestNoRootTestFiles(t *testing.T) {
-	scan := scanInternal(t)
+	scan := scanModule(t)
 	for _, rel := range sortedProdDirs(scan) {
 		info := scan.dirs[rel]
 		exports := 0
@@ -325,7 +364,7 @@ func TestNoRootTestFiles(t *testing.T) {
 }
 
 func TestNoGenericBucketFileNames(t *testing.T) {
-	scan := scanInternal(t)
+	scan := scanModule(t)
 	for _, rel := range sortedAllDirs(scan) {
 		for _, name := range scan.dirs[rel].goFiles {
 			if !isBannedBasename(name) {
@@ -369,7 +408,7 @@ func sortedAllDirs(scan *scanResult) []string {
 }
 
 func TestNoSubpackageImportsItsSliceRoot(t *testing.T) {
-	scan := scanInternal(t)
+	scan := scanModule(t)
 	fset := token.NewFileSet()
 	prodDirs := sortedProdDirs(scan)
 	imports := make(map[string][]string, len(prodDirs))
@@ -412,20 +451,37 @@ func TestNoSubpackageImportsItsSliceRoot(t *testing.T) {
 }
 
 func TestLayoutGuardInspectedSlices(t *testing.T) {
-	scan := scanInternal(t)
+	scan := scanModule(t)
 	prodDirs := sortedProdDirs(scan)
-	slicesChecked := len(prodDirs)
-	filesChecked := 0
+	prodDirsChecked := len(prodDirs)
+	prodFilesChecked := 0
+	cmdDirsChecked := 0
 	for _, rel := range prodDirs {
-		filesChecked += len(scan.dirs[rel].prodFiles)
+		prodFilesChecked += len(scan.dirs[rel].prodFiles)
+		if strings.HasPrefix(rel, "cmd/") {
+			cmdDirsChecked++
+		}
 	}
-	if slicesChecked < 20 {
-		t.Errorf("slicesChecked = %d; want >= 20", slicesChecked)
+	sliceRootsChecked := 0
+	for _, rel := range sortedSliceRoots(scan) {
+		if strings.HasPrefix(rel, "internal/") {
+			sliceRootsChecked++
+		}
 	}
-	if filesChecked < 100 {
-		t.Errorf("filesChecked = %d; want >= 100", filesChecked)
+	if prodDirsChecked < 100 {
+		t.Errorf("prodDirsChecked = %d; want >= 100", prodDirsChecked)
 	}
-	t.Logf("layout guard inspected %d production dirs and %d production files", slicesChecked, filesChecked)
+	if prodFilesChecked < 340 {
+		t.Errorf("prodFilesChecked = %d; want >= 340", prodFilesChecked)
+	}
+	if sliceRootsChecked < 18 {
+		t.Errorf("sliceRootsChecked = %d; want >= 18", sliceRootsChecked)
+	}
+	if cmdDirsChecked < 2 {
+		t.Errorf("cmdDirsChecked = %d; want >= 2", cmdDirsChecked)
+	}
+	t.Logf("layout guard inspected %d production dirs (%d cmd), %d production files and %d slice roots",
+		prodDirsChecked, cmdDirsChecked, prodFilesChecked, sliceRootsChecked)
 
 	// Banned-name matcher self-test.
 	for _, name := range []string{
@@ -439,6 +495,8 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
+		// dispatch.go/exports.go are exempt at any depth (real files live in
+		// internal/adapters/inbound/cli/daemonverbs).
 		"support_test.go", "doc.go", "errors.go", "dispatch.go", "exports.go",
 		"agent.pb.go", "types.pb.go", "payload.go", "paths.go",
 	} {
@@ -514,8 +572,8 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 				}
 			}
 		}
-		if parsedFiles < 100 || parsedImports == 0 {
-			t.Fatalf("testkit guard parsed %d production files and %d imports; want >= 100 files and > 0 imports",
+		if parsedFiles < 340 || parsedImports == 0 {
+			t.Fatalf("testkit guard parsed %d production files and %d imports; want >= 340 files and > 0 imports",
 				parsedFiles, parsedImports)
 		}
 	})

@@ -28,33 +28,20 @@ import (
 // boundary wants.
 func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 	allowed := map[string]bool{
-		"context":     true,
 		"crypto/rand": true,
 		"errors":      true,
 		"fmt":         true,
-		"io":          true,
-		"log":         true,
-		"log/slog":    true,
-		"net":         true,
-		"net/http":    true,
-		"os":          true,
-		"os/signal":   true,
-		"syscall":     true,
-		"strings":     true,
-		"time":        true,
 
 		// The ports and the slices that own their in-process implementations.
 		"aiboxd/internal/adapters/outbound/artifacts":           true,
-		"aiboxd/internal/domain/command":                        true,
-		"aiboxd/internal/adapters/inbound/daemon":               true,
 		"aiboxd/internal/adapters/outbound/fake":                true,
-		"aiboxd/internal/adapters/outbound/host":                true,
-		"aiboxd/internal/shared/kernel":                         true,
 		"aiboxd/internal/adapters/outbound/network":             true,
 		"aiboxd/internal/adapters/outbound/runtime/firecracker": true,
 		"aiboxd/internal/adapters/outbound/runtime/kata":        true,
+		"aiboxd/internal/domain/command":                        true,
 		"aiboxd/internal/domain/sandbox":                        true,
 		"aiboxd/internal/domain/snapshot":                       true,
+		"aiboxd/internal/shared/kernel":                         true,
 	}
 
 	dir := dirOf(t)
@@ -64,6 +51,7 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 	}
 	fset := token.NewFileSet()
 	checked, imports := 0, 0
+	seenAllowed := map[string]bool{}
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, ".go") {
@@ -86,8 +74,10 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 			imports++
 			if !allowed[path] {
 				t.Errorf("%s imports %q, which is not on the composition root's allow-list: "+
-					"internal/wiring may know the adapters and the ports, never a caller", name, path)
+					"internal/composition/wiring may know the adapters and the ports, never a caller", name, path)
+				continue
 			}
+			seenAllowed[path] = true
 		}
 	}
 	if checked == 0 {
@@ -95,6 +85,11 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 	}
 	if imports == 0 {
 		t.Fatal("checked no imports at all: every file was empty of them, so the guard proves nothing")
+	}
+	for path := range allowed {
+		if !seenAllowed[path] {
+			t.Errorf("allow-list names %q, but no production file in internal/composition/wiring imports it; remove the stale entry", path)
+		}
 	}
 
 	// The black-box test package is closed too: it may reach the wiring root,
@@ -123,6 +118,7 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 		t.Fatalf("read tests dir %s: %v", testDir, err)
 	}
 	testFiles, testImports := 0, 0
+	seenTestAllowed := map[string]bool{}
 	for _, e := range testEntries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, "_test.go") {
@@ -141,7 +137,9 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 			testImports++
 			if !testAllowed[path] {
 				t.Errorf("tests/%s imports %q, which is not on the tests package allow-list", name, path)
+				continue
 			}
+			seenTestAllowed[path] = true
 		}
 	}
 	if testFiles == 0 {
@@ -149,6 +147,11 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 	}
 	if testImports == 0 {
 		t.Fatal("tests/ checked no imports at all: the guard proves nothing")
+	}
+	for path := range testAllowed {
+		if !seenTestAllowed[path] {
+			t.Errorf("tests allow-list names %q, but no file under tests/ imports it; remove the stale entry", path)
+		}
 	}
 }
 
