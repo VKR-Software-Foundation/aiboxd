@@ -127,7 +127,7 @@ func TestNetworkImportsOnlyItsAllowedSiblings(t *testing.T) {
 	// a second import path to the same code.
 	if _, err := os.Stat(filepath.Join("..", "..", "..", "network")); !os.IsNotExist(err) {
 		t.Errorf("internal/adapters/network exists again; P4 moved it to " +
-			"internal/network and a shim beside the new home is a second " +
+			"internal/adapters/outbound/network and a shim beside the new home is a second " +
 			"import path to the same adapter")
 	}
 

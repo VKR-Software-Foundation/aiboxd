@@ -32,9 +32,6 @@ type ArtifactStore struct {
 	SweepErr           error
 
 	materializeErr error
-	writableErr    error
-	discardErr     error
-	releaseErr     error
 
 	refs      []image.ImageRef
 	writables []string
@@ -63,15 +60,6 @@ func NewArtifactStore(rec *Recorder) *ArtifactStore { return &ArtifactStore{Rec:
 
 // FailMaterialize makes every subsequent Materialize return err.
 func (s *ArtifactStore) FailMaterialize(err error) { s.materializeErr = err }
-
-// FailWritable makes every subsequent Writable return err.
-func (s *ArtifactStore) FailWritable(err error) { s.writableErr = err }
-
-// FailDiscard makes every subsequent Discard return err.
-func (s *ArtifactStore) FailDiscard(err error) { s.discardErr = err }
-
-// FailRelease makes every subsequent Release return err.
-func (s *ArtifactStore) FailRelease(err error) { s.releaseErr = err }
 
 // WithImageConfig makes Materialize report cfg for ref, so the app's container
 // spec and its UserIDs resolution can be exercised against a chosen image
@@ -119,9 +107,6 @@ func (s *ArtifactStore) Materialize(_ context.Context, ref image.ImageRef) (sand
 func (s *ArtifactStore) Writable(_ context.Context, art sandbox.Artifact, sandboxID string) (sandbox.Artifact, error) {
 	s.Rec.Record("artifact.Writable")
 	s.writables = append(s.writables, sandboxID)
-	if s.writableErr != nil {
-		return sandbox.Artifact{}, s.writableErr
-	}
 	art.WritablePath = filepath.Join("/fake/artifacts/writables", sandboxID, "artifact.ext4")
 	return art, nil
 }
@@ -129,13 +114,13 @@ func (s *ArtifactStore) Writable(_ context.Context, art sandbox.Artifact, sandbo
 func (s *ArtifactStore) Discard(_ context.Context, sandboxID string) error {
 	s.Rec.Record("artifact.Discard")
 	s.discarded = append(s.discarded, sandboxID)
-	return s.discardErr
+	return nil
 }
 
 func (s *ArtifactStore) Release(_ context.Context, ref image.ImageRef) error {
 	s.Rec.Record("artifact.Release")
 	s.released = append(s.released, ref)
-	return s.releaseErr
+	return nil
 }
 
 // Preserve records the call and returns a deterministic non-zero size.

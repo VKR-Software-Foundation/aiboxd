@@ -13,7 +13,6 @@ type Network struct {
 
 	attachErr  error
 	carrierErr error
-	egressErr  error
 	detachErr  error
 
 	attached []sandbox.Attachment
@@ -29,9 +28,6 @@ func (n *Network) FailAttach(err error) { n.attachErr = err }
 
 // FailCarrier makes every subsequent Carrier return err.
 func (n *Network) FailCarrier(err error) { n.carrierErr = err }
-
-// FailEgress makes every subsequent Egress return err.
-func (n *Network) FailEgress(err error) { n.egressErr = err }
 
 // FailDetach makes every subsequent Detach return err.
 func (n *Network) FailDetach(err error) { n.detachErr = err }
@@ -82,9 +78,6 @@ func (n *Network) Carrier(_ context.Context, att sandbox.Attachment) error {
 func (n *Network) Egress(_ context.Context, att sandbox.Attachment) (sandbox.Attachment, error) {
 	n.Rec.Record("network.Egress")
 	n.egresses = append(n.egresses, att)
-	if n.egressErr != nil {
-		return att, n.egressErr
-	}
 	withPeer, err := att.WithHostPeer("vh-"+att.NetworkID(), "10.0.1.2")
 	if err != nil {
 		return att, err

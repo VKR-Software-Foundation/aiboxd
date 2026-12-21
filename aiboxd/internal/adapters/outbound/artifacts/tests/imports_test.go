@@ -203,7 +203,7 @@ func TestArtifactsImportsOnlyItsAllowedSiblings(t *testing.T) {
 	// The adapter-shaped home is gone for good.
 	if _, err := os.Stat(filepath.Join(artifactsRoot, "..", "..", "artifacts")); !os.IsNotExist(err) {
 		t.Errorf("internal/adapters/artifacts exists again; P4 moved it to " +
-			"internal/artifacts and a shim beside the new home is a second " +
+			"internal/adapters/outbound/artifacts and a shim beside the new home is a second " +
 			"import path to the same adapter")
 	}
 
@@ -340,8 +340,9 @@ func dirName(dir string) string {
 
 // TestNoSubpackageImportsTheArtifactsRoot is the no-cycle rule stated on its own,
 // because a cycle is the one structural break the per-directory lists cannot
-// express: the root legitimately imports every subpackage, so "aiboxd/internal/
-// artifacts" being allowed SOMEWHERE is not allowed anywhere below it.
+// express: the root legitimately imports every subpackage, so
+// "aiboxd/internal/adapters/outbound/artifacts" being allowed SOMEWHERE is not
+// allowed anywhere below it.
 func TestNoSubpackageImportsTheArtifactsRoot(t *testing.T) {
 	const root = "aiboxd/internal/adapters/outbound/artifacts"
 	for _, dir := range prodDirs {

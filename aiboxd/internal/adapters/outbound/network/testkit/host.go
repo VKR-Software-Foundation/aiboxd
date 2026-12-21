@@ -1,9 +1,6 @@
 package testkit
 
-import (
-	"context"
-	"errors"
-)
+import "errors"
 
 // UplinkTo makes rec answer the default-route query, chaining onto whatever it
 // already answers.
@@ -107,7 +104,3 @@ func FilterTable(rec *Runner) {
 	// answers regardless of which backend the test pinned.
 	ProxyARPAnswers(rec, "1")
 }
-
-// Ctx is a plain background context, named short because these tests take no
-// cancellation.
-func Ctx() context.Context { return context.Background() }

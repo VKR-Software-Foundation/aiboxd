@@ -190,33 +190,6 @@ func HasPrefixArgs(args []string, prefix ...string) bool {
 	return true
 }
 
-// HasArgs reports whether args contains every one of want.
-func HasArgs(c Cmd, want ...string) bool {
-	for _, w := range want {
-		found := false
-		for _, a := range c.Args {
-			if a == w {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}
-
-// HasArgPair reports whether args contains k followed immediately by v.
-func HasArgPair(args []string, k, v string) bool {
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == k && args[i+1] == v {
-			return true
-		}
-	}
-	return false
-}
-
 // FindIndex returns the index of the first recorded line containing every one of
 // want, or -1.
 func FindIndex(lines []string, want ...string) int {
@@ -233,19 +206,6 @@ func FindIndex(lines []string, want ...string) int {
 		}
 	}
 	return -1
-}
-
-// EqualLines reports whether a and b are the same sequence.
-func EqualLines(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // LinkShowLine is the exact shape `ip -o link show dev tap0` prints, with the

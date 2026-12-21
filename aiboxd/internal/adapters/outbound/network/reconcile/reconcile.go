@@ -117,11 +117,12 @@ type Input struct {
 // handle a live process holds.
 //
 // THIS IS THE STARTUP HALF OF THE sb-1 RESTART DEFECT. Sandbox ids restart at
-// sb-1 on every daemon process (fake/ids.go) and netnsName is a pure function of
-// the id, while <NetNSDir> lives OUTSIDE -chroot-base and therefore survives a
-// restart. The first create after a restart then runs `ip netns add netns-sb-1`
-// against the PREVIOUS daemon's handle and fails EEXIST. Removing the stale
-// handles at startup is what makes the post-restart create work at all.
+// sb-1 on every daemon process (internal/adapters/outbound/fake/ids.go) and the
+// namespace name (naming.NetnsName) is a pure function of the id, while
+// <NetNSDir> lives OUTSIDE -chroot-base and therefore survives a restart. The
+// first create after a restart then runs `ip netns add netns-sb-1` against the
+// PREVIOUS daemon's handle and fails EEXIST. Removing the stale handles at
+// startup is what makes the post-restart create work at all.
 //
 // LIVENESS IS THE HOLDER SET, NOT A NAME AND NOT kill -0:
 //
@@ -134,20 +135,21 @@ type Input struct {
 // Inode matching is the only available proof. A handle is reachable only through
 // the bind mount held by processes started with
 // --netns <NetNSDir>/<NetworkID> (the jailer's argv in
-// internal/runtime/firecracker/boot_launch.go), so a process whose ns/net inode
-// equals the handle's inode is IN that namespace. `kill -0` answers "is this pid
-// alive", which cannot attribute a pid to a namespace: a surviving VMM of a
+// internal/adapters/outbound/runtime/firecracker/boot/launch/launch.go:70), so a
+// process whose ns/net inode equals the handle's inode is IN that namespace.
+// `kill -0` answers "is this pid alive", which cannot attribute a pid to a
+// namespace: a surviving VMM of a
 // previous daemon is alive AND holds netns-sb-1, and so is an unrelated process.
 //
 // TWO WRONG FIXES THIS DELIBERATELY DOES NOT DO:
 //
 //   - DELETE-THEN-ADD (or a blanket `ip netns del netns-*` at startup) steals a
 //     live namespace: the handle may still be the running sandbox of the previous
-//     daemon, which is the regression fitName's doc comment records as previously
-//     fixed (network.go:304-312).
+//     daemon, which is the regression that naming.FitName's doc comment records
+//     as previously fixed (internal/adapters/outbound/network/naming/naming.go:35-53).
 //   - PER-BOOT-UNIQUE NAMES are not a fix at all: they contradict the documented
 //     invariant that the namespace name derives from the sandbox id alone
-//     (netnsName), and they would hide surviving orphan VMMs from
+//     (naming.NetnsName), and they would hide surviving orphan VMMs from
 //     `ip netns list` instead of reconciling them.
 //
 // Failure rules: a netns directory that cannot be listed is returned as an error
@@ -222,11 +224,6 @@ var netnsHandlePrefix = naming.NetnsName("")
 func hasNetnsHandlePrefix(name string) bool {
 	return strings.HasPrefix(name, netnsHandlePrefix)
 }
-
-// netnsName is the namespace handle for a sandbox id. It is naming.NetnsName,
-// aliased so this package's call sites and the naming slice cannot disagree
-// about which handle belongs to which sandbox.
-func netnsName(sandboxID string) string { return naming.NetnsName(sandboxID) }
 
 // nsInode is a namespace's identity: the nsfs (st_dev, st_ino) pair. It is a pair
 // because an inode NUMBER alone is unique only within a filesystem, and /proc and
