@@ -156,6 +156,18 @@ func isTestOnlyPath(rel string) bool {
 	return false
 }
 
+// importsTestkit reports whether an import path has a testkit path segment:
+// a testkit tree is test-only fixtures and must never be reachable from a
+// production file, whichever slice it sits under.
+func importsTestkit(path string) bool {
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "testkit" {
+			return true
+		}
+	}
+	return false
+}
+
 // isSliceRoot reports whether rel is a production directory whose parent
 // contains no production .go files (a slice root, not a subpackage).
 func isSliceRoot(rel string, dirs map[string]*dirInfo) bool {
@@ -472,4 +484,56 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 	if isSliceRoot("internal/adapters/outbound/fake/tests", synthetic) {
 		t.Error("isSliceRoot(internal/adapters/outbound/fake/tests) = true; want false")
 	}
+
+	t.Run("production files do not import testkit", func(t *testing.T) {
+		// Classifier self-test (non-vacuity of the matcher itself).
+		for _, p := range []string{
+			"aiboxd/internal/" + "testkit" + "/fake",
+			"aiboxd/internal/adapters/outbound/artifacts/testkit",
+			"aiboxd/internal/adapters/outbound/network/testkit/support",
+		} {
+			if !importsTestkit(p) {
+				t.Errorf("importsTestkit(%q) = false; want true", p)
+			}
+		}
+		for _, p := range []string{
+			"fmt",
+			"aiboxd/internal/adapters/outbound/fake",
+			"aiboxd/internal/adapters/outbound/fake/tests/support",
+			"aiboxd/internal/shared/kernel",
+		} {
+			if importsTestkit(p) {
+				t.Errorf("importsTestkit(%q) = true; want false", p)
+			}
+		}
+
+		fset := token.NewFileSet()
+		parsedFiles, parsedImports := 0, 0
+		for _, rel := range prodDirs {
+			info := scan.dirs[rel]
+			for _, name := range info.prodFiles {
+				full := filepath.Join(scan.moduleRoot, filepath.FromSlash(rel), name)
+				f, err := parser.ParseFile(fset, full, nil, parser.ImportsOnly)
+				if err != nil {
+					t.Fatalf("parse %s: %v", full, err)
+				}
+				parsedFiles++
+				for _, imp := range f.Imports {
+					p, err := strconv.Unquote(imp.Path.Value)
+					if err != nil {
+						t.Fatalf("%s: bad import path %s: %v", full, imp.Path.Value, err)
+					}
+					parsedImports++
+					if importsTestkit(p) {
+						t.Errorf("%s/%s imports %q: testkit is test-only; production files may not import it",
+							rel, name, p)
+					}
+				}
+			}
+		}
+		if parsedFiles < 100 || parsedImports == 0 {
+			t.Fatalf("testkit guard parsed %d production files and %d imports; want >= 100 files and > 0 imports",
+				parsedFiles, parsedImports)
+		}
+	})
 }

@@ -4,8 +4,9 @@
 Inbound adapters (`adapters/inbound`) call the domain; the domain defines the ports
 and never imports an adapter; outbound adapters (`adapters/outbound`) implement the
 ports. `shared/` holds leaf value objects, `composition/wiring` is the one place that
-maps ports to concrete adapters, `testkit/` is test-only, and `tools/` holds
-developer tools.
+maps ports to concrete adapters, `testkit/` directories hold test-only fixtures;
+`adapters/outbound/fake` is the in-memory backend, and `tools/` holds developer
+tools.
 
 ```
 aiboxd/internal/
@@ -15,13 +16,12 @@ aiboxd/internal/
     inbound/              # driving side: humans and HTTP
       cli/ daemon/
     outbound/             # driven side: host, VM, guest, disk, network
-      artifacts/ client/ host/ network/ runtime/{firecracker,kata}/
+      artifacts/ client/ fake/ host/ network/ runtime/{firecracker,kata}/
+      artifacts/testkit/ network/testkit/  # test-only fixtures
   shared/                 # leaf value objects, no project dependencies
     config/ image/ kernel/
   composition/            # the composition root
     wiring/
-  testkit/                # test-only doubles
-    fake/
   tools/                  # developer tools
     layout/ resumespike/
 ```
@@ -31,11 +31,11 @@ aiboxd/internal/
 | Layer | Directory | Role | May import |
 |---|---|---|---|
 | Domain | `domain/{command,guestfs,sandbox,snapshot}` | Rules, aggregates, ports and use cases | stdlib, `shared/{kernel,image}`, and `domain/sandbox` (command/snapshot only), per-slice allow-lists |
-| Inbound adapter | `adapters/inbound/{cli,daemon}` | Drive the domain from the command line or HTTP | `cli`: own subpackages, outbound facades, `shared/{config,kernel}`, domain slices, `composition/wiring`, `testkit/fake`, inbound `daemon`. `daemon`: domain slices, `shared/{image,kernel}` as needed, own subpackages (`dto`, `httpx`, `views`, `handlers`); never wiring, outbound or `testkit/fake` |
+| Inbound adapter | `adapters/inbound/{cli,daemon}` | Drive the domain from the command line or HTTP | `cli`: own subpackages, outbound facades, `shared/{config,kernel}`, domain slices, `composition/wiring`, inbound `daemon`. `daemon`: domain slices, `shared/{image,kernel}` as needed, own subpackages (`dto`, `httpx`, `views`, `handlers`); never wiring, outbound, fake, or testkit |
 | Outbound adapter | `adapters/outbound/{artifacts,client,host,network,runtime/*}` | Implement domain ports against the host, VM, guest, disk and network | domain model/ports, `shared/*`, its own subpackages; `client` is stdlib-only |
 | Shared value | `shared/{config,image,kernel}` | Leaf value objects every slice needs | stdlib; `image` may also import `shared/kernel` |
-| Composition | `composition/wiring` | The one place that maps ports to concrete adapters | stdlib, outbound adapters (`artifacts`, `host`, `network`, `runtime/{firecracker,kata}`), domain (`command`, `sandbox`, `snapshot`), `shared/kernel`, inbound `daemon`, `testkit/fake` |
-| Testkit | `testkit/fake` | Test-only doubles for the domain ports | stdlib, domain `{command,sandbox,snapshot}`, `shared/{image,kernel}` |
+| Composition | `composition/wiring` | The one place that maps ports to concrete adapters | stdlib, outbound adapters (`artifacts`, `host`, `network`, `runtime/{firecracker,kata}`), domain (`command`, `sandbox`, `snapshot`), `shared/kernel`, inbound `daemon`, `adapters/outbound/fake` |
+| Test-only fixtures | `*/testkit/` (`adapters/outbound/{artifacts,network}/testkit`) | Test doubles for tests | never imported by production files (repo-wide guard) |
 | Tool | `tools/resumespike` | Standalone preserved-disk resume gate | stdlib, domain `{command,guestfs,sandbox}`, `shared/{image,kernel}`, outbound `artifacts`/`host`, `composition/wiring` |
 
 ## The through-line: one HTTP request → a running microVM
@@ -83,5 +83,6 @@ aiboxd/internal/
   checked by `make check-protos`.
 - Closed leaf exemptions from the thin-root rule: `shared/{kernel,image,config}`,
   `domain/guestfs`, `adapters/outbound/client`,
-  `adapters/outbound/runtime/kata/protocols{,/grpc}`, `testkit/fake`,
-  `adapters/outbound/{network,artifacts}/testkit`, and `tools/resumespike`.
+  `adapters/outbound/runtime/kata/protocols{,/grpc}`,
+  `adapters/outbound/fake`, `adapters/outbound/{network,artifacts}/testkit`,
+  and `tools/resumespike`.

@@ -95,7 +95,7 @@ in CI as part of `make test`:
 | `TestImageImportsOnlyStdlibAndKernel` | `aiboxd/internal/shared/image/tests/imports_test.go` | `internal/shared/image` imports stdlib + `internal/shared/kernel` only |
 | `TestSandboxImportsOnlyStdlibKernelAndImage` | `aiboxd/internal/domain/sandbox/tests/imports_test.go` | `internal/domain/sandbox` imports only stdlib, `shared/kernel` and `shared/image` from a closed allow-list |
 | `TestDaemonImportsOnlyItsAllowedSlices` | `aiboxd/internal/adapters/inbound/daemon/tests/imports_test.go` | the daemon inbound adapter imports only its allowed slices; subpackages never import the slice root |
-| `TestSliceRootsStayThin` (and the other layout tests) | `aiboxd/internal/tools/layout/tests/layout_test.go` | repo-wide thin roots, root tests, banned basenames and no subpackage importing its slice root |
+| `TestSliceRootsStayThin` (and the other layout tests) | `aiboxd/internal/tools/layout/tests/layout_test.go` | repo-wide thin roots, root tests, banned basenames and no subpackage importing its slice root; testkit is test-only: no production file may import a `.../testkit/...` package (`TestLayoutGuardInspectedSlices` subtest) |
 
 **Command (spot check any package):** `cd aiboxd && go list -deps ./internal/shared/kernel`
 **Expected:** no `aiboxd/` path except `aiboxd/internal/shared/kernel` itself, and no
@@ -118,9 +118,11 @@ The layout rule the restructure is built on:
 - At most one `export_test.go` per slice, and only if a test genuinely cannot be
   written against the exported API.
 - Thin slice roots: a slice root holds at most 4 production files and 600
-  production lines; no production file exceeds 350 lines (generated `*.pb.go`
-  and test-only `testkit/` trees are exempt from the line cap and thin-root
-  rule).
+  production lines; no production file exceeds 350 lines (generated `*.pb.go`,
+  test-only `testkit/` trees, and the closed production leaf list in
+  `layout_test.go` — which includes `internal/adapters/outbound/fake`, the
+  in-memory backend at 9 files/~1283 lines — are exempt from the line cap and
+  thin-root rule).
 - Banned generic bucket basenames under `internal/`: `support.go`,
   `support_shared.go`, `*_support.go`, `*_shared.go`, `helpers.go`,
   `*_helpers.go`, `common.go`, `util.go`, `*_util.go`, `shared.go`, `misc.go`,
@@ -128,6 +130,9 @@ The layout rule the restructure is built on:
   `types.go`, `for_tests.go`, `assertions.go`; `doc.go`, `errors.go`, root-only
   `dispatch.go`/`exports.go` and generated `*.pb.go` are allowed.
 - No subpackage imports its slice root.
+- Test-only `testkit/` trees (`adapters/outbound/{artifacts,network}/testkit`)
+  are fixtures, never production dependencies; no production file may import a
+  `.../testkit/...` package.
 
 **Command:** `cd aiboxd && gofmt -l . && go test ./... -count=1` plus a listing of
 the slice roots.
@@ -141,9 +146,11 @@ the slice roots.
 asserted by `aiboxd/internal/tools/layout/tests/layout_test.go` — repo-wide
 checks `TestSliceRootsStayThin`, `TestNoRootTestFiles`,
 `TestNoGenericBucketFileNames`, `TestNoSubpackageImportsItsSliceRoot` and the
-non-vacuity check `TestLayoutGuardInspectedSlices` — plus each slice's
-`tests/imports_test.go` guard. The repo-wide guard's legacy exemption lists are
-closed and shrink per wave; `*.pb.go` and test-only `testkit/` trees are exempt.
+`production files do not import testkit` subtest of
+`TestLayoutGuardInspectedSlices` — plus each slice's `tests/imports_test.go`
+guard. The repo-wide guard's legacy exemption lists are closed and shrink per
+wave; `*.pb.go` and test-only `testkit/` trees are exempt. The fake moved from
+the old `testkit/` tree to `internal/adapters/outbound/fake`.
 
 ```
 ls aiboxd/internal/shared/kernel/*_test.go aiboxd/internal/shared/image/*_test.go
@@ -166,7 +173,7 @@ section records the measured floor so a later change cannot quietly lower it.
 | `cmd/aiboxd` | 75.5% |
 | `cmd/resume-spike` | 69.1% |
 | `internal/adapters/artifacts` | 39.7% |
-| `internal/adapters/outbound/fake` | 66.6% |
+| `internal/adapters/outbound/fake` | 66.6% (baseline measured at the fake package's old home; code unchanged) |
 | `internal/adapters/firecracker` | 74.9% |
 | `internal/adapters/httpapi` | 86.1% |
 | `internal/adapters/kata` | 82.5% |
