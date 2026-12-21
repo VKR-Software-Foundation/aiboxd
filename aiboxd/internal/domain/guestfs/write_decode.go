@@ -118,6 +118,10 @@ type decompressedCounter struct {
 	remaining int
 }
 
+// probeEmptyReadLimit bounds the boundary probe: a reader that keeps returning
+// (0, nil) is broken, and spinning on it would hang the request forever.
+const probeEmptyReadLimit = 100
+
 func (c *decompressedCounter) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -127,13 +131,17 @@ func (c *decompressedCounter) Read(p []byte) (int, error) {
 		// ends here: probe one byte to tell EOF apart from an over-limit stream,
 		// and report ErrTooLarge only when a byte actually exists past the bound.
 		var probe [1]byte
-		for {
+		for empty := 0; ; {
 			n, err := c.r.Read(probe[:])
 			if n > 0 {
 				return 0, ErrTooLarge
 			}
 			if err != nil {
 				return 0, err
+			}
+			empty++
+			if empty >= probeEmptyReadLimit {
+				return 0, io.ErrNoProgress
 			}
 		}
 	}

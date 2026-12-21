@@ -104,12 +104,12 @@ func snapshotMetadataFor(s model.Snapshot) model.SnapshotMetadata {
 	return m
 }
 
-// GetSnapshot returns one created snapshot, or ErrSnapshotNotFound.
+// GetSnapshot returns one created, unexpired snapshot, or ErrSnapshotNotFound.
 func (u *SnapshotService) GetSnapshot(_ context.Context, id string) (model.Snapshot, error) {
 	return u.deps.Registry.Get(id)
 }
 
-// ListSnapshots returns the created snapshots, in id order.
+// ListSnapshots returns the created, unexpired snapshots, in id order.
 func (u *SnapshotService) ListSnapshots(_ context.Context) ([]model.Snapshot, error) {
 	return u.deps.Registry.List()
 }

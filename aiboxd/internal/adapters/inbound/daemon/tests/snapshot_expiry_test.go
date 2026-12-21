@@ -1,0 +1,43 @@
+package tests
+
+import (
+	"aiboxd/internal/adapters/inbound/daemon"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestExpiredSnapshotIsGoneFromTheWire pins that a snapshot whose retention
+// deadline has passed is reported as snapshot_not_found on GET and omitted from
+// LIST, like a deleted one.
+func TestExpiredSnapshotIsGoneFromTheWire(t *testing.T) {
+	h := newSnapshotHarness(t)
+	created := h.create(t, "expiring")
+	rec := h.snapshotSession(t, created.Session.ID, []byte(`{"expiration":1}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("snapshot with 1ms expiration: status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	var body daemon.CreateSnapshotResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	time.Sleep(20 * time.Millisecond)
+
+	rec = h.get(t, "/v2/sandboxes/snapshots/"+body.Snapshot.ID)
+	if rec.Code != http.StatusGone {
+		t.Fatalf("get expired: status = %d, want 410; body %s", rec.Code, rec.Body.String())
+	}
+	if code := errorCode(t, rec); code != daemon.CodeSnapshotNotFound {
+		t.Errorf("get expired: error.code = %q, want %q", code, daemon.CodeSnapshotNotFound)
+	}
+
+	rec = h.get(t, "/v2/sandboxes/snapshots")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: status = %d; body %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), body.Snapshot.ID) {
+		t.Errorf("list body %s still names expired snapshot %q", rec.Body.String(), body.Snapshot.ID)
+	}
+}

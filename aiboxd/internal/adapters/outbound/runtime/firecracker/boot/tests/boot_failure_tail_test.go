@@ -1,12 +1,14 @@
 package tests
 
 import (
+	"aiboxd/internal/adapters/outbound/runtime/firecracker"
 	boot "aiboxd/internal/adapters/outbound/runtime/firecracker/boot"
 	"aiboxd/internal/domain/sandbox/model"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -119,17 +121,18 @@ func TestDiagnoseReportsLivenessAndTail(t *testing.T) {
 		t.Fatalf("Boot: %v", err)
 	}
 	mm := m.(*boot.Machine)
+	rt := diagnoseRuntime(t, h)
 
 	// Alive: this test process's own pid is certainly running. diagnose never
 	// signals anything, it only reads status.
 	alive := boot.NewMachine(model.MachineRef(os.Getpid()), nil, "", model.Attachment{}, mm.JailDir())
-	if got := h.rt.Diagnose(alive); !strings.Contains(got, "is still running") {
+	if got := rt.Diagnose(alive); !strings.Contains(got, "is still running") {
 		t.Fatalf("diagnose(live) = %q, want it to say the process is still running", got)
 	}
 
 	// Dead: above any configured pid_max.
 	dead := boot.NewMachine(1<<22, nil, "", model.Attachment{}, mm.JailDir())
-	got := h.rt.Diagnose(dead)
+	got := rt.Diagnose(dead)
 	if !strings.Contains(got, "is no longer running") {
 		t.Fatalf("diagnose(dead) = %q, want it to say the process is gone", got)
 	}
@@ -147,12 +150,34 @@ func TestDiagnoseReportsLivenessAndTail(t *testing.T) {
 	if err := os.WriteFile(r_stderrLog(h, mm), []byte("ERROR: EACCES on /artifact.ext4"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got = h.rt.Diagnose(dead)
+	got = rt.Diagnose(dead)
 	if !strings.Contains(got, r_stderrLog(h, mm)) {
 		t.Fatalf("diagnose() does not name the stderr log after it has content:\n%s", got)
 	}
 	if !strings.Contains(got, "EACCES on /artifact.ext4") {
 		t.Fatalf("diagnose() does not quote the stderr log:\n%s", got)
+	}
+}
+
+// diagnoseRuntime builds the composed runtime whose Diagnose is the live
+// implementation.
+func diagnoseRuntime(t *testing.T, h *harness) *firecracker.Runtime {
+	t.Helper()
+	rt, err := firecracker.New(h.rt.Config())
+	if err != nil {
+		t.Fatalf("firecracker.New: %v", err)
+	}
+	return rt
+}
+
+// TestBooterHasNoDiagnoseMethod pins that the boot slice no longer carries a
+// second, dead Diagnose implementation beside the live Runtime.Diagnose.
+func TestBooterHasNoDiagnoseMethod(t *testing.T) {
+	if _, ok := reflect.TypeOf((*boot.Booter)(nil)).MethodByName("Diagnose"); ok {
+		t.Error("*boot.Booter still exposes Diagnose; the live implementation belongs to the runtime's process controller")
+	}
+	if _, ok := reflect.TypeOf((*firecracker.Runtime)(nil)).MethodByName("Diagnose"); !ok {
+		t.Error("*firecracker.Runtime does not expose Diagnose; the live implementation disappeared")
 	}
 }
 
@@ -184,7 +209,7 @@ func TestDiagnoseIsBounded(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(mm.JailDir(), "fc-stderr.log"), []byte(b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.rt.Diagnose(m); strings.Contains(got, "stderr noise 0\n") {
+	if got := diagnoseRuntime(t, h).Diagnose(m); strings.Contains(got, "stderr noise 0\n") {
 		t.Fatalf("diagnose() included the first line of a 200-line log:\n%s", got)
 	}
 }

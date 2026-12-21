@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"sync/atomic"
 )
 
 // writeTmp is where a file's bytes land before they are installed at the
@@ -59,16 +60,23 @@ const maxArgStrLen = 32 * 4096 // MAX_ARG_STRLEN, PAGE_SIZE = 4096
 // refuse it rather than handing the guest a path it cannot use.
 const writePathMax = 4096
 
-// The staging name is a fixed-length SHA-256 digest of the entry path, not the
-// hex-encoded path itself: hex-encoding a legal 4095-byte path would produce an
-// 8209-byte staging path, over PATH_MAX. The digest keeps the collision-free
-// property (different entry paths give different staging names) at a constant 83
+// The staging name is a fixed-length SHA-256 digest of the entry path plus a
+// per-call sequence, not the hex-encoded path itself: hex-encoding a legal
+// 4095-byte path would produce an 8209-byte staging path, over PATH_MAX. The
+// digest keeps the collision-free property (different entry paths, and two
+// calls for the same entry, give different staging names) at a constant 83
 // bytes: writeTmp + chunkTmpPrefix + 64 hex chars.
 const (
 	chunkTmpPrefix = "/.aiboxd-write-"
 	chunkTmpDigest = sha256.Size * 2 // hex chars in one SHA-256 digest
 	chunkTmpMaxLen = len(writeTmp) + len(chunkTmpPrefix) + chunkTmpDigest
 )
+
+// chunkTmpSeq makes every staging name unique to the call that requested it.
+// Two concurrent FileWriteCommands calls for the same target would otherwise
+// share one staging file, so one call's `: >` would truncate the other's bytes
+// and their chunks would interleave before the rename.
+var chunkTmpSeq uint64
 
 // writeAppendTail is the part of an append statement that is NOT the payload, with
 // empty quoting around the payload and the staging path:
@@ -145,17 +153,20 @@ func ChunkCount(size int) int {
 }
 
 // ChunkTmp is the staging path for one entry: writeTmp plus a fixed-length name
-// derived from the ENTRY's full path, not from its base name alone.
+// derived from the ENTRY's full path, not from its base name alone, and from a
+// per-call sequence so two calls for the same entry never share a staging file.
 //
 // ChunkTmp("/a/x") and ChunkTmp("/b/x") must differ, or two archives writing the
 // same base name concurrently would interleave their chunks into one staging file
-// and the rename would install the mix. The name is the hex SHA-256 of the path,
-// so it is a single [0-9a-f] word a single-quoted shell word can never
-// misinterpret, it stays well under PATH_MAX for any legal entry path, and it
-// still lives in /tmp — the container's own filesystem, so the final rename
+// and the rename would install the mix. The name is the hex SHA-256 of the path
+// and sequence, so it is a single [0-9a-f] word a single-quoted shell word can
+// never misinterpret, it stays well under PATH_MAX for any legal entry path, and
+// it still lives in /tmp — the container's own filesystem, so the final rename
 // cannot be EXDEV.
 func ChunkTmp(entry string) string {
-	sum := sha256.Sum256([]byte(entry))
+	seq := atomic.AddUint64(&chunkTmpSeq, 1)
+	seed := fmt.Sprintf("%s\x00%p\x00%d", entry, &chunkTmpSeq, seq)
+	sum := sha256.Sum256([]byte(seed))
 	return writeTmp + chunkTmpPrefix + hex.EncodeToString(sum[:])
 }
 

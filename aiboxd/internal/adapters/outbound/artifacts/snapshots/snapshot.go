@@ -25,8 +25,10 @@ import (
 // wins" without unlinking the prior preserved disk first; if the rename fails,
 // the prior snapshot remains intact.
 //
-// The size is read AFTER the rename, so it describes the file a resume will
-// actually boot.
+// The size is read from the same Stat that validates the writable, BEFORE the
+// rename: the rename moves the inode without changing its size, and a stat
+// after the rename could fail once the disk is already preserved, turning a
+// successful preserve into an error.
 func Preserve(_ context.Context, root, sandboxID string) (int64, error) {
 	if err := layout.ValidateSandboxDirName(sandboxID); err != nil {
 		return 0, err
@@ -36,7 +38,8 @@ func Preserve(_ context.Context, root, sandboxID string) (int64, error) {
 	// A missing writable is refused by the rename itself below (ENOENT), naming
 	// the source; the explicit check here is for the message: it must say that
 	// nothing was preserved, because the caller has just stopped a sandbox.
-	if _, err := os.Stat(src); err != nil {
+	info, err := os.Stat(src)
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return 0, fmt.Errorf("artifacts: preserve %s: no writable at %s", sandboxID, src)
 		}
@@ -44,10 +47,6 @@ func Preserve(_ context.Context, root, sandboxID string) (int64, error) {
 	}
 	if err := os.Rename(src, dst); err != nil {
 		return 0, fmt.Errorf("artifacts: preserve writable for %s: %w", sandboxID, err)
-	}
-	info, err := os.Stat(dst)
-	if err != nil {
-		return 0, fmt.Errorf("artifacts: size the preserved disk for %s: %w", sandboxID, err)
 	}
 	return info.Size(), nil
 }

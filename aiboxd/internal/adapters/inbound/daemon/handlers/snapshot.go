@@ -68,9 +68,8 @@ func (s *Deps) handleSnapshotSession(w http.ResponseWriter, r *http.Request, p h
 		if *req.Expiration < 0 {
 			return httpx.Errorf(httpx.CodeBadRequest, "expiration must not be negative, got %d", *req.Expiration)
 		}
-		// The over-horizon value is also refused HERE, not only in the use case,
-		// so the refusal comes before the session id is even looked at. The use
-		// case repeats the check for any caller that skips this route.
+		// Only the negative check is local; an over-horizon value is refused by
+		// the use case before any side effect and mapped to 400 there.
 		expiration = *req.Expiration
 	}
 

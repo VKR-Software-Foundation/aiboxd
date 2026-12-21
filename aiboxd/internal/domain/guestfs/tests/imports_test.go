@@ -40,6 +40,7 @@ func TestGuestfsImportsOnlyStdlibAndAllowed(t *testing.T) {
 		"io":              true,
 		"path":            true,
 		"strings":         true,
+		"sync/atomic":     true,
 	}
 
 	pkgs := parsePackage(t, "..")

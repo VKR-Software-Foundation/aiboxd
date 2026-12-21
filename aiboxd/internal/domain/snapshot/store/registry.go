@@ -49,12 +49,18 @@ func (r *SnapshotRegistry) Put(s model.Snapshot) {
 	r.byID[s.ID] = s
 }
 
-// Get returns a created snapshot. A missing or deleted one is
-// ErrSnapshotNotFound: a client is never handed a record the disk behind it no
-// longer matches.
+// expired reports whether s has a non-zero retention deadline that has passed.
+// A zero deadline means no expiry.
+func expired(s model.Snapshot, now time.Time) bool {
+	return !s.ExpiresAt.IsZero() && !now.Before(s.ExpiresAt)
+}
+
+// Get returns a created, unexpired snapshot. A missing, deleted or expired one
+// is ErrSnapshotNotFound: a client is never handed a record the disk behind it
+// no longer matches or that its retention deadline has passed.
 func (r *SnapshotRegistry) Get(id string) (model.Snapshot, error) {
 	s, ok := r.get(id)
-	if !ok || s.Status != model.SnapshotStatusCreated {
+	if !ok || s.Status != model.SnapshotStatusCreated || expired(s, time.Now()) {
 		return model.Snapshot{}, fmt.Errorf("%w: %q", ErrSnapshotNotFound, id)
 	}
 	return s, nil
@@ -78,16 +84,17 @@ func (r *SnapshotRegistry) get(id string) (model.Snapshot, bool) {
 	return s, ok
 }
 
-// List returns the created snapshots in ID order.
+// List returns the created, unexpired snapshots in ID order.
 //
 // Sorted by id rather than by insertion: the list response must be stable across
 // calls and across map iteration, and an insertion order would need a sequence
 // nobody reads.
 func (r *SnapshotRegistry) List() ([]model.Snapshot, error) {
+	now := time.Now()
 	r.mu.RLock()
 	out := make([]model.Snapshot, 0, len(r.byID))
 	for _, s := range r.byID {
-		if s.Status == model.SnapshotStatusCreated {
+		if s.Status == model.SnapshotStatusCreated && !expired(s, now) {
 			out = append(out, s)
 		}
 	}
@@ -96,8 +103,9 @@ func (r *SnapshotRegistry) List() ([]model.Snapshot, error) {
 	return out, nil
 }
 
-// Live returns the ids of the created snapshots, in the same order List uses. It
-// is what a caller that only needs NAMES — a sweep's keep set — should read.
+// Live returns the ids of the created, unexpired snapshots, in the same order
+// List uses. It is what a caller that only needs NAMES — a sweep's keep set —
+// should read.
 func (r *SnapshotRegistry) Live() ([]string, error) {
 	all, err := r.List()
 	if err != nil {

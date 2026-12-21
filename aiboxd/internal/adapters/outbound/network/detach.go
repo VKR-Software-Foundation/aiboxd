@@ -24,6 +24,21 @@ func detached(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 }
 
+// fallbackNetnsName derives the namespace name from a TAP when the attachment
+// carries no NetworkID. A TAP that FitName truncated to TapNameMaxLen is
+// `tap-<one char>_<9-char hash of the full id>`, and NetnsName of that same
+// long id is `netns-<same hash>`. Hashing the truncated TAP again would produce
+// a different name and Detach would delete a namespace that does not exist.
+func fallbackNetnsName(tap string) string {
+	if strings.HasPrefix(tap, "tap-") && len(tap) == naming.TapNameMaxLen {
+		trimmed := tap[len("tap-"):]
+		if trimmed[1] == '_' {
+			return "netns-" + trimmed[2:]
+		}
+	}
+	return naming.NetnsName(strings.TrimPrefix(tap, "tap-"))
+}
+
 // Detach implements sandboxports.Network.
 //
 // The order is the demo's cleanup, and it must not be inverted: deleting the
@@ -54,7 +69,7 @@ func (n *Network) Detach(ctx context.Context, att model.Attachment) error {
 	var errs []error
 	name := att.NetworkID()
 	if name == "" {
-		name = naming.NetnsName(strings.TrimPrefix(att.TAP(), "tap-"))
+		name = fallbackNetnsName(att.TAP())
 	}
 	// The NAT rule goes first: it lives in the ROOT namespace and would
 	// survive `ip netns del`, so removing it afterwards would leave it behind.

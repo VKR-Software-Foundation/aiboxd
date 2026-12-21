@@ -86,7 +86,7 @@ func Stage(cfg config.Config, spec ports.BootSpec) error {
 	return nil
 }
 
-// StageOne links or copies src to dst and applies mode.
+// StageOne copies src to dst and applies mode.
 func StageOne(src, dst string, mode os.FileMode) error {
 	if err := LinkOrCopy(src, dst); err != nil {
 		return fmt.Errorf("firecracker: stage %s into the jail: %w", src, err)
@@ -97,23 +97,17 @@ func StageOne(src, dst string, mode os.FileMode) error {
 	return nil
 }
 
-// LinkOrCopy is the demo's copy_into_jail (run.sh:361-371): a reflink when the
-// filesystem supports one, a full copy otherwise. The result must be a regular
-// file, because the jail cannot follow a symlink to a host path that does not
-// exist inside it.
+// LinkOrCopy is the demo's copy_into_jail (run.sh:361-371): a full copy. The
+// result must be a regular file, because the jail cannot follow a symlink to a
+// host path that does not exist inside it.
 //
-// A SYMLINK SOURCE IS ALWAYS COPIED, never linked. os.Link does not dereference,
-// so hard-linking a symlinked kernel stages a copy of the LINK: inside the jail
-// it points at a relative host path that does not exist, and Firecracker cannot
-// open /vmlinux. The demo's vmlinux.container is exactly such a link
-// (run.sh:377-380), and cp follows it. Linking only when the source is a regular
-// file is what makes this independent of which filesystem the operator chose.
+// ALWAYS COPIED, never hard-linked. A hard link shares the source's inode, so
+// StageOne's chmod and Stage's chown on the jail copy would rewrite the mode
+// and owner of the host artifact too. Copying also dereferences a symlinked
+// kernel: the demo's vmlinux.container is a link (run.sh:377-380) and cp
+// follows it, while os.Link would stage the link itself and Firecracker could
+// not open /vmlinux.
 func LinkOrCopy(src, dst string) error {
-	if fi, err := os.Lstat(src); err == nil && fi.Mode().IsRegular() {
-		if err := os.Link(src, dst); err == nil {
-			return nil
-		}
-	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err

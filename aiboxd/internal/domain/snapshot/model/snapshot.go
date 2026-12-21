@@ -44,8 +44,10 @@ type Snapshot struct {
 	SizeBytes int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
-	// ExpiresAt is the retention deadline, zero when the request set none. The
-	// sweep that acts on it is not part of this step.
+	// ExpiresAt is the retention deadline, zero when the request set none. Once
+	// it passes, the registry hides the snapshot from client-facing readers
+	// (Get, List, Live) as if it were deleted; the record remains readable by
+	// GetIncludingDeleted for cleanup.
 	ExpiresAt time.Time
 	// CreationMethod is how the snapshot came to be. This backend has exactly
 	// one path ("snapshot"), and the field is carried because the SDK's schema
@@ -81,7 +83,7 @@ type SnapshotCommand struct {
 	// resume signal, not a snapshot of the boot that replaced it.
 	SessionID string
 	// Expiration is the retention in MILLISECONDS, zero when the request set
-	// none. It becomes Snapshot.ExpiresAt; nothing acts on it yet.
+	// none. It becomes Snapshot.ExpiresAt, which hides the snapshot once passed.
 	Expiration int64
 	// Region is recorded on the snapshot. It is not a placement decision: this
 	// backend runs one deployment.

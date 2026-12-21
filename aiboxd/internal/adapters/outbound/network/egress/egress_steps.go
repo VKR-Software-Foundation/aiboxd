@@ -95,7 +95,14 @@ func (s *egressState) derive() error {
 // brings up both ends, and adds the namespace's default route.
 func (s *egressState) createVeth(ctx context.Context) error {
 	if _, err := s.e.run(ctx, []string{"ip", "link", "add", s.vh, "type", "veth", "peer", "name", s.vg}); err != nil {
-		return s.fail("create veth pair", err)
+		if !isRouteExists(err) {
+			return s.fail("create veth pair", err)
+		}
+		// File exists is the retry case only when the existing devices are
+		// this sandbox's pair; verify before accepting or registering undo.
+		if verr := s.verifyExistingVeth(ctx); verr != nil {
+			return s.fail("verify existing veth pair", verr)
+		}
 	}
 	// From here on the veth exists; every later failure must delete it.
 	s.undo = append(s.undo, func() error {
@@ -103,9 +110,11 @@ func (s *egressState) createVeth(ctx context.Context) error {
 	})
 
 	if _, err := s.e.run(ctx, []string{"ip", "link", "set", s.vg, "netns", s.ns}); err != nil {
-		return s.fail("move veth into namespace", err)
+		if !isDeviceAbsent(err) || !s.vethPeerInNetns(ctx) {
+			return s.fail("move veth into namespace", err)
+		}
 	}
-	if _, err := s.e.run(ctx, []string{"ip", "addr", "add", s.subnet.HostVethIP + "/" + strconv.Itoa(vethPrefix), "dev", s.vh}); err != nil {
+	if _, err := s.e.run(ctx, []string{"ip", "addr", "add", s.subnet.HostVethIP + "/" + strconv.Itoa(vethPrefix), "dev", s.vh}); err != nil && !isRouteExists(err) {
 		return s.fail("address the host veth end", err)
 	}
 	if _, err := s.e.run(ctx, []string{"ip", "link", "set", s.vh, "up"}); err != nil {
@@ -114,7 +123,7 @@ func (s *egressState) createVeth(ctx context.Context) error {
 	// The in-namespace end must be ADDRESSED, not merely up. Up with no address
 	// gives the namespace no route to its peer, so the guest's off-link packets
 	// are dropped by the namespace itself (the fatal first defect).
-	if _, err := s.e.run(ctx, []string{"ip", "netns", "exec", s.ns, "ip", "addr", "add", s.vgIP + "/" + strconv.Itoa(vethPrefix), "dev", s.vg}); err != nil {
+	if _, err := s.e.run(ctx, []string{"ip", "netns", "exec", s.ns, "ip", "addr", "add", s.vgIP + "/" + strconv.Itoa(vethPrefix), "dev", s.vg}); err != nil && !isRouteExists(err) {
 		return s.fail("address the namespace veth end", err)
 	}
 	if _, err := s.e.run(ctx, []string{"ip", "netns", "exec", s.ns, "ip", "link", "set", s.vg, "up"}); err != nil {
@@ -131,7 +140,7 @@ func (s *egressState) createVeth(ctx context.Context) error {
 	// else; there is deliberately no explicit teardown for it below, and adding
 	// one would run a command inside a namespace that is about to cease to
 	// exist.
-	if _, err := s.e.run(ctx, []string{"ip", "netns", "exec", s.ns, "ip", "route", "add", "default", "via", s.subnet.HostVethIP}); err != nil {
+	if _, err := s.e.run(ctx, []string{"ip", "netns", "exec", s.ns, "ip", "route", "add", "default", "via", s.subnet.HostVethIP}); err != nil && !isRouteExists(err) {
 		return s.fail("add the namespace default route", err)
 	}
 	return nil
@@ -259,6 +268,13 @@ func (s *egressState) applyFirewall(ctx context.Context) error {
 		return s.tool.DelMasquerade(ctx, s.undoRunFunc(ctx), s.routeTo, s.up)
 	})
 	s.e.recordUplink(s.att.NetworkID(), s.up)
+	// Registered after the record so an unwind after a later failure
+	// (WithHostPeer/WithUplink) drops the in-memory uplink again; on success
+	// the undo stack never runs and the record survives for teardown.
+	s.undo = append(s.undo, func() error {
+		s.e.forgetUplink(s.att.NetworkID())
+		return nil
+	})
 	return nil
 }
 
