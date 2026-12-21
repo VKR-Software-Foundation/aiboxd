@@ -24,7 +24,7 @@ import (
 // through unchanged.
 func RunExec(ctx context.Context, inv *invoke.Invocation) (int, error) {
 	if len(inv.Args) == 0 {
-		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox exec NAME -- CMD [ARG...]"))
+		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox-dev exec NAME -- CMD [ARG...]"))
 	}
 	name, argv := inv.Args[0], inv.Args[1:]
 	cmd, err := commandFrom(argv)
@@ -109,7 +109,7 @@ func writeChunks(w io.Writer, chunks <-chan []byte, done chan<- error) {
 // than indexing argv[0] on the caller's assumption.
 func commandFrom(argv []string) (cmdp.Command, error) {
 	if len(argv) == 0 {
-		return cmdp.Command{}, errors.New("aiboxd sandbox exec NAME -- CMD [ARG...]")
+		return cmdp.Command{}, errors.New("aiboxd sandbox-dev exec NAME -- CMD [ARG...]")
 	}
 	return cmdp.Command{Path: argv[0], Args: argv[1:]}, nil
 }

@@ -3,6 +3,7 @@ package flags
 import (
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"flag"
+	"strings"
 
 	wireclient "aiboxd/internal/adapters/outbound/client"
 )
@@ -75,7 +76,28 @@ type Flags struct {
 // flags are the daemon's registration's (FlagSet prepends it); this
 // function adds only what is new.
 func Register(fs *flag.FlagSet, verb string, vf *Flags) {
-	switch verb {
+	registerVerbFlags(fs, verb, vf)
+}
+
+// canonicalVerb maps a verb key to the top-level verb whose flags it binds, so
+// the `sandbox` group's verbs and the top-level verbs share one registration.
+func canonicalVerb(verb string) string {
+	rest, ok := strings.CutPrefix(verb, "sandbox ")
+	if !ok {
+		return verb
+	}
+	switch rest {
+	case "ls", "list", "ps":
+		return "list"
+	case "inspect", "get":
+		return "get"
+	}
+	return rest
+}
+
+// registerVerbFlags binds verb's own flags on fs, plus its -h/-help switches.
+func registerVerbFlags(fs *flag.FlagSet, verb string, vf *Flags) {
+	switch canonicalVerb(verb) {
 	case "create":
 		// -image is bound through a flag.Value rather than fs.StringVar because
 		// whether it was WRITTEN is a fact the parser knows and the value does
@@ -213,6 +235,17 @@ func FlagSet(verb string) *flag.FlagSet {
 	fs := options.NewFlagSet()
 	options.RegisterFlagsExcept(fs, Shadow(verb))
 	Register(fs, verb, &Flags{})
+	return fs
+}
+
+// PageFlagSet is a verb's PAGE: the connection flags a client verb actually
+// reads, plus the verb's own. Daemon start settings (-backend, -dns, ...) are
+// accepted by the shared parser but are not this verb's settings, so they stay
+// off its page.
+func PageFlagSet(verb string) *flag.FlagSet {
+	fs := options.NewFlagSet()
+	options.RegisterConnectionFlagsInto(fs)
+	registerVerbFlags(fs, verb, &Flags{})
 	return fs
 }
 

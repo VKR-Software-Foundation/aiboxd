@@ -175,6 +175,7 @@ var cliPackages = []cliPkg{
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/verbs",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/fs",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/help",
+			"aiboxd/internal/adapters/inbound/cli/daemonverbs/sandbox",
 		},
 	},
 	{

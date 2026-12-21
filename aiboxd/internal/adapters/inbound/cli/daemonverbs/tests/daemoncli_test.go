@@ -52,6 +52,9 @@ func TestTheDaemonVerbsAreTopLevelCommands(t *testing.T) {
 		if name == "fs" {
 			descs[i] = daemonverbs.GroupSummary()
 		}
+		if name == "sandbox" {
+			descs[i] = daemonverbs.SandboxGroupSummary()
+		}
 	}
 	cmds := testhelp.SectionBody(t, testhelp.RenderedHelp(t, func() ([]string, []string) {
 		return names, descs
@@ -69,11 +72,15 @@ func TestTheDaemonVerbsAreTopLevelCommands(t *testing.T) {
 			t.Errorf("%q has no page, so it is undocumented", name)
 		}
 	}
-	// The filesystem commands are a GROUP, like `sandbox`: three verbs share one
-	// page, so the root lists the group and the group lists the verbs.
+	// The filesystem commands are a GROUP, like `sandbox`: verbs share one page,
+	// so the root lists the group and the group lists the verbs.
 	page := daemonverbs.GroupUsage()
 	if strings.TrimSpace(testhelp.SectionBody(t, page, "COMMANDS")) == "" {
 		t.Errorf("`fs`'s page has an empty COMMANDS block:\n%s", page)
+	}
+	sandboxPage := daemonverbs.SandboxGroupUsage()
+	if strings.TrimSpace(testhelp.SectionBody(t, sandboxPage, "COMMANDS")) == "" {
+		t.Errorf("`sandbox`'s page has an empty COMMANDS block:\n%s", sandboxPage)
 	}
 }
 

@@ -3,6 +3,7 @@ package daemonverbs
 import (
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs/fs"
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs/help"
+	"aiboxd/internal/adapters/inbound/cli/daemonverbs/sandbox"
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs/verbs"
 	"io"
 )
@@ -53,6 +54,11 @@ func FSCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return fs.CmdWithStdin(args, stdin, stdout, stderr)
 }
 
+// SandboxCmd is `aiboxd sandbox`.
+func SandboxCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return sandbox.CmdWithStdin(args, stdin, stdout, stderr)
+}
+
 // Summary is one daemon verb's one-line description.
 func Summary(verb string) string { return help.Summary(verb) }
 
@@ -64,3 +70,9 @@ func GroupSummary() string { return fs.GroupSummary() }
 
 // GroupUsage is `aiboxd fs help`: the group's own page.
 func GroupUsage() string { return fs.GroupUsage() }
+
+// SandboxGroupSummary is the sandbox group's one-line description.
+func SandboxGroupSummary() string { return sandbox.GroupSummary() }
+
+// SandboxGroupUsage is `aiboxd sandbox help`: the group's own page.
+func SandboxGroupUsage() string { return sandbox.GroupUsage() }

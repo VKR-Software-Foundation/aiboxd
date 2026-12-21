@@ -24,6 +24,7 @@ import (
 func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	clearDaemonEnv(t)
+	t.Cleanup(options.SetTestDefaultConfigPath(""))
 	if token := options.DefaultTokenPath(); token == "" {
 		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
 	}
@@ -40,11 +41,25 @@ func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout,
 // AIBOXD_DNS would be green for the wrong rung.
 func clearDaemonEnv(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{options.AuthTokenEnvName(), options.TokenFileEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName()} {
+	for _, name := range []string{options.HTTPEnvName(), options.AuthTokenEnvName(), options.TokenFileEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName()} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatalf("unset %s: %v", name, err)
 		}
+	}
+}
+
+// TestClearDaemonEnvCoversHTTPAndTokenFile pins that the local helper unsets
+// the address and token-file variables as well as the rest of the chain.
+func TestClearDaemonEnvCoversHTTPAndTokenFile(t *testing.T) {
+	for _, name := range []string{options.HTTPEnvName(), options.TokenFileEnvName()} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "sentinel")
+			clearDaemonEnv(t)
+			if got, ok := os.LookupEnv(name); ok && got != "" {
+				t.Errorf("clearDaemonEnv left %s=%q set", name, got)
+			}
+		})
 	}
 }
 
@@ -81,16 +96,20 @@ func TestUnknownSubcommandIsUsage(t *testing.T) {
 	}
 }
 
-// TestNoSubcommandIsUsage: the root alone is not a command. It used to run the
-// demo; that behaviour now has a name (`run`), so the bare binary is usage rather
-// than an unexplained start.
+// TestNoSubcommandIsUsage: the root alone is a help request, not a usage error.
+// It used to run the demo; that behaviour now has a name (`run`), so the bare
+// binary prints the top-level page on STDOUT and exits 0, while a mistyped
+// command remains a usage error on stderr.
 func TestNoSubcommandIsUsage(t *testing.T) {
-	code, _, stderr := cli(t, nil)
-	if code != 2 {
-		t.Fatalf("no subcommand exited %d, want 2", code)
+	code, stdout, stderr := cli(t, nil)
+	if code != 0 {
+		t.Fatalf("no subcommand exited %d, want 0 (stderr %q)", code, stderr)
 	}
-	if !strings.Contains(stderr, "SYNOPSIS") {
-		t.Errorf("no usage on stderr: %q", stderr)
+	if !strings.Contains(stdout, "SYNOPSIS") {
+		t.Errorf("no usage on stdout: %q", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("bare root wrote to stderr: %q", stderr)
 	}
 }
 
@@ -281,11 +300,11 @@ func TestRunIsTheOnlyDaemonCommand(t *testing.T) {
 	// command cannot arrive undocumented, and the name records the rule: there is
 	// still exactly one daemon command.
 	want := map[string]bool{
-		"run": true, "sandbox": true, "status": true, "version": true,
+		"run": true, "sandbox": true, "sandbox-dev": true, "status": true, "version": true,
 		"assets": true, "sdk": true, "install": true, "uninstall": true,
 		// The five clients of a RUNNING daemon. They are client-side tools like
-		// `sandbox`, so the name of this test still records the rule it protects:
-		// `run` remains the one command that serves.
+		// `sandbox` (the daemon-backed group), so the name of this test still
+		// records the rule it protects: `run` remains the one command that serves.
 		"create": true, "list": true, "get": true, "exec": true, "stop": true,
 		// start is the sixth client: it resumes a stopped sandbox, which is the
 		// answer to the 410 the session routes emit, and it is a client of the

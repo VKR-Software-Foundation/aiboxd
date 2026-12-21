@@ -35,7 +35,7 @@ func TestSandboxListIsATable(t *testing.T) {
 		repo.Put(sb)
 	}
 
-	code, out, stderr := runSandbox(t, "sandbox", "list")
+	code, out, stderr := runSandbox(t, "sandbox-dev", "list")
 	if code != options.ExitOK {
 		t.Fatalf("list exited %d (stderr %q)", code, stderr)
 	}
@@ -72,7 +72,7 @@ func TestSandboxListQuietPrintsIDsOnly(t *testing.T) {
 		t.Fatalf("the fixture stored %d sandbox(es), want 2", len(ids))
 	}
 
-	code, out, stderr := runSandbox(t, "sandbox", "list", "-q")
+	code, out, stderr := runSandbox(t, "sandbox-dev", "list", "-q")
 	if code != options.ExitOK {
 		t.Fatalf("list -q exited %d (stderr %q)", code, stderr)
 	}
@@ -93,7 +93,7 @@ func TestSandboxListQuietPrintsIDsOnly(t *testing.T) {
 // process-lifetime sentence to stdout instead of stderr -> red.
 func TestSandboxListQuietOnAnEmptyRepoPrintsNothing(t *testing.T) {
 	seededRepo(t, nil)
-	code, out, stderr := runSandbox(t, "sandbox", "list", "-q")
+	code, out, stderr := runSandbox(t, "sandbox-dev", "list", "-q")
 	if code != options.ExitOK {
 		t.Fatalf("list -q on an empty repo exited %d (stderr %q)", code, stderr)
 	}
@@ -115,7 +115,7 @@ func TestSandboxListQuietOnAnEmptyRepoPrintsNothing(t *testing.T) {
 // assertion below, which pins the words a reader depends on.
 func TestSandboxListOnAnEmptyRepoPrintsNoTable(t *testing.T) {
 	seededRepo(t, nil)
-	code, out, stderr := runSandbox(t, "sandbox", "list")
+	code, out, stderr := runSandbox(t, "sandbox-dev", "list")
 	if code != options.ExitOK {
 		t.Fatalf("list on an empty repo exited %d, want %d", code, options.ExitOK)
 	}
@@ -142,7 +142,7 @@ func TestSandboxGetPrintsExactlyOneRow(t *testing.T) {
 	deps, repo := seededRepo(t, nil)
 	sb := createInRepo(t, deps, repo)
 
-	code, out, stderr := runSandbox(t, "sandbox", "get", sb.ID())
+	code, out, stderr := runSandbox(t, "sandbox-dev", "get", sb.ID())
 	if code != options.ExitOK {
 		t.Fatalf("get exited %d (stderr %q)", code, stderr)
 	}
@@ -167,7 +167,7 @@ func TestSandboxGetQuietPrintsTheIDAlone(t *testing.T) {
 	deps, repo := seededRepo(t, nil)
 	sb := createInRepo(t, deps, repo)
 
-	code, out, stderr := runSandbox(t, "sandbox", "get", sb.ID(), "-q")
+	code, out, stderr := runSandbox(t, "sandbox-dev", "get", sb.ID(), "-q")
 	if code != options.ExitOK {
 		t.Fatalf("get -q exited %d (stderr %q)", code, stderr)
 	}
@@ -190,11 +190,11 @@ func TestSandboxGetQuietPrintsTheIDAlone(t *testing.T) {
 func TestSandboxListAndGetReportTheSameFactsAsJSON(t *testing.T) {
 	_, sb := seededSandbox(t)
 
-	code, human, stderr := runSandbox(t, "sandbox", "list")
+	code, human, stderr := runSandbox(t, "sandbox-dev", "list")
 	if code != options.ExitOK {
 		t.Fatalf("list exited %d (stderr %q)", code, stderr)
 	}
-	code, jsonOut, stderr := runSandbox(t, "sandbox", "list", "-json")
+	code, jsonOut, stderr := runSandbox(t, "sandbox-dev", "list", "-json")
 	if code != options.ExitOK {
 		t.Fatalf("list -json exited %d (stderr %q)", code, stderr)
 	}
@@ -221,7 +221,7 @@ func TestSandboxListAndGetReportTheSameFactsAsJSON(t *testing.T) {
 		}
 	}
 	// And the two agree about the SAME sandbox.
-	code, getJSON, stderr := runSandbox(t, "sandbox", "get", sb.ID(), "-json")
+	code, getJSON, stderr := runSandbox(t, "sandbox-dev", "get", sb.ID(), "-json")
 	if code != options.ExitOK {
 		t.Fatalf("get -json exited %d (stderr %q)", code, stderr)
 	}
@@ -232,7 +232,7 @@ func TestSandboxListAndGetReportTheSameFactsAsJSON(t *testing.T) {
 	// A `get` for a name that does not exist is a FAILURE naming it, not an
 	// empty record: silently printing an empty object would look like a sandbox
 	// with no fields.
-	code, _, stderr = runSandbox(t, "sandbox", "get", "sb-does-not-exist", "-json")
+	code, _, stderr = runSandbox(t, "sandbox-dev", "get", "sb-does-not-exist", "-json")
 	if code != options.ExitFail {
 		t.Errorf("get of a missing sandbox exited %d, want %d", code, options.ExitFail)
 	}

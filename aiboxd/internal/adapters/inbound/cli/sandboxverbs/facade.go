@@ -12,7 +12,7 @@ import (
 // root stays the one import path for the sandbox group's pages and flag set.
 // The implementations live in the subpackages that own them.
 
-// GroupUsage is `aiboxd sandbox help`: the group's own page.
+// GroupUsage is `aiboxd sandbox-dev help`: the group's own page.
 func GroupUsage() string { return help.GroupUsage() }
 
 // GroupSummary is the group's one-line summary as the root page lists it.

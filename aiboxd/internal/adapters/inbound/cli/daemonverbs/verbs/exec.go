@@ -25,12 +25,17 @@ import (
 // code, and remapping the guest's would make `sh -c 'exit 7'` report a status that
 // is not the guest's.
 func ExecCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := client.NewInvocation("exec", args)
+	return ExecCmdAs("exec", args, stdout, stderr)
+}
+
+// ExecCmdAs is ExecCmd under the verb key verb.
+func ExecCmdAs(verb string, args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation(verb, args)
 	if err != nil {
 		return Fail(stderr, err)
 	}
 	if inv.Flags.Help {
-		fmt.Fprint(stdout, help.VerbUsage("exec"))
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
 	// -stdin and -json only mean something with -detach: the foreground form
@@ -38,14 +43,14 @@ func ExecCmd(args []string, stdout, stderr io.Writer) int {
 	// bare -stdin or a bare -json is a usage mistake rather than a silent no-op.
 	if inv.Flags.AttachStdin && !inv.Flags.Detach {
 		return options.ExitFor(stderr, options.UsageErr(errors.New(
-			"exec -stdin only applies to a detached command; add -detach")))
+			verb+" -stdin only applies to a detached command; add -detach")))
 	}
 	if inv.Flags.JSON && !inv.Flags.Detach {
 		return options.ExitFor(stderr, options.UsageErr(errors.New(
-			"exec -json only applies to a detached command; add -detach")))
+			verb+" -json only applies to a detached command; add -detach")))
 	}
 	if len(inv.Args) < 2 {
-		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd exec NAME -- CMD [ARG...]")))
+		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd "+verb+" NAME -- CMD [ARG...]")))
 	}
 	name, argv := inv.Args[0], inv.Args[1:]
 

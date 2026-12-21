@@ -58,7 +58,7 @@ func TestSandboxStopAnswersAnUnknownNameFromTheRepo(t *testing.T) {
 // on the stderr half.
 func TestSandboxStopWritesNothingToStdout(t *testing.T) {
 	_, sb := seededSandbox(t)
-	code, out, stderr := runSandbox(t, "sandbox", "stop", sb.ID())
+	code, out, stderr := runSandbox(t, "sandbox-dev", "stop", sb.ID())
 	if code != options.ExitOK {
 		t.Fatalf("stop exited %d (stdout %q stderr %q)", code, out, stderr)
 	}
@@ -87,7 +87,7 @@ func TestSandboxStopJSONEmitsTheRecord(t *testing.T) {
 		VCPUs:  int(sb.VCPUs()),
 	}
 
-	code, out, stderr := runSandbox(t, "sandbox", "stop", sb.ID(), "-json")
+	code, out, stderr := runSandbox(t, "sandbox-dev", "stop", sb.ID(), "-json")
 	if code != options.ExitOK {
 		t.Fatalf("stop -json exited %d (stdout %q stderr %q)", code, out, stderr)
 	}
@@ -123,7 +123,7 @@ func TestSandboxStopJSONEmitsTheRecord(t *testing.T) {
 func TestSandboxStopIsIdempotent(t *testing.T) {
 	_, sb := seededSandbox(t)
 
-	code, stdout, stderr := runSandbox(t, "sandbox", "stop", sb.ID())
+	code, stdout, stderr := runSandbox(t, "sandbox-dev", "stop", sb.ID())
 	if code != options.ExitOK {
 		t.Fatalf("the first stop exited %d (stdout %q stderr %q)", code, stdout, stderr)
 	}
@@ -133,7 +133,7 @@ func TestSandboxStopIsIdempotent(t *testing.T) {
 	if !strings.Contains(stderr, "state=stopped") {
 		t.Fatalf("the first stop reported %q on stderr, want the reached state=stopped", stderr)
 	}
-	code, stdout, stderr = runSandbox(t, "sandbox", "stop", sb.ID())
+	code, stdout, stderr = runSandbox(t, "sandbox-dev", "stop", sb.ID())
 	if code != options.ExitOK {
 		t.Fatalf("the second stop exited %d, want %d: stop is idempotent (stdout %q stderr %q)",
 			code, options.ExitOK, stdout, stderr)

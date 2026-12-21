@@ -95,11 +95,10 @@ func refuseArch(stderr io.Writer) bool {
 //   - the group's `-h` is answered by the group, because the root's shortcut
 //     fires only for a flat command.
 //
-// A BARE GROUP IS A USAGE ERROR, not a help request. That is the one place this
-// group differs from `sandbox`, and it follows the provisioner it replaces: bare
-// `assets` did nothing and said so with 2, so a script that forgot the verb
-// failed instead of printing a page and reporting success. `assets help` and
-// `assets -h` remain the two ways to ask for the page on purpose.
+// A BARE GROUP PRINTS THE GROUP PAGE ON STDOUT AND EXITS 0, matching the
+// `sandbox`, `fs`, and `sdk` groups: `assets`, `assets help`, and `assets -h`
+// are all help requests. An unknown verb remains a usage error: exit 2 on
+// stderr.
 func assetsHelpPage(verb string, before, after []string, stdout, stderr io.Writer) int {
 	wantVerb := ""
 	flags := after
@@ -111,17 +110,9 @@ func assetsHelpPage(verb string, before, after []string, stdout, stderr io.Write
 	// The flags beside the page are still checked: same split, same parser, and
 	// an unknown flag is a usage error just as it is for a run.
 	args := append(append([]string{}, before...), flags...)
-	_, helpFlag, code := cli.ParseArgs("", args, nil, stdout, stderr)
+	_, _, code := cli.ParseArgs("", args, nil, stdout, stderr)
 	if code >= 0 {
 		return code
-	}
-
-	// No verb, no -h: nothing was asked for. The page goes to stderr with the
-	// usage code, so "I forgot the verb" is distinguishable from "show me the
-	// manual" in a script.
-	if verb == "" && !helpFlag {
-		fmt.Fprint(stderr, cli.Usage())
-		return cli.ExitUsage
 	}
 
 	if wantVerb != "" {

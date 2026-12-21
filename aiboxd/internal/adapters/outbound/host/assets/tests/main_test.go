@@ -473,15 +473,24 @@ func TestUnknownSubcommandExitsTwo(t *testing.T) {
 	}
 }
 
-// TestNoSubcommandPrintsUsageExitTwo: bare `assets` is a usage error, not a
-// silent no-op.
+// TestNoSubcommandPrintsUsageExitTwo: bare `assets` prints the group page on
+// stdout and exits 0, matching the `sandbox`/`fs`/`sdk` groups. The name is
+// historical: it used to be a usage error on stderr.
 //
 // Mutation that makes it red: defaulting to fetch, which would exit 0 and
-// download.
+// download; or restoring the old stderr/exit-2 branch.
 func TestNoSubcommandPrintsUsageExitTwo(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run(nil, &stdout, &stderr); code != 2 {
-		t.Fatalf("exit = %d, want 2", code)
+	if code := run(nil, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	for _, want := range []string{"SYNOPSIS", "aiboxd assets [GLOBAL OPTIONS] VERB [OPTIONS]"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("stdout does not contain %q:\n%s", want, stdout.String())
+		}
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr is not empty:\n%s", stderr.String())
 	}
 }
 

@@ -101,6 +101,22 @@ func RegisterDaemonFlags(fs *flag.FlagSet, o *model.Options) {
 		"upper bound on a derived -vmm-no-file")
 }
 
+// RegisterConnectionFlagsInto binds only the flags a client verb needs to reach
+// a running daemon: address, credential, token file and config.
+func RegisterConnectionFlagsInto(fs *flag.FlagSet) {
+	var o model.Options
+	fs.Var(&o.HTTPAddr, httpFlag,
+		"API listen address; empty runs the demo instead")
+	fs.Var(&o.AuthToken, model.AuthTokenFlag,
+		"bearer token; else "+model.AuthTokenEnv+", else a file")
+	if o.TokenFile.Value == "" {
+		o.TokenFile.Value = assets.DefaultTokenPath()
+	}
+	fs.Var(&o.TokenFile, model.TokenFileFlag,
+		"bearer token file; default /var/lib/aiboxd/token")
+	fs.String(configFlag, "", "TOML settings file; before or after the command")
+}
+
 // HTTPFlagName is the -http flag name, for a verb that reports on it.
 func HTTPFlagName() string { return httpFlag }
 

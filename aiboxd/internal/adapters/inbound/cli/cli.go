@@ -135,11 +135,17 @@ var commands = map[string]command{
 		usage:   configcmd.Usage,
 		run:     configcmd.Run,
 	},
-	"sandbox": {
-		summary: "drive sandboxes in process, without a daemon",
+	"sandbox-dev": {
+		summary: "drive sandboxes in process, without a daemon [fake, in-process]",
 		usage:   sandboxverbs.GroupUsage,
 		run:     sandboxverbs.Run,
 		group:   true,
+	},
+	"sandbox": {
+		summary:      "manage sandboxes on the running daemon",
+		usage:        daemonverbs.SandboxGroupUsage,
+		runWithStdin: daemonverbs.SandboxCmd,
+		group:        true,
 	},
 	"assets": {
 		summary: "provision the VM assets -backend=real needs",
@@ -164,6 +170,10 @@ var commands = map[string]command{
 		run:     install.UninstallRun,
 	},
 }
+
+// init installs the dispatch table's command list for the top-level manual
+// page, so bare root and every usage refusal render the full command list.
+func init() { options.SetRootHelpTable(commandNames) }
 
 // assetsCmd is the `assets` group's entry in the dispatch table. The work lives in
 // internal/adapters/outbound/host/assets; this is the three lines that name it, so `aiboxd assets` is
@@ -228,26 +238,20 @@ func cliMain(args []string, stdout, stderr io.Writer) int {
 
 // cliMainWithStdin is cliMain with the reader the stdin-reading commands consume.
 func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	// `-h`, `--help` and `-help` before anything is a request for the top-level
-	// help. They are answered here, before the root flags are split, because
-	// options.SplitRootArgs would treat them as root flags.
+	// Top-level -h/--help/-help before anything is a page request.
 	if len(args) > 0 {
 		switch args[0] {
 		case "-h", "--help", "-help":
 			if len(args) > 1 {
-				// A GROUP answers its own -h. `aiboxd -h sandbox` must reach
-				// sandboxverbs, which parses the rest of the line and can tell
-				// `sandbox -h create` (the verb's page) from `sandbox -h` (the
-				// group's).
-				cmd, ok := commands[args[1]]
+				// A GROUP answers its own -h; aliases resolve to canonical.
+				canon := canonicalCommand(args[1])
+				cmd, ok := commands[canon]
 				if !ok {
 					return options.UsageError(stderr, args[1], "no such command")
 				}
 				if cmd.group {
-					// Forward the help token into the group's argv: dropping it
-					// would turn `aiboxd -h assets clean -all` into `assets clean
-					// -all`, which executes the verb instead of printing a page.
-					return cliMainWithStdin(append([]string{args[1], "-h"}, args[2:]...), stdin, stdout, stderr)
+					// Forward -h into the group so its verbs cannot execute.
+					return cliMainWithStdin(append([]string{canon, "-h"}, args[2:]...), stdin, stdout, stderr)
 				}
 				fmt.Fprint(stdout, cmd.usage())
 				return exitOK
@@ -257,15 +261,13 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		}
 	}
 
-	// Split the ROOT's flags from the command. Only -config belongs to the root;
-	// everything else belongs to the command that uses it, which is what keeps
-	// `aiboxd version -h` from printing the daemon's twenty flags.
+	// Split the ROOT's flags (-config) from the command.
 	rootArgs, rest := options.SplitRootArgs(args)
 
-	// No command at all is a usage error: it used to run the demo, and that now
-	// has a name.
+	// No command is a help request on STDOUT; a typo is still a usage error.
 	if len(rest) == 0 {
-		return options.UsageError(stderr, "", "")
+		fmt.Fprint(stdout, usageText())
+		return exitOK
 	}
 	if rest[0] == "help" {
 		if len(rest) > 1 {
@@ -273,7 +275,15 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 				fmt.Fprint(stdout, options.HelpUsage())
 				return exitOK
 			}
-			if cmd, ok := commands[rest[1]]; ok {
+			canon := canonicalCommand(rest[1])
+			if cmd, ok := commands[canon]; ok {
+				if cmd.group && len(rest) > 2 {
+					if argv := helpGroupArgv(rootArgs, canon, rest); argv != nil {
+						return cliMainWithStdin(argv, stdin, stdout, stderr)
+					}
+					fmt.Fprint(stdout, cmd.usage())
+					return exitOK
+				}
 				fmt.Fprint(stdout, cmd.usage())
 				return exitOK
 			}
@@ -282,19 +292,14 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		fmt.Fprint(stdout, usageText())
 		return exitOK
 	}
-
-	name := rest[0]
-	cmd, ok := commands[name]
+	canon := canonicalCommand(rest[0])
+	cmd, ok := commands[canon]
 	if !ok {
-		return options.UsageError(stderr, name, "")
+		return unknownCommand(stderr, rest[0])
 	}
 
-	// `<cmd> -h` is a request, so it goes to stdout and exits 0. Everything else
-	// is the command's own business. It is handled for EVERY FLAT command,
-	// including the ones that take no flags of their own.
-	//
-	// A GROUP is excluded: `sandbox create -h` asks about the create verb, and
-	// this loop cannot tell that from a request for the group page.
+	// Flat commands answer -h on stdout; groups do not, since `sandbox create
+	// -h` asks about the create verb.
 	if !cmd.group {
 		for _, a := range rest[1:] {
 			if a == "--" {
@@ -314,7 +319,7 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	// so a -config after the command is dropped rather than refused. The rule it
 	// protects is TestVersionIgnoresAConfigFile's: a broken config file must not
 	// be able to stop a bug report.
-	if name == "version" {
+	if canon == "version" {
 		return cmd.run(options.DropConfigFlag(rest[1:]), stdout, stderr)
 	}
 	argv := append(rootArgs, rest[1:]...)

@@ -47,7 +47,7 @@ func TestNoSubpackageImportsSliceRoot(t *testing.T) {
 	base := testsDir(t)
 	fset := token.NewFileSet()
 	scanned := 0
-	for _, rel := range []string{"../flags", "../client", "../verbs", "../fs", "../help"} {
+	for _, rel := range []string{"../flags", "../client", "../verbs", "../fs", "../help", "../sandbox"} {
 		dir := filepath.Clean(filepath.Join(base, rel))
 		for _, name := range listProductionFiles(t, dir) {
 			scanned++
@@ -83,7 +83,7 @@ func TestNoRootTestFiles(t *testing.T) {
 
 	base := testsDir(t)
 	scanned := 0
-	for _, rel := range []string{"..", "../flags", "../client", "../verbs", "../fs", "../help"} {
+	for _, rel := range []string{"..", "../flags", "../client", "../verbs", "../fs", "../help", "../sandbox"} {
 		dir := filepath.Clean(filepath.Join(base, rel))
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -144,7 +144,7 @@ func TestProductionFilesStayUnderLineCap(t *testing.T) {
 
 	base := testsDir(t)
 	scanned := 0
-	for _, rel := range []string{"..", "../flags", "../client", "../verbs", "../fs", "../help"} {
+	for _, rel := range []string{"..", "../flags", "../client", "../verbs", "../fs", "../help", "../sandbox"} {
 		dir := filepath.Clean(filepath.Join(base, rel))
 		for _, name := range listProductionFiles(t, dir) {
 			scanned++

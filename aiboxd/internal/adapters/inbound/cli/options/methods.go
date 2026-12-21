@@ -169,6 +169,10 @@ func RegisterGIDPolicyFlag(fs *flag.FlagSet, target *GIDPolicyValue) {
 	flags.RegisterGIDPolicyFlag(fs, target)
 }
 
+func RegisterConnectionFlagsInto(fs *flag.FlagSet) {
+	flags.RegisterConnectionFlagsInto(fs)
+}
+
 func HTTPFlagName() string { return flags.HTTPFlagName() }
 func HTTPEnvName() string  { return flags.HTTPEnvName() }
 
@@ -223,6 +227,17 @@ func ConfigEnvName() string       { return config.ConfigEnvName() }
 func AuthTokenFlagName() string   { return config.AuthTokenFlagName() }
 func ConfigKeys() map[string]bool { return config.ConfigKeys() }
 
+func InstalledConfigPath() string { return config.InstalledConfigPath() }
+func DefaultConfigPath() string   { return config.DefaultConfigPath() }
+
+func SetTestDefaultConfigPath(path string) func() {
+	return config.SetTestDefaultConfigPath(path)
+}
+
+func ApplyDefaultConfig(rootArgs []string) []string {
+	return config.ApplyDefaultConfig(rootArgs)
+}
+
 func ConfigTables() map[string]map[string]bool { return config.ConfigTables() }
 
 func ResolveConfig(rootArgs, flagsArg []string, env EnvLookup) (*Options, RootConfig, error) {
@@ -269,6 +284,10 @@ func CommandPage(cmd, description string, fs *flag.FlagSet, extra, tail []Sectio
 	return help.CommandPage(cmd, description, fs, extra, tail)
 }
 
+func ClientCommandPage(cmd, description string, fs *flag.FlagSet, extra, tail []Section) string {
+	return help.ClientCommandPage(cmd, description, fs, extra, tail)
+}
+
 func PlainCommandPage(cmd, description string, fs *flag.FlagSet, examples []string) string {
 	return help.PlainCommandPage(cmd, description, fs, examples)
 }
@@ -284,6 +303,10 @@ func RootHelp() string                        { return help.RootHelp() }
 
 func RootHelpWithTable(table func() (names, descs []string)) string {
 	return help.RootHelpWithTable(table)
+}
+
+func SetRootHelpTable(table func() (names, descs []string)) {
+	help.SetRootHelpTable(table)
 }
 
 func RenderRootHelp(root, runSet *flag.FlagSet, table func() (names, descs []string)) string {

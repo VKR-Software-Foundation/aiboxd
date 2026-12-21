@@ -70,7 +70,15 @@ func assetsResolve(name string, o *model.Options) bool {
 // CommandPage is `<cmd> -h`: the command's own page, rendered by ui.
 func CommandPage(cmd, description string, fs *flag.FlagSet, extra, tail []Section) string {
 	return ui.CommandPageWithExitStatus("aiboxd", "aiboxd ", cmd, description, fs,
-		RequiredFlagNames, "RUN OPTIONS", extra, tail, ExitStatusLines(), commandExamples(cmd),
+		nil, "RUN OPTIONS", extra, tail, ExitStatusLines(), commandExamples(cmd),
+		[]string{"  aiboxd(8)"}, "")
+}
+
+// ClientCommandPage is the page for a daemon-client command: the connection
+// flags plus the command's own, under OPTIONS rather than RUN OPTIONS.
+func ClientCommandPage(cmd, description string, fs *flag.FlagSet, extra, tail []Section) string {
+	return ui.CommandPageWithExitStatus("aiboxd", "aiboxd ", cmd, description, fs,
+		nil, "OPTIONS", extra, tail, ExitStatusLines(), commandExamples(cmd),
 		[]string{"  aiboxd(8)"}, "")
 }
 
@@ -78,7 +86,7 @@ func CommandPage(cmd, description string, fs *flag.FlagSet, extra, tail []Sectio
 // RUN OPTIONS.
 func PlainCommandPage(cmd, description string, fs *flag.FlagSet, examples []string) string {
 	return ui.CommandPage("aiboxd", "aiboxd ", cmd, description, fs,
-		RequiredFlagNames, "OPTIONS", nil, nil, examples,
+		nil, "OPTIONS", nil, nil, examples,
 		[]string{"  aiboxd(8)"})
 }
 

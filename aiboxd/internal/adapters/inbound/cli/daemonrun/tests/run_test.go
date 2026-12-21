@@ -45,11 +45,26 @@ func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout,
 // AIBOXD_DNS would be green for the wrong rung.
 func clearDaemonEnv(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{options.AuthTokenEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName()} {
+	t.Cleanup(options.SetTestDefaultConfigPath(""))
+	for _, name := range []string{options.HTTPEnvName(), options.AuthTokenEnvName(), options.TokenFileEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName()} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatalf("unset %s: %v", name, err)
 		}
+	}
+}
+
+// TestClearDaemonEnvCoversHTTPAndTokenFile pins that the local helper unsets
+// the address and token-file variables as well as the rest of the chain.
+func TestClearDaemonEnvCoversHTTPAndTokenFile(t *testing.T) {
+	for _, name := range []string{options.HTTPEnvName(), options.TokenFileEnvName()} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "sentinel")
+			clearDaemonEnv(t)
+			if got, ok := os.LookupEnv(name); ok && got != "" {
+				t.Errorf("clearDaemonEnv left %s=%q set", name, got)
+			}
+		})
 	}
 }
 

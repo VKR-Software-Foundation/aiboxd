@@ -70,9 +70,9 @@ func NeedsRealBackend(verb string) bool {
 // something this command does not offer, and no host state was touched.
 func RealBackendRefusal(verb string) error {
 	return options.UsageErr(fmt.Errorf(
-		"aiboxd sandbox %s does not support -backend=%s: this command group runs in "+
+		"aiboxd sandbox-dev %s does not support -backend=%s: this command group runs in "+
 			"process, so the VM it booted would keep running after it exits and no "+
-			"later `aiboxd sandbox` invocation could stop it (the sandbox list lives "+
+			"later `aiboxd sandbox-dev` invocation could stop it (the sandbox list lives "+
 			"only in the process that created it); start the daemon and use the "+
 			"daemon verbs instead — `aiboxd create`, `aiboxd run`, `aiboxd exec`, "+
 			"`aiboxd stop`, `aiboxd start`, `aiboxd fs` — or use -backend=%s here "+

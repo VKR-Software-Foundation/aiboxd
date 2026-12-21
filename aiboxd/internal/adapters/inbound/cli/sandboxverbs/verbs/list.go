@@ -75,7 +75,7 @@ func emptyListNote(inv *invoke.Invocation) error {
 // and otherwise the same table `list` prints with its one row.
 func RunGet(_ context.Context, inv *invoke.Invocation) (int, error) {
 	if len(inv.Args) != 1 {
-		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox get NAME"))
+		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox-dev get NAME"))
 	}
 	sb, err := inv.Repo.Get(inv.Args[0])
 	if err != nil {

@@ -27,16 +27,21 @@ import (
 // discarded the disk), reported verbatim: an operator acts on "not resumable",
 // not on "start failed".
 func StartCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := client.NewInvocation("start", args)
+	return StartCmdAs("start", args, stdout, stderr)
+}
+
+// StartCmdAs is StartCmd under the verb key verb.
+func StartCmdAs(verb string, args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation(verb, args)
 	if err != nil {
 		return Fail(stderr, err)
 	}
 	if inv.Flags.Help {
-		fmt.Fprint(stdout, help.VerbUsage("start"))
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
 	if len(inv.Args) != 1 {
-		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd start NAME")))
+		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd "+verb+" NAME")))
 	}
 	name := inv.Args[0]
 
@@ -67,16 +72,21 @@ func StartCmd(args []string, stdout, stderr io.Writer) int {
 // it already knows is not data. `stopped ...` is confirmation for the person and
 // goes to stderr.
 func StopCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := client.NewInvocation("stop", args)
+	return StopCmdAs("stop", args, stdout, stderr)
+}
+
+// StopCmdAs is StopCmd under the verb key verb.
+func StopCmdAs(verb string, args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation(verb, args)
 	if err != nil {
 		return Fail(stderr, err)
 	}
 	if inv.Flags.Help {
-		fmt.Fprint(stdout, help.VerbUsage("stop"))
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
 	if len(inv.Args) != 1 {
-		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd stop NAME")))
+		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd "+verb+" NAME")))
 	}
 	name := inv.Args[0]
 

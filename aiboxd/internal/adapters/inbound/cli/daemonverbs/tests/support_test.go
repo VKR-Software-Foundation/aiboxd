@@ -440,6 +440,7 @@ func withTokenPath(t *testing.T, path string) {
 func runVerb(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	testhelp.ClearDaemonEnv(t)
+	t.Cleanup(options.SetTestDefaultConfigPath(""))
 	if options.DefaultTokenPath() == "" {
 		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
 	}
@@ -469,6 +470,7 @@ func daemonCLI(t *testing.T, f *daemonFixture, addr string, args ...string) (cod
 func daemonCLIWithStdin(t *testing.T, f *daemonFixture, addr string, stdin io.Reader, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	testhelp.ClearDaemonEnv(t)
+	t.Cleanup(options.SetTestDefaultConfigPath(""))
 	t.Setenv(options.HTTPEnvName(), addr)
 	t.Setenv(options.AuthTokenEnvName(), f.token)
 	if options.DefaultTokenPath() == "" {

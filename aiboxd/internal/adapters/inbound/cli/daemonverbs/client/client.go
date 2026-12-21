@@ -38,10 +38,9 @@ func NewInvocation(verb string, args []string) (*flags.Invocation, error) {
 
 	var positional []string
 	switch verb {
-	case "exec":
-		// The top-level exec names `aiboxd` in its usage, not `aiboxd sandbox`,
-		// which is why the splitter takes the prefix rather than hard-coding the
-		// group.
+	case "exec", "sandbox exec":
+		// The verb key names the full path after `aiboxd`, so the top-level exec
+		// and the sandbox group's exec each quote their own spelling.
 		name, argv, head, err := options.SplitExecArgsWithFlags(args, verb, probe,
 			"aiboxd "+verb, "aiboxd "+verb+" NAME -- CMD [ARG...]")
 		if err != nil {
@@ -51,11 +50,13 @@ func NewInvocation(verb string, args []string) (*flags.Invocation, error) {
 			positional = append([]string{name}, argv...)
 		}
 		args = head
-	case "get", "stop", "start":
+	case "get", "stop", "start",
+		"sandbox inspect", "sandbox get", "sandbox stop", "sandbox start":
 		names, rest := options.SplitNameArg(args, probe)
 		positional = names
 		args = rest
-	case "stdin", "logs", "fs write", "fs read", "fs mkdir":
+	case "stdin", "logs", "fs write", "fs read", "fs mkdir",
+		"sandbox stdin", "sandbox logs":
 		// Two positionals: NAME and then CMDID (stdin, logs) or PATH (fs write,
 		// fs read, fs mkdir). splitNameArg is run twice against the same probe so
 		// flags may sit anywhere around either.
@@ -72,6 +73,7 @@ func NewInvocation(verb string, args []string) (*flags.Invocation, error) {
 	}
 
 	rootArgs, verbArgs := options.SplitRootConfig(args)
+	rootArgs = options.ApplyDefaultConfig(rootArgs)
 	verbSet := &flags.Flags{}
 	opts, _, _, err := options.ResolveConfigWith(rootArgs, verbArgs, nil, flags.Shadow(verb),
 		func(fs *flag.FlagSet) *options.SandboxVerbFlags {

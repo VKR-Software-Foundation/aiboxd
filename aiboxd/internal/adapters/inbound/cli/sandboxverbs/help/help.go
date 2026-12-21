@@ -9,7 +9,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/ui"
 )
 
-// This file renders `aiboxd sandbox`'s pages. The per-verb pages go through
+// This file renders `aiboxd sandbox-dev`'s pages. The per-verb pages go through
 // ui, as every other command's do; the GROUP page is a manual page with a
 // COMMANDS block instead of an OPTIONS block, because a group takes verbs where
 // a command takes work.
@@ -72,17 +72,17 @@ var docs = map[string]verbDoc{
 		summary:     "create a sandbox from an image",
 		description: "Create one sandbox with -backend=fake, print it, and hold it for this process. -backend=real is refused: start the daemon and use `aiboxd create`.",
 		examples: []string{
-			"  aiboxd sandbox create -image alpine:3.20 -dns 192.0.2.53",
-			"  aiboxd sandbox create -image alpine:3.20 -memory 512 -vcpus 2 -json",
+			"  aiboxd sandbox-dev create -image alpine:3.20 -dns 192.0.2.53",
+			"  aiboxd sandbox-dev create -image alpine:3.20 -memory 512 -vcpus 2 -json",
 		},
 	},
 	"list": {
 		summary:     "list the sandboxes this process holds",
 		description: "List every sandbox held by this process, one row each.",
 		examples: []string{
-			"  aiboxd sandbox list",
-			"  aiboxd sandbox list -q",
-			"  aiboxd sandbox list -json",
+			"  aiboxd sandbox-dev list",
+			"  aiboxd sandbox-dev list -q",
+			"  aiboxd sandbox-dev list -json",
 		},
 	},
 	"get": {
@@ -90,9 +90,9 @@ var docs = map[string]verbDoc{
 		description: "Show one sandbox by name.",
 		operand:     "NAME",
 		examples: []string{
-			"  aiboxd sandbox get NAME",
-			"  aiboxd sandbox get NAME -q",
-			"  aiboxd sandbox get NAME -json",
+			"  aiboxd sandbox-dev get NAME",
+			"  aiboxd sandbox-dev get NAME -q",
+			"  aiboxd sandbox-dev get NAME -json",
 		},
 	},
 	"exec": {
@@ -107,9 +107,9 @@ var docs = map[string]verbDoc{
 			"the daemon and use `aiboxd exec`.",
 		operand: "NAME -- CMD [ARG...]",
 		examples: []string{
-			"  aiboxd sandbox create -dns 192.0.2.53",
-			"  aiboxd sandbox exec sb-1 -- /bin/sh -c id",
-			"  aiboxd sandbox exec sb-1 -- /bin/ls /",
+			"  aiboxd sandbox-dev create -dns 192.0.2.53",
+			"  aiboxd sandbox-dev exec sb-1 -- /bin/sh -c id",
+			"  aiboxd sandbox-dev exec sb-1 -- /bin/ls /",
 		},
 		exitStatus: ExecExitStatus,
 	},
@@ -119,8 +119,8 @@ var docs = map[string]verbDoc{
 			"-backend=real is refused: start the daemon and use `aiboxd stop`.",
 		operand: "NAME",
 		examples: []string{
-			"  aiboxd sandbox stop NAME",
-			"  aiboxd sandbox stop NAME -json",
+			"  aiboxd sandbox-dev stop NAME",
+			"  aiboxd sandbox-dev stop NAME -json",
 		},
 	},
 	"help": {
@@ -128,8 +128,8 @@ var docs = map[string]verbDoc{
 		description: "Print the group's page, or VERB's own page.",
 		operand:     "[VERB]",
 		examples: []string{
-			"  aiboxd sandbox help",
-			"  aiboxd sandbox help exec",
+			"  aiboxd sandbox-dev help",
+			"  aiboxd sandbox-dev help exec",
 		},
 	},
 }
@@ -173,19 +173,19 @@ func sandboxGroupSections(group *flag.FlagSet) []options.Section {
 	labels, descs := sandboxVerbColumns()
 	return []options.Section{
 		{Header: "NAME", Lines: []string{
-			"  aiboxd sandbox - drive sandboxes in process, through the application layer",
+			"  aiboxd sandbox-dev - drive sandboxes in process, through the application layer",
 		}},
 		{Header: "SYNOPSIS", Lines: []string{
-			"  aiboxd sandbox [GLOBAL OPTIONS] VERB [ARGS]",
+			"  aiboxd sandbox-dev [GLOBAL OPTIONS] VERB [ARGS]",
 		}},
 		{Header: "DESCRIPTION", Lines: ui.WrapParagraph(
 			"Create, inspect, exec into and stop sandboxes through the application layer, " +
-				"with no daemon and no socket. The sandbox a verb creates lives in this " +
+				"with no daemon and no socket ([fake, in-process]). The sandbox a verb creates lives in this " +
 				"process only: a later invocation starts with an empty list, so nothing a " +
 				"verb creates outlives the process that created it. " +
 				"-backend=fake is the only backend the group serves. -backend=real is " +
 				"refused for create and exec: a real VMM outlives the process that booted " +
-				"it, and no later `aiboxd sandbox` invocation could stop it. To run real " +
+				"it, and no later `aiboxd sandbox-dev` invocation could stop it. To run real " +
 				"sandboxes, start the daemon and use the daemon verbs: `aiboxd create`, " +
 				"`aiboxd list`, `aiboxd get`, `aiboxd exec`, `aiboxd stop`, " +
 				"`aiboxd start`, `aiboxd stdin`, `aiboxd logs` and `aiboxd fs`.")},
@@ -193,12 +193,12 @@ func sandboxGroupSections(group *flag.FlagSet) []options.Section {
 		ui.OptionsSection("GLOBAL OPTIONS", ui.OptionEntries(group, nil)),
 		{Header: "EXIT STATUS", Lines: ui.ExitStatusLines()},
 		{Header: "EXAMPLES", Lines: []string{
-			"  aiboxd sandbox create -image alpine:3.20 -dns 192.0.2.53",
-			"  aiboxd sandbox list -json",
-			"  aiboxd sandbox help",
+			"  aiboxd sandbox-dev create -image alpine:3.20 -dns 192.0.2.53",
+			"  aiboxd sandbox-dev list -json",
+			"  aiboxd sandbox-dev help",
 		}},
 		{Header: "SEE ALSO", Lines: []string{
-			"  aiboxd(8), aiboxd-sandbox-create(8), aiboxd-sandbox-exec(8)",
+			"  aiboxd(8), aiboxd-sandbox-dev-create(8), aiboxd-sandbox-dev-exec(8)",
 		}},
 	}
 }
@@ -212,7 +212,7 @@ func sandboxVerbColumns() (labels, descs []string) {
 	return labels, descs
 }
 
-// GroupUsage is `aiboxd sandbox help`: the group's own page.
+// GroupUsage is `aiboxd sandbox-dev help`: the group's own page.
 func GroupUsage() string {
 	fs, _ := flags.GroupFlagSet()
 	return ui.ManualPage(sandboxGroupSections(fs)...)
@@ -230,9 +230,9 @@ func VerbUsage(verb string) string {
 	if len(exitStatus) == 0 {
 		exitStatus = ui.ExitStatusLines()
 	}
-	return ui.CommandPageWithExitStatus("aiboxd", "aiboxd sandbox ", verb, v.description,
+	return ui.CommandPageWithExitStatus("aiboxd", "aiboxd sandbox-dev ", verb, v.description,
 		flags.VerbFlagSet(verb), nil, "OPTIONS", nil,
-		nil, exitStatus, v.examples, []string{"  aiboxd-sandbox(8)"}, v.operand)
+		nil, exitStatus, v.examples, []string{"  aiboxd-sandbox-dev(8)"}, v.operand)
 }
 
 // GroupSummary is the group's one-line summary as the root page lists it.
@@ -242,8 +242,8 @@ func GroupSummary() string { return Summary() }
 // It carries the real-backend warning because the root page is where a reader
 // decides whether this command is the one they want.
 const sandboxSummary = "Create, inspect, exec into and stop sandboxes through the " +
-	"application layer, with no daemon and no socket (-backend=fake only; " +
-	"-backend=real belongs to the daemon verbs)."
+	"application layer, with no daemon and no socket (-backend=fake only, " +
+	"[fake, in-process]; -backend=real belongs to the daemon verbs)."
 
 // Summary returns the group's one-line summary.
 func Summary() string { return sandboxSummary }

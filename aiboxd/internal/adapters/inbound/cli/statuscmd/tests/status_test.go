@@ -25,6 +25,7 @@ import (
 func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	clearDaemonEnv(t)
+	t.Cleanup(options.SetTestDefaultConfigPath(""))
 	if token := options.DefaultTokenPath(); token == "" {
 		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
 	}
@@ -41,7 +42,7 @@ func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout,
 // AIBOXD_DNS would be green for the wrong rung.
 func clearDaemonEnv(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{options.AuthTokenEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName()} {
+	for _, name := range []string{options.AuthTokenEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName(), options.HTTPEnvName(), options.TokenFileEnvName()} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatalf("unset %s: %v", name, err)

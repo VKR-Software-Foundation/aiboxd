@@ -191,11 +191,21 @@ func StartupArtifactSweep(ctx context.Context, store SweepRecorder, liveSandboxe
 func LockFile(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			if info, statErr := os.Stat(path); statErr == nil && info.Mode().IsRegular() {
+				if pid, unit, user, ok := systemdServiceProcess(); ok {
+					return nil, &systemdLockHeldError{pid: pid, unit: unit, user: user, path: path, cause: err}
+				}
+			}
+		}
 		return nil, fmt.Errorf("open the chroot base lock %s: %w", path, err)
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			if pid, unit, user, ok := systemdLockHolder(path); ok {
+				return nil, &systemdLockHeldError{pid: pid, unit: unit, user: user, path: path}
+			}
 			return nil, fmt.Errorf("%w: %s", ErrLockHeld, path)
 		}
 		return nil, fmt.Errorf("lock %s: %w", path, err)

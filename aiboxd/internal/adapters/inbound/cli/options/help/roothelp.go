@@ -13,7 +13,7 @@ import (
 // RootFlagSet is the ROOT's own flag set: -config and nothing else.
 func RootFlagSet() *flag.FlagSet {
 	fs := flags.NewFlagSet()
-	fs.String(model.ConfigFlag, "", "TOML settings file; precedes the command")
+	fs.String(model.ConfigFlag, "", "TOML settings file; before or after the command")
 	return fs
 }
 
@@ -24,12 +24,24 @@ func RunFlagSet() *flag.FlagSet {
 	return fs
 }
 
+var rootHelpTable func() (names, descs []string)
+
+// SetRootHelpTable installs the dispatch table's command names and one-line
+// summaries for the top-level manual page.
+func SetRootHelpTable(table func() (names, descs []string)) { rootHelpTable = table }
+
 // UsageText is the top-level manual page.
 func UsageText() string {
+	if rootHelpTable != nil {
+		return RootHelpWithTable(rootHelpTable)
+	}
 	return RootHelp()
 }
 
 const rootSummary = "Firecracker/Kata sandbox daemon serving the Vercel Sandbox API."
+
+const rootWarning = "The sandbox-dev group is an in-process fake backend and is not " +
+	"the daemon path; use aiboxd sandbox or the top-level daemon verbs for a real daemon."
 
 // RootSummary is the root page's DESCRIPTION.
 const RootSummary = rootSummary
@@ -64,10 +76,14 @@ func RenderRootHelp(root, runSet *flag.FlagSet, table func() (names, descs []str
 	cmdLabels = append(cmdLabels, "help")
 	cmdDescs = append(cmdDescs, "print this page, or one command's page")
 
+	descLines := ui.WrapParagraph(rootSummary)
+	descLines = append(descLines, "")
+	descLines = append(descLines, ui.WrapParagraph(rootWarning)...)
+
 	return ManualPage(
 		Section{Header: "NAME", Lines: []string{"  aiboxd - Firecracker/Kata sandbox daemon for the Vercel Sandbox API"}},
 		Section{Header: "SYNOPSIS", Lines: []string{"  aiboxd [GLOBAL OPTIONS] COMMAND [OPTIONS]"}},
-		Section{Header: "DESCRIPTION", Lines: ui.WrapParagraph(rootSummary)},
+		Section{Header: "DESCRIPTION", Lines: descLines},
 		Section{Header: "COMMANDS", Lines: ui.Columns(cmdLabels, cmdDescs)},
 		ui.OptionsSection("GLOBAL OPTIONS", ui.OptionEntries(root, nil)),
 		ui.OptionsSection("RUN OPTIONS", ui.OptionEntries(runSet, RequiredFlagNames)),
@@ -79,9 +95,11 @@ func RenderRootHelp(root, runSet *flag.FlagSet, table func() (names, descs []str
 
 // RunUsage is `run -h`.
 func RunUsage() string {
-	return CommandPage("run",
+	return ui.CommandPageWithExitStatus("aiboxd", "aiboxd ", "run",
 		"Run the daemon in the foreground; it does not fork or detach.",
-		RunFlagSet(), nil, []Section{RealBackendSection(), DNSSection()})
+		RunFlagSet(), RequiredFlagNames, "RUN OPTIONS", nil,
+		[]Section{RealBackendSection(), DNSSection()},
+		ExitStatusLines(), commandExamples("run"), []string{"  aiboxd(8)"}, "")
 }
 
 // HelpUsage is `help -h`.

@@ -31,9 +31,9 @@ func TestSandboxHelpResolvesNoBackend(t *testing.T) {
 	t.Cleanup(func() { svdeps.GroupDeps = prev })
 
 	for _, argv := range [][]string{
-		{"sandbox", "help"},
-		{"sandbox", "help", "exec"},
-		{"sandbox", "create", "-h"},
+		{"sandbox-dev", "help"},
+		{"sandbox-dev", "help", "exec"},
+		{"sandbox-dev", "create", "-h"},
 	} {
 		code, stdout, stderr := runSandbox(t, argv[1:]...)
 		if code != options.ExitOK {
@@ -59,7 +59,7 @@ func TestSandboxVerbHelpReachesTheVerb(t *testing.T) {
 		if name == "help" {
 			continue
 		}
-		code, stdout, stderr := runSandbox(t, "sandbox", name, "-h")
+		code, stdout, stderr := runSandbox(t, "sandbox-dev", name, "-h")
 		if code != options.ExitOK {
 			t.Fatalf("`sandbox %s -h` exited %d: %q", name, code, stderr)
 		}
@@ -249,9 +249,9 @@ func TestSandboxExecDocumentsTheExitCodeResolution(t *testing.T) {
 // chain has to police itself.
 func TestSandboxHelpDoesNotOutrunAMalformedFlag(t *testing.T) {
 	cases := map[string][]string{
-		"verb page":  {"sandbox", "stop", "-h", "-dns=not-an-ip"},
-		"group page": {"sandbox", "-h", "-backend=nope"},
-		"help verb":  {"sandbox", "help", "-backend=nope"},
+		"verb page":  {"sandbox-dev", "stop", "-h", "-dns=not-an-ip"},
+		"group page": {"sandbox-dev", "-h", "-backend=nope"},
+		"help verb":  {"sandbox-dev", "help", "-backend=nope"},
 	}
 	for name, argv := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -264,7 +264,7 @@ func TestSandboxHelpDoesNotOutrunAMalformedFlag(t *testing.T) {
 	}
 }
 
-// TestSandboxGroupAnswersItsOwnHelp is H2's first half: `aiboxd sandbox -h` must
+// TestSandboxGroupAnswersItsOwnHelp is H2's first half: `aiboxd sandbox-dev -h` must
 // be answered by the GROUP, not by the root's `-h <command>` shortcut. The root
 // shortcut saw `-h sandbox` and printed the group's page for it, so the group
 // never ran and nothing it validates could fire.
@@ -276,14 +276,49 @@ func TestSandboxHelpDoesNotOutrunAMalformedFlag(t *testing.T) {
 // MUTATION: let the root's `-h <cmd>` branch take a GROUP command -> red, since
 // -backend=nope is then never validated.
 func TestSandboxGroupAnswersItsOwnHelp(t *testing.T) {
-	code, _, stderr := runSandbox(t, "sandbox", "-h", "-backend=nope")
+	code, _, stderr := runSandbox(t, "sandbox-dev", "-h", "-backend=nope")
 	if code == options.ExitOK {
-		t.Fatalf("`aiboxd sandbox -h -backend=nope` exited 0; the group page was printed without "+
+		t.Fatalf("`aiboxd sandbox-dev -h -backend=nope` exited 0; the group page was printed without "+
 			"the group's flags ever being parsed: %q", stderr)
 	}
 	if strings.Contains(stderr, "SYNOPSIS") {
 		t.Errorf("the refusal printed a usage page for a bad -backend, want the refusal only: %q",
 			stderr)
+	}
+}
+
+// TestSandboxGroupPageNamesSandboxDevInSeeAlso pins the cross-references to
+// the binary's real command names: the in-process group's pages and manual
+// references are `sandbox-dev`, not the daemon `sandbox`, and the group page
+// carries the `[fake, in-process]` tag the root page uses.
+//
+// MUTATION: restore aiboxd-sandbox-create(8) or aiboxd-sandbox(8) -> red.
+func TestSandboxGroupPageNamesSandboxDevInSeeAlso(t *testing.T) {
+	group := root.GroupUsage()
+	desc := testhelp.SectionBody(t, group, "DESCRIPTION")
+	if !strings.Contains(desc, "[fake, in-process]") {
+		t.Errorf("sandbox-dev group DESCRIPTION does not carry [fake, in-process]:\n%s", desc)
+	}
+	seeAlso := testhelp.SectionBody(t, group, "SEE ALSO")
+	for _, want := range []string{"aiboxd-sandbox-dev-create(8)", "aiboxd-sandbox-dev-exec(8)"} {
+		if !strings.Contains(seeAlso, want) {
+			t.Errorf("sandbox-dev group SEE ALSO missing %q:\n%s", want, seeAlso)
+		}
+	}
+	for _, bad := range []string{"aiboxd-sandbox-create(8)", "aiboxd-sandbox-exec(8)"} {
+		if strings.Contains(seeAlso, bad) {
+			t.Errorf("sandbox-dev group SEE ALSO still names %q:\n%s", bad, seeAlso)
+		}
+	}
+	for _, verb := range root.VerbNames() {
+		page := svhelp.VerbUsage(verb)
+		sa := testhelp.SectionBody(t, page, "SEE ALSO")
+		if !strings.Contains(sa, "aiboxd-sandbox-dev(8)") {
+			t.Errorf("sandbox-dev %s -h SEE ALSO missing aiboxd-sandbox-dev(8):\n%s", verb, sa)
+		}
+		if strings.Contains(sa, "aiboxd-sandbox(8)") {
+			t.Errorf("sandbox-dev %s -h SEE ALSO names the daemon group aiboxd-sandbox(8):\n%s", verb, sa)
+		}
 	}
 }
 
@@ -347,7 +382,7 @@ func TestSandboxGroupPageMarksNoFlagRequired(t *testing.T) {
 // example is only lawful on that verb's own page, where a `create` in the SAME
 // invocation block precedes it. Group and verb pages list single invocations.
 //
-// MUTATION: put `aiboxd sandbox exec sb-1 -- ...` in the group's EXAMPLES, or
+// MUTATION: put `aiboxd sandbox-dev exec sb-1 -- ...` in the group's EXAMPLES, or
 // keep it on exec's page with no create before it -> red.
 func TestSandboxExamplesAreWithinOneProcess(t *testing.T) {
 	for _, line := range strings.Split(testhelp.SectionBody(t, root.GroupUsage(), "EXAMPLES"), "\n") {

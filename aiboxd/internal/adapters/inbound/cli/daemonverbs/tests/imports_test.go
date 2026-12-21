@@ -33,6 +33,7 @@ var sliceDirs = map[string]sliceDirSpec{
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/verbs",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/fs",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/help",
+			"aiboxd/internal/adapters/inbound/cli/daemonverbs/sandbox",
 		},
 	},
 	"../flags": {
@@ -82,15 +83,26 @@ var sliceDirs = map[string]sliceDirSpec{
 			"aiboxd/internal/adapters/inbound/cli/ui",
 		},
 	},
+	"../sandbox": {
+		path: sliceImportPath + "/sandbox",
+		allowed: []string{
+			"aiboxd/internal/adapters/inbound/cli/daemonverbs/flags",
+			"aiboxd/internal/adapters/inbound/cli/daemonverbs/help",
+			"aiboxd/internal/adapters/inbound/cli/daemonverbs/verbs",
+			"aiboxd/internal/adapters/inbound/cli/options",
+			"aiboxd/internal/adapters/inbound/cli/ui",
+		},
+	},
 }
 
 var expectedSliceSubdirs = map[string]bool{
-	"flags":  true,
-	"client": true,
-	"verbs":  true,
-	"fs":     true,
-	"help":   true,
-	"tests":  true,
+	"flags":   true,
+	"client":  true,
+	"verbs":   true,
+	"fs":      true,
+	"help":    true,
+	"sandbox": true,
+	"tests":   true,
 }
 
 func testsDir(t *testing.T) string {
@@ -228,7 +240,7 @@ func TestSliceImportsOnlyAllowedPackages(t *testing.T) {
 
 func TestSlicePackageDirsExist(t *testing.T) {
 	t.Run("guard self-tests", func(t *testing.T) {
-		for _, name := range []string{"flags", "client", "verbs", "fs", "help", "tests"} {
+		for _, name := range []string{"flags", "client", "verbs", "fs", "help", "sandbox", "tests"} {
 			if !expectedSliceSubdirs[name] {
 				t.Errorf("expected dir %q is missing from the guard's expectation set", name)
 			}
@@ -261,7 +273,7 @@ func TestSlicePackageDirsExist(t *testing.T) {
 	}
 
 	checkedDirs, checkedFiles, checkedImports := 0, 0, 0
-	for _, name := range []string{"flags", "client", "verbs", "fs", "help"} {
+	for _, name := range []string{"flags", "client", "verbs", "fs", "help", "sandbox"} {
 		dir := filepath.Join(root, name)
 		files := listProductionFiles(t, dir)
 		if len(files) == 0 {
@@ -283,7 +295,7 @@ func TestSlicePackageDirsExist(t *testing.T) {
 		checkedFiles += len(files)
 		checkedImports += imports
 	}
-	if checkedDirs != 5 || checkedFiles == 0 || checkedImports == 0 {
+	if checkedDirs != 6 || checkedFiles == 0 || checkedImports == 0 {
 		t.Fatalf("checked %d dirs, %d files, %d imports: non-vacuity failed", checkedDirs, checkedFiles, checkedImports)
 	}
 }

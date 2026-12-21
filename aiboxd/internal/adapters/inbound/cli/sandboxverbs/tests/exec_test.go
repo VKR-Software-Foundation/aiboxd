@@ -49,7 +49,7 @@ func TestSandboxExecPropagatesTheGuestExitCode(t *testing.T) {
 			}
 			t.Cleanup(func() { svdeps.GroupStream = prevStream })
 
-			code, stdout, stderr := runSandbox(t, "sandbox", "exec", sb.ID(), "--", "/bin/sh", "-c", "true")
+			code, stdout, stderr := runSandbox(t, "sandbox-dev", "exec", sb.ID(), "--", "/bin/sh", "-c", "true")
 			if code != int(guest) {
 				t.Fatalf("exec of a guest that exited %d made the CLI exit %d", guest, code)
 			}
@@ -228,12 +228,12 @@ func TestSandboxExecRequiresTheCommandAfterADoubleDash(t *testing.T) {
 		argv []string
 		want string
 	}{
-		"no separator": {[]string{"sandbox", "exec", "-dns=192.0.2.53", "sb-1", "/bin/true"},
+		"no separator": {[]string{"sandbox-dev", "exec", "-dns=192.0.2.53", "sb-1", "/bin/true"},
 			"needs -- before the command"},
-		"no command": {[]string{"sandbox", "exec", "-dns=192.0.2.53", "sb-1", "--"},
+		"no command": {[]string{"sandbox-dev", "exec", "-dns=192.0.2.53", "sb-1", "--"},
 			"needs a command after --"},
-		"no sandbox": {[]string{"sandbox", "exec", "-dns=192.0.2.53"},
-			"aiboxd sandbox exec NAME -- CMD"},
+		"no sandbox": {[]string{"sandbox-dev", "exec", "-dns=192.0.2.53"},
+			"aiboxd sandbox-dev exec NAME -- CMD"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			code, _, stderr := runSandbox(t, args.argv...)
@@ -269,7 +269,7 @@ func TestSandboxExecRefusesAfterStop(t *testing.T) {
 	if err := sandbox.NewStopSandbox(*deps, repo).StopSandbox(t.Context(), sb.ID()); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
-	code, stdout, stderr := runSandbox(t, "sandbox", "exec", sb.ID(), "--", "/bin/true")
+	code, stdout, stderr := runSandbox(t, "sandbox-dev", "exec", sb.ID(), "--", "/bin/true")
 	if code != options.ExitFail {
 		t.Fatalf("exec after stop exited %d, want %d: a stopped sandbox must not exec "+
 			"(stdout %q stderr %q)", code, options.ExitFail, stdout, stderr)

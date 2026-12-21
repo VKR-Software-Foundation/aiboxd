@@ -430,8 +430,9 @@ func TestEveryCommandRendersOnePageFunction(t *testing.T) {
 		}
 	}
 
-	// And the root: `assets help`, no subcommand, and an unknown command all
-	// print the root page.
+	// And the root: `assets help`, a bare `assets` (help on stdout, exit 0),
+	// and an unknown command (usage error on stderr, exit 2) all print the
+	// root page.
 	root := cli.Page("help")
 	for _, tc := range []struct {
 		name string
@@ -439,7 +440,7 @@ func TestEveryCommandRendersOnePageFunction(t *testing.T) {
 		want int
 	}{
 		{"help", []string{"help"}, 0},
-		{"no subcommand", nil, 2},
+		{"no subcommand", nil, 0},
 		{"unknown command", []string{"wobble"}, 2},
 	} {
 		var stdout, stderr bytes.Buffer

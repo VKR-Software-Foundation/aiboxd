@@ -53,8 +53,10 @@ func Usage(verb string) string { return VerbUsage(verb) }
 // VerbUsage renders one verb's page.
 func VerbUsage(verb string) string {
 	pathPrefix, cmd := "aiboxd ", verb
-	if strings.HasPrefix(verb, "fs ") {
-		pathPrefix, cmd = "aiboxd fs ", strings.TrimPrefix(verb, "fs ")
+	if rest, ok := strings.CutPrefix(verb, "fs "); ok {
+		pathPrefix, cmd = "aiboxd fs ", rest
+	} else if rest, ok := strings.CutPrefix(verb, "sandbox "); ok {
+		pathPrefix, cmd = "aiboxd sandbox ", rest
 	}
 	d := daemonVerbDocFor(verb)
 	exitStatus := ui.ExitStatusLines()
@@ -62,7 +64,7 @@ func VerbUsage(verb string) string {
 		exitStatus = d.exitStatus
 	}
 	return ui.CommandPageWithExitStatus("aiboxd", pathPrefix, cmd, d.description,
-		flags.FlagSet(verb), nil, "OPTIONS", []options.Section{daemonAddressSection()},
+		flags.PageFlagSet(verb), nil, "OPTIONS", []options.Section{daemonAddressSection()},
 		nil, exitStatus, d.examples, []string{"  aiboxd(8)", "  aiboxd-sandbox(8)"},
 		d.operand)
 }
@@ -90,7 +92,7 @@ func daemonAddressSection() options.Section {
 			", then " + options.AuthTokenEnvName() + ", then the config file, and with none of them the " +
 			"token file (default " + options.DefaultTokenPath() + ", set by -" + options.TokenFileFlagName() +
 			") that `aiboxd run` generates. This drives " +
-			"a RUNNING daemon; `aiboxd sandbox` creates sandboxes in this process only.")}
+			"a RUNNING daemon; `aiboxd sandbox-dev` creates sandboxes in this process only.")}
 }
 
 // ExecExitStatus is `exec`'s EXIT STATUS block: the command's own status, passed
@@ -202,6 +204,78 @@ var DocFor = map[string]daemonVerbDoc{
 		examples: []string{
 			"  aiboxd fs mkdir sb-1 /vercel/sandbox/notes",
 			"  aiboxd fs mkdir sb-1 notes -cwd /vercel/sandbox",
+		},
+	},
+	"sandbox create": {
+		description: "Create one sandbox on the running daemon and print its id. -image and -source-snapshot are alternative sources: give one, not both.",
+		examples: []string{
+			"  aiboxd sandbox create -image alpine:3.20",
+			"  aiboxd sandbox create -source-snapshot snap_7",
+		},
+	},
+	"sandbox ls": {
+		description: "List the sandboxes the running daemon holds.",
+		examples: []string{
+			"  aiboxd sandbox ls",
+			"  aiboxd sandbox ls -q",
+			"  aiboxd sandbox ls -json",
+		},
+	},
+	"sandbox inspect": {
+		description: "Show one sandbox the running daemon holds.",
+		operand:     "NAME",
+		examples: []string{
+			"  aiboxd sandbox inspect sb-1",
+			"  aiboxd sandbox inspect sb-1 -json",
+		},
+	},
+	"sandbox exec": {
+		description: "Run a command in a sandbox's current session, streaming its output. A stopped sandbox is resumed once, automatically.",
+		operand:     "NAME -- CMD [ARG...]",
+		exitStatus:  ExecExitStatus,
+		examples: []string{
+			"  aiboxd sandbox exec sb-1 -- /bin/sh -c 'uname -a'",
+			"  aiboxd sandbox exec -detach sb-1 -- /bin/sh -c 'sleep 60'",
+		},
+	},
+	"sandbox logs": {
+		description: "Print a command's recorded logs from the running daemon.",
+		operand:     "NAME CMDID",
+		examples: []string{
+			"  aiboxd sandbox logs sb-1 cmd_1",
+			"  aiboxd sandbox logs sb-1 cmd_1 -json",
+		},
+	},
+	"sandbox start": {
+		description: "Resume a stopped sandbox and print its new session id. A sandbox that is already running is not an error.",
+		operand:     "NAME",
+		examples: []string{
+			"  aiboxd sandbox start sb-1",
+			"  aiboxd sandbox start sb-1 -json",
+		},
+	},
+	"sandbox stop": {
+		description: "Stop a sandbox's current session on the running daemon.",
+		operand:     "NAME",
+		examples: []string{
+			"  aiboxd sandbox stop sb-1",
+			"  aiboxd sandbox stop sb-1 -json",
+		},
+	},
+	"sandbox stdin": {
+		description: "Stream local stdin into a running command on the daemon.",
+		operand:     "NAME CMDID",
+		examples: []string{
+			"  printf 'hello\\n' | aiboxd sandbox stdin sb-1 cmd_1",
+			"  aiboxd sandbox stdin -no-close sb-1 cmd_1 < part1.bin",
+		},
+	},
+	"sandbox help": {
+		description: "Print the sandbox group page, or one verb's page.",
+		operand:     "[VERB]",
+		examples: []string{
+			"  aiboxd sandbox help",
+			"  aiboxd sandbox help ls",
 		},
 	},
 }

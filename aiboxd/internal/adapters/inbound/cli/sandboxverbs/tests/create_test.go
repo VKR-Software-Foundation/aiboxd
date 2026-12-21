@@ -29,7 +29,7 @@ func TestSandboxCreateCallsTheUseCaseWithTheParsedCommand(t *testing.T) {
 	}
 	defer func() { svdeps.CreateHook = restore }()
 
-	code, _, stderr := runSandbox(t, "sandbox", "create",
+	code, _, stderr := runSandbox(t, "sandbox-dev", "create",
 		"-image=alpine:3.21", "-memory=384", "-vcpus=3", "-dns=192.0.2.53")
 	if code != options.ExitFail {
 		t.Fatalf("create exited %d, want %d (the hook's error) — it did not reach the use "+
@@ -84,7 +84,7 @@ func TestSandboxCreateStoresTheSandbox(t *testing.T) {
 	}
 	defer func() { svdeps.CreateHook = restore }()
 
-	code, stdout, stderr := runSandbox(t, "sandbox", "create",
+	code, stdout, stderr := runSandbox(t, "sandbox-dev", "create",
 		"-image=alpine:3.20", "-dns=192.0.2.53")
 	if code != options.ExitOK {
 		t.Fatalf("create exited %d (stdout %q stderr %q)", code, stdout, stderr)
@@ -119,7 +119,7 @@ func TestSandboxCreatePrintsTheIDAloneOnStdout(t *testing.T) {
 	}
 	defer func() { svdeps.CreateHook = restore }()
 
-	code, out, stderr := runSandbox(t, "sandbox", "create", "-image=alpine:3.20", "-dns=192.0.2.53")
+	code, out, stderr := runSandbox(t, "sandbox-dev", "create", "-image=alpine:3.20", "-dns=192.0.2.53")
 	if code != options.ExitOK {
 		t.Fatalf("create exited %d (stdout %q stderr %q)", code, out, stderr)
 	}
@@ -154,7 +154,7 @@ func TestSandboxCreatePrintsTheIDAloneOnStdout(t *testing.T) {
 func TestSandboxCreateRejectsNonPositiveResources(t *testing.T) {
 	for _, flag := range []string{"-memory=0", "-memory=-1", "-vcpus=0", "-vcpus=-2"} {
 		t.Run(flag, func(t *testing.T) {
-			code, stdout, stderr := runSandbox(t, "sandbox", "create",
+			code, stdout, stderr := runSandbox(t, "sandbox-dev", "create",
 				"-dns=192.0.2.53", flag)
 			if code != options.ExitUsage {
 				t.Fatalf("`sandbox create %s` exited %d, want %d (usage): out=%q err=%q",

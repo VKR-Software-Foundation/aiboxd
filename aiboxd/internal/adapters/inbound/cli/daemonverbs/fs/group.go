@@ -128,16 +128,18 @@ func fsSplitFlagSet() *flag.FlagSet {
 	return fs
 }
 
-// fsGroupPageFlagSet is the group page's GLOBAL OPTIONS: the daemon's
-// registration, without the fs verbs' own flags.
+// fsGroupPageFlagSet is the group page's GLOBAL OPTIONS: only the connection
+// flags the group reads before its verb.
 //
 // The page documents what the GROUP accepts before its verb. -source and -mode
 // mean nothing to `fs read`, so they belong on `fs write`'s page and not here;
 // -cwd does apply to all three, but it is still the verb's setting and is
-// documented there, once per verb, so a reader of `fs mkdir -h` sees it.
+// documented there, once per verb, so a reader of `fs mkdir -h` sees it. Daemon
+// start settings are accepted by the shared parser but are not group-level
+// flags, so they stay off the page.
 func fsGroupPageFlagSet() *flag.FlagSet {
 	fs := options.NewFlagSet()
-	options.RegisterFlagsExcept(fs, fsCommonFlagNames())
+	options.RegisterConnectionFlagsInto(fs)
 	return fs
 }
 

@@ -189,7 +189,7 @@ func New(verb string, before, after []string) (*Invocation, error) {
 func splitExecArgs(args []string, verb string) (name string, argv []string, head []string, err error) {
 	fs, _ := flags.GroupFlagSet()
 	return splitExecArgsWithFlags(args, verb, fs,
-		"aiboxd sandbox "+verb, "aiboxd sandbox "+verb+" NAME -- CMD [ARG...]")
+		"aiboxd sandbox-dev "+verb, "aiboxd sandbox-dev "+verb+" NAME -- CMD [ARG...]")
 }
 
 // splitExecArgsWithFlags is splitExecArgs with the flag set and the program name

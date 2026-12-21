@@ -49,6 +49,7 @@ func readFileTest(t *testing.T, path string) []byte {
 // reached through the package that owns it.
 func runStatus(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
+	t.Cleanup(options.SetTestDefaultConfigPath(""))
 	var out, errb strings.Builder
 	code = statuscmd.Run(args, &out, &errb)
 	return code, out.String(), errb.String()

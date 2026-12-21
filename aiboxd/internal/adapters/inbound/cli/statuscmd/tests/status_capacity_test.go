@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/statuscmd"
 )
 
@@ -13,6 +14,7 @@ import (
 // the output an operator sees.
 func runStatus(t *testing.T, argv ...string) (string, int) {
 	t.Helper()
+	t.Cleanup(options.SetTestDefaultConfigPath(""))
 	var buf bytes.Buffer
 	code := statuscmd.Run(argv, &buf, &buf)
 	return buf.String(), code

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 // This file is `aiboxd status`: the read-only answer to "is the daemon I think I
@@ -16,11 +18,11 @@ import (
 // directory. It is what an operator runs when something is wrong, on the
 // filesystem they are trying to diagnose, which may well be a read-only mount.
 //
-// It is also usable as a NON-ROOT: the lock holder is found by scanning /proc, and a
-// daemon running as another uid has unreadable fds. That is reported as "held by
-// uid <n>" (UNKNOWN pid) rather than as "not running", because every systemd-started
-// daemon is root and the commonest use of this command is an ordinary user asking
-// whether it is alive.
+// It is also usable as a NON-ROOT: the lock probe is read-only, and a daemon
+// running as another uid has unreadable fds. That is reported as "held (holder's
+// pid is not readable as this uid)" rather than as "not running", because every
+// systemd-started daemon is root and the commonest use of this command is an
+// ordinary user asking whether it is alive.
 
 // The report's status words. They are constants so the tests and the output
 // agree, and so the wording cannot drift per call site.
@@ -31,31 +33,32 @@ const (
 
 // statusUsage is `status -h`: the command's own page.
 func Usage() string {
-	return options.CommandPage("status",
+	return options.ClientCommandPage("status",
 		"Report daemon state; read-only, and usable as a non-root.",
-		statusFlagSet(), nil,
+		statusPageFlagSet(),
 		[]options.Section{{Header: "CHECKS", Lines: []string{
 			"  lock       a live process holds the chroot base's flock",
 			"  listener   the configured -http address accepts a TCP connection",
 			"  assets     with -backend=real, every required path exists",
 			"  netns-dir  first-run information; its absence is not a fault",
-		}}})
+		}}}, nil)
 }
 
 // quietFlag is `status --quiet`: the exit code is the whole answer.
 const quietFlag = "quiet"
 
-// statusFlagSet is `status`'s own flag set: the settings it reads, in `run`'s
-// order, plus --quiet.
-func statusFlagSet() *flag.FlagSet {
+// statusPageFlagSet is `status`'s documented surface: the connection flags a
+// daemon client needs, plus --quiet.
+func statusPageFlagSet() *flag.FlagSet {
 	fs := options.NewFlagSet()
-	options.RegisterFlags(fs)
+	options.RegisterConnectionFlagsInto(fs)
 	fs.Bool(quietFlag, false, "print nothing; report by exit status")
 	return fs
 }
 
 func Run(args []string, stdout, stderr io.Writer) int {
-	rootArgs, cmdArgs := options.SplitRootArgs(args)
+	rootArgs, cmdArgs := options.SplitRootConfig(args)
+	rootArgs = options.ApplyDefaultConfig(rootArgs)
 	// --quiet is status's own flag, so it is declared on this command's set
 	// rather than in the shared registration: `run` does not accept it, and
 	// resolveConfig would refuse an argv carrying a flag it never declared.
@@ -115,14 +118,50 @@ func Run(args []string, stdout, stderr io.Writer) int {
 // a flag it never declared is a usage error there. Removing it is what keeps the
 // shared surface honest without giving `run` a flag it ignores.
 func takeQuiet(cmdArgs []string) (bool, []string) {
+	fs := options.NewFlagSet()
+	options.RegisterFlags(fs)
+	fs.Bool(quietFlag, false, "print nothing; report by exit status")
 	rest := make([]string, 0, len(cmdArgs))
 	quiet := false
-	for _, arg := range cmdArgs {
-		switch arg {
-		case "-" + quietFlag, "--" + quietFlag:
-			quiet = true
-		default:
+	afterSep := false
+	for i := 0; i < len(cmdArgs); i++ {
+		arg := cmdArgs[i]
+		if afterSep {
 			rest = append(rest, arg)
+			continue
+		}
+		if arg == "--" {
+			afterSep = true
+			rest = append(rest, arg)
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			rest = append(rest, arg)
+			continue
+		}
+		name, value, hasEq := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+		if name == quietFlag {
+			if !hasEq {
+				quiet = true
+				continue
+			}
+			b, err := strconv.ParseBool(value)
+			if err != nil {
+				rest = append(rest, arg)
+				continue
+			}
+			quiet = b
+			continue
+		}
+		// Keep the token; if it is a non-bool flag with no attached value,
+		// keep its following token too so a value of -quiet is not stripped.
+		rest = append(rest, arg)
+		if hasEq || options.IsBoolFlag(fs, name) {
+			continue
+		}
+		if i+1 < len(cmdArgs) {
+			i++
+			rest = append(rest, cmdArgs[i])
 		}
 	}
 	return quiet, rest

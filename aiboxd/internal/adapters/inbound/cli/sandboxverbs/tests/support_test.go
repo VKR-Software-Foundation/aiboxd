@@ -23,7 +23,7 @@ import (
 	"aiboxd/internal/shared/kernel"
 )
 
-// This file is `aiboxd sandbox`: a command GROUP that drives workloads through
+// This file is `aiboxd sandbox-dev`: a command GROUP that drives workloads through
 // the domain use cases, in process. It is a second ADAPTER over the application seam,
 // beside internal/adapters/inbound/daemon, and the tests below keep it that way.
 //
@@ -486,7 +486,7 @@ func nonEmptyLines(s string) []string {
 }
 
 // execExamplesCreateTheirOperand reports whether an example block contains a
-// `aiboxd sandbox create ...` line, which is what makes a following exec example
+// `aiboxd sandbox-dev create ...` line, which is what makes a following exec example
 // runnable at all.
 func execExamplesCreateTheirOperand(body string) bool {
 	for _, line := range strings.Split(body, "\n") {
@@ -498,11 +498,11 @@ func execExamplesCreateTheirOperand(body string) bool {
 }
 
 // sandboxInvocationIn reports the verb and the first operand of a
-// `aiboxd sandbox VERB OPERAND ...` line.
+// `aiboxd sandbox-dev VERB OPERAND ...` line.
 func sandboxInvocationIn(line string) (verb, operand string, ok bool) {
 	fields := strings.Fields(line)
 	for i := 0; i+2 < len(fields); i++ {
-		if fields[i] == "sandbox" && strings.HasPrefix(fields[i+1], "-") == false {
+		if fields[i] == "sandbox-dev" && strings.HasPrefix(fields[i+1], "-") == false {
 			verb = fields[i+1]
 			next := fields[i+2]
 			if !strings.HasPrefix(next, "-") {
@@ -514,14 +514,14 @@ func sandboxInvocationIn(line string) (verb, operand string, ok bool) {
 	return "", "", false
 }
 
-// runSandbox runs `sandbox <args...>` in-process and returns its exit code and
+// runSandbox runs `sandbox-dev <args...>` in-process and returns its exit code and
 // streams. The group is exercised through its own entry point because this
 // package must not import the root dispatcher.
 func runSandbox(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	// The group's own entry point takes the verb's argv; the leading "sandbox" an
+	// The group's own entry point takes the verb's argv; the leading "sandbox-dev" an
 	// operator types is the root's word for the group, not the group's.
-	if len(args) > 0 && args[0] == "sandbox" {
+	if len(args) > 0 && args[0] == "sandbox-dev" {
 		args = args[1:]
 	}
 	var out, errb strings.Builder

@@ -27,15 +27,21 @@ import (
 
 // human line goes to stderr, where it is read and not parsed.
 func CreateCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := client.NewInvocation("create", args)
+	return CreateCmdAs("create", args, stdout, stderr)
+}
+
+// CreateCmdAs is CreateCmd under the verb key verb, so the `sandbox` group's
+// create has its own page and usage text.
+func CreateCmdAs(verb string, args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation(verb, args)
 	if err != nil {
 		return Fail(stderr, err)
 	}
 	if inv.Flags.Help {
-		fmt.Fprint(stdout, help.VerbUsage("create"))
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
-	req, sourceDesc, err := createRequestFor(inv.Flags)
+	req, sourceDesc, err := createRequestFor(verb, inv.Flags)
 	if err != nil {
 		return options.ExitFor(stderr, options.UsageErr(err))
 	}
@@ -72,7 +78,7 @@ type createSource struct {
 // is on the image STRING: an empty `image:""` key is still a second source to a
 // server that keys on presence, and the SDK's own create sends image only when
 // the caller set one (api-client.js:169-198).
-func createRequestFor(vf *flags.Flags) (wireclient.CreateRequest, createSource, error) {
+func createRequestFor(verb string, vf *flags.Flags) (wireclient.CreateRequest, createSource, error) {
 	req := wireclient.CreateRequest{ProjectID: vf.Project}
 	snapshotID := strings.TrimSpace(vf.SourceSnapshot)
 	image := strings.TrimSpace(vf.Image)
@@ -83,8 +89,8 @@ func createRequestFor(vf *flags.Flags) (wireclient.CreateRequest, createSource, 
 	// default image, launching a sandbox the operator did not ask for.
 	if vf.SourceSnapshotSet && snapshotID == "" {
 		return wireclient.CreateRequest{}, createSource{},
-			fmt.Errorf("create's -source-snapshot needs a snapshot id; an empty value would "+
-				"launch the default image (%s) instead of a snapshot", flags.DefaultCreateImage)
+			fmt.Errorf("%s's -source-snapshot needs a snapshot id; an empty value would "+
+				"launch the default image (%s) instead of a snapshot", verb, flags.DefaultCreateImage)
 	}
 	if snapshotID != "" {
 		// The mutual exclusion is decided by whether -image was WRITTEN, not by
@@ -94,8 +100,8 @@ func createRequestFor(vf *flags.Flags) (wireclient.CreateRequest, createSource, 
 		// flag package's Visit reports.
 		if vf.ImageSet {
 			return wireclient.CreateRequest{}, createSource{},
-				fmt.Errorf("create takes one source: -image and -source-snapshot %q were both "+
-					"given", snapshotID)
+				fmt.Errorf("%s takes one source: -image and -source-snapshot %q were both "+
+					"given", verb, snapshotID)
 		}
 		req.Source = &wireclient.CreateSource{Type: "snapshot", SnapshotID: snapshotID}
 		return req, createSource{kind: "source-snapshot", value: snapshotID}, nil
@@ -104,11 +110,11 @@ func createRequestFor(vf *flags.Flags) (wireclient.CreateRequest, createSource, 
 		// The same mistake on -image: an explicitly empty image names nothing,
 		// and the flag's default would otherwise be sent as if unwritten.
 		return wireclient.CreateRequest{}, createSource{},
-			fmt.Errorf("create's -image needs an image reference; an empty value names no image")
+			fmt.Errorf("%s's -image needs an image reference; an empty value names no image", verb)
 	}
 	if image == "" {
 		return wireclient.CreateRequest{}, createSource{},
-			fmt.Errorf("create needs a source: -image IMAGE, or -source-snapshot SNAPSHOT")
+			fmt.Errorf("%s needs a source: -image IMAGE, or -source-snapshot SNAPSHOT", verb)
 	}
 	req.Image = image
 	return req, createSource{kind: "image", value: image}, nil
@@ -122,12 +128,17 @@ func createRequestFor(vf *flags.Flags) (wireclient.CreateRequest, createSource, 
 // in-process list's emptyListNote: a bare header reads as a bug, and a script's
 // pipeline must stay empty because there is nothing to carry.
 func ListCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := client.NewInvocation("list", args)
+	return ListCmdAs("list", args, stdout, stderr)
+}
+
+// ListCmdAs is ListCmd under the verb key verb.
+func ListCmdAs(verb string, args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation(verb, args)
 	if err != nil {
 		return Fail(stderr, err)
 	}
 	if inv.Flags.Help {
-		fmt.Fprint(stdout, help.VerbUsage("list"))
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
 	sandboxes, err := inv.Client.List(context.Background())
@@ -186,16 +197,21 @@ var daemonListAlign = []ui.Align{ui.Left, ui.Left, ui.Left}
 
 // GetCmd is `aiboxd get NAME`: one sandbox's detail.
 func GetCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := client.NewInvocation("get", args)
+	return GetCmdAs("get", args, stdout, stderr)
+}
+
+// GetCmdAs is GetCmd under the verb key verb.
+func GetCmdAs(verb string, args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation(verb, args)
 	if err != nil {
 		return Fail(stderr, err)
 	}
 	if inv.Flags.Help {
-		fmt.Fprint(stdout, help.VerbUsage("get"))
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
 	if len(inv.Args) != 1 {
-		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd get NAME")))
+		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd "+verb+" NAME")))
 	}
 	name := inv.Args[0]
 	sb, err := inv.Client.Get(context.Background(), name)

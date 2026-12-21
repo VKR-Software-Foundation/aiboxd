@@ -41,16 +41,21 @@ import (
 // invocations must not see EOF between them, and a close after the first chunk
 // is what would end it.
 func StdinCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	inv, err := client.NewInvocation("stdin", args)
+	return StdinCmdAs("stdin", args, stdin, stdout, stderr)
+}
+
+// StdinCmdAs is StdinCmd under the verb key verb.
+func StdinCmdAs(verb string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation(verb, args)
 	if err != nil {
 		return Fail(stderr, err)
 	}
 	if inv.Flags.Help {
-		fmt.Fprint(stdout, help.VerbUsage("stdin"))
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
 	if len(inv.Args) != 2 {
-		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd stdin NAME CMDID")))
+		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd "+verb+" NAME CMDID")))
 	}
 	name, cmdID := inv.Args[0], inv.Args[1]
 
@@ -82,16 +87,21 @@ func StdinCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // stream field's spelling, and a re-encode through this side's types would
 // silently drop any field the client's struct does not model.
 func LogsCmd(args []string, stdout, stderr io.Writer) int {
-	inv, err := client.NewInvocation("logs", args)
+	return LogsCmdAs("logs", args, stdout, stderr)
+}
+
+// LogsCmdAs is LogsCmd under the verb key verb.
+func LogsCmdAs(verb string, args []string, stdout, stderr io.Writer) int {
+	inv, err := client.NewInvocation(verb, args)
 	if err != nil {
 		return Fail(stderr, err)
 	}
 	if inv.Flags.Help {
-		fmt.Fprint(stdout, help.VerbUsage("logs"))
+		fmt.Fprint(stdout, help.VerbUsage(verb))
 		return options.ExitOK
 	}
 	if len(inv.Args) != 2 {
-		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd logs NAME CMDID")))
+		return options.ExitFor(stderr, options.UsageErr(errors.New("aiboxd "+verb+" NAME CMDID")))
 	}
 	name, cmdID := inv.Args[0], inv.Args[1]
 

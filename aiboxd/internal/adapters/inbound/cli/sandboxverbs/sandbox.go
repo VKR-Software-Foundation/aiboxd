@@ -14,7 +14,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/ui"
 )
 
-// This file is `aiboxd sandbox`: a command GROUP that drives workloads in
+// This file is `aiboxd sandbox-dev`: a command GROUP that drives workloads in
 // process, through the domain use cases.
 //
 // WHY A GROUP AND NOT A CLIENT. internal/adapters/inbound/daemon is one adapter over the
@@ -26,7 +26,7 @@ import (
 // sandbox.NewStopSandbox — so there is one behaviour and two ways in.
 //
 // THE PROCESS BOUNDARY, stated plainly rather than hidden: sandbox.Repo is the
-// in-process catalogue and nothing persists it. A second `aiboxd sandbox`
+// in-process catalogue and nothing persists it. A second `aiboxd sandbox-dev`
 // invocation therefore starts with an EMPTY repo and cannot see a sandbox an
 // earlier invocation created. That is a property of the application seam, and
 // `list` says so on an empty repo instead of printing a bare header that reads as
@@ -130,14 +130,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 // THE HELP POLICY, in one place because it is one rule:
 //
-//   - help WINS over the sibling flags: `sandbox stop -h -dns=X` prints the page
-//     and exits 0 even when X is bad, and `sandbox -h` prints the group's page.
+//   - help WINS over the sibling flags: `sandbox-dev stop -h -dns=X` prints the page
+//     and exits 0 even when X is bad, and `sandbox-dev -h` prints the group's page.
 //   - but only AFTER the flags that were written alongside it have been PARSED
 //     and, where this command checks them, VALIDATED. A page printed for a
 //     command line that does not parse teaches that a typo is harmless; it is
 //     not, and the operator finds out on the run that matters.
 //   - the GROUP'S `-h` is answered BY THE GROUP. cli.go's root shortcut fires
-//     only for a flat command, so `aiboxd -h sandbox` reaches this function with
+//     only for a flat command, so `aiboxd -h sandbox-dev` reaches this function with
 //     the group's own argv instead of having the page printed over it.
 //
 // The consequence for what runs alongside -h: the configuration chain is applied
@@ -145,11 +145,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 // backend is WIRED and no nameserver is derived, because the invocation ends in a
 // page.
 //
-// sandboxDispatch is `aiboxd [GLOBAL OPTIONS] sandbox [GLOBAL OPTIONS] VERB [ARGS]`.
+// sandboxDispatch is `aiboxd [GLOBAL OPTIONS] sandbox-dev [GLOBAL OPTIONS] VERB [ARGS]`.
 //
 // The verb is the first non-flag token. The group's flags may appear before or
-// after it; the verb's own flags and argv follow it. A bare `sandbox`, and
-// `sandbox help`, print the group's page.
+// after it; the verb's own flags and argv follow it. A bare `sandbox-dev`, and
+// `sandbox-dev help`, print the group's page.
 func sandboxDispatch(args []string, stdout, stderr io.Writer) int {
 	verb, before, after := help.SplitArgs(args)
 

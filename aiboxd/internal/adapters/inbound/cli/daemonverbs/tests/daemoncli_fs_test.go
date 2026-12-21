@@ -137,6 +137,7 @@ func TestFsWriteFlagsBeforeVerb(t *testing.T) {
 		// The address and token come from the environment in every other test;
 		// here -http is written explicitly so both spellings exercise the flag.
 		testhelp.ClearDaemonEnv(t)
+		t.Cleanup(options.SetTestDefaultConfigPath(""))
 		t.Setenv(options.AuthTokenEnvName(), f.token)
 		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
 		var out, errb bytes.Buffer

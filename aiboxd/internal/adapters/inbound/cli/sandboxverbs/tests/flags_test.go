@@ -28,11 +28,11 @@ func TestSandboxGroupFlagsAfterTheVerbTakeEffect(t *testing.T) {
 	// of that lift which walked past a value-taking flag would hand `not-an-ip` back
 	// as the name and leave -dns with nothing to read.
 	for _, argv := range [][]string{
-		{"sandbox", "exec", "-dns=not-an-ip", "sb-1", "--", "/bin/true"},
-		{"sandbox", "-dns=not-an-ip", "exec", "sb-1", "--", "/bin/true"},
-		{"sandbox", "exec", "-dns", "not-an-ip", "sb-1", "--", "/bin/true"},
-		{"sandbox", "get", "sb-1", "-dns", "not-an-ip"},
-		{"sandbox", "stop", "-dns", "not-an-ip", "sb-1"},
+		{"sandbox-dev", "exec", "-dns=not-an-ip", "sb-1", "--", "/bin/true"},
+		{"sandbox-dev", "-dns=not-an-ip", "exec", "sb-1", "--", "/bin/true"},
+		{"sandbox-dev", "exec", "-dns", "not-an-ip", "sb-1", "--", "/bin/true"},
+		{"sandbox-dev", "get", "sb-1", "-dns", "not-an-ip"},
+		{"sandbox-dev", "stop", "-dns", "not-an-ip", "sb-1"},
 	} {
 		code, _, stderr := runSandbox(t, argv...)
 		if !strings.Contains(stderr, "not-an-ip") {
@@ -174,8 +174,8 @@ func TestSandboxJSONFlagLivesOnlyWhereItParses(t *testing.T) {
 // position, because the group resolves its configuration through the same chain
 // the daemon does.
 //
-// BOTH SPELLINGS ARE ASSERTED. `aiboxd -config X sandbox list` splits the path
-// into the ROOT's argv; `aiboxd sandbox -config X list` leaves it for the group.
+// BOTH SPELLINGS ARE ASSERTED. `aiboxd -config X sandbox-dev list` splits the path
+// into the ROOT's argv; `aiboxd sandbox-dev -config X list` leaves it for the group.
 // The defect this pins is a group that registered -config and never read it: the
 // operator's file was then ignored and the run succeeded, which is worse than
 // refusing, because it silently ran a different configuration from the one they
@@ -191,8 +191,8 @@ func TestSandboxReadsTheConfigFile(t *testing.T) {
 	// the one config reader looks: it is exported for exactly this. Both
 	// spellings must therefore reach the group with the SAME argv.
 	for name, argv := range map[string][]string{
-		"root position":  {"-config", path, "sandbox", "list"},
-		"group position": {"sandbox", "-config", path, "list"},
+		"root position":  {"-config", path, "sandbox-dev", "list"},
+		"group position": {"sandbox-dev", "-config", path, "list"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, rest := options.SplitRootConfig(argv)
@@ -238,7 +238,7 @@ func TestSandboxConfigFlagIsDocumentedInTheRightPlaces(t *testing.T) {
 		}
 		if strings.Contains(line, "precedes") {
 			t.Errorf("the group page's -config claims a position the parser does not enforce; "+
-				"`sandbox -config X list` is accepted, so the sentence describes the root's "+
+				"`sandbox-dev -config X list` is accepted, so the sentence describes the root's "+
 				"argv and not this one: %q", line)
 		}
 	}

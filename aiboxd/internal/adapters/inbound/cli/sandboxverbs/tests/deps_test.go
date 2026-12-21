@@ -44,7 +44,7 @@ func TestSandboxReadOnlyVerbsWireNothing(t *testing.T) {
 				return sandbox.NewRepo()
 			}
 
-			args := []string{"sandbox", verb}
+			args := []string{"sandbox-dev", verb}
 			if verb == "get" {
 				args = append(args, "sb-missing")
 			}
@@ -111,7 +111,7 @@ func TestSandboxReadOnlyVerbsIgnoreTheHostResolver(t *testing.T) {
 	t.Cleanup(func() { svdeps.ResolvConfPath = prevResolv })
 	svdeps.ResolvConfPath = func() string { return resolvConf }
 
-	code, stdout, stderr := runSandbox(t, "sandbox", "list")
+	code, stdout, stderr := runSandbox(t, "sandbox-dev", "list")
 	if code != options.ExitOK || stdout != "" {
 		t.Fatalf("list with no usable resolver = exit %d, stdout %q; want exit 0 and no rows "+
 			"(stderr %q)", code, stdout, stderr)
@@ -142,7 +142,7 @@ func TestSandboxRealBackendRefusedForEveryMachineVerb(t *testing.T) {
 	svdeps.GroupRepo = func() *sandbox.Repo { return sandbox.NewRepo() }
 
 	for _, verb := range root.VerbNames() {
-		args := []string{"sandbox", verb, "-backend=real"}
+		args := []string{"sandbox-dev", verb, "-backend=real"}
 		switch verb {
 		case "exec":
 			args = append(args, "sb-1", "--", "/bin/true")
@@ -210,7 +210,7 @@ func TestSandboxRefusesTheRealBackendBeforeWiring(t *testing.T) {
 				return nil, errors.New("the use case ran")
 			}
 
-			args := []string{"sandbox", verb, "-backend=real"}
+			args := []string{"sandbox-dev", verb, "-backend=real"}
 			switch verb {
 			case "exec":
 				args = append(args, "sb-1", "--", "/bin/true")
@@ -298,9 +298,9 @@ func TestSandboxVerbsNeedNoHostResolver(t *testing.T) {
 	t.Cleanup(func() { svdeps.ResolvConfPath = prev })
 
 	for _, argv := range [][]string{
-		{"sandbox", "list"},
-		{"sandbox", "list", "-json"},
-		{"sandbox", "get", sb.ID()},
+		{"sandbox-dev", "list"},
+		{"sandbox-dev", "list", "-json"},
+		{"sandbox-dev", "get", sb.ID()},
 	} {
 		code, _, stderr := runSandbox(t, argv...)
 		if code != options.ExitOK {

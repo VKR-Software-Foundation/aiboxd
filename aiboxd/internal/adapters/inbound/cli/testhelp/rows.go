@@ -15,6 +15,7 @@ import (
 // forgotten by the tests that clear them.
 func EnvNames() []string {
 	return []string{
+		options.HTTPEnvName(),
 		options.AuthTokenEnvName(),
 		options.TokenFileEnvName(),
 		options.DNSEnvName(),

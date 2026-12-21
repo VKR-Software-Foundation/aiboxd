@@ -22,7 +22,7 @@ import (
 // RunStop stops one sandbox and prints the stopped record.
 func RunStop(ctx context.Context, inv *invoke.Invocation) (int, error) {
 	if len(inv.Args) != 1 {
-		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox stop NAME"))
+		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox-dev stop NAME"))
 	}
 	// THE NAME IS ANSWERED FROM THE REPO FIRST. Invoking the use case for an id
 	// this process does not hold would acquire the sandbox lock and build a handle
@@ -34,7 +34,7 @@ func RunStop(ctx context.Context, inv *invoke.Invocation) (int, error) {
 		return options.ExitFail, err
 	}
 	if inv.Stop == nil {
-		return options.ExitFail, errors.New("aiboxd sandbox stop has no use case bound")
+		return options.ExitFail, errors.New("aiboxd sandbox-dev stop has no use case bound")
 	}
 	if err := inv.Stop(ctx, inv.Args[0]); err != nil {
 		return options.ExitFail, err
@@ -66,7 +66,7 @@ func RunHelp(_ context.Context, inv *invoke.Invocation) (int, error) {
 		return options.ExitOK, nil
 	}
 	if len(inv.Args) > 1 {
-		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox help [VERB]"))
+		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox-dev help [VERB]"))
 	}
 	if !slices.Contains(help.VerbNames(), inv.Args[0]) {
 		return options.ExitUsage, options.UsageErr(fmt.Errorf("no such sandbox verb %q", inv.Args[0]))

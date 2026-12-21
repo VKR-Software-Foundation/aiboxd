@@ -64,9 +64,9 @@ func TestSandboxAppearsInTheRootCommandsSection(t *testing.T) {
 		t.Fatal("the group has no summary, so the root page's COMMANDS cannot list it")
 	}
 	page := testhelp.RenderedHelp(t, func() (names, descs []string) {
-		return []string{"sandbox"}, []string{root.GroupSummary()}
+		return []string{"sandbox-dev"}, []string{root.GroupSummary()}
 	})
-	if cmds := testhelp.SectionBody(t, page, "COMMANDS"); !strings.Contains(cmds, " sandbox ") {
-		t.Errorf("the root page's COMMANDS does not list `sandbox`:\n%s", cmds)
+	if cmds := testhelp.SectionBody(t, page, "COMMANDS"); !strings.Contains(cmds, " sandbox-dev ") {
+		t.Errorf("the root page's COMMANDS does not list `sandbox-dev`:\n%s", cmds)
 	}
 }

@@ -2,6 +2,7 @@ package daemonverbs
 
 import (
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs/fs"
+	"aiboxd/internal/adapters/inbound/cli/daemonverbs/sandbox"
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs/verbs"
 	"io"
 )
@@ -38,6 +39,8 @@ func Dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return verbs.LogsCmd(rest, stdout, stderr)
 	case "fs":
 		return fs.CmdWithStdin(rest, stdin, stdout, stderr)
+	case "sandbox":
+		return sandbox.CmdWithStdin(rest, stdin, stdout, stderr)
 	}
 	_, _ = io.WriteString(stderr, "FAILED: unknown daemon verb "+args[0]+"\n")
 	return 2

@@ -2,14 +2,31 @@ package statuscmd
 
 import (
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
+
+// procRoot is the procfs mount the lock-holder lookup reads. Tests point it at
+// a fake tree through SetTestProcRootForTest so the lookup does not depend on
+// the host's real processes.
+var (
+	procRootMu sync.RWMutex
+	procRoot   = "/proc"
+)
+
+func procRootPath() string {
+	procRootMu.RLock()
+	defer procRootMu.RUnlock()
+	return procRoot
+}
 
 // This file is `status`'s PROBES: the lock file's holder, the listener's state and
 // the netns directory's shape.
@@ -62,25 +79,16 @@ func (s lockState) describe() string {
 // itself exclude anybody — taking LOCK_EX to ask the question would mean the
 // question, unheld, changed the state being inspected.
 func probeLock(path string) lockState {
-	if _, err := os.Stat(path); err != nil {
-		return lockState{state: lockAbsent}
-	}
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	// O_RDONLY: status is read-only and may run as a non-root on a lock file it
+	// can read but not write. LOCK_SH only needs a readable descriptor.
+	f, err := os.Open(path)
 	if err != nil {
-		// The file exists but is not openable: not evidence of absence, and not
-		// something to call "not running" either. The holder scan below cannot
-		// run without an fd, so this is honestly unknown.
-		return lockState{state: lockAbsent}
+		return classifyLockOpenError(err)
 	}
 	defer f.Close()
 
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
-		if err == syscall.EWOULDBLOCK {
-			// SOMEONE holds it exclusively. Find out who, if we may.
-			pid, unknown := lockHolder(path)
-			return lockState{state: lockHeld, pid: pid, unknownUID: unknown}
-		}
-		return lockState{state: lockAbsent}
+		return classifyFlockError(err, path)
 	}
 	// We got it, so nobody holds it. Release immediately: this probe must not
 	// leave the state it observed changed.
@@ -88,32 +96,74 @@ func probeLock(path string) lockState {
 	return lockState{state: lockStale}
 }
 
+// classifyLockOpenError turns an open failure into a lock state. Only ENOENT
+// proves the lock is absent; any other failure (EACCES, EPERM, ...) may be a
+// live holder this uid cannot open, so it is reported as held-unknown.
+func classifyLockOpenError(err error) lockState {
+	if os.IsNotExist(err) {
+		return lockState{state: lockAbsent}
+	}
+	return lockState{state: lockHeld, unknownUID: true}
+}
+
+// classifyFlockError turns a failed non-blocking LOCK_SH into a lock state.
+// EWOULDBLOCK/EAGAIN means someone holds it exclusively; any other error is
+// still held-unknown and never absence.
+func classifyFlockError(err error, path string) lockState {
+	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		// SOMEONE holds it exclusively. Find out who, if we may.
+		pid, unknown := lockHolder(path)
+		return lockState{state: lockHeld, pid: pid, unknownUID: unknown}
+	}
+	return lockState{state: lockHeld, unknownUID: true}
+}
+
 // lockHolder finds the pid holding an exclusive flock on path, through
 // /proc/<pid>/fd.
 //
 // There is no other way to name the owner: the flock is not recorded in the file's
 // bytes, and the daemon never writes a pid into it. Scanning /proc is what `lsof`
-// does for the same reason. A pid whose fd entries are not readable — a different
-// uid, or a hardened /proc mounted with hidepid — is reported as unknown rather
-// than skipped, because skipping it would report a live root daemon as not running.
+// does for the same reason.
+//
+// The lookup is conservative: it collects every readable process with a
+// write-open fd on path and reports a pid only when that candidate is unambiguous.
+// The current process wins if it is a candidate (a same-process holder). Otherwise
+// the holder is reported unknown when there are no readable candidates, when more
+// than one candidate matches, or when some /proc/<pid>/fd directory is unreadable
+// (a different uid, or a hardened /proc mounted with hidepid) — because the true
+// holder may be one of the hidden processes, and naming a readable bystander would
+// be wrong. A pid directory that vanished between the /proc listing and its fd
+// read is skipped, not treated as unreadable.
 func lockHolder(path string) (pid int, unknown bool) {
 	want, err := filepath.Abs(path)
 	if err != nil {
 		want = path
 	}
 
-	entries, err := os.ReadDir("/proc")
+	root := procRootPath()
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return 0, true
 	}
+	var candidates []int
+	sawUnreadable := false
 	for _, e := range entries {
-		p, err := strconv.Atoi(e.Name())
-		if err != nil {
+		if !e.IsDir() {
 			continue
 		}
-		fdDir := filepath.Join("/proc", e.Name(), "fd")
+		p, err := strconv.Atoi(e.Name())
+		if err != nil || p <= 0 {
+			continue
+		}
+		procDir := filepath.Join(root, e.Name())
+		fdDir := filepath.Join(procDir, "fd")
 		fds, err := os.ReadDir(fdDir)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				// The process exited between reading /proc and its fd dir.
+				continue
+			}
+			sawUnreadable = true
 			continue
 		}
 		for _, fd := range fds {
@@ -121,20 +171,62 @@ func lockHolder(path string) (pid int, unknown bool) {
 			if err != nil {
 				continue
 			}
-			if samePath(target, want) {
-				// Found the fd; the flock may still be someone else's if this
-				// process merely opens the file. Confirmed by the caller's
-				// EWOULDBLOCK, and reported as held either way.
-				return p, false
+			target = stripDeletedSuffix(target)
+			if !samePath(target, want) {
+				continue
 			}
+			if !fdOpenForWrite(filepath.Join(procDir, "fdinfo", fd.Name())) {
+				continue
+			}
+			candidates = append(candidates, p)
+			break
 		}
 	}
-	return 0, true
+	for _, p := range candidates {
+		if p == os.Getpid() {
+			return p, false
+		}
+	}
+	if len(candidates) == 0 || len(candidates) > 1 || sawUnreadable {
+		return 0, true
+	}
+	return candidates[0], false
+}
+
+// fdOpenForWrite reports whether /proc/<pid>/fdinfo/<fd> shows the fd open for
+// writing (O_WRONLY or O_RDWR). A read-only opener — status's own O_RDONLY probe
+// fd included — is not a flock holder candidate.
+func fdOpenForWrite(fdinfoPath string) bool {
+	b, err := os.ReadFile(fdinfoPath)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		rest, ok := strings.CutPrefix(line, "flags:")
+		if !ok {
+			continue
+		}
+		flags, err := strconv.ParseUint(strings.TrimSpace(rest), 8, 64)
+		if err != nil {
+			return false
+		}
+		access := flags & 3
+		return access == 1 || access == 2
+	}
+	return false
+}
+
+// stripDeletedSuffix removes the kernel's " (deleted)" marker from an fd
+// symlink target so an unlinked lock file still compares equal to its path.
+func stripDeletedSuffix(target string) string {
+	return strings.TrimSuffix(target, " (deleted)")
 }
 
 // samePath compares two paths after resolving symlinks on both, so a /var/run
 // symlink to /run matches the /run path /proc reports.
 func samePath(a, b string) bool {
+	a = stripDeletedSuffix(a)
+	b = stripDeletedSuffix(b)
 	if a == b {
 		return true
 	}

@@ -228,6 +228,68 @@ func sectionBody(t *testing.T, help, header string) string {
 	return strings.TrimRight(body[:next], "\n")
 }
 
+// TestNonRunCommandPagesOmitRequiredMarkers: "(required)" is a claim about the
+// daemon's serving mode, which only the root and `run` pages describe. Every
+// other command page must omit the marker.
+func TestNonRunCommandPagesOmitRequiredMarkers(t *testing.T) {
+	for name, cmd := range rootcli.Commands {
+		if name == "run" {
+			continue
+		}
+		if page := cmd.Usage(); strings.Contains(page, "(required)") {
+			t.Errorf("%s -h marks a flag (required); only the root and run pages describe "+
+				"the serving mode:\n%s", name, page)
+		}
+	}
+
+	runPage := rootcli.Commands["run"].Usage()
+	body := sectionBody(t, runPage, "RUN OPTIONS")
+	for _, name := range []string{"chroot-base", "cache-dir", "auth-token"} {
+		prefix := "  -" + name + " "
+		found := false
+		for _, line := range strings.Split(body, "\n") {
+			if !strings.HasPrefix(line, prefix) {
+				continue
+			}
+			found = true
+			if !strings.Contains(line, "(required)") {
+				t.Errorf("run -h does not mark -%s (required): %q", name, line)
+			}
+		}
+		if !found {
+			t.Errorf("run -h does not document -%s", name)
+		}
+	}
+}
+
+// TestRootHelpDescriptionWarnsThatSandboxDevIsNotTheDaemonPath pins the warning
+// a reader needs before choosing the group.
+func TestRootHelpDescriptionWarnsThatSandboxDevIsNotTheDaemonPath(t *testing.T) {
+	body := sectionBody(t, renderedHelp(t), "DESCRIPTION")
+	if !strings.Contains(body, options.RootSummary) {
+		t.Errorf("DESCRIPTION dropped the root summary %q:\n%s", options.RootSummary, body)
+	}
+	flat := strings.Join(strings.Fields(body), " ")
+	const want = "The sandbox-dev group is an in-process fake backend and is not the daemon path; " +
+		"use aiboxd sandbox or the top-level daemon verbs for a real daemon."
+	if !strings.Contains(flat, want) {
+		t.Errorf("DESCRIPTION does not carry the sandbox-dev warning %q:\n%s", want, body)
+	}
+}
+
+// TestRootConfigFlagDescriptionAllowsEitherSide pins the root flag's wording:
+// -config is accepted before or after the command.
+func TestRootConfigFlagDescriptionAllowsEitherSide(t *testing.T) {
+	f := options.RootFlagSet().Lookup("config")
+	if f == nil {
+		t.Fatal("RootFlagSet has no -config flag")
+	}
+	const want = "TOML settings file; before or after the command"
+	if f.Usage != want {
+		t.Errorf("-config description = %q, want %q", f.Usage, want)
+	}
+}
+
 // newRunFlagSet is the `run` command's own flag set, as the binary builds it.
 func newRunFlagSet(t *testing.T) *flag.FlagSet {
 	t.Helper()
