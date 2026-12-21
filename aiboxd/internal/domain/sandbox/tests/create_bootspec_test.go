@@ -132,7 +132,8 @@ func TestBootSpecCarriesTheKernelAndTheGuestRootFS(t *testing.T) {
 // that pins it.
 //
 // vda is the kata guest rootfs (p1.erofs from -rootfs) and vdb is the ext4
-// packed from the OCI image (run.sh:404-417). The create use case used to put the IMAGE on
+// packed from the OCI image (the drives block of run.sh's fc.json: vda is
+// /rootfs.erofs, vdb is /artifact.ext4). The create use case used to put the IMAGE on
 // vda and leave vdb empty, so the guest would have been asked to boot the
 // container's filesystem: no kernel modules, no init, no systemd.
 //

@@ -16,8 +16,14 @@ import (
 // A sandbox writable is a cp --reflink=always clone; a filesystem that cannot reflink is a named error, never a silent copy.
 
 func TestCloneUsesReflink(t *testing.T) {
-	root := testkit.ReflinkTempDir(t)
-	testkit.RequireReflink(t, root)
+	root, err := testkit.ReflinkTempDir()
+	if err != nil {
+		t.Fatalf("reflink temp dir: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	if err := testkit.RequireReflink(root); err != nil {
+		t.Skip(err)
+	}
 
 	var mu sync.Mutex
 	var argv [][]string
@@ -53,7 +59,11 @@ func TestCloneUsesReflink(t *testing.T) {
 // reports the kernel's "Operation not supported" and the clone must surface
 // ErrReflinkUnsupported rather than quietly copying the artifact.
 func TestCloneSurfacesNonReflinkFilesystemAsNamedError(t *testing.T) {
-	root := testkit.ReflinkTempDir(t)
+	root, err := testkit.ReflinkTempDir()
+	if err != nil {
+		t.Fatalf("reflink temp dir: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
 	c := disk.NewCloner(func(_ context.Context, name string, args ...string) error {
 		return &runner.CommandError{
 			Name:   name,
@@ -69,7 +79,7 @@ func TestCloneSurfacesNonReflinkFilesystemAsNamedError(t *testing.T) {
 	}
 	dst := filepath.Join(root, "clone.ext4")
 
-	err := c.Clone(context.Background(), src, dst)
+	err = c.Clone(context.Background(), src, dst)
 	if !errors.Is(err, disk.ErrReflinkUnsupported) {
 		t.Fatalf("clone on a non-reflink filesystem = %v, want ErrReflinkUnsupported "+
 			"(a reflink-capable filesystem is required; a silent full copy is not acceptable)", err)

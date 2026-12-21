@@ -12,9 +12,10 @@ import (
 // TestVMIDsFeedBothAdapters is the uid/gid drift guard.
 //
 // firecracker.Config.RunUID/RunGID and network.Config.VMMUID/VMMGID are read by
-// two different Adapters, and only their agreement is correct: the jailer drops
-// the VMM to RunUID, and the TAP is created owned by VMMUID (run.sh:479-484,
-// :641-642). If the two disagree the kernel refuses TUNSETIFF with EPERM inside
+// two different Adapters, and only their agreement is correct: the jailer launch
+// step drops the VMM to RunUID (--uid/--gid), and the netns TAP setup step
+// creates the TAP owned by VMMUID (ip tuntap add ... user "$RUN_UID"). If the
+// two disagree the kernel refuses TUNSETIFF with EPERM inside
 // the VMM, the guest boots with no NIC, and it reads as a guest bug — which is
 // why the wiring reads the flags ONCE and passes the same value twice.
 //
@@ -56,7 +57,7 @@ func TestVMIDsFeedBothAdapters(t *testing.T) {
 }
 
 // TestVMIDDefaultsAreTheDemos pins the defaults to the values the proven demo
-// uses, read from demo/jailer-net/run.sh:64-65 (RUN_UID=1000, RUN_GID=1000).
+// uses, read from demo/jailer-net/run.sh (RUN_UID=1000, RUN_GID=1000).
 //
 // A default is not decoration here: -backend=real with no -vmm-uid must produce
 // a TAP owner and a jailer uid that match the demo's, or the first privileged
@@ -66,7 +67,7 @@ func TestVMIDDefaultsAreTheDemos(t *testing.T) {
 	ids := o.NewVMIDs()
 	if ids.UID() != 1000 || ids.GID() != 1000 {
 		t.Fatalf("default vmm ids = %d:%d, want the demo's RUN_UID/RUN_GID 1000:1000 "+
-			"(demo/jailer-net/run.sh:64-65)", ids.UID(), ids.GID())
+			"(demo/jailer-net/run.sh's RUN_UID/RUN_GID)", ids.UID(), ids.GID())
 	}
 }
 

@@ -374,6 +374,23 @@ func TestTestkitIsNotProduction(t *testing.T) {
 	}
 }
 
+// TestTestkitImportsNoTestingPackage fails if the shared test harness starts
+// depending on testing: testkit is a non-test package, so its helpers must take
+// and return plain values and leave every t.Skip/t.Fatal decision to the
+// _test.go callers.
+func TestTestkitImportsNoTestingPackage(t *testing.T) {
+	scanned := productionFiles(t, filepath.Join(artifactsRoot, "testkit"))
+	if len(scanned) == 0 {
+		t.Fatal("testkit holds no .go files: the testing-dependency guard would pass vacuously")
+	}
+	for path, files := range importsOf(t, "testkit") {
+		if path == "testing" {
+			t.Errorf("testkit imports testing (%v): helpers must return errors and let the "+
+				"_test.go callers decide to skip or fail", files)
+		}
+	}
+}
+
 // TestEveryProductionDirIsGuarded fails when a new production directory appears
 // without being added to prodDirs, when a directory expected to hold tests or
 // fixtures is missing, or when the thin-root caps are exceeded: an unlisted
