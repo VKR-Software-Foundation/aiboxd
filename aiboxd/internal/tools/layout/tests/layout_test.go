@@ -137,12 +137,12 @@ func isTestOnlyPath(rel string) bool {
 	return false
 }
 
-// importsTestkit reports whether an import path has a testkit path segment:
-// a testkit tree is test-only fixtures and must never be reachable from a
-// production file, whichever slice it sits under.
-func importsTestkit(path string) bool {
+// importsTestOnlyPath reports whether an import path has a tests or testkit
+// path segment: both trees are test-only fixtures and must never be reachable
+// from a production file, whichever slice they sit under.
+func importsTestOnlyPath(path string) bool {
 	for _, seg := range strings.Split(path, "/") {
-		if seg == "testkit" {
+		if seg == "tests" || seg == "testkit" {
 			return true
 		}
 	}
@@ -255,13 +255,15 @@ func exceedsThinRootCap(info *dirInfo) bool {
 func TestSliceRootsStayThin(t *testing.T) {
 	scan := scanModule(t)
 	roots := 0
+	cmdRoots := 0
 	for _, rel := range sortedSliceRoots(scan) {
-		if !strings.HasPrefix(rel, "internal/") {
-			// Thin-root accounting covers library slices; cmd/ entry points
-			// are checked by the other layout rules.
-			continue
-		}
+		// Thin-root accounting covers both library slices and cmd/ entry
+		// points: the per-file cap alone would let a cmd/ directory grow into
+		// a bucket of files.
 		roots++
+		if strings.HasPrefix(rel, "cmd/") {
+			cmdRoots++
+		}
 		if thinRootLeafExemptions[rel] || thinRootLegacyExemptions[rel] {
 			continue
 		}
@@ -278,7 +280,10 @@ func TestSliceRootsStayThin(t *testing.T) {
 	if roots == 0 {
 		t.Fatal("no slice roots found")
 	}
-	t.Logf("thin-root check inspected %d slice roots", roots)
+	if cmdRoots == 0 {
+		t.Fatal("no cmd/ slice roots found: the thin-root cap would not cover cmd/ entry points")
+	}
+	t.Logf("thin-root check inspected %d slice roots (%d in cmd/)", roots, cmdRoots)
 	for rel := range thinRootLegacyExemptions {
 		if !isSliceRoot(rel, scan.dirs) {
 			t.Errorf("legacy thin-root exemption %s is not a slice root; remove stale entry", rel)
@@ -526,25 +531,26 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 		t.Error("isSliceRoot(internal/adapters/outbound/fake/tests) = true; want false")
 	}
 
-	t.Run("production files do not import testkit", func(t *testing.T) {
+	t.Run("production files do not import test-only packages", func(t *testing.T) {
 		// Classifier self-test (non-vacuity of the matcher itself).
 		for _, p := range []string{
 			"aiboxd/internal/" + "testkit" + "/fake",
 			"aiboxd/internal/adapters/outbound/artifacts/testkit",
 			"aiboxd/internal/adapters/outbound/network/testkit/support",
+			"aiboxd/internal/adapters/outbound/fake/tests/support",
+			"aiboxd/internal/domain/sandbox/tests",
 		} {
-			if !importsTestkit(p) {
-				t.Errorf("importsTestkit(%q) = false; want true", p)
+			if !importsTestOnlyPath(p) {
+				t.Errorf("importsTestOnlyPath(%q) = false; want true", p)
 			}
 		}
 		for _, p := range []string{
 			"fmt",
 			"aiboxd/internal/adapters/outbound/fake",
-			"aiboxd/internal/adapters/outbound/fake/tests/support",
 			"aiboxd/internal/shared/kernel",
 		} {
-			if importsTestkit(p) {
-				t.Errorf("importsTestkit(%q) = true; want false", p)
+			if importsTestOnlyPath(p) {
+				t.Errorf("importsTestOnlyPath(%q) = true; want false", p)
 			}
 		}
 
@@ -565,15 +571,15 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 						t.Fatalf("%s: bad import path %s: %v", full, imp.Path.Value, err)
 					}
 					parsedImports++
-					if importsTestkit(p) {
-						t.Errorf("%s/%s imports %q: testkit is test-only; production files may not import it",
+					if importsTestOnlyPath(p) {
+						t.Errorf("%s/%s imports %q: tests/testkit are test-only; production files may not import them",
 							rel, name, p)
 					}
 				}
 			}
 		}
 		if parsedFiles < 340 || parsedImports == 0 {
-			t.Fatalf("testkit guard parsed %d production files and %d imports; want >= 340 files and > 0 imports",
+			t.Fatalf("test-only import guard parsed %d production files and %d imports; want >= 340 files and > 0 imports",
 				parsedFiles, parsedImports)
 		}
 	})

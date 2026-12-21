@@ -21,10 +21,11 @@ import (
 //     same bound, because both of its callers read one small JSON answer and a
 //     daemon that accepted the connection and then stalled must fail the call
 //     rather than hang the CLI.
-//   - The STREAMING paths (Exec's NDJSON wait stream, readLogs' replay) clear
-//     the timeout themselves, because there the body arrives over time and a
-//     fixed cap would truncate a long command or a large replay. The caller's
-//     ctx is their only bound.
+//   - The STREAMING paths (Exec's NDJSON wait stream, readLogs' replay,
+//     WriteFiles' archive upload and ReadFile's response) clear the timeout,
+//     because there the body arrives or departs over time and a fixed cap
+//     would truncate a long command, a large upload or a large file. The
+//     caller's ctx is their only bound.
 
 // send performs a request with a JSON body and the caller's Accept, returning the
 // response for the caller to read. A nil body sends no body and no Content-Type.
@@ -55,13 +56,14 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte, acc
 	return httpc.Do(req)
 }
 
-// streamingRequest builds a request whose response arrives OVER TIME, so the
-// client's fixed Timeout must not be applied: the caller's ctx is the bound.
+// streamingRequest builds a request whose body arrives or departs OVER TIME,
+// so the client's fixed Timeout must not be applied: the caller's ctx is the
+// bound.
 //
-// It exists so the three streaming call sites cannot drift apart on that rule —
-// Exec, readLogs, and WriteFiles' archive upload (which reads its response at
-// once but is spelled here for the same reason as the other two: the body can be
-// large and the timeout would cut it mid-flight).
+// It exists so the four streaming call sites cannot drift apart on that rule —
+// Exec, readLogs, WriteFiles' archive upload and ReadFile's response (the
+// latter two read their response at once, but the body can be large and the
+// timeout would cut it mid-flight).
 func (c *Client) streamingRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
@@ -69,6 +71,14 @@ func (c *Client) streamingRequest(ctx context.Context, method, path string, body
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	return req, nil
+}
+
+// streamingDo sends a request built by streamingRequest with the client's fixed
+// Timeout cleared, so the caller's ctx is the only bound.
+func (c *Client) streamingDo(req *http.Request) (*http.Response, error) {
+	httpc := *c.http
+	httpc.Timeout = 0
+	return httpc.Do(req)
 }
 
 // marshalJSON encodes one request body, naming the request when it cannot.

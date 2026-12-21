@@ -67,9 +67,7 @@ func (c *Client) Exec(ctx context.Context, sessionID string, argv []string, stdo
 	// No client Timeout on this request: the stream lives as long as the command.
 	// The caller's ctx is what bounds it, which is the same rule the daemon's own
 	// server follows (no WriteTimeout, because a command response stays open).
-	httpc := *c.http
-	httpc.Timeout = 0
-	resp, err := httpc.Do(httpReq)
+	resp, err := c.streamingDo(httpReq)
 	if err != nil {
 		return -1, fmt.Errorf("POST %s: %w", path, err)
 	}

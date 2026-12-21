@@ -86,17 +86,19 @@ func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Par
 		// sentinel so the message names WHICH bound was exceeded.
 		return httpx.Errorf(httpx.CodeBadRequest, "invalid tar.gz body: %v", err)
 	}
-	if len(files) == 0 {
-		// An empty archive is a successful no-op: the SDK is happy with {} and
-		// the guest did not need to change.
-		httpx.WriteJSON(w, http.StatusOK, emptyResponse{})
-		return nil
-	}
-
 	_, sessionID, err := s.sessionLookup(p)
 	if err != nil {
 		return err
 	}
+	if len(files) == 0 {
+		// An empty archive is a successful no-op for a session that can be
+		// served: the SDK is happy with {} and the guest did not need to
+		// change. The lookup above still runs first so a stopped or nonexistent
+		// session answers 410/404 rather than a silent 200.
+		httpx.WriteJSON(w, http.StatusOK, emptyResponse{})
+		return nil
+	}
+
 	if err := s.deliverFiles(r, sessionID, files); err != nil {
 		// The only size refusal left on this path is an entry over
 		// guestfs.MaxEntry, and it is the archive's fault: a typed 400, and not a
@@ -138,17 +140,17 @@ func (s *Deps) deliverFiles(r *http.Request, sessionID string, files []guestfs.G
 		if err != nil {
 			return err
 		}
-		for i, cmd := range cmds {
+		for _, cmd := range cmds {
 			res, err := s.execInGuest(r, sessionID, commandFromGuestfs(cmd))
 			if err != nil {
-				s.discardStaging(r, sessionID, tmp, i > 0)
+				s.discardStaging(r, sessionID, tmp)
 				return err
 			}
 			if res.ExitCode != 0 {
 				// The path resolved and was inside the sandbox, so a failure now
 				// is the guest's own answer. 409 guest_command_failed, exactly as
 				// fs/mkdir maps it, and never one of the SDK's resume codes.
-				s.discardStaging(r, sessionID, tmp, true)
+				s.discardStaging(r, sessionID, tmp)
 				target := tmp
 				if target == "" {
 					target = f.Path
@@ -169,13 +171,16 @@ func (s *Deps) deliverFiles(r *http.Request, sessionID string, files []guestfs.G
 // not replace it (the caller would then be told a 409 is a channel error). It
 // also must never be the mechanism that protects the target — the target is
 // protected by the single trailing rename, not by this.
-func (s *Deps) discardStaging(r *http.Request, sessionID, tmp string, wrote bool) {
-	if !wrote || tmp == "" {
-		// Failures on the open exec wrote nothing to staging; a remove would be
-		// a wasted exec on a path that does not exist. A directory entry has no
-		// staging file (tmp is ""), so there is nothing to remove either.
+func (s *Deps) discardStaging(r *http.Request, sessionID, tmp string) {
+	if tmp == "" {
+		// A directory entry has no staging file (tmp is ""), so there is
+		// nothing to remove.
 		return
 	}
+	// Cleanup is attempted even when the error was on the open exec: a
+	// transport failure can surface after the guest already ran
+	// `mkdir -p && : > tmp`, so the staging file may exist. A directory entry
+	// has no staging path and returns above.
 	res, err := s.execInGuest(r, sessionID, commandFromGuestfs(guestfs.ShScript("rm -f -- "+guestfs.ShellQuote(tmp))))
 	if err != nil || res.ExitCode != 0 {
 		return

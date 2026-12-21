@@ -81,19 +81,16 @@ func (c *Client) LogsRaw(ctx context.Context, sessionID, cmdID string, w io.Writ
 func (c *Client) readLogs(ctx context.Context, sessionID, cmdID string, consume func(io.Reader) error) error {
 	path := "/v2/sandboxes/sessions/" + url.PathEscape(sessionID) +
 		"/cmd/" + url.PathEscape(cmdID) + "/logs"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	req, err := c.streamingRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return fmt.Errorf("build the GET request: %w", err)
+		return err
 	}
 	req.Header.Set("Accept", "application/x-ndjson")
-	req.Header.Set("Authorization", "Bearer "+c.token)
 
 	// No client Timeout: a replay is written by the server and read by this
 	// caller, and a slow writer at the far end must not truncate it mid-record.
 	// ctx is the bound, the same rule Exec follows.
-	httpc := *c.http
-	httpc.Timeout = 0
-	resp, err := httpc.Do(req)
+	resp, err := c.streamingDo(req)
 	if err != nil {
 		return fmt.Errorf("GET %s: %w", path, err)
 	}

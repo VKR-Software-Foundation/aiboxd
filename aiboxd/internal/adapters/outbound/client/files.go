@@ -74,20 +74,15 @@ func (c *Client) WriteFiles(ctx context.Context, sessionID, cwd string, files []
 	}
 
 	path := "/v2/sandboxes/sessions/" + url.PathEscape(sessionID) + "/fs/write"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, &buf)
+	req, err := c.streamingRequest(ctx, http.MethodPost, path, &buf)
 	if err != nil {
-		return fmt.Errorf("build the POST request: %w", err)
+		return err
 	}
 	req.Header.Set("Content-Type", "application/gzip")
 	req.Header.Set("x-cwd", cwd)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.token)
 
-	httpc := *c.http
-	if httpc.Timeout == 0 {
-		httpc.Timeout = c.timeout
-	}
-	resp, err := httpc.Do(req)
+	resp, err := c.streamingDo(req)
 	if err != nil {
 		return fmt.Errorf("POST %s: %w", path, err)
 	}
@@ -111,19 +106,14 @@ func (c *Client) ReadFile(ctx context.Context, sessionID, path, cwd string) (io.
 		return nil, fmt.Errorf("encode the read request: %w", err)
 	}
 	route := "/v2/sandboxes/sessions/" + url.PathEscape(sessionID) + "/fs/read"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+route, bytes.NewReader(body))
+	req, err := c.streamingRequest(ctx, http.MethodPost, route, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("build the POST request: %w", err)
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/octet-stream")
-	req.Header.Set("Authorization", "Bearer "+c.token)
 
-	httpc := *c.http
-	if httpc.Timeout == 0 {
-		httpc.Timeout = c.timeout
-	}
-	resp, err := httpc.Do(req)
+	resp, err := c.streamingDo(req)
 	if err != nil {
 		return nil, fmt.Errorf("POST %s: %w", route, err)
 	}

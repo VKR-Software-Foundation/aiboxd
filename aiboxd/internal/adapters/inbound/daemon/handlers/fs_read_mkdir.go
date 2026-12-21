@@ -8,7 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
+	"path"
 )
 
 // The filesystem read and mkdir routes: POST .../fs/read and POST .../fs/mkdir.
@@ -259,10 +259,14 @@ func resolveGuestPath(p, cwd string) (string, error) {
 	var escapes *guestfs.PathEscapesBaseError
 	switch {
 	case errors.As(err, &escapes):
-		if strings.HasPrefix(err.Error(), "invalid path: path ") {
-			return "", httpx.Errorf(httpx.CodePathEscapesBase, "path %q escapes the sandbox root", p)
+		// ResolveGuestPath reports every escape as *PathEscapesBaseError, whose
+		// only exported field is Entry (the caller's path). An absolute path
+		// that climbs above "/" escapes the root itself; a relative path that
+		// resolves outside does so through cwd.
+		if path.IsAbs(escapes.Entry) {
+			return "", httpx.Errorf(httpx.CodePathEscapesBase, "path %q escapes the sandbox root", escapes.Entry)
 		}
-		return "", httpx.Errorf(httpx.CodePathEscapesBase, "path %q resolves outside the sandbox", p)
+		return "", httpx.Errorf(httpx.CodePathEscapesBase, "path %q resolves outside the sandbox", escapes.Entry)
 	case errors.Is(err, guestfs.ErrCwdRequired):
 		return "", httpx.Errorf(httpx.CodeBadRequest,
 			"cwd is required for a relative path: the SDK's filesystem calls send only a "+
