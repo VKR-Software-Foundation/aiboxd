@@ -189,7 +189,7 @@ make assets-verify   # read-only: offline hash check, no network, no writes
 `kata-containers.img` by the provisioner (`aiboxd/README.md:924-943`). Each
 installed asset is written to a temp file, `fsync`'d, renamed into place, and
 its destination directory is `fsync`'d — so an interrupted fetch cannot leave a
-half-written file under a final name (`aiboxd/internal/assetscmd/fetch.go:416-479`).
+half-written file under a final name (`aiboxd/internal/adapters/outbound/host/assets/fetch/durability.go:86-115`).
 `assets-status` and `assets-verify` are read-only (`Makefile:420-424`). See
 [aiboxd/README.md](aiboxd/README.md#vm-assets) for the file table and provenance.
 
@@ -208,13 +208,13 @@ sudo ./aiboxd/aiboxd install
 
 `make install` builds `aiboxd/aiboxd` and wraps `aiboxd install`; both use the
 same flags (`-prefix`, `-destdir`, `-assets-prefix`, `-assets-dir`, `-unitdir`,
-`-configdir`, `-source`, `-binary`; `aiboxd/cmd/aiboxd/install.go:106-113`).
+`-configdir`, `-source`, `-binary`; `aiboxd/internal/adapters/inbound/cli/install/install.go:28-35`).
 What it installs (`aiboxd/README.md:979-984`):
 
 | what | where |
 |---|---|
 | binary (0755) | `$(DESTDIR)$(PREFIX)/bin/aiboxd` |
-| systemd unit | `$(DESTDIR)$(PREFIX)/lib/systemd/system/aiboxd.service`, generated from `aiboxd/contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` substituted with the live paths (`aiboxd/cmd/aiboxd/install.go:186-215`) |
+| systemd unit | `$(DESTDIR)$(PREFIX)/lib/systemd/system/aiboxd.service`, generated from `aiboxd/contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` substituted with the live paths (`aiboxd/internal/adapters/outbound/host/install/install.go:140-169`) |
 | config example (0644) | `$(DESTDIR)/etc/aiboxd/config.toml.example`; the unit reads `/etc/aiboxd/config.toml`, which you copy from it |
 | the five assets (~138 MB) | `$(DESTDIR)$(ASSETS_PREFIX)/` (default `/usr/share/aiboxd/assets`) |
 
@@ -223,16 +223,16 @@ What it installs (`aiboxd/README.md:979-984`):
 defaults to `/usr/share/aiboxd/assets` (`aiboxd/README.md:820`, `:910`, `:986-990`).
 `-chroot-base` and `-cache-dir` are daemon flags with no default and are
 required only under `-backend=real`; the generated config example lists them
-commented (`aiboxd/cmd/aiboxd/install.go:457-493`). `install` is idempotent and
+commented (`aiboxd/internal/adapters/outbound/host/install/uninstall.go:41-84`). `install` is idempotent and
 fails loudly before writing anything if any of the five assets is absent
-(`aiboxd/README.md:1008-1011`; `aiboxd/cmd/aiboxd/install.go:169-184`), but it
+(`aiboxd/README.md:1008-1011`; `aiboxd/internal/adapters/outbound/host/install/install.go:117-138`), but it
 only `Lstat`-checks presence — it does not hash-verify them. Run
 `make assets-verify` (or `aiboxd assets verify`) first to refuse stale or
 corrupted assets. `make uninstall` removes exactly what `install` wrote
 (`aiboxd/README.md:1018-1023`). Each file `install` writes goes through a temp
 file in the destination directory, `fsync`, rename, then a destination-directory
 `fsync`; a symlink is replaced atomically the same way
-(`aiboxd/cmd/aiboxd/install.go:324-396`).
+(`aiboxd/internal/adapters/outbound/host/install/install.go:227-312`).
 
 ## Usage
 
@@ -262,11 +262,11 @@ the API listen address; empty runs the in-process demo instead
 **Auth token.** Every request must present `Authorization: Bearer <token>`;
 there is no unauthenticated mode (`aiboxd/README.md:806`). Resolution order is
 `-auth-token`, then `AIBOXD_AUTH_TOKEN`, then the config file, then the token
-file (`aiboxd/cmd/aiboxd/tokenfile.go:23-30`). If none supplies one, `run`
+file (`aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile.go:58-98`). If none supplies one, `run`
 generates 32 random bytes, persists them `0600` at `/var/lib/aiboxd/token`
 (creating the file needs root), prints only the path, and reuses the file
 byte-for-byte on later starts (`aiboxd/README.md:806`;
-`aiboxd/cmd/aiboxd/tokenfile.go:52-66,150-179`). The file ends with a newline. The
+`aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile.go:115-144`; `aiboxd/internal/adapters/inbound/cli/options/auth/tokenfile_disk.go:17-79`). The file ends with a newline. The
 daemon never trims the credential and compares it verbatim, so clients must
 send the exact value.
 
@@ -274,7 +274,7 @@ send the exact value.
 `-dns` (repeatable and comma-separated), else `AIBOXD_DNS`, else
 `/etc/resolv.conf` with every `127.0.0.0/8` entry skipped; loopback is refused
 from all three sources with a named error (`aiboxd/README.md:807`;
-`aiboxd/cmd/aiboxd/backend_dns.go:68-80`). On a systemd-resolved host
+`aiboxd/internal/adapters/inbound/cli/options/dns/dns.go:42-70,86-108`). On a systemd-resolved host
 `/etc/resolv.conf` usually holds only `nameserver 127.0.0.53`, which is
 unreachable from a sandbox netns, so set `-dns` or `AIBOXD_DNS` to a reachable
 upstream address (the `192.0.2.53` above is the TEST-NET-1 placeholder the
@@ -309,7 +309,7 @@ defaulting to `127.0.0.1:8081` when none of them is given (not the in-process
 `aiboxd sandbox` group, which is in-process and fake-backend only: `list`, `get`
 and `help` wire nothing, while the live verbs (`create`, `exec`, `stop`) refuse
 `-backend=real` with exit 2, because a real VM belongs to the running daemon and
-its daemon-backed verbs — see `aiboxd/cmd/aiboxd/sandbox.go:759-779,830-861`);
+its daemon-backed verbs — see `aiboxd/internal/adapters/inbound/cli/sandboxverbs/invoke/invocation.go:136-142`);
 the credential is `-auth-token` / `AIBOXD_AUTH_TOKEN` /
 the config file, falling back to the token file `run` generated
 (`aiboxd/README.md:829-882`). `NAME` is the sandbox name for `get`, `start`,
@@ -490,14 +490,14 @@ The daemon requires `Authorization: Bearer <token>` on every route and refuses
 to start without a token. The daemon never trims the credential: it compares the
 presented header byte-for-byte against the configured token with a constant-time
 compare, so a stray space after the token is a different string and is rejected
-(`internal/adapters/httpapi/auth.go:77-134`). The SDK's `token` must therefore
+(`internal/adapters/inbound/daemon/httpx/auth.go:72-128`). The SDK's `token` must therefore
 match exactly. The bundled CLI is laxer on its own side only: it trims trailing
 whitespace off the token file it reads, so a file ending in a newline still
 works.
 
 ## The HTTP surface
 
-Route table, reproduced from the daemon (`internal/adapters/httpapi/router.go`),
+Route table, reproduced from the daemon (`internal/adapters/inbound/daemon/router_routes.go`),
 with the quirks that matter for a client:
 
 | method | path | purpose |
@@ -719,8 +719,8 @@ stopped fs-proof-1797633642742-m7ee
 
 That is the byte-for-byte landing of `fs.writeFile` at the requested path in a
 real guest, not just a `200`. The 200,000-byte write is larger than one Exec
-argv chunk (`fsWritePayloadMax` = 85,992 bytes of content per chunk,
-`internal/adapters/httpapi/handlers_fs.go:228`), so it exercised the chunked
+argv chunk (`guestfs.PayloadMax` = 85,992 bytes of content per chunk,
+`internal/domain/guestfs/write_argv.go:135`), so it exercised the chunked
 staging under `/tmp` and the single `mv -f` rename into place (3 chunks), and
 the guest md5 matched. In that image (`vercel/sandbox/universal:latest`, guest
 Alpine 3.20.10) the container rootfs is a single ext4 filesystem on `/dev/vdb`,
@@ -757,8 +757,8 @@ that claimed success and wrote nothing fails that check.
 
 This is direct evidence that the SDK's `Sandbox.fs.writeFile` landed at the
 requested path in a real microVM: the model's first `write_file` succeeded
-without a separate `mkdir`, creating the missing parent itself (`fileWriteCommands`
-runs `mkdir -p` before staging, `internal/adapters/httpapi/handlers_fs.go:327-329`),
+without a separate `mkdir`, creating the missing parent itself (`guestfs.FileWriteCommands`
+runs `mkdir -p` before staging, `internal/domain/guestfs/write_argv.go:260-263`),
 and the guest's `ls`/`cat`/`wc` confirmed the 441-byte, 7-line file. `fs/write`'s
 delivery is also directly measured by `make conformance-fs` above.
 
@@ -849,14 +849,14 @@ or stray arguments).
 ## Project layout
 
 ```
-aiboxd/        Go daemon: hexagonal ports & adapters (domain, ports, app, adapters)
+aiboxd/        Go daemon: hexagonal ports & adapters (domain, adapters, composition, shared, tools)
                and the HTTP adapter for the @vercel/sandbox wire contract
 conformance/   wire-contract proof: the real SDK run against this daemon
 demo/          Firecracker/Kata experiments the daemon was extracted from
 docs/          FEASIBILITY.md, the research document
 ```
 
-The wire layer (`aiboxd/internal/adapters/httpapi`) is what the SDK talks to. The
+The wire layer (`aiboxd/internal/adapters/inbound/daemon`) is what the SDK talks to. The
 lifecycle domain and the four guest/host adapters (Kata agent over ttrpc,
 Firecracker + jailer, netns/TAP + egress, OCI artifact store) sit behind ports.
 Those five are the real adapters; `fake` is the sixth directory and holds
@@ -886,8 +886,8 @@ Stated plainly, because the honest envelope matters more than the marketing:
   read — a real defect, since deleted. It now delivers by running the install
   as commands *inside* the container, the same `Exec` path `fs/mkdir` and
   `fs/read` use, chunked to stay under the kernel's per-argument limit
-  (`fsWritePayloadMax` = 85,992 bytes per chunk) and finished with a single
-  `mv -f` (`internal/adapters/httpapi/handlers_fs.go:185-346`, `:379-405`). On
+  (`guestfs.PayloadMax` = 85,992 bytes per chunk) and finished with a single
+  `mv -f` (`internal/domain/guestfs/write_argv.go:226-280`). On
   a live guest the 1040-byte write, the 200,000-byte write in 3 chunks (staging
   under `/tmp` then `mv -f`), `fs/read` (text and Buffer) and `fs/mkdir`
   (recursive) all matched the guest's own `md5sum`/`wc -c`/`cat`/`test -d`. In
@@ -900,7 +900,7 @@ Stated plainly, because the honest envelope matters more than the marketing:
   `/dev/mqueue`), and a target on one of those (e.g. `/dev/shm`) would be
   cross-device from `/tmp` and is not covered. That is scoped to the measured
   image and layout, not every possible mount or path. Scope remains: entries
-  over the 64 MiB `fsWriteMaxEntry` cap are refused `400`, the 256 MiB total
+  over the 64 MiB `guestfs.MaxEntry` cap are refused `400`, the 256 MiB total
   bound still applies while decompressing, and nothing on the route bounds an
   entry path. See
   [What has actually run on a real guest](#what-has-actually-run-on-a-real-guest).
@@ -911,7 +911,7 @@ Stated plainly, because the honest envelope matters more than the marketing:
   create-from-snapshot boots a fresh VM (the guest `boot_id` changes), and the
   guest clock jumps to the new boot. Sync on stop and on capture is best-effort,
   so a crash between the last guest write and the bounded `sync` can lose that
-  write. The snapshot **records** live in the in-process `app.Repo`, so a daemon
+  write. The snapshot **records** live in the in-process `snapshot.SnapshotRegistry`, so a daemon
   restart loses every sandbox and every snapshot record (the on-disk trees are
   collected by the startup sweep); there is no cross-restart durability. The
   backing store must be reflink-capable (XFS/btrfs); a store that cannot reflink
@@ -926,19 +926,19 @@ Stated plainly, because the honest envelope matters more than the marketing:
   is `400 unsupported_parameter`; there is no CLI snapshot subcommand (snapshots
   are SDK/HTTP only); the internal `meta.json` beside a snapshot's disk carries
   `sizeBytes:0` (the API record carries the true size); the snapshot store is a
-  single-daemon cache, since records live in the in-process `app.Repo` and a
+  single-daemon cache, since records live in the in-process `snapshot.SnapshotRegistry` and a
   restart sweeps the trees. See
   [`conformance/FINDINGS.md`](conformance/FINDINGS.md) §8.1.1 and §9.1.
 - **JSON request bodies are capped at 1 MiB; the `/fs/` routes own larger
   bounds.** `http.MaxBytesReader` wraps every non-`/fs/` request body after
   authorization and route resolution (`requestBodyMaxBytes`,
-  `aiboxd/internal/adapters/httpapi/router.go:479-494,554-558`); an over-cap
+  `aiboxd/internal/adapters/inbound/daemon/router.go:61-76,136-140`); an over-cap
   body is `400 bad_request` (`request body exceeds 1048576 bytes`) and is
   refused while read, not buffered first. The three `/fs/` routes are exempt
-  (`route.isFsRoute()`, `router.go:61-63`): `fs/read` and `fs/mkdir` cap their
+  (`route.isFsRoute()`, `aiboxd/internal/adapters/inbound/daemon/router_routes.go:29-31`): `fs/read` and `fs/mkdir` cap their
   small JSON bodies at 64 KiB (`fsRequestMaxBytes`), `fs/write` caps its
-  compressed gzip body at 256 MiB (`fsWriteMaxBody`) and bounds decompressed
-  content at 256 MiB total / 64 MiB per entry.
+  compressed gzip body at 256 MiB (`guestfs.MaxBody`) and bounds decompressed
+  content at 256 MiB total / 64 MiB per entry (`guestfs.MaxTotal` / `guestfs.MaxEntry`).
 
 None of these is hidden in a footnote. A compatibility layer that quietly reports
 success is worse than one that documents exactly where its proof stops.

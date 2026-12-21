@@ -299,7 +299,7 @@ to prove exactly this against the real SDK and the scripted fake backend; run
 
 `GET ?resume=true` never answers 410 because the request **is** the resume: a 410
 there would make `withResume` retry its own answer forever
-(`handlers_session.go` `resumeError`).
+(`handlers/session.go` `resumeError`).
 
 **Snapshot-scoped 410 `snapshot_not_found`** is now served, on the routes and only
 the routes listed below. The SDK distinguishes it from the resume signal by the
@@ -357,7 +357,7 @@ get ?resume=true runs`) asserts, through the SDK's own parser:
    calls `GET ?resume=true`, installs the new session and retries once. The
    `onResume` spy fires **exactly once** (the hook fires only on a truthy
    `response.json.resumed`, `sandbox.js:644`), and the session id changed from
-   `sess_<id>` to `sess_<id>_2` (epoch 2 — `domain/session.go:24-29`).
+   `sess_<id>` to `sess_<id>_2` (epoch 2 — `aiboxd/internal/domain/sandbox/model/session.go:24-29`).
 3. `Sandbox.get({ resume: true })` on a stopped sandbox returns a **running**
    session, `resumed:true`, at epoch 3 (`sess_<id>_3`), without a command.
 4. A command on the handle's now-stale epoch-2 session gets a 410, resumes onto
@@ -513,11 +513,11 @@ appear only on the snapshot routes, which no golden records.
 
 Nothing hand-edited any golden:
 
-- `aiboxd/internal/adapters/httpapi/testdata/*.json` — unchanged.
+- `aiboxd/internal/adapters/inbound/daemon/testdata/*.json` — unchanged.
 - `conformance/capture.jsonl`, `conformance/negatives.jsonl`,
   `conformance/zod-demands.jsonl`, `conformance/stubs/responses.json` — unchanged.
 
-Verified by `go test ./internal/adapters/httpapi -run
+Verified by `go test ./internal/adapters/inbound/daemon/tests -run
 'Test(GoldenResponses|SessionCarriesEveryZodField|RenderingIsStable)'` (passes),
 which pins the create/get/stop bodies, the session's zod field set, and stable
 field ordering.

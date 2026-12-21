@@ -38,7 +38,7 @@ longer describes the body. What remains is not a feasibility question.
 **The core sandboxing is proven, not projected.** `demo/jailer-net/run.sh` returns
 `ALL CHECKS PASSED` in a single run: jailer confinement, guest boot at a 256 MiB
 floor, two virtio-blk drives (read-only EROFS rootfs on `vda`, read-write artifact
-on `vdb` — `demo/jailer-net/run.sh:404-417`), guest networking in both directions,
+on `vdb` — `demo/jailer-net/run.sh:406-420`), guest networking in both directions,
 and exec through `kata-agent`. §16.9 is the measured record; each row says how its
 number was obtained.
 
@@ -62,19 +62,19 @@ client's own validators as the oracle, every release the incumbent ships is a
 compatibility test the substitute did not write and cannot drift from.
 
 **What remains is wiring the last mile, not feasibility.** The default backend is
-still the in-memory doubles (`aiboxd/cmd/aiboxd/backend.go:22-34`,
+still the in-memory doubles (`aiboxd/internal/shared/kernel/backend.go:3-9`,
 `-backend=fake`), and `make conformance` runs that one deliberately: what the gate
 proves is the wire layer, and it is the only backend that runs on any host with no
-root, no Firecracker and no network (`backend.go:22-34`). The adapters are no
+root, no Firecracker and no network (`aiboxd/internal/adapters/inbound/cli/options/model/options.go:10-14`). The adapters are no
 longer unwritten. `-backend=real` constructs all of them
-(`aiboxd/cmd/aiboxd/main.go:93-137`): the jailer + Firecracker `Runtime`
-(`firecracker.New`, `firecracker/firecracker.go:189`), the netns/TAP `Network`
-(`network.New`, `network/network.go:263`), the OCI `ArtifactStore`
-(`artifacts.New`, `artifacts/artifacts.go:179`) and the guest-agent `Agent` over
-ttrpc (`kata.NewAgent`, `kata/agent.go:166`) — with one `-vmm-uid`/`-vmm-gid` pair
+(`aiboxd/internal/composition/wiring/open.go:20-38`, `aiboxd/internal/composition/wiring/real.go:68-121`): the jailer + Firecracker `Runtime`
+(`firecracker.New`, `aiboxd/internal/adapters/outbound/runtime/firecracker/firecracker.go:57-73`), the netns/TAP `Network`
+(`network.New`, `aiboxd/internal/adapters/outbound/network/network.go:148`), the OCI `ArtifactStore`
+(`artifacts.New`, `aiboxd/internal/adapters/outbound/artifacts/store.go:137`) and the guest-agent `Agent` over
+ttrpc (`kata.NewAgent`, `aiboxd/internal/adapters/outbound/runtime/kata/kata.go:19`) — with one `-vmm-uid`/`-vmm-gid` pair
 passed to both the jailer and the TAP owner so they cannot drift
-(`backend.go:681-701`). A missing asset fails startup rather than falling
-back to the doubles (`backend.go:577-632`), so the binary cannot report one
+(`aiboxd/internal/adapters/inbound/cli/options/methods.go:26`). A missing asset fails startup rather than falling
+back to the doubles (`aiboxd/internal/adapters/inbound/cli/options/assets/assets.go:18-58`), so the binary cannot report one
 backend while running the other. **A microVM has now been started through
 `-backend=real`, and the vendor's client drove it end to end.** A privileged run
 drove this suite against a `-backend=real` daemon (`-jailer`,
@@ -93,14 +93,14 @@ guest port 1024`), so the real path was demonstrably live.
 itself, tell a real guest from the doubles. Its two command assertions are
 `echo hello` → `hello\n` (`conformance/live.mjs:123-135`) and `sh -c "exit 7"` →
 `exitCode 7` (`:138-149`), which are exactly the fake's scripted outputs
-(`cmd/aiboxd/main.go:558-586`, `internal/adapters/outbound/fake/stream.go`) — because one
+(`aiboxd/internal/composition/wiring/wiring.go:223-230`, `internal/adapters/outbound/fake/stream.go`) — because one
 suite had to pass against both. Running `make conformance` on the doubles here
 prints the same OK lines for the steps it had then, `got … want …` text
 included. What makes the
 privileged run a real one is independent of those assertions: the 4.7 s boot
-against 24 ms, a backend that cannot fall back (`backend.go:577-632`), and a
+against 24 ms, a backend that cannot fall back (`aiboxd/internal/adapters/inbound/cli/options/assets/assets.go:18-58`), and a
 streaming port that under `real` is the guest agent rather than the script
-(`main.go:382-403`; `selectStream` at `backend.go:873-883`) — so the command
+(`aiboxd/internal/adapters/inbound/cli/backend/wiring_deps.go:56-63`, `aiboxd/internal/composition/wiring/wiring.go:99-115`; `selectStream` at `aiboxd/internal/composition/wiring/wiring.go:202-210`) — so the command
 answers did not come from the script. That gap is why a second suite exists:
 `conformance/guest.mjs`, run by `make conformance-guest` (`Makefile:142-151`),
 which requires `AIBOXD_URL` and never starts or builds a server — so it can
@@ -127,7 +127,7 @@ anecdote. Its original five assertions each go through the SDK's ordinary
   release, parsed apart (`conformance/guest.mjs:48-53,161-181`). It rests on the
   kernel the daemon boots: `-kernel` defaults to
   `assets/kata/root/opt/kata/share/kata-containers/vmlinux.container` →
-  `vmlinux-6.18.62-211`, and `boot.go:70-71` renders no kernel-release boot arg, so
+  `vmlinux-6.18.62-211`, and `aiboxd/internal/adapters/outbound/runtime/firecracker/boot/config/config.go:65-66` renders no kernel-release boot arg, so
   `UTS_RELEASE` is the image's own `6.18.62` — the `-211` is Kata's packaging
   suffix, not part of the version. The value was measured on a real guest rather
   than inferred from the asset name. A double answering `hello\n` parses to one
@@ -138,7 +138,7 @@ anecdote. Its original five assertions each go through the SDK's ordinary
   (`guest.mjs:58,184-196`). This is the weakest of the five: it excludes one
   failure mode rather than proving a guest. The nodename it prints is the
   sandbox name (the id reaching the guest as its hostname,
-  `kata/payloads.go:355-366`), printed and never asserted (`guest.mjs:44`).
+  `aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_sandbox.go:39`), printed and never asserted (`guest.mjs:44`).
 - **`echo <per-run token>` returns that token** (`guest.mjs:64,199-208`). The
   token is generated per run and carried in both `cmd` and `args` of that one
   command, never expanded by a shell, so nothing in the request holds a copy a
@@ -194,7 +194,7 @@ and not used.
 
 The guest filesystem had to be changed and the model did it without a separate
 `mkdir`: `fileWriteCommands` runs `mkdir -p` before staging
-(`aiboxd/internal/adapters/httpapi/handlers_fs.go:327-329`), which is what the
+(`aiboxd/internal/domain/guestfs/write_argv.go:226,261-263`), which is what the
 route's current `Exec` delivery does. The older 2026-12-17 run of the same
 scenario (8 steps, `finishReason: tool-calls`, 835 bytes) is a dated historical
 measurement from the deleted `CopyFile` route: the model's checks (`ls`, `wc`,
@@ -209,7 +209,7 @@ write tool had been handed (`demo/agent-loop/main.mjs:740-765`; comparison at
 `:747-755`, VERIFIED line at `:757-759`). A model that claims success and wrote
 nothing fails there, which is why the check runs after the model is done. The run cannot be the fake backend's: the fake answers `501`
 for `fs/write` — the handler exists but `SetFileSystem` is wired only under
-`-backend=real` (`cmd/aiboxd/main.go:473-480`) — so no file could have been
+`-backend=real` (`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:98-108`, `aiboxd/internal/composition/wiring/wiring.go:158-163`) — so no file could have been
 written, let alone read back, against the doubles. The model's own report is a
 separate thing and proves nothing; the verification was the harness's `cat`.
 
@@ -226,8 +226,8 @@ returned 1040 chars; `fs.mkdir` created a nested directory the guest saw with
 `test -d` (exit 0); and a 200,000-byte `fs.writeFile` (3 chunks) matched the
 guest's `md5sum` (`6b97b51c82a3b6527cf89ebb6f420651`) and `wc -c` (`200000`),
 with `fs.readFile` (Buffer) round-tripping the same bytes. The 200,000-byte write
-is larger than one Exec argv chunk (`fsWritePayloadMax` = 85,992 bytes,
-`handlers_fs.go:228`), so it exercised the chunked staging under `/tmp` plus the
+is larger than one Exec argv chunk (`guestfs.PayloadMax` = 85,992 bytes,
+`aiboxd/internal/domain/guestfs/write_argv.go:135`), so it exercised the chunked staging under `/tmp` plus the
 single `mv -f` rename into place for target `/vercel/sandbox/big.bin` in that
 guest image. On that image (`vercel/sandbox/universal:latest`, guest Alpine
 3.20.10) the rootfs is one ext4 filesystem on `/dev/vdb`, shared by `/tmp`,
@@ -241,20 +241,20 @@ image and layout, not every possible mount or path.
 
 **A defect the 2026-12-17 run exposed, and the anti-pattern that hid it.** `fs/write`
 composed the guest path as `/run/kata-containers/rootfs/…`, the container's
-rootfs mount (`kata/payloads.go:61`). kata-agent 4.4.0 does not accept that:
+rootfs mount (`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_container.go:13`). kata-agent 4.4.0 does not accept that:
 `CopyFile` may only write below `KATA_GUEST_SHARE_DIR`
 (`/run/kata-containers/shared/containers/`, `rpc.rs:136`), it strips exactly
 that prefix (`rpc.rs:2334-2345`) and resolves everything after it
 container-relative, so every write failed with `prefix not found` before a byte
 was written. The path was then composed from the shared dir
-(`kata/payloads.go:81-97`, `kata/files.go:22-36`), which turned a guaranteed failure
+(`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_guest_paths.go:1-74`), which turned a guaranteed failure
 into a write that succeeded **in the guest** — and nowhere the container could
 see. The reason it went unnoticed is worth stating plainly: the unit test
 `fswrite_payload_test.go` asserted the **rootfs-prefixed** path — it encoded the
 implementation's assumption rather than the agent's contract, so the suite
 stayed green while the route was 100% dead on a real guest. Those assertions
 were later replaced with assertions on the `ExecProcess` the adapter actually
-sends (`fswrite_payload_test.go:32-48`).
+sends (`aiboxd/internal/adapters/inbound/daemon/tests/fswrite_payload_test.go:32-48`).
 A test that restates the code is not a test of the contract.
 
 **The deleted `CopyFile` mechanism did not deliver into the container.** It could
@@ -269,19 +269,19 @@ per tar entry → the guest's
 `/run/kata-containers/shared/containers/…`. The container's `/run` is a
 different path object. The container spec mounts only `/proc`, `/sys`, `/dev`,
 `/dev/pts`, `/dev/shm` and `/dev/mqueue`
-(`aiboxd/internal/adapters/kata/payloads.go:540-547`), and the
+(`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_spec.go:94`), and the
 `CreateContainerRequest.SharedMounts` field that would carry the shared dir into
 the container is never assigned anywhere in the repo — it exists only in the
-generated bindings (`kata/protocols/grpc/agent.pb.go:51`). So a file written
+generated bindings (`aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc/agent.pb.go:51`). So a file written
 that way was not visible at the requested path inside the container.
 
 That mechanism is now **deleted, and the route delivers by `Exec` inside the
 container**. `fs/write` calls `deliverFiles`, which runs every install through
-`ports.Agent.Exec` — the same mechanism `fs/read` and `fs/mkdir` use
-(`handlers_fs.go:379-405`; `handlers_fs_read_mkdir.go:194-212`) — so the three
-routes now agree about where a file lives. The `ports.FileWriter` port, its
+`command.ExecAgent.Exec` — the same mechanism `fs/read` and `fs/mkdir` use
+(`aiboxd/internal/adapters/inbound/daemon/handlers/fs.go:135-163`, `aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go:183-203`) — so the three
+routes now agree about where a file lives. The `FileWriter` port, its
 `WriteFiles` builder and the kata `CopyFile` adapter method are removed; what
-remains of that history is the constraint file `kata/files.go`, which is
+remains of that history is the constraint file `kata/payload/payload_guest_paths.go`, which is
 comment-only and documents why `CopyFile` cannot serve this route.
 
 **The delivery path is chunked, not single-threshold.** The old text here said
@@ -290,33 +290,33 @@ truth before the `Exec` reroute; on the rerouted path it is now three bands,
 because one `Exec` message cannot carry 64 MiB while one *entry* is still
 admitted to 64 MiB. What bounds one message is NOT the ttrpc frame: it is
 `MAX_ARG_STRLEN`, the kernel's per-argument limit of 32 pages = 131,072 bytes
-including the NUL (`handlers_fs.go:148-156`). Each chunk travels as one
+including the NUL (`aiboxd/internal/domain/guestfs/write_argv.go:46-54`). Each chunk travels as one
 single-quoted `Args` element, so that limit — not the 4 MiB frame — is what a
 payload is sized against:
 
-1. **Up to one payload chunk** — `fsWritePayloadMax` = 85,992 bytes (84.0 KiB),
-   computed as `(maxArgStrLen − 1 − fsWriteAppendOverhead) / 4 × 3`
-   (`handlers_fs.go:228`): the kernel limit, less the NUL and the non-payload
+1. **Up to one payload chunk** — `guestfs.PayloadMax` = 85,992 bytes (84.0 KiB),
+   computed as `(maxArgStrLen − 1 − writeAppendOverhead) / 4 × 3`
+   (`aiboxd/internal/domain/guestfs/write_argv.go:135`): the kernel limit, less the NUL and the non-payload
    part of the append statement (the `printf %s '' | base64 -d >> ''` wrapper
-   plus the worst-case quoted staging path, `:175-183`), divided down at base64's
-   4/3 expansion. Delivered in a single `printf … | base64 -d` exec (`:326-339`).
+   plus the worst-case quoted staging path, `aiboxd/internal/domain/guestfs/write_argv.go:84-91`), divided down at base64's
+   4/3 expansion. Delivered in a single `printf … | base64 -d` exec (`aiboxd/internal/domain/guestfs/write_argv.go:265-273`).
 2. **Larger than one chunk, up to 64 MiB** — delivered by
-   `fsWriteChunkCount(size)` = `ceil(size / fsWritePayloadMax)` appends
-   (`:234-239`; 781 appends at the 64 MiB maximum), preceded by
+   `guestfs.ChunkCount(size)` = `ceil(size / guestfs.PayloadMax)` appends
+   (`aiboxd/internal/domain/guestfs/write_argv.go:137-145`; 781 appends at the 64 MiB maximum), preceded by
    `mkdir -p` plus a truncating `: > <staging>` and followed by
-   `chmod` + `mv -f <staging> <target>` (`:326-345`). All chunks land in a
-   staging file under `/tmp` (`:250-252`); the target is created only by the
+   `chmod` + `mv -f <staging> <target>` (`aiboxd/internal/domain/guestfs/write_argv.go:275-277`). All chunks land in a
+   staging file under `/tmp` (`aiboxd/internal/domain/guestfs/write_argv.go:35-38,157-160`); the target is created only by the
    final rename, so it never exists partially, and an interrupted delivery can
-   leave bytes only at the staging path (`:379-402`).
-3. **Over 64 MiB** — `fsWriteMaxEntry`, refused as a typed `400`
-   (`:65`, `:317-320`, `:497-503`, mapped at `:109-136`). This is now the only
+   leave bytes only at the staging path (`aiboxd/internal/domain/guestfs/write_argv.go:182-191`).
+3. **Over 64 MiB** — `guestfs.MaxEntry`, refused as a typed `400`
+   (`aiboxd/internal/domain/guestfs/limits.go:37-42`, `aiboxd/internal/domain/guestfs/write_argv.go:248-251`). This is now the only
    size refusal left on the delivery path; the payload bound chunks rather than
    rejects. The 256 MiB total bound is unchanged and is still enforced while
-   decompressing, not during delivery (`:58`, readTarGz).
+   decompressing, not during delivery (`aiboxd/internal/domain/guestfs/write_decode.go:29,38`, `ReadTarGz`).
 
 The safety of band 2 rests on that last step being a *rename within one mount*.
 The code asserts `/tmp` is inside the container's own filesystem and therefore
-same-mount (`:143-146`, `:246-249`). On the live guest image measured 2026-12-19
+same-mount (`aiboxd/internal/domain/guestfs/write_argv.go:35-38,184-186`). On the live guest image measured 2026-12-19
 (`vercel/sandbox/universal:latest`, guest Alpine 3.20.10) that holds for the
 normal container paths: the rootfs is one ext4 filesystem on `/dev/vdb`, and
 `/tmp` shares it with `/vercel/sandbox` and `/home`, `/root`, `/var`, `/etc`,
@@ -328,14 +328,13 @@ are the pseudo/tmpfs ones (`/proc`, `/sys`, `/dev`, `/dev/pts`, `/dev/shm`,
 from `/tmp` and is not covered by that measurement. Treat target-safety as
 conditional on that rename for any layout not measured, not as a general claim.
 
-One residual edge the bound does not close: nothing on this route bounds an entry
-path. `readTarGz` caps entry *size*, not name length, and the append statement
-carries the hex-encoded staging path, so an entry path at the `PATH_MAX` the
-derivation budgets for (`fsWritePathMax`, `handlers_fs.go:158-164`) — or longer,
-since no `PATH_MAX` check is enforced — would push that argv element back toward
-`MAX_ARG_STRLEN`. The 85,992-byte payload plus its overhead is sized for a
-staging path within that budget; a pathologically long entry path is not a case
-this bound proves safe.
+Entry paths are bounded too: `ReadTarGz` refuses any entry whose resolved guest
+path is `writePathMax` bytes or more, answering a typed `400`
+(`aiboxd/internal/domain/guestfs/write_decode.go:62-65`), and `FileWriteCommands`
+re-checks the same bound (`aiboxd/internal/domain/guestfs/write_argv.go:227-230`).
+The append statement carries a fixed-length SHA-256 staging name (`ChunkTmp`), not
+the entry path (`aiboxd/internal/domain/guestfs/write_argv.go:62-66`), so the
+staging path cannot grow with the entry name.
 
 The delivery mechanism is guest-verified for the paths `make conformance-fs`
 exercises (2026-12-18, 13/13): the 1040-byte write, the 200,000-byte 3-chunk
@@ -363,11 +362,11 @@ filesystem routes — `make conformance-fs` 13/13 on 2026-12-18 (1040-byte and
 200,000-byte 3-chunk `fs/write`, `fs/read` text and Buffer, recursive
 `fs/mkdir`), alongside `make conformance-guest` 32/32 and `make agent-demo`
 (4 steps). `fs/read` and `fs/mkdir` are implemented and bound in the route table
-(`httpapi/router.go:148` and `:152`) and served by
-`handlers_fs_read_mkdir.go` — mkdir runs `mkdir -p` (`:81-94`), read runs
-`test -f` then `cat` (`:131-166`), answering `application/octet-stream` and a
+(`aiboxd/internal/adapters/inbound/daemon/router_routes.go:116,120`) and served by
+`internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go` — mkdir runs `mkdir -p` (`aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go:77-105`), read runs
+`test -f` then `cat` (`aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go:113-155`), answering `application/octet-stream` and a
 404 for a missing file. They are wired only for `-backend=real`
-(`cmd/aiboxd/main.go:473-480`; `cmd/aiboxd/backend.go:853-858` returns nil
+(`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:98-108`; `aiboxd/internal/composition/wiring/wiring.go:158-163` returns nil
 otherwise), so they answer a typed `501` under `-backend=fake` alone. Two of
 the four areas in §16.10 remain unverified (interactive stdio/backpressure and
 sparse files); snapshot resume and stop/resume are verified on a real guest by
@@ -673,10 +672,10 @@ design. No host rule is asserted in this tree (§16.9).*
 
 *Superseded in code: `aiboxd` now implements that host rule set — per-sandbox
 veth + `/30` + `proxy_arp` + `MASQUERADE` + `FORWARD` ACCEPTs + host route
-(`aiboxd/internal/adapters/network/egress.go:305-504`) — and delivers a guest
+(`aiboxd/internal/adapters/outbound/network/egress/egress.go:148-190`, `aiboxd/internal/adapters/outbound/network/egress/egress_steps.go:1-309`) — and delivers a guest
 resolver: `-dns`, else `AIBOXD_DNS`, else `/etc/resolv.conf` with `127.0.0.0/8`
 skipped, passed to the guest as `CreateSandboxRequest.Dns`
-(`aiboxd/cmd/aiboxd/backend_dns.go:157-191`). The paragraph above is the
+(`aiboxd/internal/adapters/inbound/cli/options/dns/dns.go:42-70,86-108`). The paragraph above is the
 demo's measurement, not a description of `aiboxd`.*
 
 ## 10. No orphan VMs
@@ -687,11 +686,11 @@ control plane leaks VMs until the host runs out. `verified` against the E2B and
 Kodus implementations cited below, which both exist because of this.
 
 In this tree the leak was not hypothetical. `Boot` spawns the jailer with
-`SysProcAttr{Setsid: true}` (`aiboxd/internal/adapters/firecracker/boot.go:429`),
+`SysProcAttr{Setsid: true}` (`aiboxd/internal/adapters/outbound/runtime/firecracker/boot/launch/launch.go:80`),
 deliberately, so the VM does not share the daemon's session; `Repo` is in memory
-(`aiboxd/internal/app/deps.go:98-107`); and shutdown stopped no sandboxes — it
+(`aiboxd/internal/domain/sandbox/store/repo.go:50,70`); and shutdown stopped no sandboxes — it
 cancelled the `HTTP` server and returned
-(`aiboxd/cmd/aiboxd/main.go:543-555`). So a daemon that died left the VMM
+(`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:165-177`). So a daemon that died left the VMM
 running and its jail directory on disk, and the next daemon started on top of
 both with no record of either.
 
@@ -703,9 +702,9 @@ it.
 
 What handles the startup case today is a **startup sweep**, taken under an
 exclusive lock on the chroot base, before `net.Listen`
-(`aiboxd/internal/adapters/firecracker/sweep.go`, `sweep_plan.go`,
-`ownership.go`; wired in `aiboxd/cmd/aiboxd/startup_sweep.go`, called from
-`main.go:498-515`). Per jail directory under `<ChrootBase>/<exec-base>/` it
+(`aiboxd/internal/adapters/outbound/runtime/firecracker/sweep/sweep.go`, `sweep_plan.go`,
+`ownership.go`; wired in `aiboxd/internal/adapters/inbound/cli/backend/sweep/startup_sweep.go`, called from
+`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:127-139`). Per jail directory under `<ChrootBase>/<exec-base>/` it
 decides one of three things: **remove** (no pid file, unparsable pid, dead pid, or
 a zombie — no signal in any of these); **`SIGKILL` then remove** (live pid with
 ownership *proven* by all three probes in `ownership.go`); **keep** (live pid
@@ -759,7 +758,7 @@ References: E2B `pkg/startupreclaim`, Kodus
 | Own shim v2 host lifecycle | ~10–15d (the big one) |
 | vsock/ttrpc client + FIFO relay | ~3–5d |
 | Rootfs build via osbuilder | ~3d |
-| Reconciler | ~3d (the aiboxd startup sweep already covers the start-of-process jail/VMM case — `aiboxd/internal/adapters/firecracker/sweep.go`; this row is the journaled, cgroup/tap-aware reconciler §10 still describes) |
+| Reconciler | ~3d (the aiboxd startup sweep already covers the start-of-process jail/VMM case — `aiboxd/internal/adapters/outbound/runtime/firecracker/sweep/sweep.go`; this row is the journaled, cgroup/tap-aware reconciler §10 still describes) |
 | Isolation test suite | ~2d |
 | AI SDK adapter | ~2–3d |
 | Host validation + worker script | ~2d |
@@ -984,7 +983,7 @@ Consolidated design after the decisions recorded in §15. Every component below 
 > **Status of this schema versus the tree.** This is the *target*. What ships
 > differs in one load-bearing way: **there is no SQLite artifact store, no ref
 > table and no journal** — the artifact store is the reflink tree on disk, and
-> sandboxes and snapshot records are held in an in-process map (`app.Repo`). The
+> sandboxes and snapshot records are held in an in-process map (`sandbox.Repo`). The
 > API, auth, resume, explicit snapshots and the reflink artifact path are
 > implemented; quota, the journal, snapshot TTL and the `refs`/GC layer are not.
 > Read the boxes below as the target, and `aiboxd/README.md` plus
@@ -1042,30 +1041,30 @@ POST /v3/sandboxes {image, vcpus, mem, timeout}
 ```
 
 The TAP is created **inside** the namespace, not on the host and then moved:
-`ip netns add` runs first (`demo/jailer-net/run.sh:468`), then `ip netns exec "$NETNS"
-ip tuntap add "$TAP" mode tap user "$RUN_UID"` (`run.sh:480`). Both halves matter —
+`ip netns add` runs first (`demo/jailer-net/run.sh:485`), then `ip netns exec "$NETNS"
+ip tuntap add "$TAP" mode tap user "$RUN_UID"` (`demo/jailer-net/run.sh:497`). Both halves matter —
 Firecracker opens the device by name in the namespace the jailer `setns`'d it into,
 and `TUNSETIFF` needs `CAP_NET_ADMIN` which uid 1000 lacks, so the kernel grants the
-unprivileged attach only because the device's owner is that uid (`run.sh:471-479`).
+unprivileged attach only because the device's owner is that uid (`demo/jailer-net/run.sh:488-496`).
 
 The container's rootfs is delivered by the agent's **storages** field, not by an OCI
 mount: `Storages` and `OCI` are sibling fields on the same request
-(`agent.pb.go:41-42` — `Storages` is field 5, `OCI` field 6). The real-container
+(`aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc/agent.pb.go:41-42` — `Storages` is field 5, `OCI` field 6). The real-container
 request carries `Storages: []*agentgrpc.Storage{ContainerStorage()}`
-(`payloads.go:457-468`), where `ContainerStorage()` is
+(`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_container.go:113`), where `ContainerStorage()` is
 `{Driver:"mmioblk", Source:"/dev/vdb", Fstype:"ext4",
-MountPoint:"/run/kata-containers/rootfs", Options:["rw"]}` (`payloads.go:383-393`);
-the same storage is attached by the pause builder (`payloads.go:403-411`). `vdb` is
+MountPoint:"/run/kata-containers/rootfs", Options:["rw"]}` (`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_container.go:41`);
+the same storage is attached by the pause builder (`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_container.go:59`). `vdb` is
 therefore the **rootfs**, not an entry in the OCI `mounts` list — which holds only
-`/proc`, `/sys`, `/dev`, `/dev/pts`, `/dev/shm` and `/dev/mqueue` (`payloads.go:540-547`)
-— and `Spec.Root.Path` equals that mount point (`payloads.go:522-524`).
+`/proc`, `/sys`, `/dev`, `/dev/pts`, `/dev/shm` and `/dev/mqueue` (`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_spec.go:94`)
+— and `Spec.Root.Path` equals that mount point (`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_spec.go:76-77`).
 
 Steps 9–13 are `Provision`: a ttrpc dial, `Check`, then the ordered sequence above
-(`aiboxd/internal/adapters/kata/agent.go:307-347`). Every step is sequenced rather
+(`aiboxd/internal/adapters/outbound/runtime/kata/guest/agent_provision.go:20-49`). Every step is sequenced rather
 than concurrent because each is a precondition of the next. `SandboxPidns` belongs on
 the **real** container only — the pause container is the one creating the namespace,
 so setting it there fails with `EINVAL` on `setns` and then `ENOMEM` forking
-(`agent.go:317-323`).
+(`aiboxd/internal/adapters/outbound/runtime/kata/guest/agent_provision.go:20-49`).
 
 *Superseded by §16.9: this block is the sketch as originally written. The measured
 run (`demo/jailer-net/run.sh`) booted the guest at 256 MiB and carried the network
@@ -1085,9 +1084,9 @@ POST /v2/sandboxes/sessions/{sessionID}/cmd {cmd, args, …, detached?, stdin?}
 ```
 
 `user` is the image's resolved `User`, applied on both the unary and streaming paths
-(`aiboxd/internal/ports/agent.go:16-32`); it is not a hardcoded root. The identity is
+(`aiboxd/internal/domain/command/ports/agent.go:32-33`); it is not a hardcoded root. The identity is
 resolved once at provisioning and stamped onto every later exec
-(`internal/app/provision.go:173-177`, `internal/app/exec.go:117-120`).
+(`internal/domain/sandbox/usecase/provision.go:173-177`, `internal/domain/command/usecase/exec.go:97-99`).
 
 The wire surface is mixed-version, and an implementer has to know it before writing a
 router: create is `POST /v3/sandboxes`; every other route is `/v2` — `GET
@@ -1096,13 +1095,13 @@ sandbox), `POST /v2/sandboxes/sessions/{sessionID}/cmd`, `.../cmd/{cmdID}/stdin`
 `GET .../cmd/{cmdID}`, `.../cmd/{cmdID}/logs`, `.../fs/write`, `.../fs/read`,
 `.../fs/mkdir`, `POST .../stop`, `POST .../snapshot`,
 `GET /v2/sandboxes/snapshots`, `GET|DELETE /v2/sandboxes/snapshots/{snapshotID}`
-(`aiboxd/internal/adapters/httpapi/router.go:85-159`).
+(`aiboxd/internal/adapters/inbound/daemon/router_routes.go:53-127`).
 This is the vendor's own inconsistency, reproduced rather than tidied: `capture.jsonl:1`
 is the only `/v3` request, and `conformance/live.mjs` — the real SDK driving the
 daemon — is what proves it. Streamed command output is NDJSON on the waiting form and
-plain JSON when detached (`handlers_command.go:146-153`). Every non-`/fs/` request
-body is capped at 1 MiB by `http.MaxBytesReader` in `ServeHTTP` (`router.go:448-498`,
-const at `:554-558`); an over-limit body answers `400 bad_request` rather than a
+plain JSON when detached (`aiboxd/internal/adapters/inbound/daemon/handlers/command_exec.go:108-112`). Every non-`/fs/` request
+body is capped at 1 MiB by `http.MaxBytesReader` in `ServeHTTP` (`aiboxd/internal/adapters/inbound/daemon/router.go:61-76`,
+const at `aiboxd/internal/adapters/inbound/daemon/router.go:136-140`); an over-limit body answers `400 bad_request` rather than a
 connection error.
 
 ### 16.4 Stop and resume
@@ -1118,14 +1117,14 @@ connection error.
 > must restart). Stop is `Runtime.Stop → Network.Detach → Preserve` (the writable
 > is *preserved*, not discarded), and a capture adds a reflinked copy under
 > `snapshots/<id>/`. Neither the sandbox rows nor the snapshot records are
-> persisted beyond the process: `app.Repo` is an in-process map, so a daemon
+> persisted beyond the process: `sandbox.Repo` is an in-process map, so a daemon
 > restart loses them and the startup sweep collects the trees on disk. The blob
 > DAG / `refs` / `blobs` model and its reaper in §16.5 are **not** implemented —
 > the in-process map is the current stand-in for that layer. A `Failed` sandbox
 > is terminal for resume (`409 sandbox_not_resumable`), but `POST …/stop` on it
 > is a cleanup retry: it idempotently stops any surviving VMM, detaches any
 > remaining attachment and preserves the writable, leaving the state `Failed`
-> (`aiboxd/internal/app/stop.go:306-371`).
+> (`aiboxd/internal/domain/sandbox/usecase/stop_phases.go:154-197`, `aiboxd/internal/domain/sandbox/usecase/stop_teardown.go:37-136`).
 
 ```
 stop:   RemoveContainer → DestroySandbox → kill VMM → tear down TAP
@@ -1147,7 +1146,7 @@ daemon is swept as transient on the next start, not resumed.
 ### 16.5 Data model
 
 > **Status: not implemented.** No `blobs`/`refs`/`snapshots` SQLite schema, no
-> reaper and no GC ship. The current store is in-process (`app.Repo`) and every
+> reaper and no GC ship. The current store is in-process (`sandbox.Repo`) and every
 > snapshot record is lost on restart; the sketch below remains the design for the
 > persistence layer, not a description of the tree.
 
@@ -1173,8 +1172,8 @@ Reaper = `refs where kind='vm' and no live process`. GC = reachable set from `re
 
 ### 16.7 Invariants
 
-- **`mkfs.ext4 -d` produces what `mmioblk` expects** — the block-device rootfs is kata's native Firecracker path, not a workaround. The wiring is asserted, not assumed: `TestStoragePointsAtDevVdb` (`payloads_test.go:488-518`) checks `Storages[0].Source == "/dev/vdb"`, the `mmioblk` driver, `ext4`, the mount point, `Spec.Root.Path` agreeing with it, and that `CreateContainer` actually carries the storage.
-- **Ref is taken before the VMM starts**, in the same transaction as the sandbox row — this is what closes the reaper/GC race. *(Design: not implemented — there is no ref table yet; the in-process `app.Repo` is the stand-in, §16.5.)*
+- **`mkfs.ext4 -d` produces what `mmioblk` expects** — the block-device rootfs is kata's native Firecracker path, not a workaround. The wiring is asserted, not assumed: `TestStoragePointsAtDevVdb` (`aiboxd/internal/adapters/outbound/runtime/kata/tests/payload_network_test.go:215-242`) checks `Storages[0].Source == "/dev/vdb"`, the `mmioblk` driver, `ext4`, the mount point, `Spec.Root.Path` agreeing with it, and that `CreateContainer` actually carries the storage.
+- **Ref is taken before the VMM starts**, in the same transaction as the sandbox row — this is what closes the reaper/GC race. *(Design: not implemented — there is no ref table yet; the in-process `sandbox.Repo` is the stand-in, §16.5.)*
 - **The reflinked file is the snapshot** — no separate diffing, no memory image. *Implemented: `ports.SnapshotStore` `Create`/`Restore` reflink the sandbox's preserved writable, and `ArtifactStore.Writable` reflinks the image artifact.*
 - **Two drives, always:** the VM's own boot rootfs (osbuilder) and the container's rootfs (the image artifact). They are different artifacts with different lifecycles.
 - **One writer** — single host means `BEGIN IMMEDIATE` is a real lock, not a distributed problem. *(Design: the daemon currently serialises through an in-process mutex, not SQLite.)*
@@ -1207,7 +1206,7 @@ Three conditions decide whether the ext4 artifact is a usable image of the tree.
    artifact with and without device nodes depending on the host, in the skipping case
    with **no error**. That host-dependence is precisely why `aiboxd` does not leave the
    decision to the applier: ingest refuses a device entry from the layer header on every
-   host, before either branch runs (`artifacts.go:470-487`). `mkfs.ext4 -d` itself needs
+   host, before either branch runs (`aiboxd/internal/adapters/outbound/artifacts/ingest/build.go:161-169`, `aiboxd/internal/adapters/outbound/artifacts/ingest/sanitise.go:76-100`). `mkfs.ext4 -d` itself needs
    no privilege for them — it writes the inode fields directly, verified below.
 3. **e2fsprogs ≥ 1.43.3.** Hardlink support in `-d` landed in 1.43.0; 1.43.0–1.43.2 produce corrupt images when hardlinked files are present. The fix shipped in 1.43.3.
 
@@ -1264,7 +1263,7 @@ image's resolved `User`, see `aiboxd/README.md` "A command runs as the image's
 
 **Dependency counts are three different numbers.** Measured for `aiboxd/` on
 `go 1.27.5`: **6** direct requires (`go.mod:5-12`, guarded by
-`internal/ports/deps_test.go:74`), **18** modules actually compiled into the binary
+`internal/domain/sandbox/tests/deps_test.go:74`), **18** modules actually compiled into the binary
 (`go list -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' ./...`, deduped, unchanged
 under `-test`), and **232** modules in the build list (`go list -m all`, no
 duplicates). **215 of the 232 are never imported**: they are the requirement set of
@@ -1289,7 +1288,7 @@ blob byte-identical, because containerd's extraction applies both **verbatim**:
 `SCHILY.xattr.security.*` records (`tar.go:406-425`), with `WithNoSameOwner` not set.
 **That is now superseded by a deliberate hardening step, and the current `aiboxd`
 pipeline does not produce that artifact.** What containerd extracts verbatim, ingest
-then strips on the finished tree before packing (`artifacts.go:373`, pack at `:380`):
+then strips on the finished tree before packing (`aiboxd/internal/adapters/outbound/artifacts/ingest/build.go:66`, pack at `aiboxd/internal/adapters/outbound/artifacts/ingest/build.go:123`):
 `setuid`/`setgid` are cleared, `security.capability` is removed (that attribute only —
 not all of `security.*`, so the host renderer's `security.selinux` label survives), and
 character or block device entries are **refused** outright with a typed
@@ -1301,9 +1300,9 @@ a real escalation. Detail: `aiboxd/README.md`, "Ingest strips privileged metadat
 
 This closes the `setuid` vector **only**. Two gaps remain and are not mitigated by
 anything above: the container runs with **no user namespace** (its OCI spec names
-`mount`, `ipc` and `uts` only, `kata/payloads.go:551-555`), and the **full Moby default
+`mount`, `ipc` and `uts` only, `aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_spec.go:105`), and the **full Moby default
 capability set, Ambient included, is still applied** to the container process and to
-every exec (`payloads.go:531,637-646,685`). The exec uid/gid is likewise the image's resolved
+every exec (`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_process.go:37`). The exec uid/gid is likewise the image's resolved
 `User` rather than a hardcoded root, which fixes the identity, not the privilege
 boundary. Do not read any of this as "the sandbox is hardened".
 
@@ -1342,7 +1341,7 @@ The daemon is not limited to one: on 2026-12-17 `make conformance-guest` created
 sandboxes in a single daemon run, both booted and answered commands, and they reported
 different `boot_id`s. A different run that day reported a different pair
 (`7d98fd15-…`, `97f5f861-…`). That retires the concern that the constant
-`guest_cid = 3` (`firecracker/firecracker.go:260-262`) caps a host at one sandbox: a
+`guest_cid = 3` (`aiboxd/internal/adapters/outbound/runtime/firecracker/config/config.go:174-176`) caps a host at one sandbox: a
 second VM started beside the first, which a refused shared CID would have prevented.
 The code comment's "a per-VM CID would be a new claim" still stands — the measurement
 makes no such claim, only that the constant is not a one-sandbox ceiling. It is a
@@ -1360,7 +1359,7 @@ from inside a real guest, `ping -c1 -W2 10.0.0.1` returned exit 0 with
 `64 bytes from 10.0.0.1: seq=0 ttl=64 time=0.295 ms`. What the demo installs is that
 `/30` and nothing more: `ip netns add`, `ip tuntap add … mode tap user <uid>`,
 `ip addr add 10.0.0.1/30 dev tap0`, `ip link set tap0 up`, `ip link set lo up`
-(`demo/jailer-net/run.sh:468-485`), with **no** `iptables`/`nft`/`ebtables` rule, no
+(`demo/jailer-net/run.sh:485-505`), with **no** `iptables`/`nft`/`ebtables` rule, no
 `MASQUERADE` and no `net.ipv4.ip_forward` anywhere in the demo. What lies beyond the
 TAP is a host matter: whether a packet from the guest proceeds past it is decided by the
 host's routing and forwarding rules — an operator setting rather than a guest property —
@@ -1410,12 +1409,12 @@ the agent echoes `driver: "mmioblk"`, `source: "/dev/vdb"`
 (`agent-log-4.txt:171`), `baremount source="/dev/vdb"
 dest="/run/kata-containers/rootfs" fs_type="ext4"` (`:172`), and the bind into the
 bundle (`:174`). The rootfs is mountable read-write rather than read-only —
-`Root.Path` is set and `Root.Readonly` never is (`payloads.go:522-524`), and the guest
+`Root.Path` is set and `Root.Readonly` never is (`aiboxd/internal/adapters/outbound/runtime/kata/payload/payload_spec.go:76-77`), and the guest
 records `readonly: Some(false)` (`agent-log-4.txt:167`). What the demo does **not**
 show is a write landing on `vdb` and surviving: M4 runs
 `echo hello-from-guest; id; uname -a; cat /etc/alpine-release`
 (`demo/agent-probe/main.go:151`) — every command a read — and no step in `run.sh`
-writes a file to the artifact and re-reads it. `ALL CHECKS PASSED` (`run.sh:143`)
+writes a file to the artifact and re-reads it. `ALL CHECKS PASSED` (`demo/jailer-net/run.sh:157`)
 therefore proves the mount and the rootfs selection, **not persistence**. A later
 suite measured the contract-level half — a write readable by the next exec — and
 nothing about where the bytes live; §16.10's last row states both.
@@ -1433,12 +1432,12 @@ them. The last row also carries one later measurement, made through
 | interactive stdio and backpressure | drive concurrent `stdin` + `stdout` + `stderr` through `WriteStdin`/`ReadStdout`/`ReadStderr` with a producer faster than the consumer — the demo's agent runs with `passfd_listener_port == 0`, so the passfd stream path is untested too. |
 | sparse files | a genuinely sparse fixture, comparing `allocated_blocks` and `SEEK_HOLE` extents between the source tree and the packed image; none has been built. |
 | snapshot resume | not exercised by the demo. The shipped `aiboxd` path is verified on a real guest by `make conformance-guest` (step 5 stop/resume, step 6 snapshot round-trip, PASS 32/32) and `aiboxd/cmd/resume-spike` (PASS): the preserved writable rootfs re-boots as a fresh VM (`boot_id` changes), the marker survives, and a snapshot copy behaves the same; see `conformance/FINDINGS.md` §8.3–§8.4. |
-| writable-layer storage attribution | Where a file written to the container rootfs actually lives — the device, the filesystem type, an overlay or a tmpfs — is **not asserted, deliberately**: `aiboxd` supplies an ext4 built from the image as `vdb`, and what Kata mounts it as is Kata's layout, so a check on it would go red on a legitimate Kata change for a reason that is not a aiboxd defect. A `df -P /` device check was written, printed nothing while exiting 0 against a real guest, and was removed rather than fixed. The contract-level half **is** measured: a per-run token written to `/aiboxd-writable-probe` in one `runCommand` came back byte-identical in a **second, separate** `runCommand` in the same sandbox (2026-12-17), so a write survives the process that made it — which says nothing about location. Persistence across `stop` is now verified on a real guest (`make conformance-guest` step 5, §8.3), and the API is no longer stop-terminal: `stop` preserves the writable rootfs, a session route on a stopped sandbox answers `410 sandbox_stopped` (the SDK's resume signal), `GET ?resume=true` resumes it as a fresh VM, and explicit snapshots are served by the four snapshot routes plus create-from-snapshot (`router.go:85-159`). Neither of those is a product claim (§15). The mount is proven (§16.9). |
+| writable-layer storage attribution | Where a file written to the container rootfs actually lives — the device, the filesystem type, an overlay or a tmpfs — is **not asserted, deliberately**: `aiboxd` supplies an ext4 built from the image as `vdb`, and what Kata mounts it as is Kata's layout, so a check on it would go red on a legitimate Kata change for a reason that is not a aiboxd defect. A `df -P /` device check was written, printed nothing while exiting 0 against a real guest, and was removed rather than fixed. The contract-level half **is** measured: a per-run token written to `/aiboxd-writable-probe` in one `runCommand` came back byte-identical in a **second, separate** `runCommand` in the same sandbox (2026-12-17), so a write survives the process that made it — which says nothing about location. Persistence across `stop` is now verified on a real guest (`make conformance-guest` step 5, §8.3), and the API is no longer stop-terminal: `stop` preserves the writable rootfs, a session route on a stopped sandbox answers `410 sandbox_stopped` (the SDK's resume signal), `GET ?resume=true` resumes it as a fresh VM, and explicit snapshots are served by the four snapshot routes plus create-from-snapshot (`aiboxd/internal/adapters/inbound/daemon/router_routes.go:53-127`). Neither of those is a product claim (§15). The mount is proven (§16.9). |
 
 ### 16.11 VM assets
 
-The `-backend=real` asset defaults are consts at `aiboxd/cmd/aiboxd/assetroot.go:51-70`
-and `realAssets()` (`aiboxd/cmd/aiboxd/backend.go:604-609`) `os.Stat`s them before anything is constructed. Four are
+The `-backend=real` asset defaults are consts at `aiboxd/internal/adapters/inbound/cli/options/assets/assetroot.go:44`
+and `realAssets()` (`aiboxd/internal/adapters/inbound/cli/options/assets/assets.go:35-58`) `os.Stat`s them before anything is constructed. Four are
 downloadable files, in two upstream releases:
 
 - **Firecracker v1.17.0** — <https://github.com/firecracker-microvm/firecracker/releases/tag/v1.17.0>
@@ -1450,19 +1449,19 @@ downloadable files, in two upstream releases:
 `p1.erofs` is the shared read-only `vda` and is **download-only**: it is a prebuilt
 kata guest OS that needs kata's osbuilder toolchain to build, and it is copied into
 every jail rather than cloned. The writable `vdb` is **not** an asset — it is built
-at runtime from the OCI image by `internal/adapters/artifacts/artifacts.go:293-418`
-and reflink-cloned per sandbox (`:741-757`). The three remaining entries
+at runtime from the OCI image by `aiboxd/internal/adapters/outbound/artifacts/ingest/build.go:66-214`
+and reflink-cloned per sandbox (`aiboxd/internal/adapters/outbound/artifacts/store.go:247-250`, `aiboxd/internal/adapters/outbound/artifacts/disk/sandbox_disk.go:91`). The three remaining entries
 `realAssets()` checks are operator-created directories (`-chroot-base`,
 `-cache-dir`, `-netns-dir`), and the OVMF/edk2 `.fd`, `System.map-*`, `vmlinuz-*`,
 initrds and `kata-containers*.img` have no code reference: Firecracker boots with
-`--no-api` and direct kernel boot (`boot.go:70-71`), so there is no firmware stage.
+`--no-api` and direct kernel boot (`aiboxd/internal/adapters/outbound/runtime/firecracker/boot/config/config.go:65-66`), so there is no firmware stage.
 
 `assets/` is **gitignored** (`.gitignore:11`) and reproduced by `aiboxd assets
 fetch` (which `make assets` wraps), not committed. That command is a verb of the
 one `aiboxd` binary (`fetch` / `verify` / `status` / `clean`), not a shell recipe —
 the erofs cannot be fetched from a URL. It pins `firecracker 1.17.0` and
 `kata 4.4.0` and verifies every asset against a hash compiled into the program
-(`internal/assetscmd/main.go:59-62,84-88`), so the checksum and its enforcer cannot
+(`aiboxd/internal/adapters/outbound/host/assets/fetch/model.go:27-30,52-56,111-121`), so the checksum and its enforcer cannot
 drift. Firecracker's two binaries use hashes from the release's own `SHA256SUMS`.
 **kata publishes no checksum file**, so its artifacts are **TOFU
 (trust-on-first-use)**: the observed sha256 was pinned on 2026-12-18 with the date
