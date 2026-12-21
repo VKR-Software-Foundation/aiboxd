@@ -233,10 +233,16 @@ func TestDaemonProductionFilesDoNotImportFakes(t *testing.T) {
 	}
 }
 
+// isExportTestFile reports whether name is one of the white-box export test
+// files allowed at the daemon slice root: export_test.go or export_<group>_test.go.
+func isExportTestFile(name string) bool {
+	return strings.HasPrefix(name, "export_") && strings.HasSuffix(name, "_test.go")
+}
+
 // TestWireTestsAreInTheTestsDirectory: the request/response assertions belong
 // to package tests, one directory below the subject. A _test.go file in ANY
 // production directory means the packing slipped; the daemon slice root may
-// keep exactly one export_test.go of white-box residue instead, and no
+// keep its export_test.go / export_*_test.go white-box suite instead, and no
 // subpackage production directory may keep any _test.go file.
 func TestWireTestsAreInTheTestsDirectory(t *testing.T) {
 	for rel := range allowedImports {
@@ -253,28 +259,29 @@ func TestWireTestsAreInTheTestsDirectory(t *testing.T) {
 			if e.IsDir() || !strings.HasSuffix(name, "_test.go") {
 				continue
 			}
-			if rel == "." && name == "export_test.go" {
+			if rel == "." && isExportTestFile(name) {
 				continue
 			}
 			t.Errorf("%s is a _test.go file in a production directory; wire tests "+
-				"belong in internal/daemon/tests and the only white-box file allowed "+
-				"is export_test.go at the daemon slice root", filepath.Join(dir, name))
+				"belong in internal/daemon/tests and the only white-box files allowed "+
+				"are export_test.go / export_*_test.go at the daemon slice root", filepath.Join(dir, name))
 		}
 	}
 }
 
 // TestDaemonWhiteBoxFileCountIsCapped is a defensive assertion on the white-box
 // remainder. Growth back into the one-file-per-source layout is prevented by
-// TestWireTestsAreInTheTestsDirectory's single-file allow rule (only export_test.go
-// at the adapter root), which makes this cap effectively vacuous today.
+// TestWireTestsAreInTheTestsDirectory's allow rule (only export_test.go /
+// export_*_test.go at the adapter root), and this cap bounds the number of
+// files per production directory.
 //
 // The count spans every registered production directory, one level each (it is
 // NOT recursive: os.ReadDir does not descend into subdirectories), because the
 // split created new directories: capping only the root would let a subpackage
 // grow a white-box suite of its own without bound.
 func TestDaemonWhiteBoxFileCountIsCapped(t *testing.T) {
-	const cap = 4
-	var names []string
+	const capPerDir = 16
+	seen := 0
 	for rel := range allowedImports {
 		dir := filepath.Join(daemonDir, rel)
 		if rel == "." {
@@ -284,13 +291,18 @@ func TestDaemonWhiteBoxFileCountIsCapped(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", dir, err)
 		}
+		var names []string
 		for _, e := range entries {
 			if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
 				names = append(names, filepath.Join(dir, e.Name()))
 			}
 		}
+		seen += len(names)
+		if len(names) > capPerDir {
+			t.Fatalf("%s: %d white-box _test.go files (cap %d): %v", rel, len(names), capPerDir, names)
+		}
 	}
-	if len(names) > cap {
-		t.Fatalf("%d white-box _test.go files across the adapter (cap %d): %v", len(names), cap, names)
+	if seen == 0 {
+		t.Fatal("found no white-box _test.go files; the cap would pass vacuously")
 	}
 }

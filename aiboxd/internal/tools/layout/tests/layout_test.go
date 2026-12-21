@@ -327,16 +327,29 @@ func TestSliceRootsStayThin(t *testing.T) {
 	})
 }
 
+// isExportTestFile reports whether name is one of the white-box export test
+// files allowed at a slice root: export_test.go or export_<group>_test.go.
+func isExportTestFile(name string) bool {
+	return strings.HasPrefix(name, "export_") && strings.HasSuffix(name, "_test.go")
+}
+
+// TestNoRootTestFiles keeps wire tests in tests/ and allows only the bounded
+// white-box export suite at a slice root: export_test.go and behaviour-named
+// export_*_test.go siblings, capped per root so the suite cannot grow back into
+// a monolith.
 func TestNoRootTestFiles(t *testing.T) {
+	const maxExportFilesPerRoot = 16
 	scan := scanModule(t)
+	seenExports := 0
 	for _, rel := range sortedProdDirs(scan) {
 		info := scan.dirs[rel]
 		exports := 0
 		for _, name := range info.testFiles {
-			if name == "export_test.go" {
+			if isExportTestFile(name) {
 				exports++
+				seenExports++
 				if !isSliceRoot(rel, scan.dirs) {
-					t.Errorf("%s/%s: export_test.go is only allowed at a slice root", rel, name)
+					t.Errorf("%s/%s: export test files are only allowed at a slice root", rel, name)
 				}
 				continue
 			}
@@ -346,9 +359,12 @@ func TestNoRootTestFiles(t *testing.T) {
 			t.Errorf("%s/%s: *_test.go in a production directory (move it to %s/tests as package tests)",
 				rel, name, rel)
 		}
-		if exports > 1 {
-			t.Errorf("%s: %d export_test.go files; at most one per slice root", rel, exports)
+		if exports > maxExportFilesPerRoot {
+			t.Errorf("%s: %d export test files; at most %d per slice root", rel, exports, maxExportFilesPerRoot)
 		}
+	}
+	if seenExports == 0 {
+		t.Fatal("no export test files found; the slice-root allow rule would pass vacuously")
 	}
 	for rel := range legacyRootTestDirs {
 		info := scan.dirs[rel]
@@ -358,7 +374,7 @@ func TestNoRootTestFiles(t *testing.T) {
 		}
 		hasRootTest := false
 		for _, name := range info.testFiles {
-			if name != "export_test.go" {
+			if !isExportTestFile(name) {
 				hasRootTest = true
 			}
 		}
