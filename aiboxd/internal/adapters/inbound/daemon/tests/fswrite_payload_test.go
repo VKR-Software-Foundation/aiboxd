@@ -168,13 +168,13 @@ func TestFsWriteDeliversEveryEntryInsideTheContainer(t *testing.T) {
 	}
 
 	execs := stub.execs()
-	// A directory entry needs no exec of its own: the file commands create their
-	// parents with mkdir -p, which is what the old CopyFile path got from the
-	// agent's mkdir_all (rpc.rs:2356-2373). Each small file is open + one chunk
-	// + install, so two files are six execs and no more.
-	if len(stub.isolatedExecs()) != 6 {
-		t.Fatalf("the container received %d ExecProcess calls, want 6 (open, chunk, install "+
-			"for each of 2 files); got %+v", len(stub.isolatedExecs()), stub.isolatedExecs())
+	// The explicit directory entry gets its own mkdir+chmod exec. Each small
+	// file is open + one chunk + install, so the archive is one directory exec
+	// plus six file execs.
+	if len(stub.isolatedExecs()) != 7 {
+		t.Fatalf("the container received %d ExecProcess calls, want 7 (mkdir+chmod for the "+
+			"directory, then open, chunk, install for each of 2 files); got %+v",
+			len(stub.isolatedExecs()), stub.isolatedExecs())
 	}
 	for _, want := range []struct{ path, content string }{
 		{base + "/src/main.go", "package main\n"},

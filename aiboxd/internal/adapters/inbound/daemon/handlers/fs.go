@@ -113,12 +113,14 @@ func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Par
 	return nil
 }
 
-// deliverFiles writes every non-directory entry into the container, in tar
-// order, through the same exec channel fs/read and fs/mkdir use
-// (fs_read_mkdir.go).
+// deliverFiles writes every entry into the container, in tar order, through the
+// same exec channel fs/read and fs/mkdir use (fs_read_mkdir.go).
 //
-// Directory entries are honoured by the `mkdir -p` in each file's first command,
-// which is what makes an archive with no directory entries extract.
+// Explicit directory entries are delivered too: guestfs.FileWriteCommands
+// returns one mkdir/chmod command for a directory (with no staging file), so a
+// directory-only archive creates its directories instead of being dropped.
+// Files still carry `mkdir -p` in their first command, which is what makes an
+// archive with no directory entries extract.
 //
 // A file is delivered by up to three kinds of exec (open, per-chunk append,
 // install — see guestfs.FileWriteCommands); an entry larger than ONE CHUNK is
@@ -132,9 +134,6 @@ func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Par
 // rename installs it) and the staging file is removed best-effort.
 func (s *Deps) deliverFiles(r *http.Request, sessionID string, files []guestfs.GuestFile) error {
 	for _, f := range files {
-		if f.Dir {
-			continue
-		}
 		cmds, tmp, err := guestfs.FileWriteCommands(f)
 		if err != nil {
 			return err
@@ -150,8 +149,12 @@ func (s *Deps) deliverFiles(r *http.Request, sessionID string, files []guestfs.G
 				// is the guest's own answer. 409 guest_command_failed, exactly as
 				// fs/mkdir maps it, and never one of the SDK's resume codes.
 				s.discardStaging(r, sessionID, tmp, true)
+				target := tmp
+				if target == "" {
+					target = f.Path
+				}
 				return httpx.Errorf(httpx.CodeGuestCommandFailed, "write %s in session %q: %s",
-					tmp, sessionID, guestfs.GuestFailureText(guestfs.ExecResult{
+					target, sessionID, guestfs.GuestFailureText(guestfs.ExecResult{
 						ExitCode: int(res.ExitCode), Stderr: res.Stderr}))
 			}
 		}
@@ -167,9 +170,10 @@ func (s *Deps) deliverFiles(r *http.Request, sessionID string, files []guestfs.G
 // also must never be the mechanism that protects the target — the target is
 // protected by the single trailing rename, not by this.
 func (s *Deps) discardStaging(r *http.Request, sessionID, tmp string, wrote bool) {
-	if !wrote {
+	if !wrote || tmp == "" {
 		// Failures on the open exec wrote nothing to staging; a remove would be
-		// a wasted exec on a path that does not exist.
+		// a wasted exec on a path that does not exist. A directory entry has no
+		// staging file (tmp is ""), so there is nothing to remove either.
 		return
 	}
 	res, err := s.execInGuest(r, sessionID, commandFromGuestfs(guestfs.ShScript("rm -f -- "+guestfs.ShellQuote(tmp))))

@@ -359,10 +359,11 @@ func TestFsWritePayloadBoundFitsOneTtrpcMessage(t *testing.T) {
 // have to be modeled as a SEPARATE tree here to be "correct", and it is not —
 // the container cannot see it.
 type containerGuest struct {
-	tree  map[string][]byte
-	dirs  map[string]bool
-	calls []command.Command
-	fail  string
+	tree     map[string][]byte
+	dirs     map[string]bool
+	dirModes map[string]string
+	calls    []command.Command
+	fail     string
 
 	// failAt fails the Nth exec (1-based) instead of every one, so a test can
 	// interrupt a MULTI-EXEC delivery BETWEEN two of its commands.
@@ -382,9 +383,10 @@ type containerGuest struct {
 
 func newContainerGuest() *containerGuest {
 	return &containerGuest{
-		tree:   map[string][]byte{},
-		dirs:   map[string]bool{"/": true},
-		staged: map[string][]byte{},
+		tree:     map[string][]byte{},
+		dirs:     map[string]bool{"/": true},
+		dirModes: map[string]string{},
+		staged:   map[string][]byte{},
 	}
 }
 
@@ -491,9 +493,11 @@ const (
 	fsAppendStart = "printf %s "
 	fsAppendPipe  = " | base64 -d >> "
 	fsChmodPrefix = "chmod "
+	fsChownPrefix = "chown -- "
 	fsOptTerm     = "-- "
 	fsMvPrefix    = " && mv -f -- "
 	fsRmPrefix    = "rm -f -- "
+	fsDirChmod    = " && chmod -- "
 )
 
 // shell models the delivery commands the handler is allowed to issue. It is a
@@ -534,6 +538,10 @@ func (g *containerGuest) shell(argv []string) command.ExecResult {
 	case strings.HasPrefix(script, fsOpenPrefix) && strings.Contains(script, fsOpenTrunc):
 		g.appends = append(g.appends, "")
 		return g.shellOpen(script)
+	case strings.HasPrefix(script, fsOpenPrefix) && strings.Contains(script, fsDirChmod):
+		// An explicit directory entry: mkdir -p -- <dir> && [chown ... &&] chmod -- <mode> <dir>.
+		g.appends = append(g.appends, "")
+		return g.shellDir(script)
 	case strings.HasPrefix(script, fsAppendStart) && strings.Contains(script, fsAppendPipe):
 		return g.shellAppend(script)
 	}
@@ -572,6 +580,45 @@ func (g *containerGuest) shellOpen(script string) command.ExecResult {
 			Stderr: []byte("model: the staging file is not under " + guestfs.TmpDir + ": " + tmp)}
 	}
 	g.staged[tmp] = nil
+	return command.ExecResult{ExitCode: 0}
+}
+
+// shellDir models an explicit directory entry:
+// `mkdir -p -- <dir> && [chown -- <uid>:<gid> <dir> &&] chmod -- <mode> <dir>`.
+// It creates the directory and records its mode, so a test can assert the
+// chmod actually reached the guest rather than only that an exec happened.
+func (g *containerGuest) shellDir(script string) command.ExecResult {
+	dir, rest, ok := cutSingleQuoted(strings.TrimPrefix(script, fsOpenPrefix))
+	if !ok || !strings.HasPrefix(rest, " && ") {
+		return command.ExecResult{ExitCode: 127, Stderr: []byte("model: unexpected directory shape")}
+	}
+	rest = strings.TrimPrefix(rest, " && ")
+	if strings.HasPrefix(rest, fsChownPrefix) {
+		owner, after, ok := strings.Cut(strings.TrimPrefix(rest, fsChownPrefix), " ")
+		if !ok || owner == "" {
+			return command.ExecResult{ExitCode: 127, Stderr: []byte("model: unexpected chown operand")}
+		}
+		owned, tail, ok := cutSingleQuoted(after)
+		if !ok || owned != dir || !strings.HasPrefix(tail, " && ") {
+			return command.ExecResult{ExitCode: 127, Stderr: []byte("model: chown does not address the directory")}
+		}
+		rest = strings.TrimPrefix(tail, " && ")
+	}
+	if !strings.HasPrefix(rest, fsChmodPrefix+fsOptTerm) {
+		return command.ExecResult{ExitCode: 127, Stderr: []byte("model: unexpected directory chmod")}
+	}
+	mode, quotedDir, ok := strings.Cut(strings.TrimPrefix(rest, fsChmodPrefix+fsOptTerm), " ")
+	if !ok || len(mode) != 4 {
+		return command.ExecResult{ExitCode: 127, Stderr: []byte("model: unexpected directory chmod operand")}
+	}
+	target, tail, ok := cutSingleQuoted(quotedDir)
+	if !ok || target != dir || strings.TrimSpace(tail) != "" {
+		return command.ExecResult{ExitCode: 127, Stderr: []byte("model: chmod does not address the directory")}
+	}
+	if !g.mkdirP(dir) {
+		return command.ExecResult{ExitCode: 1, Stderr: []byte("mkdir: cannot create directory")}
+	}
+	g.dirModes[dir] = mode
 	return command.ExecResult{ExitCode: 0}
 }
 
