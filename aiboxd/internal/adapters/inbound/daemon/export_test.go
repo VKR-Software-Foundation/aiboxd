@@ -10,8 +10,9 @@ package daemon
 //   - they rely on unexported internals — the route table, matchPath,
 //     requestBodyMaxBytes and the Server's unexported fields — that package tests
 //     cannot see; and
-//   - several test names duplicate names already declared in ./tests, so moving
-//     them into that package would be a redeclaration.
+//   - at least one test name (TestFsWriteWithAChannelReachesIt) and several
+//     harness/helper names collide with names already declared in ./tests, so
+//     moving them into that package would be a redeclaration.
 //
 // A handful of things are genuinely internal:
 //

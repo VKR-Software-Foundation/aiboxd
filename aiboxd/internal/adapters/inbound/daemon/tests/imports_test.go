@@ -259,14 +259,14 @@ func TestWireTestsAreInTheTestsDirectory(t *testing.T) {
 	}
 }
 
-// TestDaemonWhiteBoxFileCountIsCapped keeps the white-box remainder from growing
-// back into the one-file-per-source layout the restructure removed.
+// TestDaemonWhiteBoxFileCountIsCapped is a defensive assertion on the white-box
+// remainder. Growth back into the one-file-per-source layout is prevented by
+// TestWireTestsAreInTheTestsDirectory's single-file allow rule (only export_test.go
+// at the adapter root), which makes this recursive cap effectively vacuous today.
 //
-// The root export_test.go is the single allowed white-box file in the adapter,
-// and the cap remains enforced. The count is RECURSIVE and spans every
-// production directory, because the split created new directories: capping only
-// the root would let a subpackage grow a white-box suite of its own without
-// bound.
+// The count is RECURSIVE and spans every production directory, because the
+// split created new directories: capping only the root would let a subpackage
+// grow a white-box suite of its own without bound.
 func TestDaemonWhiteBoxFileCountIsCapped(t *testing.T) {
 	const cap = 4
 	var names []string

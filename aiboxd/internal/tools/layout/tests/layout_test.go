@@ -62,12 +62,14 @@ var thinRootLegacyExemptions = map[string]bool{
 
 // Closed LEGACY exemption list: production directories that still contain
 // root *_test.go files. Emptied in Wave C1b (07-priority-waves.md) and must
-// stay empty; the stale-entry check below still enforces non-vacuity.
+// stay empty; the stale-entry check below remains in place for future entries.
+// Non-vacuity of the guard as a whole is enforced by TestLayoutGuardInspectedSlices,
+// which asserts the inspected slice count.
 var legacyRootTestDirs = map[string]bool{}
 
 // Closed LEGACY exemption list: files with banned generic basenames (R2).
 // Emptied in Wave C2 (07-priority-waves.md) and must stay empty; the
-// stale-entry check below still enforces non-vacuity.
+// stale-entry check below remains in place for future entries.
 var legacyBannedNames = map[string]bool{}
 
 // Closed content-named exceptions: files documented as content-named and
