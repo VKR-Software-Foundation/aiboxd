@@ -1,10 +1,10 @@
-package views_test
+package tests
 
 // White-box tests for the view store: a pure function over adapter-local data,
 // and its behaviour IS the unit under test rather than something a response body
-// demonstrates. They test the package from OUTSIDE (views_test), so what they can
-// see is exactly what a handler can see: a store reached through its exported
-// methods.
+// demonstrates. They test the package from OUTSIDE (package tests under
+// views/tests), so what they can see is exactly what a handler can see: a store
+// reached through its exported methods.
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
@@ -119,14 +119,14 @@ func TestImageMapIsTheOnePlaceAManagedNameResolves(t *testing.T) {
 }
 
 // sdkDist is the pinned @vercel/sandbox 5.4.0 build, the authority this table
-// mirrors. From internal/adapters/inbound/daemon/views it climbs six levels.
-var sdkDist = filepath.Join("..", "..", "..", "..", "..", "..", "conformance", "node_modules", "@vercel", "sandbox", "dist")
+// mirrors. From internal/adapters/inbound/daemon/views/tests it climbs seven levels.
+var sdkDist = filepath.Join("..", "..", "..", "..", "..", "..", "..", "conformance", "node_modules", "@vercel", "sandbox", "dist")
 
 // sdkConstants is the file the ManagedImage union is read from.
 const sdkConstants = "constants.d.ts"
 
-// imageMapPath is the shipped table, next to the package.
-const imageMapPath = "imagemap.json"
+// imageMapPath is the shipped table, in the package directory above these tests.
+var imageMapPath = filepath.Join("..", "imagemap.json")
 
 // TestManagedImagesMapToConfiguredRefs: every name in the SDK's ManagedImage
 // union that this host can run resolves through the table to the exact

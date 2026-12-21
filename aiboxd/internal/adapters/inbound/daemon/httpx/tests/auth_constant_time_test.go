@@ -1,10 +1,11 @@
-package httpx_test
+package tests
 
 // The auth gate's white-box tests. This is the one source-shape assertion in the
 // tree, and the choice is deliberate: a `==` and crypto/subtle's compare answer
 // identically for every input, so no request can distinguish them. What can be
 // checked is that the constant-time primitive is the thing on the credential
-// path — and that check has to live beside the source it walks.
+// path — and that check has to live in the tests/ directory beside the source
+// it walks.
 
 import (
 	"go/ast"
@@ -207,10 +208,11 @@ func findFuncBody(t *testing.T, name string) *ast.BlockStmt {
 	return nil
 }
 
-// walkNonTestGoFiles returns this package's non-test Go files, sorted.
+// walkNonTestGoFiles returns the production package's non-test Go files (in
+// the directory above these tests), sorted.
 func walkNonTestGoFiles(t *testing.T) []string {
 	t.Helper()
-	all, err := filepath.Glob("*.go")
+	all, err := filepath.Glob(filepath.Join("..", "*.go"))
 	if err != nil {
 		t.Fatalf("glob: %v", err)
 	}

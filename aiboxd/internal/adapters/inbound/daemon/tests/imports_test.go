@@ -231,8 +231,9 @@ func TestDaemonProductionFilesDoNotImportFakes(t *testing.T) {
 
 // TestWireTestsAreInTheTestsDirectory: the request/response assertions belong
 // to package tests, one directory below the subject. A _test.go file in ANY
-// production directory means the packing slipped; each package may keep exactly
-// one internals_test.go of white-box residue beside it instead.
+// production directory means the packing slipped; the daemon slice root may
+// keep exactly one export_test.go of white-box residue instead, and no
+// subpackage production directory may keep any _test.go file.
 func TestWireTestsAreInTheTestsDirectory(t *testing.T) {
 	for rel := range allowedImports {
 		dir := filepath.Join(daemonDir, rel)
@@ -248,12 +249,12 @@ func TestWireTestsAreInTheTestsDirectory(t *testing.T) {
 			if e.IsDir() || !strings.HasSuffix(name, "_test.go") {
 				continue
 			}
-			if name == "internals_test.go" {
+			if rel == "." && name == "export_test.go" {
 				continue
 			}
 			t.Errorf("%s is a _test.go file in a production directory; wire tests "+
-				"belong in internal/daemon/tests and white-box residue in "+
-				"internals_test.go", filepath.Join(dir, name))
+				"belong in internal/daemon/tests and the only white-box file allowed "+
+				"is export_test.go at the daemon slice root", filepath.Join(dir, name))
 		}
 	}
 }
@@ -261,9 +262,11 @@ func TestWireTestsAreInTheTestsDirectory(t *testing.T) {
 // TestDaemonWhiteBoxFileCountIsCapped keeps the white-box remainder from growing
 // back into the one-file-per-source layout the restructure removed.
 //
-// The count is RECURSIVE and spans every production directory, because the split
-// created new directories: capping only the root would let a subpackage grow a
-// white-box suite of its own without bound.
+// The root export_test.go is the single allowed white-box file in the adapter,
+// and the cap remains enforced. The count is RECURSIVE and spans every
+// production directory, because the split created new directories: capping only
+// the root would let a subpackage grow a white-box suite of its own without
+// bound.
 func TestDaemonWhiteBoxFileCountIsCapped(t *testing.T) {
 	const cap = 4
 	var names []string

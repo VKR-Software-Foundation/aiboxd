@@ -1,13 +1,19 @@
 package daemon
 
-// White-box seams for the behaviour the black-box tests in ./tests describe but
-// cannot reach.
-//
-// # Why this file exists, and why it is small
+// The single allowed export_test.go white-box suite at the daemon slice root.
 //
 // Almost every assertion about this adapter is made from the wire, in
 // internal/adapters/inbound/daemon/tests — the request goes in, the response comes out, and no
-// unexported identifier is involved. A handful of things are genuinely internal:
+// unexported identifier is involved. This file is the one permitted exception:
+// the tests below cannot be absorbed into the wire suite in ./tests because
+//
+//   - they rely on unexported internals — the route table, matchPath,
+//     requestBodyMaxBytes and the Server's unexported fields — that package tests
+//     cannot see; and
+//   - several test names duplicate names already declared in ./tests, so moving
+//     them into that package would be a redeclaration.
+//
+// A handful of things are genuinely internal:
 //
 //   - the command registry and the record view are keyed by (sandbox, command)
 //     inside this package, so "which command id did that POST mint" and "which
@@ -19,8 +25,9 @@ package daemon
 //
 // Those tests are consolidated HERE, in behaviour-named groups, rather than one
 // file per source file — that layout is what the restructure removed.
-// internal/adapters/inbound/daemon/tests/imports_test.go caps the number of test files in this
-// directory so it cannot grow back.
+// internal/adapters/inbound/daemon/tests/imports_test.go allows export_test.go
+// only at this slice root and caps the recursive white-box file count so it
+// cannot grow back.
 //
 // # The harness
 //

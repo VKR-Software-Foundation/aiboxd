@@ -59,14 +59,9 @@ var thinRootLegacyExemptions = map[string]bool{
 }
 
 // Closed LEGACY exemption list: production directories that still contain
-// root *_test.go files after Waves A1-A6. Each entry is scheduled for cleanup
-// in Wave B/C (07-priority-waves.md); the list is closed and must only shrink.
-// domain/command is NOT listed: it carries no root test files.
-var legacyRootTestDirs = map[string]bool{
-	"internal/adapters/inbound/daemon":       true,
-	"internal/adapters/inbound/daemon/httpx": true,
-	"internal/adapters/inbound/daemon/views": true,
-}
+// root *_test.go files. Emptied in Wave C1b (07-priority-waves.md); the list
+// is closed and must only shrink (it stays empty).
+var legacyRootTestDirs = map[string]bool{}
 
 // Closed LEGACY exemption list: files that exist at this HEAD with banned
 // generic basenames (R2) and are scheduled for Wave C (07-priority-waves.md).
