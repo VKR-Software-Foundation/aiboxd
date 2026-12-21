@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -13,12 +14,54 @@ import (
 const (
 	FirecrackerVersion = "1.17.0"
 	KataVersion        = "4.4.0"
-
-	firecrackerURL = "https://github.com/firecracker-microvm/firecracker/releases/download/v" +
-		FirecrackerVersion + "/firecracker-v" + FirecrackerVersion + "-x86_64.tgz"
-	kataURL = "https://github.com/kata-containers/kata-containers/releases/download/" +
-		KataVersion + "/kata-static-" + KataVersion + "-amd64.tar.zst"
 )
+
+// Arch is the release-asset naming for one host architecture. Firecracker and
+// Kata spell the same CPU differently, so the plan takes both tokens from one
+// table instead of hardcoding them at each path.
+type Arch struct {
+	GOARCH      string
+	Firecracker string
+	Kata        string
+}
+
+// supportedArches is the closed set of host architectures the pinned assets
+// cover. Only amd64 is supported: the pinned Firecracker release ships x86_64
+// binaries and the pinned Kata archive is amd64.
+var supportedArches = map[string]Arch{
+	"amd64": {GOARCH: "amd64", Firecracker: "x86_64", Kata: "amd64"},
+}
+
+// HostArch is the host's GOARCH token. It is a variable only so tests can
+// substitute an unsupported architecture; production leaves it at runtime.GOARCH.
+var HostArch = runtime.GOARCH
+
+// ArchFor maps a GOARCH token to the pinned release naming. An unsupported
+// token is refused with both the observed and supported architectures named, so
+// the operator does not get a wrong-architecture asset tree by accident.
+func ArchFor(goarch string) (Arch, error) {
+	if arch, ok := supportedArches[goarch]; ok {
+		return arch, nil
+	}
+	return Arch{}, fmt.Errorf("unsupported host architecture %q: the pinned VM assets support only amd64 (x86_64)", goarch)
+}
+
+// CheckArch refuses the host architecture when the pinned assets do not cover
+// it. Commands call this before planning any paths.
+func CheckArch() error {
+	_, err := ArchFor(HostArch)
+	return err
+}
+
+func firecrackerURLFor(arch Arch) string {
+	return "https://github.com/firecracker-microvm/firecracker/releases/download/v" +
+		FirecrackerVersion + "/firecracker-v" + FirecrackerVersion + "-" + arch.Firecracker + ".tgz"
+}
+
+func kataURLFor(arch Arch) string {
+	return "https://github.com/kata-containers/kata-containers/releases/download/" +
+		KataVersion + "/kata-static-" + KataVersion + "-" + arch.Kata + ".tar.zst"
+}
 
 // Firecracker publishes SHA256SUMS alongside the v1.17.0 tarball; these two
 // values are that file's entries for the binaries (not for the .tgz, which it
@@ -127,21 +170,28 @@ func PinFor(a Asset) string {
 // (a symlink) and -rootfs. Changing them here without changing the daemon's
 // consts gives a tree `-backend=real` reports as missing.
 func Plan(dir string) []Asset {
-	fcRel := filepath.Join("firecracker-1.17", "release-v"+FirecrackerVersion+"-x86_64")
+	arch, err := ArchFor(HostArch)
+	if err != nil {
+		return nil
+	}
+	fcSuffix := "-" + arch.Firecracker
+	fcRel := filepath.Join("firecracker-1.17", "release-v"+FirecrackerVersion+fcSuffix)
+	fcURL := firecrackerURLFor(arch)
+	kataURL := kataURLFor(arch)
 	kernelDir := filepath.Join("kata", "root", filepath.FromSlash(KataMembersDir))
 
 	return []Asset{
 		{
-			Name:  "firecracker-v" + FirecrackerVersion + "-x86_64",
-			Path:  filepath.Join(dir, fcRel, "firecracker-v"+FirecrackerVersion+"-x86_64"),
-			URL:   firecrackerURL,
+			Name:  "firecracker-v" + FirecrackerVersion + fcSuffix,
+			Path:  filepath.Join(dir, fcRel, "firecracker-v"+FirecrackerVersion+fcSuffix),
+			URL:   fcURL,
 			Pin:   FirecrackerSHA256,
 			Group: GroupFirecracker,
 		},
 		{
-			Name:  "jailer-v" + FirecrackerVersion + "-x86_64",
-			Path:  filepath.Join(dir, fcRel, "jailer-v"+FirecrackerVersion+"-x86_64"),
-			URL:   firecrackerURL,
+			Name:  "jailer-v" + FirecrackerVersion + fcSuffix,
+			Path:  filepath.Join(dir, fcRel, "jailer-v"+FirecrackerVersion+fcSuffix),
+			URL:   fcURL,
 			Pin:   JailerSHA256,
 			Group: GroupFirecracker,
 		},

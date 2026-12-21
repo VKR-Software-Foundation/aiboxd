@@ -52,9 +52,13 @@ func FileSize(path string) (int64, error) {
 // fetch order. They are INPUTS, not outputs: clean keeps them unless -all,
 // because identical bytes on disk make the next fetch offline.
 func InputArchives(dir string) []string {
+	arch, err := ArchFor(HostArch)
+	if err != nil {
+		return nil
+	}
 	return []string{
-		filepath.Join(dir, "kata", "kata-static-"+KataVersion+"-amd64.tar.zst"),
+		filepath.Join(dir, "kata", "kata-static-"+KataVersion+"-"+arch.Kata+".tar.zst"),
 		filepath.Join(dir, "firecracker-1.17",
-			"firecracker-v"+FirecrackerVersion+"-x86_64.tgz"),
+			"firecracker-v"+FirecrackerVersion+"-"+arch.Firecracker+".tgz"),
 	}
 }

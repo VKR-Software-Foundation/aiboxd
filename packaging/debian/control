@@ -1,0 +1,17 @@
+Source: aiboxd
+Section: admin
+Priority: optional
+Maintainer: VKR Foundation LLC <maintainers@example.invalid>
+Build-Depends: debhelper-compat (= 13), golang-go
+Standards-Version: 4.6.2
+Homepage: https://example.invalid/aiboxd
+
+Package: aiboxd
+Architecture: amd64
+Depends: ${misc:Depends}, iproute2, iptables | nftables, procps, coreutils, e2fsprogs (>= 1.43.3), systemd
+Description: Self-hosted control plane for AI agent sandboxes on Firecracker/Kata
+ aiboxd runs AI agent code in Firecracker microVMs with Kata Containers guests
+ and exposes an HTTP API wire-compatible with @vercel/sandbox.
+ .
+ The pinned VM assets support amd64 / x86_64 hosts only. They are fetched
+ during the package build, not in a post-install hook; see packaging/README.md.

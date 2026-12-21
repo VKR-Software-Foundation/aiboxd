@@ -1,0 +1,20 @@
+# aiboxd pinned VM asset manifest (Wave 5B packaging scaffold).
+#
+# Source of truth for the pins is
+# aiboxd/internal/adapters/outbound/host/assets/fetch/model.go.
+# aiboxd/internal/adapters/outbound/host/assets/tests/packaging_test.go fails
+# if this file drifts from the fetch constants or versions.
+#
+# Firecracker 1.17.0 (x86_64). The two binary hashes are PUBLISHED in
+# release-v1.17.0-x86_64/SHA256SUMS lines 12 and 15.
+99ad0f5cd0514a88aad0e9ae8cfdb3cc3b4ab9d190e1194602406c786b5de7a5  firecracker-v1.17.0-x86_64
+65ef226e96f0ceda55ba643f445801ef2cc0ea667ef67cad8ac4f406c9c8434f  jailer-v1.17.0-x86_64
+#
+# Kata Containers 4.4.0 (amd64). TOFU — TRUST ON FIRST USE: upstream publishes
+# no checksum file for kata-static-4.4.0-amd64.tar.zst. These values were
+# observed on 2026-12-18. They catch a corrupted download, a truncated file and
+# a silently changed re-release, but they do NOT prove provenance against a
+# compromised upstream.
+ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986  kata-static-4.4.0-amd64.tar.zst
+011100a36d401b7eff9c4ab132bd570c9a4f9bd7a70550d32b0aaa6cb1455027  vmlinux-6.18.62-211
+a5bd4c295d83ba3460c1363436131513afcae8a146f90978132a1d9fec5a09b3  p1.erofs

@@ -19,6 +19,9 @@ func cmdVerify(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, cli.VerbUsage("verify"))
 		return cli.ExitOK
 	}
+	if refuseArch(stderr) {
+		return 1
+	}
 
 	bad := 0
 	for _, a := range fetch.Plan(dir) {

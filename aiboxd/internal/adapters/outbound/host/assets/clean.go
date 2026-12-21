@@ -35,6 +35,9 @@ func cmdClean(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, cli.VerbUsage("clean"))
 		return cli.ExitOK
 	}
+	if refuseArch(stderr) {
+		return 1
+	}
 	// Read AFTER Parse, so -all means what the command line said rather than
 	// what the registration defaults to.
 	all := cli.BoolValue(fs, "all")

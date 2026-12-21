@@ -70,7 +70,20 @@ func Assets(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, cli.VerbUsage(verb))
 		return cli.ExitOK
 	}
+	if refuseArch(stderr) {
+		return 1
+	}
 	return runners[verb](dir, after, stdout, stderr)
+}
+
+// refuseArch prints the host-architecture refusal and reports whether the
+// command must stop before planning or touching any asset path.
+func refuseArch(stderr io.Writer) bool {
+	if err := fetch.CheckArch(); err != nil {
+		fmt.Fprintf(stderr, "FAILED: %v\n", err)
+		return true
+	}
+	return false
 }
 
 // THE HELP POLICY, the same one the sandbox group states (sandboxverbs/sandbox.go:131):

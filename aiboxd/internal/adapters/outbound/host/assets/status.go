@@ -20,6 +20,9 @@ func cmdStatus(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, cli.VerbUsage("status"))
 		return cli.ExitOK
 	}
+	if refuseArch(stderr) {
+		return 1
+	}
 
 	fmt.Fprintf(stdout, "assets: %s\n", dir)
 	bad := 0

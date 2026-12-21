@@ -20,6 +20,10 @@ func Run(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, cli.VerbUsage("fetch"))
 		return cli.ExitOK
 	}
+	if err := CheckArch(); err != nil {
+		fmt.Fprintf(stderr, "FAILED: %v\n", err)
+		return 1
+	}
 	// Read the flags AFTER Parse: a value read while building the set is the
 	// default, so -dry-run would be ignored and -force would always be false
 	// (or, worse, always true, depending on the zero value).
@@ -56,9 +60,9 @@ func printPlan(dir string, stdout io.Writer) {
 			fmt.Fprintf(stdout, "  action: symlink -> %s\n", a.LinkTarget)
 		case a.Group == GroupKata && a.Name == "p1.erofs":
 			fmt.Fprintf(stdout, "  action: download %s, extract %s, carve partition 1, verify erofs magic\n",
-				kataURL, KataDiskImage)
+				a.URL, KataDiskImage)
 		case a.Group == GroupKata:
-			fmt.Fprintf(stdout, "  action: download %s, extract %s\n", kataURL, KataMembersDir+a.Name)
+			fmt.Fprintf(stdout, "  action: download %s, extract %s\n", a.URL, KataMembersDir+a.Name)
 		default:
 			fmt.Fprintf(stdout, "  action: download %s, extract %s\n", a.URL, a.Name)
 		}
@@ -71,7 +75,7 @@ func printPlan(dir string, stdout io.Writer) {
 // the plan agree about where each output comes from.
 func sourceLabel(a Asset) string {
 	if a.Group == GroupKata && a.Name == "p1.erofs" {
-		return "carved from " + KataDiskImage + " in " + kataURL
+		return "carved from " + KataDiskImage + " in " + a.URL
 	}
 	return a.URL
 }
@@ -99,6 +103,9 @@ func pinLabel(a Asset) string {
 // what makes a second run after an interrupted first run converge instead of
 // failing forever on the half-written file.
 func FetchAll(dir string, force bool, stdout io.Writer) error {
+	if err := CheckArch(); err != nil {
+		return err
+	}
 	plan := Plan(dir)
 
 	fc := groupAssets(plan, GroupFirecracker)

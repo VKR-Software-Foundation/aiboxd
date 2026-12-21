@@ -22,14 +22,18 @@ const (
 // FetchFirecrackerGroup downloads the Firecracker tgz, extracts the two
 // binaries, verifies each against its published hash and installs them.
 func FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
-	fcRel := filepath.Join(dir, "firecracker-1.17", "release-v"+FirecrackerVersion+"-x86_64")
+	arch, err := ArchFor(HostArch)
+	if err != nil {
+		return err
+	}
+	fcRel := filepath.Join(dir, "firecracker-1.17", "release-v"+FirecrackerVersion+"-"+arch.Firecracker)
 	archive := filepath.Join(dir, "firecracker-1.17",
-		"firecracker-v"+FirecrackerVersion+"-x86_64.tgz")
+		"firecracker-v"+FirecrackerVersion+"-"+arch.Firecracker+".tgz")
 
 	if err := os.MkdirAll(fcRel, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", fcRel, err)
 	}
-	if err := ensureArchive(archive, firecrackerURL, "firecracker tarball", "", force, stdout); err != nil {
+	if err := ensureArchive(archive, firecrackerURLFor(arch), "firecracker tarball", "", force, stdout); err != nil {
 		return err
 	}
 
@@ -54,14 +58,18 @@ func FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
 // access over it, and the archive is a stream. The temp file is removed on
 // every path, including failure.
 func FetchKataGroup(dir string, force bool, stdout io.Writer) error {
-	archive := filepath.Join(dir, "kata", "kata-static-"+KataVersion+"-amd64.tar.zst")
+	arch, err := ArchFor(HostArch)
+	if err != nil {
+		return err
+	}
+	archive := filepath.Join(dir, "kata", "kata-static-"+KataVersion+"-"+arch.Kata+".tar.zst")
 	kernelDir := filepath.Join(dir, "kata", "root", filepath.FromSlash(KataMembersDir))
 	erofsPath := filepath.Join(dir, "kata", "p1.erofs")
 
 	if err := os.MkdirAll(kernelDir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", kernelDir, err)
 	}
-	if err := ensureArchive(archive, kataURL, "kata tarball", KataTarballSHA256, force, stdout); err != nil {
+	if err := ensureArchive(archive, kataURLFor(arch), "kata tarball", KataTarballSHA256, force, stdout); err != nil {
 		return err
 	}
 

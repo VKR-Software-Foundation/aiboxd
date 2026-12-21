@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+# Wave 5B packaging scaffold. Template only: not tested against a real
+# dpkg-buildpackage run. See packaging/README.md.
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	cd aiboxd && go build -o aiboxd ./cmd/aiboxd
+	# Fetch at package-build time, never in postinst. Needs network unless
+	# assets are pre-seeded from the pins in packaging/assets.sha256.
+	cd aiboxd && ./aiboxd assets fetch -dir $(CURDIR)/assets
+
+override_dh_auto_install:
+	cd aiboxd && ./aiboxd install \
+		-prefix /usr \
+		-destdir $(CURDIR)/debian/aiboxd \
+		-assets-dir $(CURDIR)/assets \
+		-unitdir /usr/lib/systemd/system \
+		-configdir /etc/aiboxd \
+		-binary $(CURDIR)/aiboxd/aiboxd
