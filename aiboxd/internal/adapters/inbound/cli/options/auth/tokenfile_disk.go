@@ -15,15 +15,30 @@ import (
 
 func writeTokenFile(path string, tok []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, tokenDirMode); err != nil {
+	_, statErr := os.Stat(dir)
+	created := false
+	switch {
+	case statErr == nil:
+		// A pre-existing directory keeps its own mode: it may be a shared or
+		// system-managed directory (the unit creates /var/lib/aiboxd 0755).
+	case errors.Is(statErr, os.ErrNotExist):
+		if err := os.MkdirAll(dir, tokenDirMode); err != nil {
+			return fmt.Errorf("create the token directory %s: %w. It holds the daemon's bearer "+
+				"token and must be root-owned; run this as root, or set the unit's "+
+				"StateDirectory=", dir, err)
+		}
+		created = true
+	default:
 		return fmt.Errorf("create the token directory %s: %w. It holds the daemon's bearer "+
 			"token and must be root-owned; run this as root, or set the unit's "+
-			"StateDirectory=", dir, err)
+			"StateDirectory=", dir, statErr)
 	}
-	if err := os.Chmod(dir, tokenDirMode); err != nil {
-		return fmt.Errorf("set the token directory %s to %04o: %w. It holds the daemon's bearer "+
-			"token and must be root-owned; run this as root, or set the unit's "+
-			"StateDirectory=", dir, tokenDirMode, err)
+	if created {
+		if err := os.Chmod(dir, tokenDirMode); err != nil {
+			return fmt.Errorf("set the token directory %s to %04o: %w. It holds the daemon's bearer "+
+				"token and must be root-owned; run this as root, or set the unit's "+
+				"StateDirectory=", dir, tokenDirMode, err)
+		}
 	}
 
 	tmp, err := os.CreateTemp(dir, ".token-*")
@@ -121,6 +136,8 @@ func (s TokenFileState) state() string {
 		return "present, readable"
 	case s.present:
 		return "present, " + s.reason
+	case s.reason != "":
+		return "unreadable, " + s.reason
 	default:
 		return "absent, `run` generates one on the next start"
 	}

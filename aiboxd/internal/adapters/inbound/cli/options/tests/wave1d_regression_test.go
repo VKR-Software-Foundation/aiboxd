@@ -72,9 +72,10 @@ func TestResolveStartupTokenPropagatesPersistFailure(t *testing.T) {
 	}
 }
 
-// The token directory holds the bearer token, so an existing directory that was
-// created permissively must be tightened to 0700 rather than left as-is.
-func TestPersistSuppliedTokenTightensExistingTokenDirectory(t *testing.T) {
+// A pre-existing token directory is never chmodded: it may be a shared or
+// system-managed directory (the unit creates /var/lib/aiboxd 0755), and the
+// token file itself is 0600. Only a directory this call creates is 0700.
+func TestPersistSuppliedTokenPreservesExistingTokenDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "tokendir")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("mkdir token dir: %v", err)
@@ -93,8 +94,8 @@ func TestPersistSuppliedTokenTightensExistingTokenDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat token dir: %v", err)
 	}
-	if fi.Mode().Perm() != 0o700 {
-		t.Errorf("token dir mode = %04o, want 0700", fi.Mode().Perm())
+	if fi.Mode().Perm() != 0o755 {
+		t.Errorf("pre-existing token dir mode = %04o, want unchanged 0755", fi.Mode().Perm())
 	}
 	tfi, err := os.Stat(tokenPath)
 	if err != nil {

@@ -244,7 +244,10 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 					return options.UsageError(stderr, args[1], "no such command")
 				}
 				if cmd.group {
-					return cliMainWithStdin(append([]string{args[1]}, args[2:]...), stdin, stdout, stderr)
+					// Forward the help token into the group's argv: dropping it
+					// would turn `aiboxd -h assets clean -all` into `assets clean
+					// -all`, which executes the verb instead of printing a page.
+					return cliMainWithStdin(append([]string{args[1], "-h"}, args[2:]...), stdin, stdout, stderr)
 				}
 				fmt.Fprint(stdout, cmd.usage())
 				return exitOK

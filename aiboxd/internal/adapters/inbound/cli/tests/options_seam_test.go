@@ -1045,62 +1045,332 @@ func TestOptionsTestSeamsHaveTestCallers(t *testing.T) {
 	}
 }
 
-// TestOptionsTestSeamsAreDeclaredExactly pins the seam's surface: the exported
-// functions in the two seam files are exactly S∪seamFileFuncs, no exported
-// types are declared, AssetInputs returns the unexported []assetInput, and
-// every exported test-seam declaration anywhere in the options package —
-// including options/methods.go, which also carries the package's public API —
-// is accounted for in S∪F or the documented dead-seam list.
-func TestOptionsTestSeamsAreDeclaredExactly(t *testing.T) {
-	root := moduleRoot(t)
-	optionsDir := filepath.Join(root, "internal", "adapters", "inbound", "cli", "options")
-	fset := token.NewFileSet()
-	gotFuncs := map[string]bool{}
+// TestSeamGuardSeesMethodsAndNonFuncDecls pins that the guard's declaration
+// scanner sees every exported declaration form: package funcs, methods, vars,
+// consts and types. A scan that only matched package-level functions let a
+// method or a var named SetTest... slip past the seam classification.
+func TestSeamGuardSeesMethodsAndNonFuncDecls(t *testing.T) {
+	src := `package options
 
-	for _, name := range []string{"test_construction.go", "test_assertions.go"} {
-		path := filepath.Join(optionsDir, name)
-		f, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
+func SetTestFunc() {}
+
+func (o *Options) SetTestMethod() {}
+
+var SetTestVar = 1
+
+const SetTestConst = 2
+
+type SetTestType int
+`
+	f, err := parser.ParseFile(token.NewFileSet(), "synthetic.go", src, 0)
+	if err != nil {
+		t.Fatalf("parse synthetic source: %v", err)
+	}
+	got := map[string]bool{}
+	for _, d := range exportedDecls(f) {
+		got[d.key()] = true
+	}
+	for _, want := range []string{
+		"func:SetTestFunc",
+		"method:Options.SetTestMethod",
+		"var:SetTestVar",
+		"const:SetTestConst",
+		"type:SetTestType",
+	} {
+		if !got[want] {
+			t.Errorf("exportedDecls missed %s (got %v)", want, got)
 		}
-		for _, decl := range f.Decls {
-			switch d := decl.(type) {
-			case *ast.FuncDecl:
-				if d.Name.IsExported() {
-					gotFuncs[d.Name.Name] = true
-				}
-				if d.Name.Name == "AssetInputs" {
-					results := d.Type.Results
-					if results == nil || len(results.List) != 1 {
-						t.Errorf("%s: AssetInputs must have exactly one result", name)
-						continue
+	}
+}
+
+// exportedDecl is one exported declaration of a Go file. kind is one of
+// "func", "method", "var", "const" or "type"; recv is the receiver base type
+// name for methods.
+type exportedDecl struct {
+	kind string
+	recv string
+	name string
+}
+
+func (d exportedDecl) key() string {
+	if d.kind == "method" {
+		return "method:" + d.recv + "." + d.name
+	}
+	return d.kind + ":" + d.name
+}
+
+// exportedDecls returns every exported declaration in f: package-level funcs,
+// methods, vars, consts and types.
+func exportedDecls(f *ast.File) []exportedDecl {
+	var out []exportedDecl
+	for _, decl := range f.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if !d.Name.IsExported() {
+				continue
+			}
+			if d.Recv == nil {
+				out = append(out, exportedDecl{kind: "func", name: d.Name.Name})
+				continue
+			}
+			out = append(out, exportedDecl{kind: "method", recv: recvTypeName(d.Recv), name: d.Name.Name})
+		case *ast.GenDecl:
+			kind := ""
+			switch d.Tok {
+			case token.TYPE:
+				kind = "type"
+			case token.VAR:
+				kind = "var"
+			case token.CONST:
+				kind = "const"
+			default:
+				continue
+			}
+			for _, spec := range d.Specs {
+				switch s := spec.(type) {
+				case *ast.TypeSpec:
+					if s.Name.IsExported() {
+						out = append(out, exportedDecl{kind: kind, name: s.Name.Name})
 					}
-					arr, ok := results.List[0].Type.(*ast.ArrayType)
-					if !ok {
-						t.Errorf("%s: AssetInputs result is %T, want []assetInput", name, results.List[0].Type)
-						continue
-					}
-					elt, ok := arr.Elt.(*ast.Ident)
-					if !ok || elt.Name != "assetInput" {
-						t.Errorf("%s: AssetInputs element type must be the unexported assetInput", name)
-					}
-				}
-			case *ast.GenDecl:
-				if d.Tok != token.TYPE {
-					continue
-				}
-				for _, spec := range d.Specs {
-					ts, ok := spec.(*ast.TypeSpec)
-					if ok && ts.Name.IsExported() {
-						t.Errorf("%s declares exported type %q: the test seam exposes no types", name, ts.Name.Name)
+				case *ast.ValueSpec:
+					for _, n := range s.Names {
+						if n.IsExported() {
+							out = append(out, exportedDecl{kind: kind, name: n.Name})
+						}
 					}
 				}
 			}
 		}
 	}
+	return out
+}
 
-	want := seamFileNames()
-	for _, name := range want {
+func recvTypeName(recv *ast.FieldList) string {
+	if recv == nil || len(recv.List) == 0 {
+		return ""
+	}
+	expr := recv.List[0].Type
+	for {
+		switch e := expr.(type) {
+		case *ast.StarExpr:
+			expr = e.X
+		case *ast.ParenExpr:
+			expr = e.X
+		case *ast.IndexExpr:
+			expr = e.X
+		case *ast.IndexListExpr:
+			expr = e.X
+		case *ast.Ident:
+			return e.Name
+		default:
+			return ""
+		}
+	}
+}
+
+// optionsPublicExports is the non-seam exported surface of the options
+// package root, keyed by declaration kind and name. Every exported declaration
+// outside the seam files must be listed here or in the seam sets, so a new
+// exported method, var, const or type cannot slip past the guard unaccounted.
+var optionsPublicExports = map[string]bool{
+	// options.go: re-exported constants and sentinels, types and accessors.
+	"const:DemoFirecrackerRel": true, "const:DemoJailerRel": true,
+	"const:DemoKernelRel": true, "const:DemoRootFSRel": true,
+	"const:KindString": true, "const:KindInt": true,
+	"const:KindArray": true, "const:KindBool": true,
+	"const:ExitOK": true, "const:ExitFail": true, "const:ExitUsage": true,
+	"const:BackendFake": true, "const:BackendReal": true,
+	"const:AuthEnabledSummary": true, "const:HelpWrapColumn": true,
+	"const:JSONFlagName": true, "const:LockFileName": true,
+	"const:RootSummary": true, "const:RootUsageLine": true,
+	"const:SandboxQuietFlag": true, "const:TokenRandBytes": true,
+	"const:TokenNone": true, "const:TokenFlag": true,
+	"const:TokenEnv": true, "const:TokenConfig": true,
+	"const:TokenFile": true, "const:TokenGenerated": true,
+	"var:ErrUsage": true, "var:ErrSystemdResolvedStub": true,
+	"var:ResolvConfPathVar": true,
+	"type:Options":          true, "type:VMIDs": true,
+	"type:RootConfig": true, "type:Doc": true, "type:Value": true,
+	"type:EnvLookup": true, "type:TokenSource": true,
+	"type:TokenFileState": true, "type:SandboxCreateOptions": true,
+	"type:GIDPolicyValue": true, "type:SandboxVerbFlags": true,
+	"type:Section":           true,
+	"method:Options.Backend": true, "method:Options.Image": true,
+	"method:Options.ChrootBase": true, "method:Options.NetNSDir": true,
+	"method:Options.CacheDir": true, "method:Options.AssetsRoot": true,
+	"method:Options.MaxSandboxes": true, "method:Options.VMMNoFile": true,
+	"method:Options.VMMNoFileCeiling": true, "method:Options.HTTPAddr": true,
+	"method:Options.JailerPath": true, "method:Options.FirecrackerPath": true,
+	"method:Options.KernelPath": true, "method:Options.RootFSPath": true,
+	"method:Options.ResolvedDNS": true, "method:Options.Policy": true,
+	"method:Options.VMMUID": true, "method:Options.VMMGID": true,
+	"method:Options.ImageMap": true, "method:Options.ExecLin": true,
+	"method:Options.MemMiB": true, "method:Options.VCPUs": true,
+
+	// methods.go: the public wrappers and package-level API.
+	"method:Options.NewVMIDs": true, "method:Options.FirecrackerConfig": true,
+	"method:Options.NetworkConfig": true, "method:Options.Summarize": true,
+	"method:Options.CapacityOf": true, "method:Options.RealAssets": true,
+	"method:Options.RealAssetProblems":          true,
+	"method:Options.ResolveDefaultAssets":       true,
+	"method:Options.AssetsRootForReport":        true,
+	"method:Options.ResolveGIDPolicy":           true,
+	"method:Options.ResolveAuthToken":           true,
+	"method:Options.ResolveAuthTokenOnlyForAPI": true,
+	"method:Options.Validate":                   true, "method:Options.SelectedToken": true,
+	"method:Options.TokenPath": true, "method:Options.ResolveStartupToken": true,
+	"method:Options.PersistSuppliedToken": true,
+	"method:Options.ResolveObservedToken": true,
+	"method:Options.AuthSummary":          true, "method:Options.DNSServerList": true,
+	"func:ArtifactsConfig": true, "func:AssetsDirFlagName": true,
+	"func:AuthTokenEnvName": true, "func:AuthTokenFlagName": true,
+	"func:CheckDescription": true, "func:CheckJailerNoFile": true,
+	"func:CommandExamples": true, "func:CommandExamplesPage": true,
+	"func:CommandPage": true, "func:ConfigEnvName": true,
+	"func:ConfigFlagName": true, "func:ConfigKeys": true,
+	"func:ConfigTables": true, "func:DNSSection": true,
+	"func:DNSEnvName": true, "func:DNSFlagName": true,
+	"func:DefaultAssetsDir": true, "func:DefaultTokenPath": true,
+	"func:DropConfigFlag": true, "func:EnsureNetNSDir": true,
+	"func:ExitFor": true, "func:ExitStatusLines": true, "func:Fail": true,
+	"func:FlagDefault": true, "func:FlagList": true,
+	"func:GIDPolicyEnvName": true, "func:HTTPEnvName": true,
+	"func:HTTPFlagName": true, "func:HelpUsage": true,
+	"func:InstalledAssetsDir": true, "func:IsBoolFlag": true,
+	"func:JailerNoFile": true, "func:LastPositionalWith": true,
+	"func:ManualPage": true, "func:NewFlagSet": true,
+	"func:NewFlagSetOptions": true, "func:OpenLog": true,
+	"func:ParseRootFlag": true, "func:PlainCommandPage": true,
+	"func:RealBackendSection": true, "func:RealFlagSet": true,
+	"func:RegisterDNSFlag": true, "func:RegisterDaemonFlags": true,
+	"func:RegisterDemoFlags": true, "func:RegisterDemoFlagsExcept": true,
+	"func:RegisterFlags": true, "func:RegisterFlagsExcept": true,
+	"func:RegisterGIDPolicyFlag":     true,
+	"func:RegisterSandboxAssetFlags": true,
+	"func:RegisterSandboxGroupFlags": true,
+	"func:RenderRootHelp":            true, "func:RequiredFlagNames": true,
+	"func:ResolveConfig": true, "func:ResolveConfigFile": true,
+	"func:ResolveConfigWith": true, "func:RootFlagSet": true,
+	"func:RootHelp": true, "func:RootHelpWithTable": true,
+	"func:RunFlagSet": true, "func:RunUsage": true,
+	"func:SplitExecArgsWithFlags": true, "func:SplitNameArg": true,
+	"func:SplitRootArgs": true, "func:SplitRootConfig": true,
+	"func:TokenFileEnvName": true, "func:TokenFileFlagName": true,
+	"func:UsageErr": true, "func:UsageError": true,
+	"func:UsageText": true, "func:WantsHelp": true, "func:WriteJSON": true,
+}
+
+// TestOptionsTestSeamsAreDeclaredExactly pins the seam's surface: the exported
+// functions in the two seam files are exactly S∪seamFileFuncs, no exported
+// types are declared, AssetInputs returns the unexported []assetInput, and
+// every exported declaration anywhere in the options package — including
+// methods and vars/consts/types, and options/methods.go, which also carries
+// the package's public API — is accounted for in S∪F, the documented dead-seam
+// list, or optionsPublicExports. Any exported test-seam declaration in the
+// options subpackages is accounted for in F or the dead-seam list too.
+func TestOptionsTestSeamsAreDeclaredExactly(t *testing.T) {
+	root := moduleRoot(t)
+	optionsDir := filepath.Join(root, "internal", "adapters", "inbound", "cli", "options")
+	fset := token.NewFileSet()
+	seamFiles := map[string]bool{
+		"test_construction.go": true,
+		"test_assertions.go":   true,
+	}
+	gotFuncs := map[string]bool{}
+	gotSeamDecls := map[string]string{}
+	seenPublic := map[string]bool{}
+	declaredTestSeams := map[string]string{}
+
+	err := filepath.WalkDir(optionsDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		if filepath.Dir(path) != optionsDir {
+			rel, _ := filepath.Rel(optionsDir, path)
+			for _, ed := range exportedDecls(f) {
+				if strings.HasPrefix(ed.name, "SetTest") && !isSeamName(ed.name) && !deadSeamFuncs[ed.name] {
+					t.Errorf("%s declares exported test seam %s %q, which is not declared in seamFuncs or deadSeamFuncs",
+						rel, ed.kind, ed.name)
+				}
+			}
+			return nil
+		}
+
+		if seamFiles[name] {
+			for _, ed := range exportedDecls(f) {
+				switch ed.kind {
+				case "type":
+					t.Errorf("%s declares exported type %q: the test seam exposes no types", name, ed.name)
+				case "var", "const":
+					t.Errorf("%s declares exported %s %q: the test seam exposes only funcs and methods", name, ed.kind, ed.name)
+				}
+				gotSeamDecls[ed.key()] = name
+				if ed.kind == "func" || ed.kind == "method" {
+					gotFuncs[ed.name] = true
+				}
+			}
+			for _, decl := range f.Decls {
+				d, ok := decl.(*ast.FuncDecl)
+				if !ok || d.Name.Name != "AssetInputs" {
+					continue
+				}
+				results := d.Type.Results
+				if results == nil || len(results.List) != 1 {
+					t.Errorf("%s: AssetInputs must have exactly one result", name)
+					continue
+				}
+				arr, ok := results.List[0].Type.(*ast.ArrayType)
+				if !ok {
+					t.Errorf("%s: AssetInputs result is %T, want []assetInput", name, results.List[0].Type)
+					continue
+				}
+				elt, ok := arr.Elt.(*ast.Ident)
+				if !ok || elt.Name != "assetInput" {
+					t.Errorf("%s: AssetInputs element type must be the unexported assetInput", name)
+				}
+			}
+			return nil
+		}
+
+		for _, ed := range exportedDecls(f) {
+			if ed.kind == "func" && seamFileFuncs[ed.name] {
+				t.Errorf("%s declares %q, which belongs to the seam declaration files", name, ed.name)
+				continue
+			}
+			if ed.kind == "func" && isSeamFunc(ed.name) {
+				declaredTestSeams[ed.name] = name
+				continue
+			}
+			if isSeamName(ed.name) || strings.HasPrefix(ed.name, "SetTest") {
+				t.Errorf("%s declares exported %s %q, which is not accounted for as a seam declaration in the seam files or seamFuncs/deadSeamFuncs",
+					name, ed.kind, ed.name)
+				continue
+			}
+			if !optionsPublicExports[ed.key()] {
+				t.Errorf("%s declares exported %s %q, which is not in optionsPublicExports or the seam sets",
+					name, ed.kind, ed.name)
+				continue
+			}
+			seenPublic[ed.key()] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", optionsDir, err)
+	}
+
+	for _, name := range seamFileNames() {
 		if !gotFuncs[name] {
 			t.Errorf("options test seam %q is missing from the declaration files", name)
 		}
@@ -1110,40 +1380,23 @@ func TestOptionsTestSeamsAreDeclaredExactly(t *testing.T) {
 			t.Errorf("exported function %q is not in the documented seam-file surface S∪seamFileFuncs", name)
 		}
 	}
-
-	entries, err := os.ReadDir(optionsDir)
-	if err != nil {
-		t.Fatalf("read %s: %v", optionsDir, err)
-	}
-	seamFiles := map[string]bool{
-		"test_construction.go": true,
-		"test_assertions.go":   true,
-	}
-	declaredTestSeams := map[string]string{}
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+	for name := range seamFileFuncs {
+		if _, ok := gotSeamDecls["func:"+name]; !ok {
+			t.Errorf("seamFileFuncs entry %q must be declared as a package-level func in the seam files", name)
 		}
-		path := filepath.Join(optionsDir, name)
-		f, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
-		}
-		for _, decl := range f.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Recv != nil || !fd.Name.IsExported() {
-				continue
+	}
+	for name := range seamMethods {
+		switch {
+		case optionsSeamMethods[name]:
+			if _, ok := gotSeamDecls["method:Options."+name]; !ok {
+				t.Errorf("seam method %q must be declared on *Options in the seam files", name)
 			}
-			seamName := fd.Name.Name
-			if !strings.HasPrefix(seamName, "SetTest") {
-				continue
+		case vmidsSeamMethods[name]:
+			if _, ok := gotSeamDecls["method:VMIDs."+name]; !ok {
+				t.Errorf("seam method %q must be declared on VMIDs in the seam files", name)
 			}
-			declaredTestSeams[seamName] = name
-			if !isSeamFunc(seamName) {
-				t.Errorf("%s declares exported test seam %q, which is not declared in seamFuncs or deadSeamFuncs",
-					name, seamName)
-			}
+		default:
+			t.Errorf("seamMethods entry %q is in neither optionsSeamMethods nor vmidsSeamMethods", name)
 		}
 	}
 	for name := range seamFuncs {
@@ -1165,6 +1418,19 @@ func TestOptionsTestSeamsAreDeclaredExactly(t *testing.T) {
 		}
 		if _, ok := declaredTestSeams[name]; !ok {
 			t.Errorf("deadSeamFuncs names %q, but no production file in options declares it; remove the stale exemption", name)
+		}
+	}
+	for key := range optionsPublicExports {
+		if !seenPublic[key] {
+			t.Errorf("optionsPublicExports entry %q is stale: no non-seam file in options declares it; remove it", key)
+		}
+		kind, rest, _ := strings.Cut(key, ":")
+		name := rest
+		if kind == "method" {
+			_, name, _ = strings.Cut(rest, ".")
+		}
+		if strings.HasPrefix(name, "SetTest") || isSeamName(name) {
+			t.Errorf("optionsPublicExports entry %q is a seam name; classify it in S∪F or deadSeamFuncs", key)
 		}
 	}
 }

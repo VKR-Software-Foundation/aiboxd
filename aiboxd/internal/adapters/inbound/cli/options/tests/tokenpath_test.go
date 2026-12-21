@@ -168,3 +168,74 @@ func TestHelpMentionsTheTokenFileFlag(t *testing.T) {
 		t.Errorf("REAL BACKEND section does not mention -token-file:\n%s", body)
 	}
 }
+
+// TestGeneratedTokenCreatesItsDirectory0700 pins both sides of the mode rule:
+// a directory this call creates is 0700 and the token file inside it is 0600,
+// while an already-existing parent directory keeps its own mode.
+func TestGeneratedTokenCreatesItsDirectory0700(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "parent")
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		t.Fatalf("mkdir parent: %v", err)
+	}
+	if err := os.Chmod(parent, 0o755); err != nil {
+		t.Fatalf("chmod parent: %v", err)
+	}
+	dir := filepath.Join(parent, "tokendir")
+	path := filepath.Join(dir, "token")
+	o, _, err := resolved(t, nil, []string{"-token-file=" + path}, nil)
+	if err != nil {
+		t.Fatalf("options.ResolveConfig: %v", err)
+	}
+	if _, _, err := o.ResolveStartupToken(); err != nil {
+		t.Fatalf("ResolveStartupToken: %v", err)
+	}
+	pfi, err := os.Stat(parent)
+	if err != nil {
+		t.Fatalf("stat parent: %v", err)
+	}
+	if pfi.Mode().Perm() != 0o755 {
+		t.Errorf("pre-existing parent mode = %04o, want unchanged 0755", pfi.Mode().Perm())
+	}
+	dfi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat token dir: %v", err)
+	}
+	if dfi.Mode().Perm() != 0o700 {
+		t.Errorf("newly created token dir mode = %04o, want 0700", dfi.Mode().Perm())
+	}
+	tfi, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat token file: %v", err)
+	}
+	if tfi.Mode().Perm() != 0o600 {
+		t.Errorf("token file mode = %04o, want 0600", tfi.Mode().Perm())
+	}
+}
+
+// TestObservedTokenReportsNonENOENTStatError pins that a token path that cannot
+// be stat-ed for a reason other than absence is reported as unreadable with the
+// reason, never as "absent, run generates one on the next start".
+func TestObservedTokenReportsNonENOENTStatError(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatalf("seed blocker: %v", err)
+	}
+	path := filepath.Join(blocker, "token") // stat returns ENOTDIR, not ENOENT
+	t.Cleanup(options.SetTestTokenPath(path))
+
+	o, _, err := resolved(t, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("options.ResolveConfig: %v", err)
+	}
+	src, state := o.ResolveObservedToken()
+	row := state.Row(src)
+	if strings.Contains(row, "absent") {
+		t.Errorf("token row %q reports an unreadable path as absent", row)
+	}
+	if !strings.Contains(row, "unreadable") {
+		t.Errorf("token row %q does not say unreadable", row)
+	}
+	if !strings.Contains(row, "not a directory") {
+		t.Errorf("token row %q does not carry the stat reason", row)
+	}
+}
