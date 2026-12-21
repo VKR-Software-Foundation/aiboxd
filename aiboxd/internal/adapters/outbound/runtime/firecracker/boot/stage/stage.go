@@ -13,8 +13,9 @@ import (
 
 // Stage copies the boot artifacts into the jail the way run.sh:361-392 does:
 // the config's paths are chroot-relative, so a file that is not in the jail does
-// not exist at boot. Copies are reflinks where the filesystem allows it and full
-// copies otherwise — the demo reports which, and so does this.
+// not exist at boot. Every copy is a full copy (see LinkOrCopy), never a
+// hardlink or reflink, so the jail's chmod and chown cannot mutate the host
+// artifact.
 func Stage(cfg config.Config, spec ports.BootSpec) error {
 	jail := cfg.JailRoot(spec.SandboxID)
 	if err := os.MkdirAll(jail, 0o755); err != nil {

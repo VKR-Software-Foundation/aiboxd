@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -268,8 +269,29 @@ func TestConformanceTargetPassesTheTokenToBothSides(t *testing.T) {
 	}
 	// The header may be spelled with or without a space after the colon (the
 	// curl form "Authorization: Bearer" or the node form Authorization:"Bearer ");
-	// both must carry the Authorization header and the Bearer scheme.
-	if !strings.Contains(target, "Authorization") || !strings.Contains(target, "Bearer") {
+	// both must carry the Authorization header and the Bearer scheme. Check only
+	// the probe's non-comment code: an inline comment that mentions the header
+	// must not satisfy this assertion on its own.
+	var probeLines []string
+	for _, line := range strings.Split(target, "\n") {
+		if strings.Contains(line, "node:http") {
+			probeLines = append(probeLines, line)
+		}
+	}
+	if len(probeLines) == 0 {
+		for _, line := range strings.Split(target, "\n") {
+			if strings.Contains(line, "Authorization") {
+				probeLines = append(probeLines, line)
+			}
+		}
+	}
+	if len(probeLines) == 0 {
+		t.Fatal("no readiness probe line (node:http or Authorization) found in the conformance target")
+	}
+	probe := strings.Join(probeLines, "\n")
+	probe = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(probe, " ")
+	probe = regexp.MustCompile(`(?m)(^|\s)//[^\n]*`).ReplaceAllString(probe, "$1")
+	if !regexp.MustCompile(`Authorization["']?\s*:\s*["']?\s*Bearer\s+`).MatchString(probe) {
 		t.Error("the readiness probe does not send Authorization: Bearer; with auth enforced it " +
 			"would read the 401 as \"not ready\" and time out")
 	}

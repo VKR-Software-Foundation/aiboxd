@@ -66,7 +66,7 @@ conformance-deps:
 	  echo "FAILED: '$(NODE)' not found; conformance requires Node >=$(NODE_MIN) (see conformance/README.md)" >&2; \
 	  exit 1; \
 	fi; \
-	if ! $(NODE) -e 'const [a,b]=process.versions.node.split(".").map(Number); const [x,y]=process.argv[1].split(".").map(Number); process.exit(a>x||(a===x&&b>=y)?0:1)' $(NODE_MIN); then \
+	if ! $(NODE) -e 'const [a,b,c]=process.versions.node.split(".").map(Number); const [x,y,z]=process.argv[1].split(".").map(Number); process.exit(a>x||(a===x&&(b>y||(b===y&&c>=z)))?0:1)' $(NODE_MIN); then \
 	  echo "FAILED: conformance requires Node >=$(NODE_MIN), found $$($(NODE) --version) (see conformance/README.md)" >&2; \
 	  exit 1; \
 	fi; \
