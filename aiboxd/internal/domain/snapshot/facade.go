@@ -16,6 +16,7 @@ import (
 	"aiboxd/internal/domain/snapshot/ports"
 	"aiboxd/internal/domain/snapshot/store"
 	"aiboxd/internal/domain/snapshot/usecase"
+	"aiboxd/internal/shared/kernel"
 )
 
 // --- model: the record and its value types ---
@@ -56,6 +57,9 @@ type SnapshotRegistry = store.SnapshotRegistry
 
 // NewSnapshotRegistry returns an empty registry.
 func NewSnapshotRegistry() *SnapshotRegistry { return store.NewSnapshotRegistry() }
+
+// ValidateSnapshotID validates a snapshot id for callers outside the slice.
+func ValidateSnapshotID(id string) error { return kernel.ValidateSnapshotID(id) }
 
 // --- usecase: the snapshot verbs and the create-from-snapshot seam ---
 

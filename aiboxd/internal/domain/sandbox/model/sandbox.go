@@ -48,6 +48,10 @@ type Sandbox struct {
 	// it describes the transition that produced Stopped, which a reader of the
 	// state alone cannot tell from a plain stop.
 	stopReason string
+
+	// onChange is the persistence hook, invoked after the write lock is
+	// released on every successful mutation. It is never called under mu.
+	onChange func()
 }
 
 // The wire values of Sandbox.StopReason. They are the strings the SDK's zod
@@ -113,12 +117,34 @@ func (s *Sandbox) MachineRef() MachineRef {
 	return s.machine
 }
 
+// SetOnChange installs the hook run after every successful mutation. It is
+// called outside the aggregate lock.
+func (s *Sandbox) SetOnChange(fn func()) {
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+// mutate runs fn under the write lock and fires the change hook after releasing
+// it on success. A refused call applies nothing and fires nothing.
+func (s *Sandbox) mutate(fn func() error) error {
+	s.mu.Lock()
+	if err := fn(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	hook := s.onChange
+	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return nil
+}
+
 // Advance moves to the next state iff the transition table allows it. An
 // illegal move returns *TransitionError and leaves the sandbox untouched.
 func (s *Sandbox) Advance(to State) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.advance(to)
+	return s.mutate(func() error { return s.advance(to) })
 }
 
 // advance is the lock-free body; callers already hold mu for writing.
@@ -136,13 +162,13 @@ func (s *Sandbox) advance(to State) error {
 // refused with ErrInvalidTransition anywhere else, applying NOTHING. The teardown
 // half is ForgetMachine.
 func (s *Sandbox) SetMachineRef(ref MachineRef) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.state != StateBooting && s.state != StateReady {
-		return fmt.Errorf("%w: record a machine on sandbox %q in state %v", ErrInvalidTransition, s.id, s.state)
-	}
-	s.machine = ref
-	return nil
+	return s.mutate(func() error {
+		if s.state != StateBooting && s.state != StateReady {
+			return fmt.Errorf("%w: record a machine on sandbox %q in state %v", ErrInvalidTransition, s.id, s.state)
+		}
+		s.machine = ref
+		return nil
+	})
 }
 
 // ForgetMachine drops the machine ref after the VMM it names has been stopped.
@@ -153,13 +179,13 @@ func (s *Sandbox) SetMachineRef(ref MachineRef) error {
 // leaves the ref in place, because a later stop must still be able to kill the
 // process it names.
 func (s *Sandbox) ForgetMachine() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.requireSettledState("forget the machine"); err != nil {
-		return err
-	}
-	s.machine = 0
-	return nil
+	return s.mutate(func() error {
+		if err := s.requireSettledState("forget the machine"); err != nil {
+			return err
+		}
+		s.machine = 0
+		return nil
+	})
 }
 
 // RequireReady refuses unless the sandbox is Ready. Test seam: only the model

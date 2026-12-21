@@ -43,6 +43,33 @@ func (s State) String() string {
 	}
 }
 
+// Valid reports whether s is one of the declared states.
+func (s State) Valid() bool {
+	return s >= StatePending && s <= StateSnapshotting
+}
+
+// ParseState is the inverse of State.String for the declared states.
+func ParseState(text string) (State, error) {
+	switch text {
+	case "pending":
+		return StatePending, nil
+	case "booting":
+		return StateBooting, nil
+	case "ready":
+		return StateReady, nil
+	case "stopping":
+		return StateStopping, nil
+	case "stopped":
+		return StateStopped, nil
+	case "failed":
+		return StateFailed, nil
+	case "snapshotting":
+		return StateSnapshotting, nil
+	default:
+		return 0, fmt.Errorf("%w: %q", ErrInvalidState, text)
+	}
+}
+
 // transitions is the legal-move table:
 //
 //	Pending     → Booting | Failed

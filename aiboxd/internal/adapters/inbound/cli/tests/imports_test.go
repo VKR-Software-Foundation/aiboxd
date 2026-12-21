@@ -131,6 +131,7 @@ var cliPackages = []cliPkg{
 			"aiboxd/internal/domain/command",
 			"aiboxd/internal/adapters/inbound/daemon",
 			"aiboxd/internal/adapters/outbound/host",
+			"aiboxd/internal/adapters/outbound/state",
 			"aiboxd/internal/shared/kernel",
 			"aiboxd/internal/domain/sandbox",
 			"aiboxd/internal/domain/snapshot",

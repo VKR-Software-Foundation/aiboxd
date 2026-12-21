@@ -24,6 +24,10 @@ import (
 type (
 	// Sandbox is the aggregate root.
 	Sandbox = model.Sandbox
+	// SandboxRecord is the persistent projection of a Sandbox.
+	SandboxRecord = model.SandboxRecord
+	// Record is the short alias for SandboxRecord.
+	Record = model.SandboxRecord
 	// State is the lifecycle of a sandbox.
 	State = model.State
 	// TransitionError is returned for an illegal move.
@@ -59,6 +63,7 @@ const (
 
 var (
 	ErrInvalidID         = model.ErrInvalidID
+	ErrInvalidState      = model.ErrInvalidState
 	ErrInvalidTransition = model.ErrInvalidTransition
 	ErrNotReady          = model.ErrNotReady
 	ErrInvalidMemory     = model.ErrInvalidMemory
@@ -74,6 +79,14 @@ var (
 func NewSandbox(id string, ref image.ImageRef, memory MemoryMiB, vcpus VCPUs) (*Sandbox, error) {
 	return model.NewSandbox(id, ref, memory, vcpus)
 }
+
+// NewSandboxFromRecord validates rec and restores the aggregate directly.
+func NewSandboxFromRecord(rec SandboxRecord) (*Sandbox, error) {
+	return model.NewSandboxFromRecord(rec)
+}
+
+// ParseState is the inverse of State.String for the declared states.
+func ParseState(text string) (State, error) { return model.ParseState(text) }
 
 // NewAttachment validates spec and returns the value object it describes.
 func NewAttachment(spec AttachmentSpec) (Attachment, error) { return model.NewAttachment(spec) }

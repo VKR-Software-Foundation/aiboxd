@@ -4,6 +4,7 @@ import "errors"
 
 var (
 	ErrInvalidID         = errors.New("invalid sandbox id")
+	ErrInvalidState      = errors.New("invalid sandbox state")
 	ErrInvalidTransition = errors.New("illegal state transition")
 	ErrNotReady          = errors.New("sandbox is not ready")
 	ErrInvalidMemory     = errors.New("invalid memory")

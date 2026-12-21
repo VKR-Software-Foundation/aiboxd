@@ -17,10 +17,10 @@ func (s *Sandbox) Attach(a Attachment) error {
 	if err := a.validate(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.attach = &a
-	return nil
+	return s.mutate(func() error {
+		s.attach = &a
+		return nil
+	})
 }
 
 // NewSession claims the next boot generation. It is the FIRST step of a resume
@@ -28,16 +28,16 @@ func (s *Sandbox) Attach(a Attachment) error {
 // never handed out for a second, different boot: the epoch moves before the
 // VM starts, and a refused boot still consumes the generation.
 func (s *Sandbox) NewSession() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.state != StateStopped {
-		return &TransitionError{From: s.state, To: StateBooting}
-	}
-	if err := s.advance(StateBooting); err != nil {
-		return err
-	}
-	s.sessionEpoch++
-	return nil
+	return s.mutate(func() error {
+		if s.state != StateStopped {
+			return &TransitionError{From: s.state, To: StateBooting}
+		}
+		if err := s.advance(StateBooting); err != nil {
+			return err
+		}
+		s.sessionEpoch++
+		return nil
+	})
 }
 
 // SettleResume closes a resume: Booting → Ready AND the bookkeeping that a
@@ -60,16 +60,16 @@ func (s *Sandbox) NewSession() error {
 //
 // An illegal move applies NOTHING and returns the *TransitionError.
 func (s *Sandbox) SettleResume() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.advance(StateReady); err != nil {
-		return err
-	}
-	s.writablePreserved = false
-	s.currentSnapshotID = ""
-	s.snapshottedAt = time.Time{}
-	s.stopReason = ""
-	return nil
+	return s.mutate(func() error {
+		if err := s.advance(StateReady); err != nil {
+			return err
+		}
+		s.writablePreserved = false
+		s.currentSnapshotID = ""
+		s.snapshottedAt = time.Time{}
+		s.stopReason = ""
+		return nil
+	})
 }
 
 // SettleStop closes a stop that reached Stopped AND records why, in ONE critical
@@ -93,16 +93,16 @@ func (s *Sandbox) SettleStop(snapshotID string, at time.Time, reason string, pre
 			return err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.advance(StateStopped); err != nil {
-		return err
-	}
-	s.currentSnapshotID = snapshotID
-	s.snapshottedAt = at
-	s.stopReason = reason
-	s.writablePreserved = preserved
-	return nil
+	return s.mutate(func() error {
+		if err := s.advance(StateStopped); err != nil {
+			return err
+		}
+		s.currentSnapshotID = snapshotID
+		s.snapshottedAt = at
+		s.stopReason = reason
+		s.writablePreserved = preserved
+		return nil
+	})
 }
 
 // requireSettledState is the guard the TEARDOWN-ONLY setters share.
@@ -152,13 +152,13 @@ func (s *Sandbox) requireBootedState(what string) error {
 // Stopped or Failed. Anywhere else it is refused with ErrInvalidTransition and
 // applies NOTHING.
 func (s *Sandbox) SetWritablePreserved(preserved bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.requireSettledState("set the preserved disk"); err != nil {
-		return err
-	}
-	s.writablePreserved = preserved
-	return nil
+	return s.mutate(func() error {
+		if err := s.requireSettledState("set the preserved disk"); err != nil {
+			return err
+		}
+		s.writablePreserved = preserved
+		return nil
+	})
 }
 
 // SetCurrentSnapshot records the snapshot a resume will boot from. The id is
@@ -171,13 +171,13 @@ func (s *Sandbox) SetCurrentSnapshot(id string) error {
 	if err := kernel.ValidateSnapshotID(id); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.requireBootedState("record the snapshot reference"); err != nil {
-		return err
-	}
-	s.currentSnapshotID = id
-	return nil
+	return s.mutate(func() error {
+		if err := s.requireBootedState("record the snapshot reference"); err != nil {
+			return err
+		}
+		s.currentSnapshotID = id
+		return nil
+	})
 }
 
 // ForgetSnapshot clears the snapshot reference, its capture time AND the stop
@@ -197,17 +197,17 @@ func (s *Sandbox) SetCurrentSnapshot(id string) error {
 // It is legal wherever a sandbox has booted (Ready, Stopping, Stopped or Failed):
 // a running sandbox still names the snapshot it was created from.
 func (s *Sandbox) ForgetSnapshot() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.requireBootedState("forget the snapshot reference"); err != nil {
-		return err
-	}
-	s.currentSnapshotID = ""
-	s.snapshottedAt = time.Time{}
-	if s.stopReason == StopReasonSnapshot {
-		s.stopReason = ""
-	}
-	return nil
+	return s.mutate(func() error {
+		if err := s.requireBootedState("forget the snapshot reference"); err != nil {
+			return err
+		}
+		s.currentSnapshotID = ""
+		s.snapshottedAt = time.Time{}
+		if s.stopReason == StopReasonSnapshot {
+			s.stopReason = ""
+		}
+		return nil
+	})
 }
 
 // ClearNetwork forgets the LIVE handles of the attachment a detach destroyed —
@@ -228,17 +228,17 @@ func (s *Sandbox) ForgetSnapshot() error {
 // Failed): only a teardown detaches, and clearing the handles of a booting or
 // running sandbox would leave a live netns nobody can name.
 func (s *Sandbox) ClearNetwork() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.requireSettledState("clear the network handles"); err != nil {
-		return err
-	}
-	if s.attach == nil {
+	return s.mutate(func() error {
+		if err := s.requireSettledState("clear the network handles"); err != nil {
+			return err
+		}
+		if s.attach == nil {
+			return nil
+		}
+		kept := s.attach.WithoutLiveHandles()
+		s.attach = &kept
 		return nil
-	}
-	kept := s.attach.WithoutLiveHandles()
-	s.attach = &kept
-	return nil
+	})
 }
 
 // SetSnapshottedAt records when the current snapshot was captured.
@@ -248,13 +248,13 @@ func (s *Sandbox) ClearNetwork() error {
 // and like the other snapshot-reference setters it refuses a sandbox that has not
 // booted.
 func (s *Sandbox) SetSnapshottedAt(at time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.requireBootedState("record the capture time"); err != nil {
-		return err
-	}
-	s.snapshottedAt = at
-	return nil
+	return s.mutate(func() error {
+		if err := s.requireBootedState("record the capture time"); err != nil {
+			return err
+		}
+		s.snapshottedAt = at
+		return nil
+	})
 }
 
 // SetStopReason records why the sandbox stopped, for the closed paths that end
@@ -267,11 +267,11 @@ func (s *Sandbox) SetSnapshottedAt(at time.Time) error {
 // (Stopping, Stopped or Failed): a sandbox that never stopped has no reason.
 // Test seam: only the model and snapshot tests call it.
 func (s *Sandbox) SetStopReason(reason string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.requireSettledState("record the stop reason"); err != nil {
-		return err
-	}
-	s.stopReason = reason
-	return nil
+	return s.mutate(func() error {
+		if err := s.requireSettledState("record the stop reason"); err != nil {
+			return err
+		}
+		s.stopReason = reason
+		return nil
+	})
 }

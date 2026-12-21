@@ -134,9 +134,13 @@ Debian) for forwarding and proxy-ARP; `cp --reflink=always` (`coreutils`) for
 per-sandbox disk reflinks; `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI
 layers into ext4 artifacts; and `systemd` for the unit. The Debian and Arch
 templates in `../packaging/` (see [`../packaging/README.md`](../packaging/README.md))
-list those dependencies, pin the asset hashes and stage assets at build time
-with `aiboxd assets fetch` — no post-install network hook. They are templates,
-not a tested package build.
+list those dependencies. The Arch `PKGBUILD` hash-pins the Firecracker tarball
+and Kata archive in `source`/`sha256sums` and stages them into `$srcdir/assets`,
+so `aiboxd assets fetch` verifies and extracts offline; the Debian build fetches
+the archives at build time (or uses pre-seeded archives). Neither has a
+post-install network hook. The templates have not been run through `makepkg` or
+`dpkg-buildpackage` in this environment — verify them against the target
+distribution's tooling before shipping (see `packaging/README.md`).
 
 ### The five files, and what is deliberately not copied
 
@@ -177,15 +181,7 @@ installation.
 
 ### Checksums
 
-`aiboxd assets fetch` verifies every asset against a hash pinned in
-`internal/adapters/outbound/host/assets/fetch/model.go` — never against a
-Makefile variable, so the checksum and the code enforcing it cannot drift apart.
-Firecracker's two binaries use the hashes from the release's own `SHA256SUMS`.
-**Kata publishes no checksum file**, so the kata artifacts (tarball, vmlinux,
-p1.erofs) are **TOFU (trust-on-first-use)**: the observed sha256 was pinned on
-2026-12-18 with the date recorded. A pinned TOFU hash still catches a corrupted
-download, which is the point — but it does not prove the upstream artifact
-untampered.
+`aiboxd assets fetch` verifies every asset against a hash pinned in `internal/adapters/outbound/host/assets/fetch/model.go` — never against a Makefile variable, so the checksum and the code enforcing it cannot drift apart. The Firecracker tarball is verified against the checksum published in the release's `firecracker-v1.17.0-x86_64.tgz.sha256.txt` asset before extraction, and its two binaries against the hashes from the release's own `SHA256SUMS` after extraction; both are pinned in `fetch/model.go`. **Kata publishes no checksum file**, so the kata artifacts (tarball, vmlinux, p1.erofs) are **TOFU (trust-on-first-use)**: the observed sha256 was pinned on 2026-12-18 with the date recorded. A pinned TOFU hash still catches a corrupted download, which is the point — but it does not prove the upstream artifact untampered.
 
 **`p1.erofs` is not a member of the kata tarball.** Listing
 `kata-static-4.4.0-amd64.tar.zst` with `tar --zstd -tf` shows no `.erofs`
@@ -196,23 +192,53 @@ partition 1. `verified` 2026-12-18.
 
 ## Startup: the chroot-base lock and the orphan sweep
 
-Shutdown does not stop sandboxes. `serveHTTP` cancels the `HTTP` server on
-`ctx.Done()` and returns; nothing walks `Repo` and nothing signals a VMM. That
-is not an oversight in the request path — it is a consequence of the spawn:
-`Boot` starts the jailer with `SysProcAttr{Setsid: true}`, deliberately, so the
-VM does not share the daemon's session. `Repo` is also in-memory, so a restarted
-daemon has no record of what the previous one left running. Before this change
-the daemon therefore started on top of whatever a previous life had left behind:
-live VMMs, and jail directories that no code would ever remove.
+Shutdown does not stop sandboxes. `serveHTTP` stops accepting requests on
+`ctx.Done()` and waits for in-flight handlers plus the tracked detached command
+streams (detached commands and the drains of disconnected streams) to finish,
+all bounded by one 10-second shutdown timeout; if that deadline passes it
+returns a wrapped error naming the wait rather than hanging. It still walks no
+`Repo` entry and signals no VMM. That is not an oversight in the request path —
+it is a consequence of the spawn: `Boot` starts the jailer with
+`SysProcAttr{Setsid: true}`, deliberately, so the VM does not share the daemon's
+session. The sandbox and snapshot records are persisted across restarts (see
+below), but a persisted record is bookkeeping, not a running process: it cannot
+make the previous daemon's VMMs stop. The daemon therefore starts on top of
+whatever a previous life had left behind — live VMMs and jail directories that
+no code would ever remove — unless the startup sweeps below reclaim them.
 
 `Pdeathsig` was considered for this and **rejected as insufficient**.
 `PR_SET_PDEATHSIG` is cleared across `execve`, and the jailer `execv`s into the
 VMM, so a death signal set on the jailer cannot reach the process that actually
 orphans. It is not a fix and not a planned one. What replaces it is a startup
 sweep, which is the only point where the host's own state can be reconciled —
-the daemon is about to own the base again, and its in-memory repo is empty.
+the daemon is about to own the base again, and its record store is rebuilt from the persisted manifests (or empty on a first start).
 
-Two things happen before `net.Listen`, in this order, and the order is the
+**Persisted state.** On `-backend=real`, sandbox and snapshot records survive a
+restart as two single JSON manifests under `<cache-dir>/state`:
+`sandboxes.json` and `snapshots.json`, each `{"version":1,"records":[...]}` in
+camelCase. Every successful aggregate mutation rewrites the relevant manifest
+atomically — a temp file in the same directory, `fsync`, `rename`, then an
+`fsync` of the directory — and a save failure is logged (`persist state: ...`)
+without stopping the daemon. Commands remain ephemeral and are not persisted.
+`-backend=fake` stays ephemeral and never reads or writes the state directory.
+
+At startup, before the artifact sweep and before a listener is bound, the real
+backend loads both manifests. A missing manifest is an empty list; malformed
+JSON, an unknown version, or a record with an invalid id, state, status or
+attachment is a **startup failure** naming the manifest and record, so the
+artifact sweep never runs on a partial or corrupt view and cannot delete disks a
+live record still names. Loaded sandboxes are restored and reconciled: any
+sandbox left in Pending, Booting, Ready, Stopping or Snapshotting becomes
+Failed, its machine ref is cleared to 0 and its live network handles (namespace
+and TAP) are dropped while the address metadata and snapshot fields are kept;
+Stopped and Failed records keep their state, with any machine ref and live
+handles cleared the same way. Loaded snapshot records,
+including deleted ones, are restored into the registry. The artifact sweep then
+receives the restored live sets — every stored sandbox id and every
+created, unexpired snapshot id — so their directories are kept and only unnamed
+transient directories are removed.
+
+Three things happen before `net.Listen`, in this order, and the order is the
 contract:
 
 1. **The lock.** `-backend=real` takes `LOCK_EX|LOCK_NB` on
@@ -295,6 +321,9 @@ Failure rules differ, and deliberately so:
   a control plane that refuses to serve is not.
 - **A lock error fails startup**. Two owners of one chroot base would sweep each
   other's live jails.
+- **A corrupt persisted manifest fails startup** before the artifact sweep runs,
+  naming the manifest and the reason; a sweep on a partial view could delete
+  disks a live record still names.
 
 On success the log is one summary line per step (format exactly
 `startup sweep: %d jail(s) removed, %d orphan(s) killed, %d kept` for the jails

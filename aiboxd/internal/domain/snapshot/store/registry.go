@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"aiboxd/internal/domain/snapshot/model"
+	"aiboxd/internal/shared/kernel"
 )
 
 // ErrSnapshotNotFound names a snapshot-scoped lookup with no snapshot. It is
@@ -31,8 +32,9 @@ var ErrSnapshotNotFound = errors.New("snapshot not found")
 // Every method takes the mutex: a snapshot session, a delete and a
 // create-from-snapshot run on different requests and may be concurrent.
 type SnapshotRegistry struct {
-	mu   sync.RWMutex
-	byID map[string]model.Snapshot
+	mu       sync.RWMutex
+	byID     map[string]model.Snapshot
+	onChange func()
 }
 
 // NewSnapshotRegistry returns an empty registry.
@@ -40,13 +42,57 @@ func NewSnapshotRegistry() *SnapshotRegistry {
 	return &SnapshotRegistry{byID: map[string]model.Snapshot{}}
 }
 
+// SetOnChange installs the hook run after each successful Put and MarkDeleted.
+// It is invoked outside the registry lock.
+func (r *SnapshotRegistry) SetOnChange(fn func()) {
+	r.mu.Lock()
+	r.onChange = fn
+	r.mu.Unlock()
+}
+
 // Put stores s under its id, overwriting any previous record. A value, not a
 // pointer: the map is the shared state and a caller holding a reference to a
 // stored struct could mutate the table without the lock.
 func (r *SnapshotRegistry) Put(s model.Snapshot) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.byID[s.ID] = s
+	hook := r.onChange
+	r.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+}
+
+// Records returns every stored record, including deleted and expired ones,
+// sorted by id.
+func (r *SnapshotRegistry) Records() []model.Snapshot {
+	r.mu.RLock()
+	out := make([]model.Snapshot, 0, len(r.byID))
+	for _, s := range r.byID {
+		out = append(out, s)
+	}
+	r.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// Load restores records atomically: every record is validated first and a
+// refused load applies nothing.
+func (r *SnapshotRegistry) Load(records []model.Snapshot) error {
+	next := make(map[string]model.Snapshot, len(records))
+	for _, s := range records {
+		if err := kernel.ValidateSnapshotID(s.ID); err != nil {
+			return fmt.Errorf("snapshot record %q: %w", s.ID, err)
+		}
+		if s.Status != model.SnapshotStatusCreated && s.Status != model.SnapshotStatusDeleted {
+			return fmt.Errorf("snapshot record %q has unknown status %q", s.ID, s.Status)
+		}
+		next[s.ID] = s
+	}
+	r.mu.Lock()
+	r.byID = next
+	r.mu.Unlock()
+	return nil
 }
 
 // expired reports whether s has a non-zero retention deadline that has passed.
@@ -139,13 +185,18 @@ func (r *SnapshotRegistry) Live() ([]string, error) {
 // stands. A missing id is ErrSnapshotNotFound.
 func (r *SnapshotRegistry) MarkDeleted(id string) (model.Snapshot, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	s, ok := r.byID[id]
 	if !ok {
+		r.mu.Unlock()
 		return model.Snapshot{}, fmt.Errorf("%w: %q", ErrSnapshotNotFound, id)
 	}
 	s.Status = model.SnapshotStatusDeleted
 	s.UpdatedAt = time.Now().UTC()
 	r.byID[id] = s
+	hook := r.onChange
+	r.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	return s, nil
 }

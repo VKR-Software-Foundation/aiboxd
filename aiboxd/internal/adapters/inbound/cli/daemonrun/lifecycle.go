@@ -98,14 +98,16 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// The artifact tree every create, stop and resume writes to is swept before
 	// anything creates: a prior process that died between Writable and Provision
 	// left a directory no sandbox names, and nothing later would ever reclaim it.
-	// The live sets are what THIS process holds (empty at start) and what it can
-	// restore — at startup, nothing, so every entry no longer named is transient.
-	// It runs on both backends (the fake records the call so conformance covers
-	// it) and a failure is logged, never fatal.
+	// On the real backend the persisted records are restored FIRST, so the live
+	// sets are what this process can still address; a corrupt manifest is a
+	// startup failure rather than a sweep on a partial view. The fake backend
+	// stays ephemeral. A sweep failure is logged, never fatal.
 	sweepStore, _ := deps.Artifacts.(backend.SweepRecorder)
-	backend.StartupArtifactSweep(ctx, sweepStore, repo.IDs(), nil, func(f string, a ...any) {
+	if err := restoreAndSweep(ctx, opts, repo, snapDeps.Registry, sweepStore, func(f string, a ...any) {
 		fmt.Fprintf(writerOr(d.logw, os.Stderr), f+"\n", a...)
-	})
+	}); err != nil {
+		return err
+	}
 
 	// -http serves the API and nothing else: the demo below creates, execs and
 	// stops a sandbox, and doing that on the same repo would make the API's

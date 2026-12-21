@@ -17,22 +17,53 @@ import (
 	"aiboxd/internal/domain/sandbox/ports"
 )
 
-// Repo is the in-process sandbox catalogue. It is not a port: persistence is
-// out of scope, and a use case that needs a saved sandbox takes this type
-// explicitly.
+// Repo is the in-process sandbox catalogue. Durable persistence lives outside
+// the domain: an on-change hook installed by the state adapter saves Records(),
+// and startup restores loaded aggregates through Put.
 type Repo struct {
-	mu    sync.RWMutex
-	items map[string]*model.Sandbox
+	mu       sync.RWMutex
+	items    map[string]*model.Sandbox
+	onChange func()
 }
 
 // NewRepo returns an empty repository.
 func NewRepo() *Repo { return &Repo{items: map[string]*model.Sandbox{}} }
 
-// Put stores sb under its id.
-func (r *Repo) Put(sb *model.Sandbox) {
+// SetOnChange installs the hook run after every stored sandbox changes and
+// after each Put. It is invoked outside the repo and sandbox locks.
+func (r *Repo) SetOnChange(fn func()) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.onChange = fn
+	items := make([]*model.Sandbox, 0, len(r.items))
+	for _, sb := range r.items {
+		items = append(items, sb)
+	}
+	r.mu.Unlock()
+	for _, sb := range items {
+		sb.SetOnChange(r.notify)
+	}
+}
+
+func (r *Repo) notify() {
+	r.mu.RLock()
+	fn := r.onChange
+	r.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+// Put stores sb under its id, attaches the repo's hook to it and notifies
+// after releasing the lock.
+func (r *Repo) Put(sb *model.Sandbox) {
+	sb.SetOnChange(r.notify)
+	r.mu.Lock()
 	r.items[sb.ID()] = sb
+	hook := r.onChange
+	r.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 }
 
 // Get returns the sandbox with the given id.
@@ -55,6 +86,22 @@ func (r *Repo) IDs() []string {
 		out = append(out, id)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// Records returns a snapshot of every stored sandbox, sorted by id.
+func (r *Repo) Records() []model.Record {
+	r.mu.RLock()
+	items := make([]*model.Sandbox, 0, len(r.items))
+	for _, sb := range r.items {
+		items = append(items, sb)
+	}
+	r.mu.RUnlock()
+	out := make([]model.Record, 0, len(items))
+	for _, sb := range items {
+		out = append(out, sb.Record())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 
