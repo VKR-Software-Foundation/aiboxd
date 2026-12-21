@@ -38,7 +38,7 @@ longer describes the body. What remains is not a feasibility question.
 **The core sandboxing is proven, not projected.** `demo/jailer-net/run.sh` returns
 `ALL CHECKS PASSED` in a single run: jailer confinement, guest boot at a 256 MiB
 floor, two virtio-blk drives (read-only EROFS rootfs on `vda`, read-write artifact
-on `vdb` — `demo/jailer-net/run.sh:406-420`), guest networking in both directions,
+on `vdb` — the `drives` block in `demo/jailer-net/run.sh`), guest networking in both directions,
 and exec through `kata-agent`. §16.9 is the measured record; each row says how its
 number was obtained.
 
@@ -983,7 +983,9 @@ Consolidated design after the decisions recorded in §15. Every component below 
 > **Status of this schema versus the tree.** This is the *target*. What ships
 > differs in one load-bearing way: **there is no SQLite artifact store, no ref
 > table and no journal** — the artifact store is the reflink tree on disk, and
-> sandboxes and snapshot records are held in an in-process map (`sandbox.Repo`). The
+> sandboxes and snapshot records are held in memory (`sandbox.Repo` and
+> `snapshot.SnapshotRegistry`) with atomic JSON manifests under
+> `<cache-dir>/state/` on the real backend (ephemeral on the fake). The
 > API, auth, resume, explicit snapshots and the reflink artifact path are
 > implemented; quota, the journal, snapshot TTL and the `refs`/GC layer are not.
 > Read the boxes below as the target, and `aiboxd/README.md` plus
@@ -1116,11 +1118,16 @@ connection error.
 > **fresh VM** (memory is not restored; the guest `boot_id` changes; the workload
 > must restart). Stop is `Runtime.Stop → Network.Detach → Preserve` (the writable
 > is *preserved*, not discarded), and a capture adds a reflinked copy under
-> `snapshots/<id>/`. Neither the sandbox rows nor the snapshot records are
-> persisted beyond the process: `sandbox.Repo` is an in-process map, so a daemon
-> restart loses them and the startup sweep collects the trees on disk. The blob
-> DAG / `refs` / `blobs` model and its reaper in §16.5 are **not** implemented —
-> the in-process map is the current stand-in for that layer. A `Failed` sandbox
+> `snapshots/<id>/`. On `-backend=real`, sandbox and snapshot records are
+> persisted as two atomic versioned JSON manifests under `<cache-dir>/state/`
+> and loaded before the startup artifact sweep, which receives the restored live
+> sets; non-settled sandboxes are reconciled to `Failed` on restart with
+> `machineRef` 0 and live network handles cleared (address metadata kept), while
+> `Stopped`/`Failed` keep their state. A corrupt manifest fails startup before
+> the sweep; `-backend=fake` remains ephemeral and command logs/ledger stay
+> ephemeral. The blob DAG / `refs` / `blobs` model and its reaper in §16.5 are
+> **not** implemented — the in-process map plus the JSON manifests is the
+> current stand-in for that layer. A `Failed` sandbox
 > is terminal for resume (`409 sandbox_not_resumable`), but `POST …/stop` on it
 > is a cleanup retry: it idempotently stops any surviving VMM, detaches any
 > remaining attachment and preserves the writable, leaving the state `Failed`
@@ -1141,14 +1148,16 @@ This is the cooperative path. It requires the daemon to be alive to run it, so i
 does not cover a daemon that died: that case is the startup sweep's, and the
 residual kernel-level question is stated in §10, not answered here. This limitation
 is unchanged in the implementation: a preserved `snapshot.ext4` left by a killed
-daemon is swept as transient on the next start, not resumed.
+daemon is kept by the next start's artifact sweep when a persisted sandbox
+record still names it; one with no stored record is swept as transient.
 
 ### 16.5 Data model
 
 > **Status: not implemented.** No `blobs`/`refs`/`snapshots` SQLite schema, no
-> reaper and no GC ship. The current store is in-process (`sandbox.Repo`) and every
-> snapshot record is lost on restart; the sketch below remains the design for the
-> persistence layer, not a description of the tree.
+> reaper and no GC ship. The current store is in-process (`sandbox.Repo` and
+> `snapshot.SnapshotRegistry`) with atomic JSON manifests under
+> `<cache-dir>/state/` on the real backend, so records survive restart; the
+> sketch below remains the target data model, not a description of the tree.
 
 ```
 blobs(digest PK, path, size, created_at)

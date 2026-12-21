@@ -478,10 +478,17 @@ From the repo root:
 
 | target | what it runs | needs |
 |---|---|---|
-| `make test` | `go test ./...` in `aiboxd/` | Go; no root, Firecracker or network |
+| `make test` | `go test -count=1 ./...` in `aiboxd/` | Go; no root, Firecracker or network |
 | `make test-demo` | `go test ./...` in each of the two demo modules, `demo/` and `demo/agent-probe/` | Go; no root (separate modules: `make test` cannot reach them) |
 | `make check-protos` | fails if the two vendored kata protocol trees drift apart (import path and module-local files excepted); read-only | Go; `diff` |
 | `make fmt` | fails if `gofmt -l .` prints anything | Go/gofmt |
+| `make vet` | `go vet ./...` in `aiboxd/` and both demo modules | Go |
+| `make layout-guard` | repo-wide layout tests (`aiboxd/internal/tools/layout/tests`) | Go |
+| `make cover` | aggregate statement coverage over production packages (`-coverpkg`, generated kata protocols excluded), failing below `COVER_FLOOR` (82.0%; measured 82.3%) | Go |
+| `make race` | `CGO_ENABLED=1 go test -count=1 -race ./...` across every package | Go, gcc/CGO |
+| `make test-userns` | `go test -count=1 ./...` in `aiboxd/` inside `unshare -r` | Go, `unshare` with unprivileged user namespaces |
+| `make check` | `fmt vet test test-demo check-protos layout-guard cover` | Go, gofmt, `diff` |
+| `make check-full` | `check` plus `race` and `test-userns` | Go, gofmt, `diff`, gcc/CGO, `unshare` |
 | `make conformance` | starts a fake daemon on an ephemeral port, runs the conformance unit suite (`npm test`), then `conformance/live.mjs` (8/8, including the resume and snapshot steps) | Node, `npm ci` in `conformance/`; no root or VM |
 | `make conformance-guest` | `conformance/guest.mjs` (32/32, including the stop/resume and snapshot round-trips) against a live real daemon | `AIBOXD_URL`, `AIBOXD_AUTH_TOKEN`, `-backend=real` |
 | `make conformance-fs` | `conformance/fs-write.mjs` (13/13) against a live real daemon | same env, `-backend=real` |
@@ -693,25 +700,28 @@ Stated plainly, because the honest envelope matters more than the marketing:
   `guestfs.MaxEntry` cap are refused `400`, the 256 MiB total bound still
   applies while decompressing, and nothing on the route bounds an entry path.
   See [docs/VERIFICATION.md](docs/VERIFICATION.md#fswrite-history-and-scope).
-- **Resume and snapshots are filesystem-only and in-process.** A stopped
-  sandbox resumes from its preserved writable rootfs, and an explicit snapshot
-  captures that rootfs as an immutable copy other sandboxes can be created from.
-  Neither restores the previous VM's **memory**: each resume and each
-  create-from-snapshot boots a fresh VM (the guest `boot_id` changes), and the
-  guest clock jumps to the new boot. Sync on stop and on capture is best-effort,
-  so a crash between the last guest write and the bounded `sync` can lose that
-  write. The snapshot **records** live in the in-process
-  `snapshot.SnapshotRegistry`, so a daemon restart loses every sandbox and every
-  snapshot record (the on-disk trees are collected by the startup sweep); there
-  is no cross-restart durability. The backing store must be reflink-capable
-  (XFS/btrfs); a store that cannot reflink reports it rather than silently doing
-  a full copy. Limits: a legacy stopped entry (stopped before resume existed, or
-  without a preserved disk) answers `409 sandbox_not_resumable`;
-  `persistent:true` is `400 unsupported_parameter`; there is no CLI snapshot
-  subcommand (snapshots are SDK/HTTP only); the internal `meta.json` beside a
-  snapshot's disk carries `sizeBytes:0` (the API record carries the true size);
-  the snapshot store is a single-daemon cache, since records live in the
-  in-process `snapshot.SnapshotRegistry` and a restart sweeps the trees. See
+- **Resume and snapshots are filesystem-only; records persist locally on the
+  real backend.** A stopped sandbox resumes from its preserved writable rootfs,
+  and an explicit snapshot captures that rootfs as an immutable copy other
+  sandboxes can be created from. Neither restores the previous VM's **memory**:
+  each resume and each create-from-snapshot boots a fresh VM (the guest `boot_id`
+  changes), and the guest clock jumps to the new boot. On `-backend=real`,
+  sandbox and snapshot records are persisted as two atomic versioned JSON
+  manifests under `<cache-dir>/state/` (`sandboxes.json`, `snapshots.json`) and
+  loaded before the startup artifact sweep; non-settled sandboxes are reconciled
+  to `Failed` on restart with `machineRef` 0 and live network handles cleared
+  (address metadata kept), while `Stopped`/`Failed` keep their state. A corrupt
+  manifest fails startup before the sweep. `-backend=fake` remains ephemeral,
+  and command logs/ledger stay ephemeral. Sync on stop and on capture is
+  best-effort, so a crash between the last guest write and the bounded `sync`
+  can lose that write. The backing store must be reflink-capable (XFS/btrfs); a
+  store that cannot reflink reports it rather than silently doing a full copy.
+  Limits: a legacy stopped entry (stopped before resume existed, or without a
+  preserved disk) answers `409 sandbox_not_resumable`; `persistent:true` is
+  `400 unsupported_parameter`; there is no CLI snapshot subcommand (snapshots
+  are SDK/HTTP only); the internal `meta.json` beside a snapshot's disk carries
+  `sizeBytes:0` (the API record carries the true size); the snapshot store is a
+  single-daemon local cache, not shared storage. See
   [`conformance/FINDINGS.md`](conformance/FINDINGS.md) §8.1.1 and §9.1.
 - **JSON request bodies are capped at 1 MiB; the `/fs/` routes own larger
   bounds.** `http.MaxBytesReader` wraps every non-`/fs/` request body after

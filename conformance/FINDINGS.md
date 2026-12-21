@@ -524,15 +524,19 @@ field ordering.
 
 ### 9.1 Lifetime and durability limits
 
-Resume and explicit snapshots are **in-process only**: the daemon holds sandboxes
-and the snapshot registry in memory, so a daemon restart loses every sandbox and
-every snapshot record (the on-disk artifacts a restart leaves — preserved
-`snapshot.ext4` files, `snapshots/<id>/` trees — are swept by the startup
-transient sweep, which keeps only images). Both are **filesystem-only**: nothing
-of the previous VM's memory is restored, and the guest clock jumps to the new
-boot. Sync on stop — plain stop *and* an explicit capture — is best-effort, so a
-crash between the last guest write and the bounded `sync` can lose that write
-(the failure the resume spike observed on its first run). The backing store is assumed to be
+Resume and explicit snapshots are **filesystem-only**: nothing of the previous
+VM's memory is restored, and the guest clock jumps to the new boot. On
+`-backend=real`, sandbox and snapshot records are persisted as two atomic
+versioned JSON manifests under `<cache-dir>/state/` (`sandboxes.json`,
+`snapshots.json`) and loaded before the startup artifact sweep, which receives
+the restored live sets (preserved `snapshot.ext4` files and `snapshots/<id>/`
+trees named by live records are kept). Non-settled sandboxes are reconciled to
+`Failed` on restart with `machineRef` 0 and live network handles cleared
+(address metadata kept); `Stopped`/`Failed` keep their state. A corrupt manifest
+fails startup before the sweep. `-backend=fake` remains ephemeral, and command
+logs/ledger stay ephemeral. Sync on stop — plain stop *and* an explicit capture —
+is best-effort, so a crash between the last guest write and the bounded `sync`
+can lose that write (the failure the resume spike observed on its first run). The backing store is assumed to be
 **reflink-capable** (XFS/btrfs); on a filesystem without reflink the copy is a
 full copy — correct, but not cheap — and the store reports the error rather than
 silently degrading.

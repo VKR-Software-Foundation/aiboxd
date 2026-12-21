@@ -450,13 +450,18 @@ whose contract it encodes. Constraints 1, 2, 3 and 7 are implemented by
 `internal/adapters/outbound/runtime/firecracker` and
 `internal/adapters/outbound/network`; 6 is split between `Network.Attach`
 (administrative flags) and `Network.Carrier` (post-boot `LOWER_UP`), which
-`CreateSandbox` calls after `Runtime.Boot`. Two caveats: constraint 2's
-implementation, `firecracker.Runtime.CheckConfinement`, is not called from `Boot`
-or `Stop` and has no test, and it deliberately omits the uid and
-mount-namespace-inode checks this text names. 4 and 5 are carried by the
-`Agent`/`BootSpec` contract, but the kata adapter gates readiness on a
-`grpc.Health` check after the vsock handshake rather than on the console, so
-console scanning and ANSI stripping are exercised by no code here.
+`CreateSandbox` calls after `Runtime.Boot`. Constraint 2 is enforced fail-closed
+by `Boot`: after the jailer's pid file names the VMM and before a machine is
+returned, `CheckConfinement` runs as a post-start verification over `/proc`; a
+failure kills the VMM, removes the staged tree and fails the boot. `Stop` does
+not run it, because Stop must stay safe for an already-exited VM. The check
+validates the sandbox id, requires the pid to be alive and not the daemon,
+matches the process uid/gid to the configured run uid/gid, requires a non-root
+uid and a mount namespace distinct from `/proc/self/ns/mnt`, and checks the jail
+config is visible through `/proc/<pid>/root` with the host tree unreachable. 4
+and 5 are carried by the `Agent`/`BootSpec` contract, but the kata adapter gates
+readiness on a `grpc.Health` check after the vsock handshake rather than on the
+console, so console scanning and ANSI stripping are exercised by no code here.
 
 ### 1. A jailed process's pid comes from the jailer's pid file
 
@@ -482,11 +487,14 @@ process root (`/proc/<pid>/root/fc.json` exists), that the host tree is **not**
 `/proc/<pid>/ns/mnt` differs from `/proc/self/ns/mnt`.
 
 *Encoded in:* `ports.Runtime.Stop` doc comment, and
-`firecracker.Runtime.CheckConfinement`, which measures reachability and identity
-rather than a path string. The startup sweep's ownership proof is the second
-enforcement of this constraint: `sweep/ownership.go` states the rejection and
-builds the proof from `/proc/<pid>/root` reachability and `/proc/<pid>/exe`
-identity instead. See "Startup: the chroot-base lock and the orphan sweep".
+`firecracker.Runtime.CheckConfinement`, which `Boot` runs after the pid file
+names the VMM and before returning a machine; it measures reachability, uid/gid
+and mount-namespace identity rather than a path string, and a failure fails the
+boot after killing the VMM and removing the tree. The startup sweep's ownership
+proof is the second enforcement of this constraint: `sweep/ownership.go` states
+the rejection and builds the proof from `/proc/<pid>/root` reachability and
+`/proc/<pid>/exe` identity instead. See "Startup: the chroot-base lock and the
+orphan sweep".
 
 ### 3. A TAP must be owned by the uid the VMM runs as
 
@@ -631,10 +639,17 @@ message built from it says "estimate", and `binding` inherits that label.
 
 ```
 cd aiboxd
-go test ./...     # no root, no Firecracker, no network (unix sockets in t.TempDir())
+go test -count=1 ./...   # no root, no Firecracker, no network (unix sockets in t.TempDir())
 go vet ./...
-gofmt -l .        # must print nothing; `make fmt` fails otherwise
+gofmt -l .               # must print nothing; `make fmt` fails otherwise
 ```
+
+From the repo root, `make check` runs the fast gate (`fmt vet test test-demo
+check-protos layout-guard cover`), where `make cover` measures aggregate
+statement coverage over production packages with `-coverpkg` (generated kata
+protocols excluded) and fails below the 82.0% floor. `make check-full` adds
+`make race` (needs CGO/gcc) and `make test-userns` (needs `unshare` with
+unprivileged user namespaces).
 
 `go.mod` has **six** direct requirements:
 
@@ -745,9 +760,14 @@ cover it: the artifact tests need to `chown` to arbitrary uids to preserve layer
 ownership, so outside a user namespace they **skip** rather than fail (run
 `unshare -r go test ./...`). A green `go test ./...` on a host without that
 privilege is therefore a subset, not the whole suite. `make test` is plain
-`go test ./...`; `make test-userns` is the wrapper that runs it inside
+`go test -count=1 ./...`; `make test-userns` is the wrapper that runs it inside
 `unshare -r`, and it fails rather than silently skipping when `unshare` is
-missing.
+missing. Inside `unshare -r` only uid 0 is mapped, so chown to the jailer's
+1000:1000 returns EINVAL: the boot config tests probe that and fall back to the
+`Config.Chown` seam, while ownership stays asserted by `stage_chown_test.go`.
+The snapshot cleanup test injects its cleanup failure through
+`snapshots.CreateWithCleanup` instead of relying on a chmod 0555 directory
+(uid 0 has `CAP_DAC_OVERRIDE`).
 
 The hand-rolled alternative was **considered and not taken**, and the reason is
 a trade, not a proven outcome: no prototype exists and none was measured, so
@@ -1044,11 +1064,16 @@ The full verbatim run is in
 ### Startup: the chroot-base lock and the orphan sweep
 
 Shutdown does not stop sandboxes: `Boot` starts the jailer with
-`SysProcAttr{Setsid: true}`, so the VM does not share the daemon's session, and
-`Repo` is in-memory. A restarted daemon therefore used to start on top of
-whatever the previous life left behind. `Pdeathsig` was considered and **rejected
-as insufficient** — `PR_SET_PDEATHSIG` is cleared across `execve` and the jailer
-`execv`s into the VMM. Instead, two things happen before `net.Listen`, in order:
+`SysProcAttr{Setsid: true}`, so the VM does not share the daemon's session.
+On `-backend=real` sandbox and snapshot records are persisted and reloaded at
+startup (see below), but a persisted record is bookkeeping, not a running
+process; under `-backend=fake` `Repo` stays ephemeral. A restarted daemon
+therefore starts on top of whatever the previous life left behind. `Pdeathsig`
+was considered and **rejected as insufficient** — `PR_SET_PDEATHSIG` is cleared
+across `execve` and the jailer `execv`s into the VMM. Instead, before
+`net.Listen`, the real backend restores persisted state and runs the startup
+artifact sweep with the restored live sets, then takes the lock and performs the
+jail sweep and netns reconcile in order:
 
 1. **The lock.** `-backend=real` takes `LOCK_EX|LOCK_NB` on
    `<ChrootBase>/.aiboxd.lock` and holds it for the process lifetime; a second
@@ -1194,20 +1219,28 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   by `(container, exec id)` in its own state is documented as a hypothesis; (2)
   that the guest is not idempotent on close, so the "already closed" behaviour
   lives in the route rather than in the adapter.
-- **Resume and snapshots are filesystem-only and in-process.** A stopped sandbox
-  resumes from its preserved writable rootfs, and an explicit snapshot captures
-  that rootfs as an immutable copy other sandboxes can be created from. Neither
-  restores memory: each resume and create-from-snapshot boots a fresh VM (the
-  guest `boot_id` changes, the clock jumps to the new boot), and a daemon
-  restart loses every sandbox and snapshot record (the on-disk trees are
-  collected by the startup sweep — a single-daemon cache, not shared storage).
-  Sync on stop and on capture is best-effort, so a crash between the last guest
-  write and the bounded `sync` can lose that write. Limits: a legacy stopped
-  entry (stopped before resume existed, or without a preserved disk) answers
-  `409 sandbox_not_resumable`; `persistent:true` is `400 unsupported_parameter`;
-  there is no CLI snapshot subcommand (snapshots are SDK/HTTP only); the internal
-  `meta.json` beside a snapshot's disk carries `sizeBytes:0` (the API record
-  carries the true size). A stopped-with-preserved sandbox's session routes
+- **Resume and snapshots are filesystem-only; records persist locally on the
+  real backend.** A stopped sandbox resumes from its preserved writable rootfs,
+  and an explicit snapshot captures that rootfs as an immutable copy other
+  sandboxes can be created from. Neither restores memory: each resume and
+  create-from-snapshot boots a fresh VM (the guest `boot_id` changes, the clock
+  jumps to the new boot). On `-backend=real`, sandbox and snapshot records are
+  persisted as two atomic versioned JSON manifests under `<cache-dir>/state/`
+  (`sandboxes.json`, `snapshots.json`; temp file + `fsync` + `rename` +
+  directory `fsync`) and loaded before the startup artifact sweep, which gets
+  the restored live sets. On restart, non-settled sandboxes (`Pending`,
+  `Booting`, `Ready`, `Stopping`, `Snapshotting`) are reconciled to `Failed`
+  with `machineRef` 0 and live network handles cleared (address metadata kept);
+  `Stopped`/`Failed` keep their state. A corrupt manifest fails startup before
+  the sweep. `-backend=fake` remains ephemeral, and command logs/ledger stay
+  ephemeral. The backing store is still a single-daemon cache, not shared
+  storage. Sync on stop and on capture is best-effort, so a crash between the
+  last guest write and the bounded `sync` can lose that write. Limits: a legacy
+  stopped entry (stopped before resume existed, or without a preserved disk)
+  answers `409 sandbox_not_resumable`; `persistent:true` is `400
+  unsupported_parameter`; there is no CLI snapshot subcommand (snapshots are
+  SDK/HTTP only); the internal `meta.json` beside a snapshot's disk carries
+  `sizeBytes:0` (the API record carries the true size). A stopped-with-preserved sandbox's session routes
   answer `410 sandbox_stopped` and resume on `?resume=true` (`GET ?resume=true`
   never answers `410`: `200` with `resumed:true/false`,
   `409 sandbox_not_resumable`/`sandbox_not_ready`, `422` while stopping or
@@ -1254,10 +1287,16 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   default backend all three are the fakes (see above). The **explicit-snapshot
   store** is a separate `ports.SnapshotStore` (reflink `Create`/`Restore`/`Delete`),
   implemented by the artifacts adapter under `snapshots/<id>/`. Its **records**
-  live in the in-process `sandbox.Repo`, not on disk: the daemon restart loses
-  them and the startup sweep collects the trees.
-- **No persistence port.** `sandbox.Repo` is an in-process map, explicitly not a
-  port, because storage is out of scope.
+  live in the in-process `snapshot.SnapshotRegistry`; on `-backend=real` the
+  registry and `sandbox.Repo` are persisted to `<cache-dir>/state/` and reloaded
+  before the startup artifact sweep, while the on-disk trees remain a
+  single-daemon local cache.
+- **No persistence port in the domain.** `sandbox.Repo` and
+  `snapshot.SnapshotRegistry` are in-process aggregates, not ports; durable
+  persistence lives outside the domain in the outbound state adapter, which
+  hooks their changes and saves the two atomic JSON manifests under
+  `<cache-dir>/state/` on the real backend. Command logs/ledger stay ephemeral;
+  `-backend=fake` remains ephemeral.
 - **No scheduler and no per-tenant authorization.** Neither is needed to pin the
   domain rules, the compensation order or the wire contract. The transport IS
   authenticated: the daemon requires a shared bearer token and refuses to start

@@ -549,13 +549,18 @@ sandbox's session routes answer `410 sandbox_stopped` and resume on
 while stopping or snapshotting, `404` unknown); the four snapshot routes
 (`POST …/sessions/{id}/snapshot`, `GET /v2/sandboxes/snapshots`,
 `GET|DELETE /v2/sandboxes/snapshots/{id}`) and create-from-snapshot serve the
-contract in `conformance/FINDINGS.md` §8.1.1. Both are **filesystem-only and
-in-process**: a resume or a create-from-snapshot boots a fresh VM (no memory is
-restored, `boot_id` changes, the guest clock jumps to the new boot), and a
-daemon restart loses every sandbox and snapshot record (the on-disk trees are
-collected by the startup sweep — a single-daemon cache, not shared storage).
-Sync on stop and on capture is best-effort, so a crash between the last guest
-write and the bounded `sync` can lose that write. A legacy stopped entry
+contract in `conformance/FINDINGS.md` §8.1.1. Both are **filesystem-only**: a
+resume or a create-from-snapshot boots a fresh VM (no memory is restored,
+`boot_id` changes, the guest clock jumps to the new boot). On `-backend=real`,
+sandbox and snapshot records are persisted as two atomic versioned JSON
+manifests under `<cache-dir>/state/` and loaded before the startup artifact
+sweep; non-settled sandboxes are reconciled to `Failed` on restart with
+`machineRef` 0 and live network handles cleared (address metadata kept), while
+`Stopped`/`Failed` keep their state. A corrupt manifest fails startup before the
+sweep; `-backend=fake` remains ephemeral and command logs/ledger stay ephemeral.
+The store is still a single-daemon local cache, not shared storage. Sync on stop
+and on capture is best-effort, so a crash between the last guest write and the
+bounded `sync` can lose that write. A legacy stopped entry
 (stopped without a preserved disk, or before resume existed) answers
 `409 sandbox_not_resumable`; `persistent:true` is `400 unsupported_parameter`;
 there is no CLI snapshot subcommand (snapshots are SDK/HTTP only); and the
@@ -648,9 +653,19 @@ ownership, so outside a user namespace they **skip** rather than fail
 (`internal/adapters/outbound/artifacts/tests/support_test.go:355-369`, which
 tells you to run `unshare -r go test ./...`). A green `go test ./...` on a host
 without that privilege is therefore a subset, not the whole suite. `make test`
-(`Makefile:275-276`) is plain `go test ./...`; `make test-userns`
-(`Makefile:390-395`) is the wrapper that runs it inside `unshare -r`, and it
-fails rather than silently skipping when `unshare` is missing.
+is plain `go test -count=1 ./...`; `make test-userns` is the wrapper that runs it
+inside `unshare -r`, and it fails rather than silently skipping when `unshare`
+is missing. On this host `unshare -r` maps only uid 0 (`uid_map` is
+`0 1000 1`), so `os.Chown` to the jailer's 1000:1000 fails with EINVAL: the boot
+config tests probe that in `allowStagingChownInUserNS` and fall back to the
+`Config.Chown` seam, while ownership stays asserted by `stage_chown_test.go`.
+The snapshot cleanup test injects its cleanup refusal through
+`snapshots.CreateWithCleanup` instead of chmodding a directory to 0555, which
+does not block removal for uid 0 (`CAP_DAC_OVERRIDE`). `make cover` enforces the
+aggregate statement-coverage floor (82.0%; measured 82.3%) over production
+packages with `-coverpkg`, excluding generated kata protocols from the
+denominator; `make check` runs `fmt vet test test-demo check-protos layout-guard
+cover`, and `make check-full` adds `race` and `test-userns`.
 
 The hand-rolled alternative was **considered and not taken**, and the reason is
 a trade, not a proven outcome: no prototype exists and none was measured, so

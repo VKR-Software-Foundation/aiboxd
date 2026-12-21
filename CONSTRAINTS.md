@@ -27,16 +27,20 @@ Add both to any manual pre-merge check; CI covers them transitively.
 
 ## 2. Unit tests
 
-**Command:** `make test` → `cd aiboxd && go test ./...`
-**Expected:** exit 0; every package `ok` or `no test files`.
+**Command:** `make test` → `cd aiboxd && go test -count=1 ./...`
+**Expected:** exit 0; every package `ok` or `no test files`. `-count=1` disables
+the test cache so a green run proves the tree passes now.
 **CI job:** `gates` → step `make test (aiboxd module)`
-(`.gitea/workflows/ci.yml:50-51`).
+(`.gitea/workflows/ci.yml`).
 
 **Demo modules:** `make test-demo` → `go test ./...` in `demo/` and
 `demo/agent-probe/` separately, because `go test ./...` in `aiboxd/` cannot
 descend into another module.
 **CI job:** `gates` → step `make test-demo (demo modules)`
-(`.gitea/workflows/ci.yml:53-54`).
+(`.gitea/workflows/ci.yml`).
+
+**Local gates:** `make check` runs `fmt vet test test-demo check-protos
+layout-guard cover`; `make check-full` adds `race test-userns`.
 
 ---
 
@@ -45,10 +49,9 @@ descend into another module.
 **Command:** `make race` → `cd aiboxd && CGO_ENABLED=1 go test -count=1 -race ./...`
 **Expected:** exit 0.
 **Baseline:** exit 0 (P0, `/tmp/opencode/baseline/race.txt`).
-**CI job:** **not gated in CI.** The target exists (`Makefile:379-380`) and needs
-CGO plus a race runtime, which the runner image is not guaranteed to provide.
-Treat it as a required manual gate before a release; it is not optional by
-intent, only unverified automatically.
+**CI job:** `gates` → step `make race` (`.gitea/workflows/ci.yml`). The runner
+must provide gcc and CGO; this is documented in the workflow header comment.
+`make check-full` runs it locally together with the other gates.
 
 `go test` without `-race` cannot fail on a race, so a green `make test` says
 nothing about this dimension.
@@ -61,8 +64,8 @@ nothing about this dimension.
 **Expected:** exit 0. Runs the real `@vercel/sandbox` SDK against the built
 binary on the fake backend, plus its unit suite.
 **CI job:** `gates` → step `make conformance (fake backend, wire gate + unit suite)`
-(`.gitea/workflows/ci.yml:62-63`). Requires `npm ci` in `conformance/` first
-(`.gitea/workflows/ci.yml:46-48`).
+(`.gitea/workflows/ci.yml`). Requires `npm ci` in `conformance/` first
+(step `Install conformance dependencies`).
 
 ---
 
@@ -70,7 +73,7 @@ binary on the fake backend, plus its unit suite.
 
 **Command:** `make fmt` → `cd aiboxd && gofmt -l .`; fails if the output is non-empty.
 **Expected:** exit 0, prints `gofmt clean`.
-**CI job:** `gates` → step `make fmt` (`.gitea/workflows/ci.yml:56-57`).
+**CI job:** `gates` → step `make fmt` (`.gitea/workflows/ci.yml`).
 
 `make fmt` covers `aiboxd/` only. The demo modules are not gofmt-gated in CI.
 
@@ -78,11 +81,11 @@ binary on the fake backend, plus its unit suite.
 
 ## 6. Import boundaries
 
-**Command:** `cd aiboxd && go vet ./...`
+**Command:** `make vet` → `cd aiboxd && go vet ./...`, and `go vet ./...` in each
+demo module.
 **Expected:** exit 0.
 **Baseline:** exit 0 (P0).
-**CI job:** **not gated in CI.** `go vet` is not a step in `.gitea/workflows/ci.yml`;
-`make test` runs `go test`, which does not vet. Run it manually before merging.
+**CI job:** `gates` → step `make vet` (`.gitea/workflows/ci.yml`).
 
 The compile-time half of this dimension — that a package's dependencies are a
 DAG with no cycles — is enforced by the build itself (dimension 1). The
@@ -93,7 +96,7 @@ in CI as part of `make test`:
 |---|---|---|
 | `TestKernelImportsOnlyStdlib` | `aiboxd/internal/shared/kernel/tests/imports_test.go` | `internal/shared/kernel` imports stdlib only, from a CLOSED allow-list |
 | `TestImageImportsOnlyStdlibAndKernel` | `aiboxd/internal/shared/image/tests/imports_test.go` | `internal/shared/image` imports stdlib + `internal/shared/kernel` only |
-| `TestSandboxImportsOnlyStdlibKernelAndImage` | `aiboxd/internal/domain/sandbox/tests/imports_test.go` | `internal/domain/sandbox` imports only stdlib, `shared/kernel` and `shared/image` from a closed allow-list |
+| `TestSandboxImportsOnlyStdlibKernelAndImage` | `aiboxd/internal/domain/sandbox/tests/imports_test.go` | `internal/domain/sandbox` is checked layer by layer: each layer's imports are a closed allow-list of stdlib, `shared/kernel`, `shared/image` and the sibling layers it is allowed to reach, and the root forwards to its layers only |
 | `TestDaemonImportsOnlyItsAllowedSlices` | `aiboxd/internal/adapters/inbound/daemon/tests/imports_test.go` | the daemon inbound adapter imports only its allowed slices; subpackages never import the slice root |
 | `TestSliceRootsStayThin` (and the other layout tests) | `aiboxd/internal/tools/layout/tests/layout_test.go` | repo-wide thin roots, per-file 350-line cap, root tests, banned basenames under `internal/` and `cmd/`, and no subpackage importing its slice root; testkit is test-only: no production file may import a `.../testkit/...` package (`TestLayoutGuardInspectedSlices` subtest) |
 
@@ -115,8 +118,13 @@ The layout rule the restructure is built on:
 - Naming is by BEHAVIOUR (`image_ref_parse_test.go`, `user_group_policy_test.go`),
   not one file per source file.
 - NO `*_test.go` directly in `internal/shared/kernel/` or `internal/shared/image/`.
-- At most one `export_test.go` per slice, and only if a test genuinely cannot be
-  written against the exported API.
+- White-box export tests are allowed only at a slice root, and only when a test
+  genuinely cannot be written against the exported API: `export_test.go` plus
+  behaviour-named `export_*_test.go` siblings, capped at 16 files per root
+  (non-vacuous: the guard fails if none exist). `TestNoRootTestFiles` enforces
+  this repo-wide; the daemon slice enforces the same allow rule and cap in
+  `tests/imports_test.go`. The daemon slice root's former monolithic
+  `export_test.go` is split into behaviour-named `export_*_test.go` files.
 - Thin slice roots: a library slice root under `internal/` holds at most 4
   production files and 600 production lines (`cmd/` entry points are checked by
   the other rules); no production file under `internal/` or `cmd/` exceeds 350
@@ -150,8 +158,8 @@ the slice roots.
   both find nothing.
 - The `tests` packages pass.
 
-**CI job:** gated by `make test` (`go test ./...`) and an explicit
-`layout guard (repo-wide)` step (`.gitea/workflows/ci.yml:65-66`). The
+**CI job:** gated by `make test` (`go test -count=1 ./...`) and an explicit
+`make layout-guard (repo-wide)` step (`.gitea/workflows/ci.yml`). The
 structural half is asserted by
 `aiboxd/internal/tools/layout/tests/layout_test.go` — repo-wide checks
 `TestSliceRootsStayThin`, `TestNoRootTestFiles`, `TestNoGenericBucketFileNames`,
@@ -174,57 +182,38 @@ ls aiboxd/internal/shared/kernel/*_test.go aiboxd/internal/shared/image/*_test.g
 
 ## 8. Coverage
 
-**Command:** `cd aiboxd && go test ./... -cover`
-**Expected:** exit 0. Per-package numbers are the floor.
-**CI job:** **not gated in CI.** No coverage threshold is enforced anywhere; this
-section records the measured floor so a later change cannot quietly lower it.
+**Command:** `make cover`
+**Expected:** exit 0; prints `coverage: X% (covered/total statements), floor 82.0%`.
+**Floor:** 82.0% (`COVER_FLOOR` in `Makefile`), measured **82.3%**
+(9112/11069 statements) on this tree with `go 1.27.5`.
+**CI job:** `gates` → step `make cover (aggregate statement coverage floor)`
+(`.gitea/workflows/ci.yml`).
 
-### Measured baseline (P0, before the P1 extraction)
+`go test -cover ./...` reports 0.0% for every package whose tests live in a
+sibling `tests/` package, so `make cover` passes `-coverpkg` over every
+production package (`internal/...` and `cmd/...`) and excludes from the
+denominator:
 
-The package paths in this table are the P0 homes (except the fake row, which
-names its current home), recorded before the bounded-context restructure moved
-them into
-`internal/adapters/{inbound,outbound}`,
-`internal/domain/{sandbox,command,guestfs,snapshot}`,
-`internal/shared/{kernel,image,config}`, `internal/composition/wiring`, and
-`internal/tools/{layout,resumespike}`. The numbers are the historical floor, not
-restated for the new paths.
+- test-only trees: `*/tests`, `*/testkit`, `internal/adapters/inbound/cli/testhelp`;
+- the vendored generated kata protocol bindings:
+  `internal/adapters/outbound/runtime/kata/protocols/...`.
 
-| Package | Coverage |
-|---|---|
-| `cmd/aiboxd` | 75.5% |
-| `cmd/resume-spike` | 69.1% |
-| `internal/adapters/artifacts` | 39.7% |
-| `internal/adapters/outbound/fake` | 66.6% (baseline measured at the fake package's old home; code unchanged) |
-| `internal/adapters/firecracker` | 74.9% |
-| `internal/adapters/httpapi` | 86.1% |
-| `internal/adapters/kata` | 82.5% |
-| `internal/adapters/kata/protocols` | 0.0% |
-| `internal/adapters/kata/protocols/grpc` | 0.0% |
-| `internal/adapters/kata/transport` | 83.3% |
-| `internal/adapters/network` | 78.3% |
-| `internal/app` | 86.8% |
-| `internal/assetscmd` | 61.3% |
-| `internal/cliui` | 97.7% |
-| `internal/daemonclient` | 83.7% |
-| `internal/domain` | 92.1% |
-| `internal/host` | 67.0% |
-| `internal/ports` | `[no statements]` |
+`cmd/covercheck` merges the duplicate blocks emitted per test binary, prints the
+aggregate total, and fails when it drops below `COVER_FLOOR`. The floor ratchets
+up only: raise `COVER_FLOOR` and this section together after coverage improves.
 
-### After the P1 extraction
-
-`internal/domain` rises to 96.6% because the value objects it lost were its
-least-covered code. The two new slices are measured with `-coverpkg`, since a
-black-box `tests` package does not pick up its subject's statements by default:
+Per-slice spot baselines, measured with `-coverpkg` on this tree:
 
 | Slice | Command | Measured |
 |---|---|---|
-| `internal/shared/kernel` | `go test ./internal/shared/kernel/tests/... -coverpkg=./internal/shared/kernel -cover` | 90.0% |
-| `internal/shared/image` | `go test ./internal/shared/image/tests/... -coverpkg=./internal/shared/image -cover` | 89.0% |
+| `internal/shared/kernel` | `cd aiboxd && go test ./internal/shared/kernel/tests/... -coverpkg=./internal/shared/kernel -cover` | 94.7% |
+| `internal/shared/image` | `cd aiboxd && go test ./internal/shared/image/tests/... -coverpkg=./internal/shared/image -cover` | 89.0% |
 
-No package's number may fall below its P0 row. `protocols` and `protocols/grpc`
-are vendored generated bindings at 0.0%; that is their baseline, not a target to
-raise here.
+The earlier P0 per-package table named pre-restructure paths (for example
+`internal/adapters/artifacts`, `internal/adapters/kata/protocols`,
+`internal/domain` and `internal/adapters/httpapi`); those paths moved during the
+bounded-context restructure and the table is superseded by the aggregate floor
+above. No package may regress below its current measured coverage.
 
 ---
 
@@ -233,11 +222,15 @@ raise here.
 | Dimension | Command | In CI |
 |---|---|---|
 | build | `cd aiboxd && go build ./...` | transitively, via `make test` |
-| unit | `make test` | yes |
+| unit | `make test` (`go test -count=1 ./...`) | yes |
 | unit (demo) | `make test-demo` | yes |
-| race | `make race` | **no** |
+| race | `make race` | yes (runner needs gcc + CGO) |
+| user namespaces | `make test-userns` | yes (runner needs `unshare` + unprivileged userns) |
 | conformance | `make conformance` | yes |
 | fmt | `make fmt` | yes |
-| import boundaries | `go vet ./...` + architecture tests | `go vet`: **no**; architecture tests: yes (inside `make test`) |
-| test layout | `go test ./...` layout guard (`aiboxd/internal/tools/layout/tests/layout_test.go`) + per-slice `tests/imports_test.go` guards + explicit `layout guard (repo-wide)` step | yes |
-| coverage | `go test ./... -cover` | **no** |
+| vet | `make vet` | yes |
+| import boundaries | architecture tests (`make test`) | yes |
+| test layout | `make layout-guard` (`aiboxd/internal/tools/layout/tests/layout_test.go`) + per-slice `tests/imports_test.go` guards | yes |
+| coverage | `make cover` (aggregate floor 82.0%) | yes |
+| fast local gate | `make check` (`fmt vet test test-demo check-protos layout-guard cover`) | same gates as CI |
+| full local gate | `make check-full` (`check race test-userns`) | same gates as CI |
