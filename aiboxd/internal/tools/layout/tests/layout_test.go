@@ -71,13 +71,7 @@ var legacyRootTestDirs = map[string]bool{
 // Closed LEGACY exemption list: files that exist at this HEAD with banned
 // generic basenames (R2) and are scheduled for Wave C (07-priority-waves.md).
 // This list is closed and must only shrink per wave.
-var legacyBannedNames = map[string]bool{
-	"internal/adapters/inbound/cli/options/for_tests.go":      true,
-	"internal/adapters/inbound/cli/options/assertions.go":     true,
-	"internal/adapters/inbound/cli/testhelp/helpers.go":       true,
-	"internal/adapters/outbound/artifacts/testkit/support.go": true,
-	"internal/domain/guestfs/types.go":                        true,
-}
+var legacyBannedNames = map[string]bool{}
 
 // Closed content-named exceptions: files documented as content-named and
 // allowed in 05-repo-wide-audit.md §1 even though their basename matches a

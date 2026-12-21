@@ -174,7 +174,7 @@ func ChunkTmp(entry string) string {
 //
 // The obvious mechanism — `sh -c 'cat > <path>'` with the bytes on stdin — is NOT
 // built, because this slice's Command value carries no stdin: it has Path, Args,
-// Env and Dir only (see types.go), and the one stdin-shaped surface,
+// Env and Dir only (see spec.go), and the one stdin-shaped surface,
 // command.StdinWriter, is keyed by an ExecID belonging to a separate streaming
 // route. Whether a process started by Exec can even be addressed by an exec id
 // this route mints is unverified, so a delivery built on it would rest on a

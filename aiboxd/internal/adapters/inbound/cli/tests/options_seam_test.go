@@ -855,8 +855,8 @@ func TestOptionsTestSeamsAreCalledOnlyByTests(t *testing.T) {
 	root := moduleRoot(t)
 	optionsDir := filepath.Join(root, "internal", "adapters", "inbound", "cli", "options")
 	skip := map[string]bool{
-		filepath.Join(optionsDir, "for_tests.go"):  true,
-		filepath.Join(optionsDir, "assertions.go"): true,
+		filepath.Join(optionsDir, "test_construction.go"): true,
+		filepath.Join(optionsDir, "test_assertions.go"):   true,
 	}
 	optionsPkg := buildPkgIndex(optionsDir, false)
 	dirIndexes := map[string]pkgIndex{}
@@ -1013,7 +1013,7 @@ func TestOptionsTestSeamsAreDeclaredExactly(t *testing.T) {
 	fset := token.NewFileSet()
 	gotFuncs := map[string]bool{}
 
-	for _, name := range []string{"for_tests.go", "assertions.go"} {
+	for _, name := range []string{"test_construction.go", "test_assertions.go"} {
 		path := filepath.Join(optionsDir, name)
 		f, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
