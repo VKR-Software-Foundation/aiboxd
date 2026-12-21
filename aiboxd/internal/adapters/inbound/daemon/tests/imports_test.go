@@ -212,8 +212,9 @@ func TestNoSubpackageImportsTheRoot(t *testing.T) {
 
 // TestDaemonProductionFilesDoNotImportFakes: fake is the module's own
 // implementation of the ports and must never be reachable from the daemon
-// adapter's production files (root + subpackages). Module-wide decoupling from
-// fake is deferred: wiring/cli still import it.
+// adapter's production files (root + subpackages). Module-wide decoupling now
+// means no testkit; the daemon production files still must not import the fake
+// even in its production home.
 func TestDaemonProductionFilesDoNotImportFakes(t *testing.T) {
 	for rel := range allowedImports {
 		dir := filepath.Join(daemonDir, rel)
@@ -221,8 +222,8 @@ func TestDaemonProductionFilesDoNotImportFakes(t *testing.T) {
 			dir = daemonDir
 		}
 		for _, path := range productionImports(t, dir) {
-			if path == "aiboxd/internal/testkit/fake" {
-				t.Errorf("internal/daemon/%s imports aiboxd/internal/testkit/fake from a non-test file", rel)
+			if path == "aiboxd/internal/adapters/outbound/fake" {
+				t.Errorf("internal/daemon/%s imports aiboxd/internal/adapters/outbound/fake from a non-test file", rel)
 			}
 		}
 	}

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"aiboxd/internal/testkit/fake"
+	"aiboxd/internal/adapters/outbound/fake"
 )
 
 // ErrRealBackendUnavailable is the sentinel for "this binary was asked for the
@@ -26,6 +26,7 @@ func Open(backendName string, c RealConfig) (Adapters, error) {
 			Store:     fake.NewArtifactStore(rec),
 			Agent:     fake.NewAgent(rec),
 			Snapshots: fake.NewSnapshotStore(rec),
+			IDs:       fake.NewIDs(),
 		}, nil
 	}
 

@@ -2,10 +2,10 @@
 // recording, so use cases can be exercised without root, without Firecracker
 // and without network.
 //
-// This package is test scaffolding that also happens to be imported by
-// cmd/aiboxd: that is deliberate, so the CLI runs anywhere. It is NOT a
-// stand-in for a real adapter — it models no kernel behaviour and makes no
-// claims about one.
+// This package is the production in-memory backend selected by -backend=fake
+// and also a test double; that is deliberate, so the CLI runs anywhere. It is
+// NOT a stand-in for a real adapter — it models no kernel behaviour and makes
+// no claims about one.
 package fake
 
 import "sync"

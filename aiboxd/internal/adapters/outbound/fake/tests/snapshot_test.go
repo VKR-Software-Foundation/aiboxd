@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
-	"aiboxd/internal/testkit/fake"
 )
 
 // The fakes feed every app and HTTP test, so their new verbs must be as

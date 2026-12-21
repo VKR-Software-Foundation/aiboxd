@@ -13,7 +13,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"aiboxd/internal/testkit/fake"
+	"aiboxd/internal/adapters/outbound/fake"
 )
 
 // harness is one server wired against the in-memory fakes: a real

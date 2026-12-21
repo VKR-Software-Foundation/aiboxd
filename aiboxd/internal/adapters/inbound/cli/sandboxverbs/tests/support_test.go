@@ -17,10 +17,10 @@ import (
 	svdeps "aiboxd/internal/adapters/inbound/cli/sandboxverbs/deps"
 	svinvoke "aiboxd/internal/adapters/inbound/cli/sandboxverbs/invoke"
 	"aiboxd/internal/adapters/inbound/cli/testhelp"
+	"aiboxd/internal/adapters/outbound/fake"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/kernel"
-	"aiboxd/internal/testkit/fake"
 )
 
 // This file is `aiboxd sandbox`: a command GROUP that drives workloads through

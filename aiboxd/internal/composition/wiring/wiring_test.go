@@ -4,9 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
-	"aiboxd/internal/testkit/fake"
+	"aiboxd/internal/shared/kernel"
 )
 
 // fakeAdapters is the fake backend's port set, built here rather than borrowed
@@ -97,6 +98,44 @@ func TestRunSharesOneHandleAndLockTableAcrossTheSlices(t *testing.T) {
 	if err := sandbox.NewStopSandbox(deps, repo).StopSandbox(context.Background(), sb.ID()); err != nil {
 		t.Fatalf("StopSandbox after a create through the shared wiring: %v", err)
 	}
+
+	t.Run("production ids are random and valid", func(t *testing.T) {
+		g := NewRandomIDs()
+		id := g.NewID()
+		id2 := g.NewID()
+		if err := sandbox.ValidateSandboxID(id); err != nil {
+			t.Errorf("NewID() = %q: %v", id, err)
+		}
+		if id == id2 {
+			t.Errorf("NewID() returned %q twice; production ids must not repeat", id)
+		}
+		if len(id) > 32 {
+			t.Errorf("len(NewID()) = %d; want <= 32", len(id))
+		}
+		snap := g.NewSnapshotID()
+		if err := kernel.ValidateSnapshotID(snap); err != nil {
+			t.Errorf("NewSnapshotID() = %q: %v", snap, err)
+		}
+		if snap == id {
+			t.Errorf("NewSnapshotID() = %q equals NewID(); snapshot and sandbox namespaces must differ", snap)
+		}
+
+		repo := sandbox.NewRepo()
+		shared := NewSharedState(repo, 0)
+		a := fakeAdapters()
+		a.IDs = NewRandomIDs()
+		d := Deps(a, shared)
+		if d.IDs == nil {
+			t.Fatal("Deps dropped the adapter set's ID generator")
+		}
+		if _, isFake := d.IDs.(*fake.IDs); isFake {
+			t.Fatal("Deps used the fake IDs despite Adapters.IDs being set")
+		}
+		fallback := Deps(fakeAdapters(), NewSharedState(repo, 0))
+		if _, isFake := fallback.IDs.(*fake.IDs); !isFake {
+			t.Fatal("Deps did not fall back to fake.NewIDs() when Adapters.IDs is nil")
+		}
+	})
 }
 
 // TestSelectStreamNeverServesTheFakeUnderTheRealBackend is the false-success

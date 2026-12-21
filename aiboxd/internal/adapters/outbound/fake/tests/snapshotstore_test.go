@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/domain/snapshot"
-	"aiboxd/internal/testkit/fake"
 )
 
 // The fake SnapshotStore has to be OBSERVABLE, not merely callable: app tests

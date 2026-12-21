@@ -166,7 +166,7 @@ section records the measured floor so a later change cannot quietly lower it.
 | `cmd/aiboxd` | 75.5% |
 | `cmd/resume-spike` | 69.1% |
 | `internal/adapters/artifacts` | 39.7% |
-| `internal/adapters/fake` | 66.6% |
+| `internal/adapters/outbound/fake` | 66.6% |
 | `internal/adapters/firecracker` | 74.9% |
 | `internal/adapters/httpapi` | 86.1% |
 | `internal/adapters/kata` | 82.5% |

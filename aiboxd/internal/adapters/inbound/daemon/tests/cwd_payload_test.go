@@ -21,10 +21,10 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/adapters/outbound/runtime/kata"
 	"aiboxd/internal/adapters/outbound/runtime/kata/protocols"
 	agentgrpc "aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc"
-	"aiboxd/internal/testkit/fake"
 )
 
 // This file is the anti-drop pin for cwd.

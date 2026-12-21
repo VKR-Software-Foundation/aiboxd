@@ -3,10 +3,10 @@ package tests
 import (
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
-	"aiboxd/internal/testkit/fake"
 )
 
 // harness wires the command slice's verbs against the shared fakes. It is local

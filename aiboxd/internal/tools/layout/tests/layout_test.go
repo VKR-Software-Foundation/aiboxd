@@ -36,12 +36,14 @@ type scanResult struct {
 // test-only trees and generated bindings. Exempt from R1 (thin root) only;
 // they still obey R2/R3.
 var thinRootLeafExemptions = map[string]bool{
-	"internal/shared/kernel":                                 true,
-	"internal/shared/image":                                  true,
-	"internal/shared/config":                                 true,
-	"internal/domain/guestfs":                                true,
-	"internal/adapters/outbound/client":                      true,
-	"internal/testkit/fake":                                  true,
+	"internal/shared/kernel":            true,
+	"internal/shared/image":             true,
+	"internal/shared/config":            true,
+	"internal/domain/guestfs":           true,
+	"internal/adapters/outbound/client": true,
+	// Production in-memory backend / genuine leaf (9 files, ~1283 lines):
+	// exempt from the R1 thin-root cap; R2/R3 still enforced.
+	"internal/adapters/outbound/fake":                        true,
 	"internal/adapters/outbound/network/testkit":             true,
 	"internal/adapters/outbound/artifacts/testkit":           true,
 	"internal/adapters/outbound/runtime/kata/protocols":      true,
@@ -452,11 +454,11 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 
 	// Slice-root classifier self-test.
 	synthetic := map[string]*dirInfo{
-		"internal/domain":                     {rel: "internal/domain"},
-		"internal/domain/sandbox":             {rel: "internal/domain/sandbox", isProd: true},
-		"internal/domain/sandbox/usecase":     {rel: "internal/domain/sandbox/usecase", isProd: true},
-		"internal/adapters/inbound/cli/tests": {rel: "internal/adapters/inbound/cli/tests", isTestOnly: true},
-		"internal/testkit/fake":               {rel: "internal/testkit/fake", isTestOnly: true},
+		"internal/domain":                       {rel: "internal/domain"},
+		"internal/domain/sandbox":               {rel: "internal/domain/sandbox", isProd: true},
+		"internal/domain/sandbox/usecase":       {rel: "internal/domain/sandbox/usecase", isProd: true},
+		"internal/adapters/inbound/cli/tests":   {rel: "internal/adapters/inbound/cli/tests", isTestOnly: true},
+		"internal/adapters/outbound/fake/tests": {rel: "internal/adapters/outbound/fake/tests", isTestOnly: true},
 	}
 	if !isSliceRoot("internal/domain/sandbox", synthetic) {
 		t.Error("isSliceRoot(internal/domain/sandbox) = false; want true")
@@ -467,7 +469,7 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 	if isSliceRoot("internal/adapters/inbound/cli/tests", synthetic) {
 		t.Error("isSliceRoot(internal/adapters/inbound/cli/tests) = true; want false")
 	}
-	if isSliceRoot("internal/testkit/fake", synthetic) {
-		t.Error("isSliceRoot(internal/testkit/fake) = true; want false")
+	if isSliceRoot("internal/adapters/outbound/fake/tests", synthetic) {
+		t.Error("isSliceRoot(internal/adapters/outbound/fake/tests) = true; want false")
 	}
 }

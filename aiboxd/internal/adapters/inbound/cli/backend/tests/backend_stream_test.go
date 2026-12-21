@@ -7,8 +7,8 @@ import (
 	"aiboxd/internal/domain/sandbox"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/adapters/outbound/runtime/kata"
-	"aiboxd/internal/testkit/fake"
 
 	cmdp "aiboxd/internal/domain/command"
 )

@@ -160,7 +160,7 @@ var forbidden = map[string]bool{
 	"aiboxd/cmd": true,
 	"aiboxd/internal/adapters/outbound/runtime": true,
 	"aiboxd/internal/adapters/outbound/network": true,
-	"aiboxd/internal/testkit/fake":              true,
+	"aiboxd/internal/adapters/outbound/fake":    true,
 	"aiboxd/internal/domain/command":            true,
 	"aiboxd/internal/domain/guestfs":            true,
 	"aiboxd/internal/composition/wiring":        true,

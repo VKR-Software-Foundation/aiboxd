@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"aiboxd/internal/adapters/outbound/fake"
+	faketestsupport "aiboxd/internal/adapters/outbound/fake/tests/support"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
-	"aiboxd/internal/testkit/fake"
-	faketestsupport "aiboxd/internal/testkit/fake/tests/support"
 )
 
 // support is the shared harness the lifecycle behaviour tests run on.

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/shared/kernel"
-	"aiboxd/internal/testkit/fake"
 )
 
 // TestFakeStreamerScriptsNonZeroExit pins the two halves of scripting a

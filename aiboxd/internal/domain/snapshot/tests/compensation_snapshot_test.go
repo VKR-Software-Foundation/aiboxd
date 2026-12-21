@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake/tests/support"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
-	"aiboxd/internal/testkit/fake/tests/support"
 )
 
 // TestSnapshotCancelledRequestContextStillCaptures: the capture copies the

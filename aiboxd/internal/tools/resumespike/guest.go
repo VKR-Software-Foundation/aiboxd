@@ -14,7 +14,7 @@ import (
 // not: a fresh VM starts with an empty one, so every Provision here succeeds.
 // That asymmetry — files persist, processes do not — is the premise under test.
 //
-// It is not internal/testkit/fake.Agent, which answers one canned result and models no
+// It is not internal/adapters/outbound/fake.Agent, which answers one canned result and models no
 // filesystem at all: the claim this spike makes is that files outlive the VM, so
 // the double has to have files.
 type FakeGuest struct {

@@ -98,7 +98,7 @@ var forbidden = map[string]bool{
 	"aiboxd/internal/shared/image":            true,
 	"aiboxd/internal/adapters/inbound/daemon": true,
 	"aiboxd/internal/adapters/inbound/cli":    true,
-	"aiboxd/internal/testkit/fake":            true,
+	"aiboxd/internal/adapters/outbound/fake":  true,
 }
 
 // TestSnapshotImportsOnlyStdlibAndAllowed is the architectural guard for this

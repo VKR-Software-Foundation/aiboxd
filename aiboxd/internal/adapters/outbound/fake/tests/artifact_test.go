@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/shared/image"
-	"aiboxd/internal/testkit/fake"
 )
 
 // TestArtifactStoreMintsAPerSandboxWritable pins the double's contract, because

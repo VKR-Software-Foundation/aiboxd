@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"aiboxd/internal/testkit/fake"
+	"aiboxd/internal/adapters/outbound/fake"
 )
 
 // The snapshot HTTP surface.

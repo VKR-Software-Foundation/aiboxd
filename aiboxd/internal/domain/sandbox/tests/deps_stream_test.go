@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
-	"aiboxd/internal/testkit/fake"
 )
 
 // TestDepsRequiresStreamer pins the validation of the streaming exec port.

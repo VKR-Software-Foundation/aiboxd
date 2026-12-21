@@ -93,7 +93,7 @@ guest port 1024`), so the real path was demonstrably live.
 itself, tell a real guest from the doubles. Its two command assertions are
 `echo hello` → `hello\n` (`conformance/live.mjs:123-135`) and `sh -c "exit 7"` →
 `exitCode 7` (`:138-149`), which are exactly the fake's scripted outputs
-(`cmd/aiboxd/main.go:558-586`, `internal/adapters/fake/stream.go`) — because one
+(`cmd/aiboxd/main.go:558-586`, `internal/adapters/outbound/fake/stream.go`) — because one
 suite had to pass against both. Running `make conformance` on the doubles here
 prints the same OK lines for the steps it had then, `got … want …` text
 included. What makes the

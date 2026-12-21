@@ -115,7 +115,7 @@ func TestNetworkImportsOnlyItsAllowedSiblings(t *testing.T) {
 		"aiboxd/cmd": true,
 		"aiboxd/internal/adapters/outbound/runtime":   true,
 		"aiboxd/internal/adapters/outbound/artifacts": true,
-		"aiboxd/internal/testkit/fake":                true,
+		"aiboxd/internal/adapters/outbound/fake":      true,
 		"aiboxd/internal/domain/snapshot":             true,
 		"aiboxd/internal/domain/command":              true,
 		"aiboxd/internal/domain/guestfs":              true,

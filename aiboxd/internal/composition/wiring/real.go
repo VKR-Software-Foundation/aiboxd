@@ -1,12 +1,14 @@
 package wiring
 
 import (
+	"crypto/rand"
 	"fmt"
 
 	"aiboxd/internal/adapters/outbound/artifacts"
 	"aiboxd/internal/adapters/outbound/network"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker"
 	"aiboxd/internal/adapters/outbound/runtime/kata"
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/kernel"
 )
 
@@ -114,8 +116,23 @@ func RealAdapters(c RealConfig) (Adapters, error) {
 		Snapshots: store,
 		// The same agent serves the streaming port.
 		StreamAgent: agent,
+		IDs:         NewRandomIDs(),
 	}, nil
 }
+
+// RandomIDs is the real backend's production ID generator. IDs are random,
+// not sequential: a restarted daemon must not reuse sb-1/snap-1 names that a
+// surviving artifact directory or netns could collide with.
+// crypto/rand.Text returns 26 base32 characters (A-Z, 2-7); the first 16 keep
+// "sb-"+16=19 <= MaxSandboxIDLen(32) and satisfy [A-Za-z0-9.-].
+type RandomIDs struct{}
+
+func NewRandomIDs() *RandomIDs { return &RandomIDs{} }
+
+func (RandomIDs) NewID() string         { return "sb-" + rand.Text()[:16] }
+func (RandomIDs) NewSnapshotID() string { return "snap-" + rand.Text()[:16] }
+
+var _ sandbox.IDGenerator = (*RandomIDs)(nil)
 
 // NoFileLimitString is the runtime adapter's resource-limit spelling of a
 // descriptor count: "no-file=<n>". It lives here so the daemon and the spike

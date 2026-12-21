@@ -12,8 +12,9 @@ import (
 )
 
 // TestFakeImportsOnlyTheContextsItImpersonates is the architectural guard for
-// this slice, and it states the ONE rule that makes internal/testkit/fake different from
-// every other slice: the fakes are allowed to reach every context, because their
+// this slice, and it states the ONE rule that makes internal/adapters/outbound/fake different from
+// every other slice: internal/adapters/outbound/fake is the production in-memory
+// backend, and the fakes are allowed to reach every context, because their
 // whole job is to stand in for each of those contexts' ports at once.
 //
 // That makes a closed allow-list MORE important here, not less. A fake that
@@ -59,11 +60,15 @@ func TestFakeImportsOnlyTheContextsItImpersonates(t *testing.T) {
 		"syscall":    true,
 	}
 
-	// The adapter-shaped home is gone for good, not merely forbidden: a shim
-	// beside the new one would be a second import path to the same fakes.
-	if _, err := os.Stat(filepath.Join("..", "..", "..", "adapters", "fake")); !os.IsNotExist(err) {
-		t.Errorf("internal/adapters/fake exists again; P4 moved it to internal/fake and a " +
-			"shim beside the new home is a second import path to the same fakes")
+	// No shim at the old testkit home and none at the earlier adapter home:
+	// a shim beside the new path would be a second import path to the same fakes.
+	oldTestkit := filepath.Join("internal", "testkit", "fake")
+	if _, err := os.Stat(filepath.Join("..", "..", "..", "..", "testkit", "fake")); !os.IsNotExist(err) {
+		t.Errorf("%s exists again; the fakes live at internal/adapters/outbound/fake", oldTestkit)
+	}
+	oldAdapter := filepath.Join("internal", "adapters", "fake")
+	if _, err := os.Stat(filepath.Join("..", "..", "..", "..", "adapters", "fake")); !os.IsNotExist(err) {
+		t.Errorf("%s exists again; the fakes live at internal/adapters/outbound/fake", oldAdapter)
 	}
 
 	// The package is the parent directory; this test lives in tests/.

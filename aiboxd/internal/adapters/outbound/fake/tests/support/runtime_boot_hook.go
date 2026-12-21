@@ -3,8 +3,8 @@ package support
 import (
 	"context"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/domain/sandbox"
-	"aiboxd/internal/testkit/fake"
 )
 
 // BlockingRuntime wraps a *fake.Runtime and calls BeforeBoot inside Boot. A test parks

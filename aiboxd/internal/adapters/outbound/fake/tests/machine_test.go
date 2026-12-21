@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"aiboxd/internal/testkit/fake"
+	"aiboxd/internal/adapters/outbound/fake"
 )
 
 // TestMachineCarriesItsChannel pins the interface shape the agents rely on: a

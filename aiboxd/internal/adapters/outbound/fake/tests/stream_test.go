@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/shared/kernel"
-	"aiboxd/internal/testkit/fake"
 )
 
 // TestFakeStreamerRecordsLifecycle pins the fake streamer's two jobs.

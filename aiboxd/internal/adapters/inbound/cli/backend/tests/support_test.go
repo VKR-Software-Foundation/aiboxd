@@ -4,7 +4,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/backend"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/statuscmd"
-	"aiboxd/internal/testkit/fake"
+	"aiboxd/internal/adapters/outbound/fake"
 	"context"
 	"os"
 	"strings"

@@ -312,7 +312,7 @@ func forbiddenFor(dir string) map[string]bool {
 		"aiboxd/cmd": true,
 		"aiboxd/internal/adapters/outbound/network":   true,
 		"aiboxd/internal/adapters/outbound/artifacts": true,
-		"aiboxd/internal/testkit/fake":                true,
+		"aiboxd/internal/adapters/outbound/fake":      true,
 		"aiboxd/internal/domain/snapshot":             true,
 		"aiboxd/internal/domain/guestfs":              true,
 	}

@@ -31,13 +31,13 @@ package daemon
 // the tests in this file assert on.
 
 import (
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/adapters/outbound/runtime/kata"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/guestfs"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/image"
-	"aiboxd/internal/testkit/fake"
 	"archive/tar"
 	"bufio"
 	"bytes"

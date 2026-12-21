@@ -15,7 +15,7 @@ import (
 //
 // A real directory rather than a ledger: the claim "the disk was kept" is only
 // meaningful if there was a file, and a test that asserts on a recorded string
-// would pass for a store that never created one. It is NOT internal/testkit/fake's
+// would pass for a store that never created one. It is NOT internal/adapters/outbound/fake's
 // ArtifactStore, whose Writable returns a fabricated path with no file behind it.
 type FakeStore struct {
 	dir string

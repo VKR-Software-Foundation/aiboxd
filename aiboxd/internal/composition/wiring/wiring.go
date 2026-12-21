@@ -1,11 +1,11 @@
 package wiring
 
 import (
+	"aiboxd/internal/adapters/outbound/fake"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/kernel"
-	"aiboxd/internal/testkit/fake"
 )
 
 // This file is the COMPOSITION ROOT's wiring: the one place that says which
@@ -40,6 +40,9 @@ type Adapters struct {
 	// presence: a fake backend handed a real agent still gets the scripted
 	// double.
 	StreamAgent cmdp.ExecStreamer
+	// IDs is set by Open/RealAdapters; nil means a test literal and Deps falls
+	// back to fake.NewIDs() so existing fake-path assertions keep sb-1/snap-1.
+	IDs sandbox.IDGenerator
 }
 
 // Recorder is the shared fake recorder, or nil for a backend that has no fakes.
@@ -52,6 +55,17 @@ type Adapters struct {
 func (a Adapters) Recorder() *fake.Recorder {
 	if rt, ok := a.Runtime.(*fake.Runtime); ok {
 		return rt.Rec
+	}
+	return nil
+}
+
+// CallLog is the fake backend's recorded call labels. The real backend has no
+// recorder, so Adapters.CallLog returns nil there.
+type CallLog interface{ Calls() []string }
+
+func (a Adapters) CallLog() CallLog {
+	if r := a.Recorder(); r != nil {
+		return r
 	}
 	return nil
 }
@@ -81,12 +95,16 @@ func NewSharedState(sandboxes sandbox.SandboxRepository, capacity sandbox.MaxSan
 
 // Deps is the lifecycle slice's wiring.
 func Deps(a Adapters, s SharedState) sandbox.Deps {
+	ids := a.IDs
+	if ids == nil {
+		ids = fake.NewIDs()
+	}
 	return sandbox.Deps{
 		Runtime:    a.Runtime,
 		Network:    a.Network,
 		GuestAgent: a.Agent,
 		Artifacts:  a.Store,
-		IDs:        fake.NewIDs(),
+		IDs:        ids,
 		Machines:   s.Machines,
 		Locks:      s.Locks,
 		Sandboxes:  s.Sandboxes,

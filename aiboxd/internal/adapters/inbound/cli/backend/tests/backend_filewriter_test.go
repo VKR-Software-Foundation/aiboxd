@@ -7,9 +7,9 @@ import (
 	"context"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/adapters/outbound/runtime/kata"
 	cmdp "aiboxd/internal/domain/command"
-	"aiboxd/internal/testkit/fake"
 )
 
 // fileSystem is the fs-route wiring decision, tested without a server so the

@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/shared/image"
-	"aiboxd/internal/testkit/fake"
 )
 
 func TestRecorderOrder(t *testing.T) {

@@ -118,9 +118,10 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	sweeper, _ := deps.Runtime.(backend.OrphanSweeper)
 	// The netns reconcile is the sibling assertion, for the same reason: the
 	// fake network adapter has no namespaces, so the concept stays out of the
-	// port. Sandbox ids restart at sb-1 every process while <NetNSDir> survives,
-	// so without this the first post-restart create collides EEXIST with the
-	// previous daemon's handle.
+	// port. The fake backend IDs restart at sb-1 each process (deterministic
+	// fake.NewIDs()), while the real backend mints random IDs (wiring.RandomIDs);
+	// the reconcile still runs because a surviving <NetNSDir> from a previous
+	// daemon and user-chosen sandbox names can collide.
 	netnsRec, _ := deps.Network.(backend.NetNSReconciler)
 	lock, lerr := backend.StartupSweepLogged(ctx, backendName, chrootBase, sweeper, func(f string, a ...any) {
 		fmt.Fprintf(os.Stderr, f+"\n", a...)

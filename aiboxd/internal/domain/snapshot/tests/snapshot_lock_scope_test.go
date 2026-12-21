@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"aiboxd/internal/adapters/outbound/fake/tests/support"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
-	"aiboxd/internal/testkit/fake/tests/support"
 )
 
 // The snapshot lock protects what a DELETE can invalidate: the record, and the

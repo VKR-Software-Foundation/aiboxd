@@ -120,7 +120,7 @@ aiboxd/
   internal/domain/          entities + value objects; imports only errors, fmt, strconv, strings
   internal/ports/           driven (outbound) interfaces only
   internal/app/             use cases; depends only on domain + ports
-  internal/adapters/fake/   in-memory fakes for every port, with call recording
+  internal/adapters/outbound/fake/   in-memory fakes for every port, with call recording
   internal/daemon/  HTTP adapter for the @vercel/sandbox wire contract
   internal/adapters/kata/   ports.Agent over ttrpc, plus the payload builders
   internal/adapters/kata/transport/  ttrpc client + the vsock CONNECT/OK handshake
@@ -221,7 +221,7 @@ cmd/aiboxd ──▶ internal/app ──▶ internal/ports ──▶ internal/do
       │               └──▶ internal/domain
       └──▶ internal/adapters/{fake, httpapi, kata, firecracker, network, artifacts}
 
-internal/adapters/fake ──▶ internal/ports, internal/domain
+internal/adapters/outbound/fake ──▶ internal/ports, internal/domain
 
 internal/daemon ──▶ internal/app, internal/domain
                               (and no other adapter: TestHTTPAPIImportsNoAdapter)
@@ -768,7 +768,7 @@ encoding and status encoding are exercised rather than mocked
 (`internal/adapters/kata/agent_test.go:26-32`). The HTTP tests wire a real
 `app.CreateSandbox` against the fakes and compare the bodies with the golden
 fixtures in `internal/daemon/testdata/`. Finally,
-`internal/adapters/fake` records call labels into a shared `Recorder`, so
+`internal/adapters/outbound/fake` records call labels into a shared `Recorder`, so
 ordering assertions are made across adapters.
 
 ## Running
@@ -1239,14 +1239,14 @@ survived.
 claims, and they are stated separately here.
 
 - **The default backend is the doubles.** Under `-backend=fake` every port is
-  served by `internal/adapters/fake` (`cmd/aiboxd/main.go:94-103`): no
+  served by `internal/adapters/outbound/fake` (`cmd/aiboxd/main.go:94-103`): no
   Firecracker process is started, no jailer is invoked, no netns or TAP is
   created and no ext4 artifact is built. The fake artifact store invents its paths
   under `/fake/artifacts/` and models the split the real store has — `Materialize`
   reports no writable, `Writable` mints one per sandbox — so a per-ref call cannot
-  be mistaken for a per-sandbox disk (`internal/adapters/fake/artifact.go:12-19`,
+  be mistaken for a per-sandbox disk (`internal/adapters/outbound/fake/artifact.go:12-19`,
   `:48-75`); the fake machine derives a vsock path that binds nothing
-  (`internal/adapters/fake/runtime.go:31-36`). The command route is served here
+  (`internal/adapters/outbound/fake/runtime.go:31-36`). The command route is served here
   too, but from a two-step script rather than from a shell (`main.go:558-586`).
 - **`-backend=real` is wired, and it has completed a create against a real
   microVM.** All four driven-port adapters — runtime, network, artifacts, agent —
@@ -1262,7 +1262,7 @@ claims, and they are stated separately here.
   `echo hello` → `hello\n` (`conformance/live.mjs:123-135`) and
   `sh -c "exit 7"` → `exitCode 7` (`:138-149`), which are exactly what the fake's
   script answers (`cmd/aiboxd/main.go:558-586`,
-  `internal/adapters/fake/stream.go`), because one suite had to pass against both;
+  `internal/adapters/outbound/fake/stream.go`), because one suite had to pass against both;
   `make conformance` on the default backend prints the same OK lines here,
   `got … want …` text included. What separates the two runs is that the backend
   cannot fall back (`cmd/aiboxd/backend.go:604-609`), that under `real` the
@@ -1311,7 +1311,7 @@ claims, and they are stated separately here.
   and `7 67 441`; recorded under `fs/write` below and in `docs/FEASIBILITY.md`
   §2.) The doubles answer `hello\n`/exit 0 for any
   command and never read it (`main.go:558-586`,
-  `internal/adapters/fake/stream.go:154-159`), so that line cannot be theirs;
+  `internal/adapters/outbound/fake/stream.go:154-159`), so that line cannot be theirs;
   `6.18.62` is the `-kernel` image and `sb-2` is the sandbox id sent as the
   guest's hostname (`internal/adapters/kata/payloads.go:360-365`,
   `internal/app/provision.go:59`). The demo fails the run if the model skips the
@@ -1471,7 +1471,7 @@ claims, and they are stated separately here.
   `internal/app/create_image_config_policy_test.go` and
   `internal/adapters/kata/gid_policy_payload_test.go`; under `-backend=fake` the
   spec reaches `fake.Agent.Provision`, which records it and does nothing with it
-  (`internal/adapters/fake/agent.go:60-67`).
+  (`internal/adapters/outbound/fake/agent.go:60-67`).
 - **The image map's targets are placeholders.** The seven managed names
   (`universal`, `node:22`, `node:24`, `node:26`, `python:3.14`, `ubuntu`,
   `arch`) are Vercel's; the OCI references they point at are stand-ins

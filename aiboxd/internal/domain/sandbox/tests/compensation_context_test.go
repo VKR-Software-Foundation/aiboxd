@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	faketestsupport "aiboxd/internal/adapters/outbound/fake/tests/support"
 	"aiboxd/internal/domain/sandbox"
-	faketestsupport "aiboxd/internal/testkit/fake/tests/support"
 )
 
 // Teardown is decided on what actually happened on the host, not on whether the

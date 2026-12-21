@@ -4,7 +4,7 @@
 // keep proving 8/8 against the scripted fake backend, and both of its
 // behavioural assertions are exactly the fake's scripted output —
 // aiboxd/cmd/aiboxd/main.go newScriptedStreamer scripts "hello\n"/exit 0
-// then exit 7, and internal/adapters/fake/stream.go Start never reads the
+// then exit 7, and internal/adapters/outbound/fake/stream.go Start never reads the
 // command. A fake therefore passes it. Adding a guest-specific step there would
 // either break the fake gate or force the fake to imitate a guest, which is the
 // thing being ruled out.
@@ -186,7 +186,7 @@ try {
       const fields = r.stdout.trim().split(/\s+/).filter(Boolean);
       if (fields.length !== 2) {
         problems.push(
-          `stdout ${JSON.stringify(r.stdout)} parses to ${fields.length} field(s) ${JSON.stringify(fields)}, want exactly 2 (sysname, release); a double that answers "hello\\n" for every command parses to 1 (internal/adapters/fake/stream.go:154-172)`,
+          `stdout ${JSON.stringify(r.stdout)} parses to ${fields.length} field(s) ${JSON.stringify(fields)}, want exactly 2 (sysname, release); a double that answers "hello\\n" for every command parses to 1 (internal/adapters/outbound/fake/stream.go:154-172)`,
         );
         return problems;
       }
@@ -223,7 +223,7 @@ try {
       if (r.exitCode !== 0) problems.push(`exitCode ${JSON.stringify(r.exitCode)}, want 0`);
       if (r.stdout !== `${TOKEN}\n`) {
         problems.push(
-          `stdout ${JSON.stringify(r.stdout)}, want ${JSON.stringify(`${TOKEN}\n`)}; a scripted double pops a fixed step without reading the command (internal/adapters/fake/stream.go:154-172)`,
+          `stdout ${JSON.stringify(r.stdout)}, want ${JSON.stringify(`${TOKEN}\n`)}; a scripted double pops a fixed step without reading the command (internal/adapters/outbound/fake/stream.go:154-172)`,
         );
       }
       return problems;

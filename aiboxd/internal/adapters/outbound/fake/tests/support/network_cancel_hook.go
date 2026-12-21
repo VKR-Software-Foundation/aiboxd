@@ -4,8 +4,8 @@ import (
 	"context"
 	"sync"
 
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/domain/sandbox"
-	"aiboxd/internal/testkit/fake"
 )
 
 // CancellingNetwork wraps a *fake.Network and cancels a context when the Network

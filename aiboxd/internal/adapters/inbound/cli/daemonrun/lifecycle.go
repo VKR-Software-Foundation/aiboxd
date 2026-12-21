@@ -12,10 +12,10 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs"
 	"aiboxd/internal/adapters/outbound/host"
+	"aiboxd/internal/composition/wiring"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
-	"aiboxd/internal/testkit/fake"
 )
 
 // This file is the DAEMON LIFECYCLE: the backend.Adapters the CLI holds, how the backend
@@ -137,7 +137,7 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// idempotent, an exec after stop is a typed refusal) were proved by a path
 	// only the demo took. Routing it through the verb table means `make
 	// conformance`'s demo and a hand-typed `aiboxd sandbox create` cannot diverge.
-	rec := a.Recorder()
+	rec := a.CallLog()
 	return runSandboxDemo(ctx, rec, opts, deps, repo,
 		backend.RunCreateCommand(image, memMiB, vcpus, gidPolicy, dns), execLine)
 }
@@ -154,7 +154,7 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 // opts is the DAEMON'S OWN parsed options, not a reconstruction: the group's
 // settings (-backend, -gid-policy, -dns) are the ones the daemon resolved, and a
 // second copy would be a different configuration wearing the same name.
-func runSandboxDemo(ctx context.Context, rec *fake.Recorder, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
+func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
 	cmd sandbox.CreateCommand, execLine string) error {
 	// create: the same body `aiboxd sandbox create` runs. The command's DNS and
 	// GIDPolicy are carried exactly as the daemon resolved them, and its
@@ -171,7 +171,11 @@ func runSandboxDemo(ctx context.Context, rec *fake.Recorder, opts *options.Optio
 	fmt.Printf("created %s from %v (%v, %v): state=%v machine=%d net=%s tap=%s guest=%s/%d\n",
 		sb.ID(), sb.Image(), sb.MemoryMiB(), sb.VCPUs(), sb.State(),
 		sb.MachineRef(), att.NetworkID(), att.TAP(), att.IP(), att.PrefixLen())
-	fmt.Printf("boot order: %s\n", strings.Join(rec.Calls(), " -> "))
+	if calls != nil {
+		fmt.Printf("boot order: %s\n", strings.Join(calls.Calls(), " -> "))
+	} else {
+		fmt.Println("boot order: ")
+	}
 
 	// exec: the verb's body, so the guest's streams go to the CLI's and the
 	// exit code is the guest's.

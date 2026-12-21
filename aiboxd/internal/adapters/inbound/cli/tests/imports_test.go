@@ -130,7 +130,6 @@ var cliPackages = []cliPkg{
 			"aiboxd/internal/adapters/inbound/cli/sandboxverbs",
 			"aiboxd/internal/domain/command",
 			"aiboxd/internal/adapters/inbound/daemon",
-			"aiboxd/internal/testkit/fake",
 			"aiboxd/internal/adapters/outbound/host",
 			"aiboxd/internal/shared/kernel",
 			"aiboxd/internal/domain/sandbox",

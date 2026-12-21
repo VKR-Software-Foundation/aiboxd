@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/fake"
+	"aiboxd/internal/adapters/outbound/fake/tests/support"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/image"
-	"aiboxd/internal/testkit/fake"
-	"aiboxd/internal/testkit/fake/tests/support"
 )
 
 // harness wires the snapshot slice's use case against the shared fakes, so every
