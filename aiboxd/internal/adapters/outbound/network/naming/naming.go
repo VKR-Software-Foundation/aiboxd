@@ -19,10 +19,10 @@ import (
 
 // NetnsName is the namespace identity for a sandbox. It is the NetworkID the
 // attachment reports, which the jailer resolves as <NetNSDir>/<NetworkID>
-// (run.sh:574).
+// (run.sh's `--netns` argument).
 //
 // The name is at most TapNameMaxLen bytes because the TAP name derived from the
-// same id must fit IFNAMSIZ (run.sh:53-55).
+// same id must fit IFNAMSIZ (run.sh's TAP/IFNAMSIZ note).
 func NetnsName(sandboxID string) string {
 	return FitName("netns-", sandboxID)
 }
@@ -84,7 +84,7 @@ const hashSuffixLen = 9
 // deterministic so a test can predict it, and its first octet carries the
 // locally-administered bit (0x02) so it can never collide with a vendor OUI.
 //
-// The demo pins aa:fc:00:00:00:01 (run.sh:57) for its single VM; that literal
+// The demo pins aa:fc:00:00:00:01 (run.sh's `GUEST_MAC`) for its single VM; that literal
 // cannot be reused here because every sandbox in a control plane is addressed
 // at once, so the same locally-administered convention is generated per id.
 // The output is the six-octet lower-case colon form sandbox.Attachment requires.
@@ -116,13 +116,13 @@ func MACForSandbox(sandboxID string) string {
 const SubnetPool = "10.64.0.0/10"
 
 // PrefixLen is the one prefix length this topology proves: a /30 puts the host
-// at .1 and the guest at .2 on one segment (run.sh:854). It is a constant
+// at .1 and the guest at .2 on one segment (run.sh's /30 note). It is a constant
 // because only the /30 network varies per sandbox, never its shape.
 const PrefixLen = 30
 
 // TapNameMaxLen is IFNAMSIZ minus the NUL: a TAP name is 15 bytes at most.
 // Longer names are silently truncated by the kernel in some paths and rejected
-// in others (run.sh:53-55).
+// in others (run.sh's TAP/IFNAMSIZ note).
 const TapNameMaxLen = 15
 
 // Subnet is one sandbox's private addressing, derived from its NetworkID. Both

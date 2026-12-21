@@ -4,7 +4,7 @@ package testkit
 // a literal so an adapter cannot be made to pass by changing both sides
 // together.
 //
-//	run.sh:57  GUEST_MAC=aa:fc:00:00:00:01
+//	run.sh  GUEST_MAC=aa:fc:00:00:00:01
 const ProvenMAC = "aa:fc:00:00:00:01"
 
 // ProvenUplink is the uplink the egress tests pretend is the host's default
@@ -16,5 +16,5 @@ const ProvenUplink = "eth0"
 // route leaves via ProvenUplink.
 const UplinkRoute = "default via 192.168.1.1 dev " + ProvenUplink + " proto dhcp metric 600"
 
-// LinkCarrier is the link once Firecracker holds the tap fd (run.sh:705).
+// LinkCarrier is the link once Firecracker holds the tap fd (run.sh's LOWER_UP check).
 var LinkCarrier = LinkShowLine(ProvenMAC, "BROADCAST,MULTICAST,UP,LOWER_UP")

@@ -15,13 +15,13 @@ import (
 // written as literals here so the adapter cannot be made to pass by changing
 // both sides together.
 //
-//	run.sh:52  NETNS=jn-demo
-//	run.sh:56  TAP=tap0
-//	run.sh:57  GUEST_MAC=aa:fc:00:00:00:01
-//	run.sh:58  HOST_IP=10.0.0.1
-//	run.sh:59  GUEST_IP=10.0.0.2
-//	run.sh:60  RUN_UID=1000
-//	run.sh:61  RUN_GID=1000
+//	run.sh  NETNS=jn-demo
+//	run.sh  TAP=tap0
+//	run.sh  GUEST_MAC=aa:fc:00:00:00:01
+//	run.sh  HOST_IP=10.0.0.1
+//	run.sh  GUEST_IP=10.0.0.2
+//	run.sh  RUN_UID=1000
+//	run.sh  RUN_GID=1000
 
 // Attach builds the netns, the tap, the owner, the address, the default route and the one rule the demo installs, in the demo's order.
 
@@ -31,11 +31,11 @@ import (
 // netns, so the netns must exist first, and nothing may address a device that
 // does not exist yet.
 //
-//	netns add        run.sh:468  ip netns add "$NETNS"
-//	tuntap add       run.sh:480  ip netns exec "$NETNS" ip tuntap add "$TAP" mode tap user "$RUN_UID"
-//	addr add         run.sh:482  ip netns exec "$NETNS" ip addr add "$HOST_IP/30" dev "$TAP"
-//	link set up      run.sh:484  ip netns exec "$NETNS" ip link set "$TAP" up
-//	loopback up      run.sh:485  ip netns exec "$NETNS" ip link set lo up
+//	netns add        run.sh  ip netns add "$NETNS"
+//	tuntap add       run.sh  ip netns exec "$NETNS" ip tuntap add "$TAP" mode tap user "$RUN_UID"
+//	addr add         run.sh  ip netns exec "$NETNS" ip addr add "$HOST_IP/30" dev "$TAP"
+//	link set up      run.sh  ip netns exec "$NETNS" ip link set "$TAP" up
+//	loopback up      run.sh  ip netns exec "$NETNS" ip link set lo up
 func TestAttachCreatesTheNetnsThenTheTap(t *testing.T) {
 	rec := &testkit.Runner{}
 	att := attachOK(t, rec)
@@ -52,14 +52,14 @@ func TestAttachCreatesTheNetnsThenTheTap(t *testing.T) {
 	// per-sandbox fix exists to remove.
 	tapAddr := wantSubnetFor(t, ns).HostIP + "/" + strconv.Itoa(naming.PrefixLen)
 	want := []string{
-		"ip netns add " + ns, // run.sh:468
-		"ip netns exec " + ns + " ip tuntap add " + tap + " mode tap user " + strconv.FormatUint(uint64(provenUID), 10), // run.sh:480
-		"ip netns exec " + ns + " ip addr add " + tapAddr + " dev " + tap,                                               // run.sh:482
-		"ip netns exec " + ns + " ip link set " + tap + " up",                                                           // run.sh:484
-		"ip netns exec " + ns + " ip link set lo up",                                                                    // run.sh:485
+		"ip netns add " + ns, // run.sh: ip netns add
+		"ip netns exec " + ns + " ip tuntap add " + tap + " mode tap user " + strconv.FormatUint(uint64(provenUID), 10), // run.sh: ip tuntap add
+		"ip netns exec " + ns + " ip addr add " + tapAddr + " dev " + tap,                                               // run.sh: ip addr add
+		"ip netns exec " + ns + " ip link set " + tap + " up",                                                           // run.sh: ip link set <tap> up
+		"ip netns exec " + ns + " ip link set lo up",                                                                    // run.sh: ip link set lo up
 	}
 	if got := lines[:len(want)]; !equalLines(got, want) {
-		t.Fatalf("Attach ran\n  %s\nwant the demo's order (run.sh:468-485)\n  %s",
+		t.Fatalf("Attach ran\n  %s\nwant the demo's order (run.sh's netns/TAP step)\n  %s",
 			strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
 
@@ -90,14 +90,14 @@ func equalLines(a, b []string) bool {
 
 // TestAttachSetsTapOwnerToTheVmmUid is the silent-no-NIC guard.
 //
-// The jailer drops the VMM to VMMUID before exec (run.sh:475-479), and
+// The jailer drops the VMM to VMMUID before exec (run.sh's jailer launch), and
 // TUNSETIFF needs CAP_NET_ADMIN which that uid does not have. The kernel
 // grants the attach only when the TAP's owner uid matches the caller's euid,
 // so a root-created TAP with no owner leaves Firecracker unable to open the
 // device: it dies with EPERM or the guest boots with no NIC, and either looks
 // like a guest fault.
 //
-//	run.sh:480  ip netns exec "$NETNS" ip tuntap add "$TAP" mode tap user "$RUN_UID"
+//	run.sh  ip netns exec "$NETNS" ip tuntap add "$TAP" mode tap user "$RUN_UID"
 func TestAttachSetsTapOwnerToTheVmmUid(t *testing.T) {
 	rec := &testkit.Runner{}
 	attachOK(t, rec)
@@ -114,14 +114,14 @@ func TestAttachSetsTapOwnerToTheVmmUid(t *testing.T) {
 		t.Fatalf("TAP creation %q does not set `user 1000`; the VMM would get EPERM attaching to it", c.Line())
 	}
 	if !hasArgPair(c.Args, "mode", "tap") {
-		t.Fatalf("TAP creation %q does not set `mode tap` (run.sh:480)", c.Line())
+		t.Fatalf("TAP creation %q does not set `mode tap` (run.sh's `ip tuntap add`)", c.Line())
 	}
 	// The demo's RUN_GID equals RUN_UID, so no separate gid argument is
 	// proven. TUNSETOWNER takes a uid; the group half is `group <gid>` in
 	// iproute2 and the demo does not pass it, so asserting it would be
 	// inventing a flag.
 	if hasArgPair(c.Args, "group", "1000") {
-		t.Fatalf("TAP creation %q passes a group the demo does not (run.sh:480)", c.Line())
+		t.Fatalf("TAP creation %q passes a group the demo does not (run.sh's `ip tuntap add`)", c.Line())
 	}
 }
 
@@ -137,7 +137,7 @@ func hasArgPair(args []string, k, v string) bool {
 // TestAttachRejectsANonThirtyPrefix pins the /30 rule.
 //
 // A /30 has exactly two usable addresses, .1 on the TAP and .2 in the guest
-// (run.sh:854-855). The adapter's Attach takes no prefix: it is a constant of
+// (run.sh's /30 note). The adapter's Attach takes no prefix: it is a constant of
 // the proven configuration, and the one place a prefix can enter is
 // validatePrefix. A non-/30 is an error, not a silent acceptance, because a
 // wrong prefix produces a TAP that comes up and carries nothing.
@@ -164,12 +164,12 @@ func TestAttachRejectsANonThirtyPrefix(t *testing.T) {
 // TestAttachInstallsNoRulesTheDemoDoesNotInstall replaces the brief's
 // "the NAT rules the demo installs" test, because the demo installs NONE.
 //
-// demo/jailer-net/run.sh:466-486 is the entire network setup -- netns, TAP,
+// demo/jailer-net/run.sh's netns/TAP step is the entire network setup -- netns, TAP,
 // address, link up, loopback up -- and no iptables, nft, sysctl or
 // forwarding command appears anywhere in it. That is not an omission: a /30
 // puts the host at .1 and the guest at .2 on the same segment, so guest->host
 // and host->guest need no forwarding, and the demo only ever checks those two
-// directions (STEP5/STEP6, run.sh:852-895). The guest has no egress, and the
+// directions (STEP5/STEP6 in run.sh). The guest has no egress, and the
 // demo does not claim it does.
 //
 // Pinning the absence is what stops a later "improvement" from adding
@@ -219,8 +219,8 @@ func TestAttachFailsWithTheCommandStderr(t *testing.T) {
 
 	// The command is named, in the shape CmdError prints: name and args. The
 	// netns is the attachment's NetworkID, so it is what the caller will see
-	// again in Detach; the demo's own spelling of the same command is at
-	// run.sh:468.
+	// again in Detach; the demo's own spelling of the same command is in
+	// run.sh's `ip netns add`.
 	wantCmd := "ip netns add netns-sb-1"
 	if !strings.Contains(err.Error(), wantCmd) {
 		t.Fatalf("error %q does not name the command %q", err, wantCmd)
@@ -237,8 +237,8 @@ func TestAttachFailsWithTheCommandStderr(t *testing.T) {
 
 // TestAttachNamesTheNetNSAndTap pins the attachment the caller receives: the
 // namespace identity the jailer resolves as <NetNSDir>/<NetworkID>
-// (run.sh:574), the TAP name the VMM config binds (run.sh:427), and the host
-// address/prefix the TAP actually serves (run.sh:58,482).
+// (run.sh's `--netns` argument), the TAP name the VMM config binds (run.sh's fc.json `host_dev_name`), and the host
+// address/prefix the TAP actually serves (run.sh's `HOST_IP` and `ip addr add`).
 func TestAttachNamesTheNetNSAndTap(t *testing.T) {
 	rec := &testkit.Runner{}
 	att := attachOK(t, rec)
@@ -250,9 +250,9 @@ func TestAttachNamesTheNetNSAndTap(t *testing.T) {
 		t.Errorf("TAP = %q, want tap-sb-1", att.TAP())
 	}
 	// A TAP name is at most 15 bytes: IFNAMSIZ is 16 including the NUL, and
-	// the demo keeps its own name short for exactly this reason (run.sh:53-56).
+	// the demo keeps its own name short for exactly this reason (run.sh's TAP/IFNAMSIZ note).
 	if len(att.TAP()) > 15 {
-		t.Errorf("TAP %q is %d bytes; IFNAMSIZ allows 15 (run.sh:53-55)", att.TAP(), len(att.TAP()))
+		t.Errorf("TAP %q is %d bytes; IFNAMSIZ allows 15 (run.sh's TAP/IFNAMSIZ note)", att.TAP(), len(att.TAP()))
 	}
 	if att.PrefixLen() != provenPrefix {
 		t.Errorf("PrefixLen = %d, want %d", att.PrefixLen(), provenPrefix)
@@ -275,7 +275,7 @@ func TestAttachNamesTheNetNSAndTap(t *testing.T) {
 // TestAttachmentMacIsTheGuestMac pins where the MAC goes.
 //
 // Attachment.MAC is the GUEST's hardware address: it reaches fc.json as
-// guest_mac (run.sh:428) and the kata UpdateInterface payload as HwAddr -- the
+// guest_mac (run.sh's fc.json `guest_mac`) and the kata UpdateInterface payload as HwAddr -- the
 // field the agent resolves the guest link by. It is not a host-side address,
 // and it must survive the round trip unmangled: not turned into the TAP name,
 // not upper-cased, not re-derived, and not confused with the host TAP.
@@ -283,7 +283,7 @@ func TestAttachmentMacIsTheGuestMac(t *testing.T) {
 	rec := &testkit.Runner{}
 	att := attachOK(t, rec)
 
-	// The demo pins aa:fc:00:00:00:01 because it runs ONE VM (run.sh:57). A
+	// The demo pins aa:fc:00:00:00:01 because it runs ONE VM (run.sh's `GUEST_MAC`). A
 	// control plane addresses every sandbox at once, so the value is generated
 	// per sandbox with the same locally-administered convention; what must hold
 	// is the shape, the determinism and the guest-only semantics.

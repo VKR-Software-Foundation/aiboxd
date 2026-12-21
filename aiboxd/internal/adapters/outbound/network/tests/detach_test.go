@@ -13,13 +13,13 @@ import (
 // written as literals here so the adapter cannot be made to pass by changing
 // both sides together.
 //
-//	run.sh:52  NETNS=jn-demo
-//	run.sh:56  TAP=tap0
-//	run.sh:57  GUEST_MAC=aa:fc:00:00:00:01
-//	run.sh:58  HOST_IP=10.0.0.1
-//	run.sh:59  GUEST_IP=10.0.0.2
-//	run.sh:60  RUN_UID=1000
-//	run.sh:61  RUN_GID=1000
+//	run.sh  NETNS=jn-demo
+//	run.sh  TAP=tap0
+//	run.sh  GUEST_MAC=aa:fc:00:00:00:01
+//	run.sh  HOST_IP=10.0.0.1
+//	run.sh  GUEST_IP=10.0.0.2
+//	run.sh  RUN_UID=1000
+//	run.sh  RUN_GID=1000
 
 // Detach reverses exactly what Attach built, tolerates a missing netns, and runs on a cancelled caller context.
 
@@ -42,7 +42,7 @@ func TestDetachIsIdempotent(t *testing.T) {
 // TestDetachReversesTheDemoOrder pins the teardown sequence.
 //
 // The demo deletes the netns and only then chases a host-visible TAP it might
-// have leaked (run.sh:203-206): deleting the netns destroys the TAP inside it,
+// have leaked (run.sh's cleanup): deleting the netns destroys the TAP inside it,
 // so the TAP deletion is a best-effort sweep, not a required step. It must not
 // be inverted, or a real TAP inside a live netns is left to the netns.
 func TestDetachReversesTheDemoOrder(t *testing.T) {
@@ -61,8 +61,8 @@ func TestDetachReversesTheDemoOrder(t *testing.T) {
 	lines := rec.Lines()[before:]
 
 	want := []string{
-		"ip netns del " + att.NetworkID(), // run.sh:203
-		"ip link del " + att.TAP(),        // run.sh:206
+		"ip netns del " + att.NetworkID(), // run.sh cleanup()
+		"ip link del " + att.TAP(),        // run.sh cleanup()
 	}
 	if !equalLines(lines, want) {
 		t.Fatalf("Detach ran\n  %s\nwant\n  %s", strings.Join(lines, "\n  "), strings.Join(want, "\n  "))

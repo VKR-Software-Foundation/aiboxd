@@ -19,7 +19,7 @@ import (
 //
 // while the guest's kernel log was at 0.33s. kata-agent binds after init, which
 // the demo measured at 2-3s; the demo itself waits 10s for the vsock socket
-// (run.sh:654-657). The refusal was a transient, and nothing retried it.
+// (run.sh's vsock-socket poll). The refusal was a transient, and nothing retried it.
 //
 // EVERY ATTEMPT IS RETRIED WHOLE — dial, CONNECT/OK handshake, grpc.Health
 // Check — because each is the part that can be transient and they fail in

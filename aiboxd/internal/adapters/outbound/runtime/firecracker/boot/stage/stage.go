@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Stage copies the boot artifacts into the jail the way run.sh:361-392 does:
+// Stage copies the boot artifacts into the jail the way run.sh's chroot-staging step does:
 // the config's paths are chroot-relative, so a file that is not in the jail does
 // not exist at boot. Every copy is a full copy (see LinkOrCopy), never a
 // hardlink or reflink, so the jail's chmod and chown cannot mutate the host
@@ -24,14 +24,14 @@ func Stage(cfg config.Config, spec ports.BootSpec) error {
 	type stagedFile struct {
 		src string
 		dst string
-		// mode is the demo's mode for this file (run.sh:387-388).
+		// mode is the demo's mode for this file (run.sh's `chmod` lines).
 		mode os.FileMode
 		// vmmWrites marks the drive the VMM opens read+write, which therefore
 		// has to be OWNED by the uid the VMM runs as. See the chown below.
 		vmmWrites bool
 	}
 	staged := []stagedFile{
-		// 0444 for the two read-only images (the boot args say ro); run.sh:387.
+		// 0444 for the two read-only images (the boot args say ro); run.sh's `chmod`.
 		// Read-only for the VMM too: vda is is_read_only in the config and the
 		// kernel image is only ever read, so 0444 is enough for a RunUID reader
 		// and no chown is needed. Giving them away would only remove the
@@ -39,15 +39,15 @@ func Stage(cfg config.Config, spec ports.BootSpec) error {
 		{src: spec.KernelPath, dst: filepath.Join(jail, strings.TrimPrefix(cfg.KernelArg, "/")), mode: 0o444},
 		{src: spec.RootFSPath, dst: filepath.Join(jail, strings.TrimPrefix(cfg.RootFSArg, "/")), mode: 0o444},
 	}
-	// serial.log is created before the VMM starts, the way run.sh:391 touches
-	// it, so a missing serial_out_path is never the thing that fails a boot.
+	// serial.log is created before the VMM starts, the way run.sh's
+	// `touch "$JAIL_ROOT/serial.log"` does, so a missing serial_out_path is never the thing that fails a boot.
 	serialPath := cfg.SerialLogPath(spec.SandboxID)
 	if err := proc.TruncateForRun(serialPath); err != nil {
 		return fmt.Errorf("firecracker: create console log %s: %w", serialPath, err)
 	}
 	if spec.WritablePath != "" {
 		// 0644 because the guest may need to write its ext4 journal, and the
-		// VMM opens it read-write as RunUID (run.sh:384,389-391).
+		// VMM opens it read-write as RunUID (run.sh's `chmod`/`chown` of artifact.ext4).
 		staged = append(staged, stagedFile{
 			src:       spec.WritablePath,
 			dst:       filepath.Join(jail, strings.TrimPrefix(cfg.WritableArg, "/")),
@@ -70,7 +70,7 @@ func Stage(cfg config.Config, spec ports.BootSpec) error {
 		// `.write(!is_read_only)`, reached from main.rs:597-599 ->
 		// drive.rs:159-161. A root:root 0644 artifact is therefore EACCES for
 		// the VMM, which exits before it ever attaches the NIC. The demo states
-		// the requirement outright at run.sh:393-395:
+		// the requirement outright in run.sh's artifact chown note:
 		//
 		//	Firecracker opens vdb read-write as $RUN_UID inside the jail, so the
 		//	artifact must be owned by that uid -- root:root 0644 cannot be
@@ -81,7 +81,7 @@ func Stage(cfg config.Config, spec ports.BootSpec) error {
 		if err := cfg.Chown(s.dst, int(cfg.RunUID), int(cfg.RunGID)); err != nil {
 			return fmt.Errorf("firecracker: give %s to the VMM user %d:%d: %w "+
 				"(the VMM opens this drive read-write as RunUID, so it must own it; "+
-				"run.sh:393-395)", s.dst, cfg.RunUID, cfg.RunGID, err)
+				"run.sh's artifact chown note)", s.dst, cfg.RunUID, cfg.RunGID, err)
 		}
 	}
 	return nil
@@ -98,14 +98,14 @@ func StageOne(src, dst string, mode os.FileMode) error {
 	return nil
 }
 
-// LinkOrCopy is the demo's copy_into_jail (run.sh:361-371): a full copy. The
+// LinkOrCopy is the demo's copy_into_jail (run.sh's `copy_into_jail`): a full copy. The
 // result must be a regular file, because the jail cannot follow a symlink to a
 // host path that does not exist inside it.
 //
 // ALWAYS COPIED, never hard-linked. A hard link shares the source's inode, so
 // StageOne's chmod and Stage's chown on the jail copy would rewrite the mode
 // and owner of the host artifact too. Copying also dereferences a symlinked
-// kernel: the demo's vmlinux.container is a link (run.sh:377-380) and cp
+// kernel: the demo's vmlinux.container is a link (run.sh's KERNEL symlink note) and cp
 // follows it, while os.Link would stage the link itself and Firecracker could
 // not open /vmlinux.
 func LinkOrCopy(src, dst string) error {

@@ -43,11 +43,11 @@ func (l *Launcher) SetChown(chown func(path string, uid, gid int) error) { l.cfg
 // SetJailerPath replaces the jailer binary Launch execs.
 func (l *Launcher) SetJailerPath(path string) { l.cfg.JailerPath = path }
 
-// Launch execs the jailer exactly as run.sh:568-579 does.
+// Launch execs the jailer exactly as run.sh's jailer launch block does.
 //
 // --netns is passed to the JAILER, not to the VMM: the jailer setns(2)s into the
 // namespace before it chroots and execs, so Firecracker is born inside the
-// netns and finds the TAP there (run.sh:552-555).
+// netns and finds the TAP there (run.sh's `--netns` note).
 //
 // The jailer is NOT waited on. It re-execs, so the process witnessed here is
 // short-lived while the VMM keeps running; waiting would either block until the
@@ -76,13 +76,13 @@ func (l *Launcher) Launch(spec ports.BootSpec) (*Watch, error) {
 	cmd := exec.Command(l.cfg.JailerPath, argv...)
 	cmd.Env = append(os.Environ(), l.cfg.JailerEnv...)
 	// A fresh session, because the VMM must not die with the process that
-	// launched it (run.sh:568 runs under setsid).
+	// launched it (run.sh runs the jailer under setsid).
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	// stdin closed: with --no-api nothing reads the console from a terminal,
 	// and an inherited stdin is a descriptor the VMM would hold forever.
 	cmd.Stdin = nil
 	// serial.log is created (and truncated) before the VMM starts, the way
-	// run.sh:391 touches it: the VMM opens serial_out_path to write the guest
+	// run.sh's `touch "$JAIL_ROOT/serial.log"` does: the VMM opens serial_out_path to write the guest
 	// console, and a missing file would be a boot failure unrelated to anything
 	// the caller did.
 	//
@@ -95,7 +95,7 @@ func (l *Launcher) Launch(spec ports.BootSpec) (*Watch, error) {
 	}
 
 	// The jailer's own stderr is where Firecracker's startup failure lands,
-	// since the jailer redirects nothing (run.sh:627-628). It goes to the
+	// since the jailer redirects nothing (run.sh's "the jailer redirects nothing" note). It goes to the
 	// sandbox directory -- OUTSIDE root/, so it survives independently of the
 	// chroot -- and is one of the two paths Boot reports as a console candidate
 	// (ConsoleLogPaths), which is how a failed boot can be quoted back.

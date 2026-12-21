@@ -16,30 +16,30 @@ import (
 // written as literals here so the adapter cannot be made to pass by changing
 // both sides together.
 //
-//	run.sh:52  NETNS=jn-demo
-//	run.sh:56  TAP=tap0
-//	run.sh:57  GUEST_MAC=aa:fc:00:00:00:01
-//	run.sh:58  HOST_IP=10.0.0.1
-//	run.sh:59  GUEST_IP=10.0.0.2
-//	run.sh:60  RUN_UID=1000
-//	run.sh:61  RUN_GID=1000
+//	run.sh  NETNS=jn-demo
+//	run.sh  TAP=tap0
+//	run.sh  GUEST_MAC=aa:fc:00:00:00:01
+//	run.sh  HOST_IP=10.0.0.1
+//	run.sh  GUEST_IP=10.0.0.2
+//	run.sh  RUN_UID=1000
+//	run.sh  RUN_GID=1000
 
 // The carrier wait keys on LOWER_UP, not UP: a tap that is up but has no peer must not be treated as ready.
 
 // isLinkShow reports whether c is the carrier observation command:
-// ip netns exec <ns> ip -o link show dev <tap> (run.sh:701).
+// ip netns exec <ns> ip -o link show dev <tap> (run.sh's carrier check).
 func isLinkShow(c testkit.Cmd) bool {
 	return c.Name == "ip" && hasPrefixArgs(c.Args, "netns", "exec") && hasPrefixArgs(c.Args[3:], "ip", "-o", "link", "show")
 }
 
 // linkShowLine is the exact shape `ip -o link show dev tap0` prints, with the
 // flag list as the demo's own parser reads it: everything between '<' and '>'
-// (run.sh:503-508). Only the flags differ between the cases below.
+// (run.sh's TAP flag parser). Only the flags differ between the cases below.
 func linkShowLine(flags string) string {
 	return "3: tap0: <" + flags + "> mtu 1500 qdisc fq_codel state UNKNOWN mode DEFAULT group default qlen 1000\\    link/ether " + provenMAC + " brd ff:ff:ff:ff:ff:ff"
 }
 
-// linkUp is a TAP that is administratively up on purpose (run.sh:484) but has
+// linkUp is a TAP that is administratively up on purpose (run.sh's `ip link set "$TAP" up`) but has
 // no process holding its tun fd yet: no carrier.
 var linkUp = linkShowLine("BROADCAST,MULTICAST,UP")
 
@@ -47,10 +47,10 @@ var linkUp = linkShowLine("BROADCAST,MULTICAST,UP")
 // POST-BOOT step.
 //
 // A TAP we set up ourselves reports UP unconditionally from that moment
-// (run.sh:690-696). Matching the token "UP" therefore proves nothing, and it
+// (run.sh's LOWER_UP note). Matching the token "UP" therefore proves nothing, and it
 // matches "LOWER_UP" as a substring too, which is how such a check looks right
 // while being unable to fail. LOWER_UP is the signal: it is set only while
-// some process holds the tun fd (run.sh:704-707).
+// some process holds the tun fd (run.sh's LOWER_UP note).
 //
 // It is NOT part of Attach. Attach runs before sandbox.Runtime.Boot
 // (domain/sandbox/usecase/create.go:224 then domain/sandbox/usecase/provision.go:99),

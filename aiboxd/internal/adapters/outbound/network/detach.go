@@ -42,12 +42,12 @@ func fallbackNetnsName(tap string) string {
 // Detach implements sandboxports.Network.
 //
 // The order is the demo's cleanup, and it must not be inverted: deleting the
-// namespace destroys the TAP inside it (run.sh:204-205), so the TAP deletion is
+// namespace destroys the TAP inside it (run.sh's cleanup), so the TAP deletion is
 // a best-effort sweep for a device that leaked into the root namespace, not a
 // required step.
 //
-//	run.sh:203  ip netns del "$NETNS"
-//	run.sh:206  ip link del "$TAP"
+//	run.sh cleanup()  ip netns del "$NETNS"
+//	run.sh cleanup()  ip link del "$TAP"
 //
 // It is safe to call twice and for a namespace that never existed or is already
 // gone: those failures are recognised and ignored, while anything else is
@@ -74,7 +74,7 @@ func (n *Network) Detach(ctx context.Context, att model.Attachment) error {
 	// The NAT rule goes first: it lives in the ROOT namespace and would
 	// survive `ip netns del`, so removing it afterwards would leave it behind.
 	n.egress.DetachRule(ctx, att, &errs)
-	if _, err := n.run(ctx, []string{"ip", "netns", "del", name}); err != nil && !isAlreadyGone(err) { // run.sh:203
+	if _, err := n.run(ctx, []string{"ip", "netns", "del", name}); err != nil && !isAlreadyGone(err) { // run.sh cleanup()
 		errs = append(errs, fmt.Errorf("network: delete namespace %s: %w", name, err))
 	}
 	// The veth goes AFTER the namespace: deleting the namespace takes the
@@ -90,7 +90,7 @@ func (n *Network) Detach(ctx context.Context, att model.Attachment) error {
 		n.egress.DeleteHostVeth(ctx, att.HostPeer(), &errs)
 	}
 	if att.TAP() != "" {
-		if _, err := n.run(ctx, []string{"ip", "link", "del", att.TAP()}); err != nil && !isAlreadyGone(err) { // run.sh:206
+		if _, err := n.run(ctx, []string{"ip", "link", "del", att.TAP()}); err != nil && !isAlreadyGone(err) { // run.sh cleanup()
 			errs = append(errs, fmt.Errorf("network: delete TAP %s: %w", att.TAP(), err))
 		}
 	}

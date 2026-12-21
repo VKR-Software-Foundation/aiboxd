@@ -48,8 +48,8 @@ func newHarnessWithChown(t *testing.T) (*harness, *chownRecorder) {
 // device.rs:70-76, `.write(!is_read_only)`, reached from main.rs:597-599 ->
 // drive.rs:159-161). The VMM runs as --uid RunUID, so a staged artifact owned by
 // root:root 0644 cannot be opened for writing and the VMM exits with EACCES
-// before it attaches the NIC. The demo states exactly this requirement at
-// run.sh:393-395, and staged the file at 0644 with no owner for its first
+// before it attaches the NIC. The demo states exactly this requirement in
+// run.sh's artifact chown note, and staged the file at 0644 with no owner for its first
 // version.
 //
 // Mutation that must turn this red: delete the Chown call from stage().
@@ -75,10 +75,10 @@ func TestStageChownsTheWritableToTheVMMUser(t *testing.T) {
 	if found == nil {
 		t.Fatalf("the staged writable %s was never chowned; Chown calls: %+v\n"+
 			"without it the VMM (uid %d) cannot open vdb for writing and exits "+
-			"before attaching the NIC (run.sh:393-395)", wantPath, rec.calls, h.rt.Config().RunUID)
+			"before attaching the NIC (run.sh's artifact chown note)", wantPath, rec.calls, h.rt.Config().RunUID)
 	}
 	if found.uid != int(h.rt.Config().RunUID) || found.gid != int(h.rt.Config().RunGID) {
-		t.Fatalf("chown(%s) = %d:%d, want RunUID:RunGID = %d:%d (run.sh:395)",
+		t.Fatalf("chown(%s) = %d:%d, want RunUID:RunGID = %d:%d (run.sh's artifact chown note)",
 			wantPath, found.uid, found.gid, h.rt.Config().RunUID, h.rt.Config().RunGID)
 	}
 }

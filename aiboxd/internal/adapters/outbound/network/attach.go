@@ -19,11 +19,11 @@ import (
 // device; the link can only be brought up after it exists; and carrier can only
 // be observed after the link is up.
 //
-//	run.sh:468  ip netns add "$NETNS"
-//	run.sh:480  ip netns exec "$NETNS" ip tuntap add "$TAP" mode tap user "$RUN_UID"
-//	run.sh:482  ip netns exec "$NETNS" ip addr add "$HOST_IP/30" dev "$TAP"
-//	run.sh:484  ip netns exec "$NETNS" ip link set "$TAP" up
-//	run.sh:485  ip netns exec "$NETNS" ip link set lo up
+//	run.sh  ip netns add "$NETNS"
+//	run.sh  ip netns exec "$NETNS" ip tuntap add "$TAP" mode tap user "$RUN_UID"
+//	run.sh  ip netns exec "$NETNS" ip addr add "$HOST_IP/30" dev "$TAP"
+//	run.sh  ip netns exec "$NETNS" ip link set "$TAP" up
+//	run.sh  ip netns exec "$NETNS" ip link set lo up
 //
 // It returns as soon as the link is administratively up. It does NOT wait for
 // carrier: LOWER_UP requires a holder of the tun fd, that holder is the VMM, and
@@ -50,7 +50,7 @@ func (n *Network) Attach(ctx context.Context, sandboxID string) (model.Attachmen
 		TAP:       tap,
 		IP:        subnet.GuestIP,
 		PrefixLen: prefixLen,
-		// The guest MAC: it reaches fc.json as guest_mac (run.sh:428) and the
+		// The guest MAC: it reaches fc.json as guest_mac (the demo's fc.json guest_mac) and the
 		// kata UpdateInterface payload as HwAddr. It is not a host address.
 		MAC: naming.MACForSandbox(sandboxID),
 	})
@@ -62,10 +62,10 @@ func (n *Network) Attach(ctx context.Context, sandboxID string) (model.Attachmen
 		wrap error
 		cmd  []string
 	}{
-		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "tuntap", "add", tap, "mode", "tap", "user", strconv.FormatUint(uint64(n.cfg.VMMUID), 10)}}, // run.sh:480
-		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "addr", "add", subnet.HostIP + "/" + strconv.Itoa(prefixLen), "dev", tap}},                  // run.sh:482
-		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "link", "set", tap, "up"}},                                                                  // run.sh:484
-		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "link", "set", "lo", "up"}},                                                                 // run.sh:485
+		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "tuntap", "add", tap, "mode", "tap", "user", strconv.FormatUint(uint64(n.cfg.VMMUID), 10)}}, // run.sh: ip tuntap add
+		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "addr", "add", subnet.HostIP + "/" + strconv.Itoa(prefixLen), "dev", tap}},                  // run.sh: ip addr add
+		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "link", "set", tap, "up"}},                                                                  // run.sh: ip link set <tap> up
+		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "link", "set", "lo", "up"}},                                                                 // run.sh: ip link set lo up
 	}
 
 	// THE NAMESPACE CREATION IS DELIBERATELY NOT IN `steps`, and the boolean it
@@ -79,7 +79,7 @@ func (n *Network) Attach(ctx context.Context, sandboxID string) (model.Attachmen
 	// fixed (naming/naming.go FitName). So cleanup deletes the namespace only
 	// when this Attach created it.
 	createdNS := false
-	if _, err := n.run(ctx, []string{"ip", "netns", "add", name}); err != nil { // run.sh:468
+	if _, err := n.run(ctx, []string{"ip", "netns", "add", name}); err != nil { // run.sh: ip netns add
 		n.cleanup(ctx, name, tap, false)
 		return model.Attachment{}, fmt.Errorf("%w: %w%s", ErrNetNSCreate, err, alreadyExistsNote(err))
 	}

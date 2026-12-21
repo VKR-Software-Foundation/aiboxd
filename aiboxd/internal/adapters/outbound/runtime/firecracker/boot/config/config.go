@@ -59,13 +59,13 @@ type serial struct {
 	SerialOutPath string `json:"serial_out_path"`
 }
 
-// bootArgs is the demo's boot_args verbatim (run.sh:404). The parts that matter
+// bootArgs is the demo's boot_args verbatim (run.sh's fc.json `boot_args`). The parts that matter
 // to this system: root=/dev/vda ro matches the read-only vda below, rootfstype
 // is erofs, and agent.log_vport=1025 is the guest log port.
 const bootArgs = "console=ttyS0 root=/dev/vda ro rootfstype=erofs init=/sbin/init " +
 	"agent.log_vport=1025 agent.log=debug panic=1"
 
-// ifaceID is the demo's iface_id (run.sh:426).
+// ifaceID is the demo's iface_id (run.sh's fc.json `iface_id`).
 const ifaceID = "eth0"
 
 // Build renders the config for spec.
@@ -76,7 +76,7 @@ const ifaceID = "eth0"
 // over one device. Everything else is the demo's constant.
 //
 // No "smt" key is written. The brief allows it "if the demo sets it"; the demo
-// does not (run.sh:420-423), and its proven boot therefore ran with
+// does not (run.sh's `machine-config`), and its proven boot therefore ran with
 // Firecracker's default, so adding the key here would change what was proven.
 func Build(spec ports.BootSpec, kernelArg, rootFSArg, writableArg string) VMMConfig {
 	drives := []drive{{
@@ -87,7 +87,7 @@ func Build(spec ports.BootSpec, kernelArg, rootFSArg, writableArg string) VMMCon
 	}}
 	if spec.WritablePath != "" {
 		// The writable drive is the raw ext4 as a whole block device, never a
-		// partition of it (run.sh:414-418).
+		// partition of it (run.sh's vdb `drives` entry).
 		drives = append(drives, drive{
 			DriveID:      "vdb",
 			PathOnHost:   writableArg,

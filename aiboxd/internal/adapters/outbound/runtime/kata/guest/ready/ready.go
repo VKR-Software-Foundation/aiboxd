@@ -12,7 +12,7 @@ import (
 // DefaultWaitReadyBudget bounds Wait when WaitBudget is zero.
 //
 // It comes from the demo, not from a guess: demo/jailer-net/run.sh waits
-// 10s (seq 1 100 × sleep 0.1, run.sh:654-657) for the vsock socket to appear
+// 10s (seq 1 100 × sleep 0.1, run.sh's vsock-socket poll) for the vsock socket to appear
 // before it dies, and then waits again before probing. The demo also measured
 // 2-3s boot-to-target. 10s is therefore the bound the proven run used for the
 // guest to become ready, and the observed failure — a refusal at 0.33s of guest
@@ -78,7 +78,7 @@ type Deps struct {
 //
 // while the guest's kernel log was at 0.33s. kata-agent binds after init, which
 // the demo measured at 2-3s; the demo itself waits 10s for the vsock socket
-// (run.sh:654-657). The refusal was a transient, and nothing retried it.
+// (run.sh's vsock-socket poll). The refusal was a transient, and nothing retried it.
 //
 // EVERY ATTEMPT IS RETRIED WHOLE — dial, CONNECT/OK handshake, grpc.Health
 // Check — because each is the part that can be transient and they fail in

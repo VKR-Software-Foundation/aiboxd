@@ -14,7 +14,7 @@
 // Detach, Carrier, Egress, ReconcileNetNS — and the aliases that let a caller
 // name one slice without reaching into the layers.
 //
-// Attach creates the namespace and TAP in the order run.sh:468-485 does and
+// Attach creates the namespace and TAP in the order run.sh's netns/TAP step does and
 // returns as soon as the link is administratively up. Egress wires the host
 // side for one sandbox: the veth pair, the host route back to the guest /30,
 // IPv4 forwarding inside the namespace and on the host, proxy ARP in the
@@ -49,11 +49,11 @@ const prefixLen = naming.PrefixLen
 
 // TapNameMaxLen is IFNAMSIZ minus the NUL: a TAP name is 15 bytes at most.
 // Longer names are silently truncated by the kernel in some paths and rejected
-// in others (run.sh:53-55).
+// in others (run.sh's TAP/IFNAMSIZ note).
 const TapNameMaxLen = naming.TapNameMaxLen
 
 // defaultNetNSDir is where `ip netns` keeps its handles and where the jailer's
-// --netns argument points (run.sh:574).
+// --netns argument points (run.sh's `--netns` argument).
 const defaultNetNSDir = "/var/run/netns"
 
 // Poll defaults. Carrier appears only once the VMM holds the tap fd, so the
@@ -109,13 +109,13 @@ type Config struct {
 	Runner Runner
 	// NetNSDir holds the namespace handles. `ip netns` resolves it itself, so
 	// this adapter only needs it to derive the handle path and to report it;
-	// the jailer is handed the same directory (run.sh:574,
+	// the jailer is handed the same directory (run.sh's `--netns` argument,
 	// firecracker.Config.NetNSDir).
 	NetNSDir string
 	// VMMUID and VMMGID are the uid/gid the VMM runs as — the same values the
-	// jailer is given as --uid/--gid (run.sh:571-572,60-61). The TAP is created
+	// jailer is given as --uid/--gid (run.sh's `--uid`/`--gid` and `RUN_UID`/`RUN_GID`). The TAP is created
 	// owned by VMMUID because the kernel grants TUNSETIFF to an unprivileged
-	// caller only when the device's owner uid matches its euid (run.sh:475-479).
+	// caller only when the device's owner uid matches its euid (run.sh's TAP-owner note).
 	VMMUID uint32
 	VMMGID uint32
 	// CarrierTimeout bounds the LOWER_UP poll. Zero means 5s.

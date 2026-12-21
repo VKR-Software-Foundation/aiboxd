@@ -197,7 +197,7 @@ var pidPollInterval = 5 * time.Millisecond
 // jailerWaitBudget bounds how long Boot waits for the jailer to write its pid
 // file. The jailer re-execs, so the witnessed process exits while the VMM keeps
 // running; the pid file is what survives. The demo waited 10s for the socket
-// (run.sh:584-587); the pid file appears before the socket, so the same budget
+// (run.sh's vsock-socket poll); the pid file appears before the socket, so the same budget
 // is generous rather than tight.
 const jailerWaitBudget = "10s"
 

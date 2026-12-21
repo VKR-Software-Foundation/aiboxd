@@ -29,12 +29,12 @@ type Config struct {
 	// JailerPath is the jailer binary (demo: jailer-v1.17.0-x86_64).
 	JailerPath string
 	// ExecPath is the Firecracker binary handed to --exec-file. Its BASENAME is
-	// what the jailer names the pid file after (run.sh:598), so it is not
+	// what the jailer names the pid file after (run.sh's `PIDFILE`), so it is not
 	// interchangeable with any other build name.
 	ExecPath string
 	// ChrootBase is --chroot-base-dir. The jailer nests its jail one level
 	// deeper than this suggests: <ChrootBase>/<exec-basename>/<id>/root
-	// (run.sh:45-51), which is why jailRoot below repeats that layout instead
+	// (run.sh's `JAIL_PARENT`/`JAIL_ROOT` layout), which is why jailRoot below repeats that layout instead
 	// of guessing a single level.
 	ChrootBase string
 	// RunUID and RunGID are the jailer's --uid/--gid. The TAP must be owned by
@@ -46,11 +46,11 @@ type Config struct {
 	// namespace identity and the jailer needs a path (/var/run/netns/<id>).
 	NetNSDir string
 	// ResourceLimit is the jailer's --resource-limit value. The demo pins
-	// no-file=4096 (run.sh:575).
+	// no-file=4096 (run.sh's `--resource-limit`).
 	ResourceLimit string
 	// KernelArg, RootFSArg and WritableArg are the CHROOT-RELATIVE paths the
 	// generated config names. The demo's are /vmlinux, /rootfs.erofs and
-	// /artifact.ext4 (run.sh:403,409,415); they stay configurable only because
+	// /artifact.ext4 (run.sh's fc.json image paths); they stay configurable only because
 	// the config file's own name and the vsock path are also paths the jailer,
 	// not this package, resolves.
 	KernelArg   string
@@ -83,10 +83,10 @@ type Config struct {
 // constant. New fills them in, so the production call site configures only the
 // paths and ids its deployment chooses.
 const (
-	defaultResourceLimit = "no-file=4096"   // run.sh:575
-	defaultKernelArg     = "/vmlinux"       // run.sh:403
-	defaultRootFSArg     = "/rootfs.erofs"  // run.sh:409
-	defaultWritableArg   = "/artifact.ext4" // run.sh:415
+	defaultResourceLimit = "no-file=4096"   // run.sh --resource-limit
+	defaultKernelArg     = "/vmlinux"       // run.sh fc.json kernel_image_path
+	defaultRootFSArg     = "/rootfs.erofs"  // run.sh fc.json vda path
+	defaultWritableArg   = "/artifact.ext4" // run.sh fc.json vdb path
 )
 
 // New validates cfg and fills in the demo's defaults for every field the caller
@@ -136,46 +136,46 @@ func New(cfg Config) (Config, error) {
 }
 
 // ExecBase is the basename the jailer names everything after: the jail level
-// and the pid file (run.sh:50,598).
+// and the pid file (run.sh's `JAIL_PARENT` and `PIDFILE`).
 func (c Config) ExecBase() string { return filepath.Base(c.ExecPath) }
 
 // SandboxDir is <chroot-base>/<exec-basename>/<id>, the jail parent the jailer
 // creates and the level that holds the staged tree, the pid file and the
-// xattrs the jailer sets (run.sh:45-51).
+// xattrs the jailer sets (run.sh's `JAIL_PARENT`/`JAIL_ROOT` layout).
 func (c Config) SandboxDir(sandboxID string) string {
 	return filepath.Join(c.ChrootBase, c.ExecBase(), sandboxID)
 }
 
 // JailRoot is the chroot root: everything Firecracker opens is relative to it
-// (run.sh:23-29).
+// (run.sh's "WHY EVERY PATH LOOKS ODD" note).
 func (c Config) JailRoot(sandboxID string) string {
 	return filepath.Join(c.SandboxDir(sandboxID), "root")
 }
 
 // PidFilePath is <chroot-root>/<exec-file-basename>.pid (README constraint 1,
-// run.sh:598).
+// run.sh's `PIDFILE`).
 func (c Config) PidFilePath(sandboxID string) string {
 	return filepath.Join(c.JailRoot(sandboxID), c.ExecBase()+".pid")
 }
 
 // VsockPath is the HOST-side socket. The config's uds_path is chroot-relative,
-// so the dialable path is the jail root joined with it (run.sh:442-446).
+// so the dialable path is the jail root joined with it (run.sh's `UDS_HOST`).
 func (c Config) VsockPath(sandboxID string) string {
 	return filepath.Join(c.JailRoot(sandboxID), strings.TrimPrefix(DefaultVsockArg, "/"))
 }
 
-// defaultVsockArg is the demo's uds_path, /fc.sock (run.sh:433).
+// defaultVsockArg is the demo's uds_path, /fc.sock (run.sh's fc.json `uds_path`).
 const defaultVsockArg = "/fc.sock"
 
 // DefaultVsockArg is the demo's uds_path, exported because the boot config writes
 // it as the VMM's uds_path and the host side is derived from it.
 const DefaultVsockArg = defaultVsockArg
 
-// GuestCID is the demo's guest_cid (run.sh:432). It is a constant because the
+// GuestCID is the demo's guest_cid (run.sh's fc.json `guest_cid`). It is a constant because the
 // demo proves CID 3 boots; a per-VM CID would be a new claim.
 const GuestCID = 3
 
-// ConsoleArg is the chroot-relative serial_out_path (run.sh:436).
+// ConsoleArg is the chroot-relative serial_out_path (run.sh's fc.json `serial_out_path`).
 const ConsoleArg = "/serial.log"
 
 // serialLogName is serial_out_path without its leading slash: the one console
@@ -307,7 +307,7 @@ func ParsePid(b []byte) (model.MachineRef, error) {
 // JailerExitError reports a jailer that exited before its pid file appeared. It
 // carries the exit code and the tail of the jailer's stderr, which is where
 // Firecracker's own startup failure lands: the jailer redirects nothing
-// (run.sh:627-628).
+// (run.sh's "the jailer redirects nothing" note).
 //
 // Diagnosis is the bounded tail of both files the VMM writes, each prefixed with
 // its path, and it is what the Error() text carries. Stderr above is kept

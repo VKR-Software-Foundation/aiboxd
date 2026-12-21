@@ -73,7 +73,7 @@ func TestGuestNetworkIsTheBootSpecAttachment(t *testing.T) {
 
 // TestVsockPathIsTheHostSideOfTheJailedUDS pins the one path that is easy to
 // get wrong: uds_path is chroot-relative, so the dialable socket is
-// <jail-root>/fc.sock (run.sh:442-446).
+// <jail-root>/fc.sock (run.sh's `UDS_HOST`).
 func TestVsockPathIsTheHostSideOfTheJailedUDS(t *testing.T) {
 	h := newHarness(t, nil)
 	m, err := h.rt.Boot(context.Background(), h.spec)

@@ -108,8 +108,8 @@ var (
 	//
 	// LOWER_UP, not UP: a TAP we set up ourselves reports UP from that moment,
 	// and "LOWER_UP" contains "UP", so a check for UP both proves nothing and
-	// cannot fail (run.sh:690-696). LOWER_UP is set only while a process holds
-	// the tun fd (run.sh:704-707), which is exactly "the VMM opened the NIC".
+	// cannot fail (run.sh's LOWER_UP note). LOWER_UP is set only while a process holds
+	// the tun fd (run.sh's LOWER_UP note), which is exactly "the VMM opened the NIC".
 	ErrCarrierTimeout = errors.New("network: TAP carrier never came up")
 	// ErrNoFirewallTool is returned by Egress when the host has neither
 	// iptables nor nft.

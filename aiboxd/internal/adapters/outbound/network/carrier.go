@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Carrier waits for LOWER_UP on the TAP named by att (run.sh:701-707), and
+// Carrier waits for LOWER_UP on the TAP named by att (run.sh's STEP1b LOWER_UP check), and
 // returns ErrCarrierTimeout when it does not appear within the configured
 // budget.
 //
@@ -18,10 +18,10 @@ import (
 // after Runtime.Boot returned). Calling this before Boot can only time out.
 //
 // It reads the ADMINISTRATIVE flag list between '<' and '>', exactly as the
-// demo's own parser does (run.sh:503-508), because that is where both UP and
+// demo's own parser does (run.sh's TAP flag parser), because that is where both UP and
 // LOWER_UP live. It never reads operstate: a TAP reports DOWN/NO-CARRIER until
 // a process holds its tun fd, so an operstate assertion is a guaranteed false
-// failure (run.sh:491-497). And it matches LOWER_UP as a whole flag, never as a
+// failure (run.sh's operstate note). And it matches LOWER_UP as a whole flag, never as a
 // substring of the flag list: "LOWER_UP" contains "UP", so a substring check
 // for UP would both prove nothing and be unable to fail.
 func (n *Network) Carrier(ctx context.Context, att model.Attachment) error {
@@ -50,7 +50,7 @@ func (n *Network) Carrier(ctx context.Context, att model.Attachment) error {
 }
 
 // linkFlags extracts the flag list `ip -o link show` prints between the first
-// '<' and the following '>' (run.sh:503-504).
+// '<' and the following '>' (run.sh's TAP flag parser).
 func linkFlags(out []byte) string {
 	s := string(out)
 	i := strings.IndexByte(s, '<')

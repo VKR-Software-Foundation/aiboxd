@@ -144,7 +144,7 @@ func (r *Runner) Lines() []string {
 }
 
 // IsLinkShow reports whether c is the carrier observation command:
-// ip netns exec <ns> ip -o link show dev <tap> (run.sh:701).
+// ip netns exec <ns> ip -o link show dev <tap> (run.sh's carrier check).
 func IsLinkShow(c Cmd) bool {
 	return c.Name == "ip" && HasPrefixArgs(c.Args, "netns", "exec") &&
 		len(c.Args) >= 5 && HasPrefixArgs(c.Args[3:], "ip", "-o", "link", "show")
@@ -210,7 +210,7 @@ func FindIndex(lines []string, want ...string) int {
 
 // LinkShowLine is the exact shape `ip -o link show dev tap0` prints, with the
 // flag list as the demo's own parser reads it: everything between '<' and '>'
-// (run.sh:503-508).
+// (run.sh's TAP flag parser).
 func LinkShowLine(mac, flags string) string {
 	return "3: tap0: <" + flags + "> mtu 1500 qdisc fq_codel state UNKNOWN mode DEFAULT group default qlen 1000\\    link/ether " + mac + " brd ff:ff:ff:ff:ff:ff"
 }

@@ -69,7 +69,7 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 	}
 
 	// The jailer nests jails one level under ChrootBase:
-	// <ChrootBase>/<exec-base>/<id>/root (run.sh:45-51). Only that ONE level is
+	// <ChrootBase>/<exec-base>/<id>/root (run.sh's `JAIL_PARENT`/`JAIL_ROOT` layout). Only that ONE level is
 	// scanned: walking deeper would find root/ and treat a jail's own contents
 	// as a jail.
 	level := filepath.Join(s.cfg.ChrootBase, s.cfg.ExecBase())

@@ -15,13 +15,13 @@ import (
 // written as literals here so the adapter cannot be made to pass by changing
 // both sides together.
 //
-//	run.sh:52  NETNS=jn-demo
-//	run.sh:56  TAP=tap0
-//	run.sh:57  GUEST_MAC=aa:fc:00:00:00:01
-//	run.sh:58  HOST_IP=10.0.0.1
-//	run.sh:59  GUEST_IP=10.0.0.2
-//	run.sh:60  RUN_UID=1000
-//	run.sh:61  RUN_GID=1000
+//	run.sh  NETNS=jn-demo
+//	run.sh  TAP=tap0
+//	run.sh  GUEST_MAC=aa:fc:00:00:00:01
+//	run.sh  HOST_IP=10.0.0.1
+//	run.sh  GUEST_IP=10.0.0.2
+//	run.sh  RUN_UID=1000
+//	run.sh  RUN_GID=1000
 
 // The adapter seam: New validates its config and the exec runner runs a context-bound command.
 
@@ -59,7 +59,7 @@ func attachOK(t *testing.T, rec *testkit.Runner) model.Attachment {
 // TestNewRejectsAnIncompleteConfig: a missing runner or a non-absolute netns
 // dir is a configuration error at construction, not a surprise at the first
 // create. An EMPTY dir is not an error: it defaults to /var/run/netns, the one
-// place `ip netns` looks (run.sh:574).
+// place `ip netns` looks (run.sh's `--netns` argument).
 func TestNewRejectsAnIncompleteConfig(t *testing.T) {
 	good := network.Config{Runner: &testkit.Runner{}, NetNSDir: "/var/run/netns", VMMUID: provenUID, VMMGID: provenGID}
 	tests := map[string]func(*network.Config){

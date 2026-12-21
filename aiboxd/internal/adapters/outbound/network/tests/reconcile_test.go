@@ -14,13 +14,13 @@ import (
 // written as literals here so the adapter cannot be made to pass by changing
 // both sides together.
 //
-//	run.sh:52  NETNS=jn-demo
-//	run.sh:56  TAP=tap0
-//	run.sh:57  GUEST_MAC=aa:fc:00:00:00:01
-//	run.sh:58  HOST_IP=10.0.0.1
-//	run.sh:59  GUEST_IP=10.0.0.2
-//	run.sh:60  RUN_UID=1000
-//	run.sh:61  RUN_GID=1000
+//	run.sh  NETNS=jn-demo
+//	run.sh  TAP=tap0
+//	run.sh  GUEST_MAC=aa:fc:00:00:00:01
+//	run.sh  HOST_IP=10.0.0.1
+//	run.sh  GUEST_IP=10.0.0.2
+//	run.sh  RUN_UID=1000
+//	run.sh  RUN_GID=1000
 
 // Reconcile deletes an orphan namespace handle only when no process holds it, and keeps every handle it cannot prove is unused.
 

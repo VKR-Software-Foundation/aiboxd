@@ -160,7 +160,7 @@ func TestBootHonoursAContextAlreadyCancelled(t *testing.T) {
 //
 // os.Link does not dereference: hard-linking a symlinked kernel stages a copy of
 // the SYMLINK. The demo's vmlinux.container IS a symlink into the kata root/
-// tree (run.sh:377-380), so on a filesystem where the link branch is taken the
+// tree (run.sh's KERNEL symlink note), so on a filesystem where the link branch is taken the
 // jail would hold a relative link pointing at a host path that does not exist
 // inside the chroot -- and Firecracker could not open `/vmlinux`.
 //
