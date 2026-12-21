@@ -171,7 +171,7 @@ func (s *Deps) streamCommand(w http.ResponseWriter, r *http.Request, stream comm
 	//   - Wait reads only s.conn, s.containerID and s.execID — all assigned in
 	//     Start and never written again — plus the reader-error field behind its
 	//     mutex, and calls s.conn.Call, on a transport.Client documented safe for
-	//     concurrent use (transport.go:28-31).
+	//     concurrent use (kata/transport/transport.go:28-31).
 	//   - Close writes s.closeErr inside closeOnce.Do and reads it after its own
 	//     Do returns. Those two would race if Close ran twice at once — but this
 	//     handler calls Close EXACTLY ONCE per stream: streamCommand closes on

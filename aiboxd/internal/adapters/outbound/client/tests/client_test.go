@@ -23,7 +23,7 @@ import (
 
 // --- fixtures: the server's real bodies --------------------------------------
 
-// createBody is POST /v3/sandboxes' 200 body (dto.go:22, CreateSandboxResponse):
+// createBody is POST /v3/sandboxes' 200 body (dto.go:32-36, CreateSandboxResponse):
 // sandbox, session and routes, in that order.
 const createBody = `{"sandbox":{"name":"sb-7","persistent":false,"createdAt":1700000000000,` +
 	`"updatedAt":1700000000001,"currentSessionId":"sess_sb-7","status":"running"},` +
@@ -31,7 +31,7 @@ const createBody = `{"sandbox":{"name":"sb-7","persistent":false,"createdAt":170
 	`"status":"running","requestedAt":1700000000000,"createdAt":1700000000000,` +
 	`"cwd":"/vercel/sandbox","updatedAt":1700000000001},"routes":[]}`
 
-// listBody is GET /v2/sandboxes' 200 body (dto.go:159, SandboxListResponse).
+// listBody is GET /v2/sandboxes' 200 body (dto.go:246-250, SandboxListResponse).
 // pagination.next is null and the key is PRESENT, which is the wire's rule
 // (CursorPagination.Next is a *string for exactly this).
 const listBody = `{"sandboxes":[{"name":"sb-7","persistent":false,"createdAt":1,` +
@@ -40,7 +40,7 @@ const listBody = `{"sandboxes":[{"name":"sb-7","persistent":false,"createdAt":1,
 	`"currentSessionId":"sess_sb-8","status":"stopped"}],` +
 	`"pagination":{"count":2,"next":null}}`
 
-// stopBody is POST .../stop's 200 body (dto.go:154, SessionResponse): session
+// stopBody is POST .../stop's 200 body (dto.go:240-244, SessionResponse): session
 // only — no sandbox and no routes.
 const stopBody = `{"session":{"id":"sess_sb-7","memory":256,"vcpus":1,"region":"iad1",` +
 	`"timeout":60000,"status":"stopped","requestedAt":1700000000000,` +
@@ -99,7 +99,7 @@ func TestCreateDecodesTheSandboxNameFromTheWrappedBody(t *testing.T) {
 	if sb.Status != "running" {
 		t.Errorf("Sandbox.Status = %q, want %q", sb.Status, "running")
 	}
-	// The request body is the server's: createRequest (handlers_sandbox.go:52)
+	// The request body is the server's: createRequest (handlers/sandbox.go:48-55)
 	// whose decodeJSON REJECTS unknown fields, so a field the client invents
 	// would make every create a 400.
 	for _, key := range []string{"projectId", "image"} {
@@ -182,7 +182,7 @@ func TestErrorCodeSurvivesANonJSONBody(t *testing.T) {
 // TestA401CarriesTheDaemonsCode is the credential failure as the WIRE states it:
 // the daemon's `unauthorized` code and its message, unchanged. The client does not
 // decorate it — the CLI is where the chain that was tried is known
-// (cmd/aiboxd's withCredentialHint), and a library inventing file paths would be
+// (daemonverbs/client's WithCredentialHint), and a library inventing file paths would be
 // wrong for every caller that does not have a token file.
 //
 // MUTATION: return the bare status text ("401 Unauthorized") → red on Code.
@@ -316,7 +316,7 @@ func TestGetSurfacesNotFoundByCode(t *testing.T) {
 
 // TestStopPostsToTheSessionStopRoute pins the stop route's SHAPE: v2, SESSIONS,
 // the session id, /stop, with no body. The daemon reads the session id from the
-// path and nothing else (handlers_sandbox.go:354), so a client that posted to
+// path and nothing else (handlers/sandbox.go:194), so a client that posted to
 // /v2/sandboxes/{name}/stop would 404.
 //
 // MUTATION: use the sandbox name in the path instead of the session id → red.

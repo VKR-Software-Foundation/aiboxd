@@ -51,7 +51,7 @@ func (s *Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Para
 	name := req.Name
 	// The id is left empty when the client named the sandbox, so the use case
 	// does not need to know which came from where: CreateCommand.ID "" means
-	// "mint one" (create.go:98-101), and a supplied name is the id.
+	// "mint one" (usecase/create_command.go:17-22), and a supplied name is the id.
 	sb, err := s.Create.CreateSandbox(r.Context(), sandbox.CreateCommand{
 		ID:    name,
 		Image: image,
@@ -124,7 +124,7 @@ func (s *Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Para
 // # Why the image is not resolved here
 //
 // A source create names no image: the use case materialises the snapshot's own
-// image (create.go:build). Resolving req.Image would be resolving a field the
+// image (usecase/create_command.go:156). Resolving req.Image would be resolving a field the
 // request must not have sent.
 func (s *Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req createRequest) error {
 	if req.Image != "" {

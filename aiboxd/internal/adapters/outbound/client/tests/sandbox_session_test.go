@@ -205,7 +205,7 @@ func TestANestedSessionDoesNotPopulateTheSandboxSession(t *testing.T) {
 	}
 }
 
-// TestListCarriesNoSession: the list DTO has no session sibling (dto.go:237), so
+// TestListCarriesNoSession: the list DTO has no session sibling (dto.go:246-250), so
 // every listed sandbox's client.Session is the zero value. The type makes that the
 // honest answer rather than an error.
 func TestListCarriesNoSession(t *testing.T) {

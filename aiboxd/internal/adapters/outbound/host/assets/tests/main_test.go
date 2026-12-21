@@ -763,7 +763,7 @@ func TestCleanSummaryCountsDerivedAndKept(t *testing.T) {
 // archive kept — proof the counters are measured rather than hardcoded.
 //
 // Mutation that makes it red: printing the plan length for the derived count
-// (still 5) or len(inputArchives) for the kept count (still 2) instead of the
+// (still 5) or len(fetch.InputArchives(root)) for the kept count (still 2) instead of the
 // number actually on disk.
 func TestCleanKeepsArchivesAfterOnlyOneIsPresent(t *testing.T) {
 	withTestPins(t)

@@ -34,11 +34,11 @@ import (
 //
 // THE BACKEND, AND WHY -backend=real IS REFUSED. -backend=fake is the default
 // here for the same reason it is in the daemon, and both are wired by the same
-// switch (openBackend in main.go). -backend=real is REFUSED for every verb that
+// switch (backend.Open in backend/facade.go:17). -backend=real is REFUSED for every verb that
 // boots, execs into or otherwise reaches a machine, and refused BEFORE a backend
 // is wired, because in this group it would leak:
 //
-//   - the Firecracker jailer is started with Setsid (firecracker/boot.go), so the
+//   - the Firecracker jailer is started with Setsid (firecracker/boot/launch/launch.go:80), so the
 //     VMM, its TAP, its netns and its NAT rule survive the CLI process exiting;
 //   - sandbox.Repo is process-local and nothing persists it, so the next invocation
 //     starts with an EMPTY repo and `sandbox stop` cannot see the sandbox the

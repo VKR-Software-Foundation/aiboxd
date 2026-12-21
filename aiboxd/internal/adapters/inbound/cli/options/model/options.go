@@ -21,7 +21,7 @@ const (
 	DefaultVMMNoFileCeiling = 1048576
 )
 
-// Exit codes, identical to cmd/assets'.
+// Exit codes, identical to host/assets'.
 const (
 	ExitOK    = 0
 	ExitFail  = 1

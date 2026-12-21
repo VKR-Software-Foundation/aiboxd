@@ -79,7 +79,7 @@ func fsWriteBody(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // or a usage error naming what the route cannot address.
 //
 // A RELATIVE PATH WITH NO -cwd IS REFUSED rather than passed through: the write
-// route rejects an empty x-cwd header (handlers_fs.go:92-97), so sending it would
+// route rejects an empty x-cwd header (handlers/fs.go:64-74), so sending it would
 // turn a command-line mistake into a 400 that names a header. An absolute PATH
 // with no -cwd is split into its own directory and name, and a derived entry that
 // is not a file name ("/", ".", "..") is refused for the same reason: the tar
@@ -108,7 +108,7 @@ func fsWriteTarget(guestPath, cwd string) (base, entry string, err error) {
 		// "" is the other spelling of "PATH IS the base": fsRelativeTo's base=="/"
 		// branch trims the only separator and hands back "". An empty entry is
 		// not a harmless no-op downstream — the server path.Cleans it to "." and
-		// SKIPS the entry (handlers_fs.go:472-475) while answering success, so the
+		// SKIPS the entry (guestfs/write_decode.go:53-56) while answering success, so the
 		// CLI would report a write that never happened.
 		if !ok || rel == "" || rel == "." {
 			return "", "", fmt.Errorf("path %q is not inside -cwd %q", guestPath, cwd)

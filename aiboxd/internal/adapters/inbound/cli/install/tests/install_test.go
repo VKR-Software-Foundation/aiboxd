@@ -105,7 +105,7 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 	}
 
 	// 3. The install target must NOT copy the input archives. They are 1 GB, are
-	//    not read by the daemon, and derivePaths/inputArchives in cmd/assets
+	//    not read by the daemon, and fetch.Plan/fetch.InputArchives in host/assets
 	//    distinguish them for exactly this reason.
 	for _, forbidden := range []string{
 		"kata-static-",
@@ -123,8 +123,8 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 }
 
 // TestInstallAssetsAreTheDaemonsDefaults pins the set of asset files the
-// install target copies. It is exactly the five outputs of the cmd/assets plan
-// (main.go assetPlan), which are also the daemon's four defaults plus the
+// install target copies. It is exactly the five outputs of the host/assets plan
+// (fetch.Plan), which are also the daemon's four defaults plus the
 // kernel's symlink. Installing a superset ships the 1 GB archive tree to
 // /usr/share; installing a subset gives a unit that cannot start.
 func TestInstallAssetsAreTheDaemonsDefaults(t *testing.T) {

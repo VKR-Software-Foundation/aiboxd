@@ -130,7 +130,7 @@ type entry struct {
 // New builds a store. It does not touch the filesystem beyond creating Root.
 //
 // KernelPath and GuestRootFSPath are rejected when empty, by name, for the same
-// reason cmd/aiboxd's requireAsset rejects an empty flag: the alternative is a
+// reason options/assets' RequireAsset rejects an empty flag: the alternative is a
 // store that runs perfectly until the first create, which then fails inside the
 // VMM spec with "no kernel path" — a message that names neither the flag nor the
 // file it was supposed to come from.

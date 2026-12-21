@@ -44,7 +44,7 @@ func AssetsGroupUsage() string {
 }
 
 // Assets is `aiboxd assets`: the group's entry point in the root's dispatch
-// table. It is exported because the table lives in cmd/aiboxd.
+// table. It is exported because the table lives in internal/adapters/inbound/cli/cli.go.
 //
 // The shape is `aiboxd assets [GLOBAL OPTIONS] VERB [ARGS]`. The verb is the
 // first token that is neither a flag nor a flag's value; the group's flags may
@@ -73,7 +73,7 @@ func Assets(args []string, stdout, stderr io.Writer) int {
 	return runners[verb](dir, after, stdout, stderr)
 }
 
-// THE HELP POLICY, the same one the sandbox group states (cmd/aiboxd/sandbox.go):
+// THE HELP POLICY, the same one the sandbox group states (sandboxverbs/sandbox.go:131):
 //
 //   - help wins over the sibling flags: `assets clean -h -all=maybe` prints the
 //     page, and `assets -h` prints the group's.

@@ -112,7 +112,7 @@ func TestCwdReachesTheKataPayload(t *testing.T) {
 	repo.Put(sb)
 
 	// Create already registered the machine handle in deps.Machines
-	// (create.go:149). Its VsockPath is the fake runtime's, not the stub
+	// (usecase/provision.go:125). Its VsockPath is the fake runtime's, not the stub
 	// muxer's, so it is replaced with a handle that carries the SAME ref — the
 	// ref is how the app resolves the handle from the aggregate — but points at
 	// the stub.
@@ -361,7 +361,7 @@ var _ agentgrpc.HealthService = cwdHealth{}
 
 // startCwdMuxer listens on a UDS, answers the CONNECT/OK handshake on every
 // accepted connection and hands the same conn to a real ttrpc.Server serving
-// svc. It mirrors the in-package harness (kata/agent_test.go:350) so nothing on
+// svc. It mirrors the kata harness (kata/tests/harness_test.go:366) so nothing on
 // the adapter's path is faked.
 func startCwdMuxer(t *testing.T, svc agentgrpc.AgentServiceService) string {
 	t.Helper()

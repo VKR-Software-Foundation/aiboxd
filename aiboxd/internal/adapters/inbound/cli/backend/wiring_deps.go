@@ -10,7 +10,7 @@ import (
 // This file is the WIRING the CLI hands to the composition root: buildDeps and
 // its two narrower siblings, plus the adapters->wiring conversion.
 //
-// It is separate from main.go because it is the only place that names both the
+// It is separate from cli/main.go because it is the only place that names both the
 // fake recorder and the real adapter set, and the shared-state identity it must
 // preserve is easier to check when nothing else is in the file.
 
@@ -19,7 +19,7 @@ import (
 // It is a function rather than a literal inside run so the WIRING can be
 // asserted without serving or creating anything: a mutation that selects the
 // right streamer and then overwrites Deps.Stream with the fake would pass every
-// selectStream test, and that is precisely the bug this change exists to fix.
+// SelectStream test, and that is precisely the bug this change exists to fix.
 //
 // The two backends get DIFFERENT Stream values, and that is the point. The fake
 // gets a scripted double: one running command that writes "hello\n" and exits 0,
@@ -30,7 +30,7 @@ import (
 // second step repeats the last one (7).
 //
 // The real backend gets the kata agent, because a guest command must report the
-// GUEST's output and exit code (see selectStream). Stream is the incremental
+// GUEST's output and exit code (see wiring.SelectStream). Stream is the incremental
 // sibling of Agent: the command route reads output as it arrives, which Exec
 // cannot do because it returns one []byte at exit.
 //

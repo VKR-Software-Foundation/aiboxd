@@ -143,7 +143,7 @@ func NowMillis() int64 { return time.Now().UnixMilli() }
 // The wire session id is NOT derived here. It is sandbox.SessionID(sandboxID,
 // epoch), reached through Sandbox.CurrentSessionID, because a sandbox now serves
 // several boot epochs under one name: resume moves Stopped → Booting and
-// increments the epoch (domain/sandbox.go:60-75), so `sess_<id>` alone would
+// increments the epoch (domain/sandbox/model/state.go:46-72, sandbox_transition.go:30-41), so `sess_<id>` alone would
 // describe two different boots. Deriving it from the sandbox id here — the
 // pre-resume sessionIDFor — was sound only while StateStopped was terminal, and
 // it is exactly the assumption resume reversed.
@@ -151,4 +151,4 @@ func NowMillis() int64 { return time.Now().UnixMilli() }
 // The inverse (sandboxIDFor) is gone for the same reason: stripping the "sess_"
 // prefix reads "sess_sb-1_2" as the sandbox "sb-1_2". Session-scoped routes
 // parse the id STRICTLY through sandbox.ParseSessionID and resolve the sandbox
-// through the repo; see sessionTarget in handlers_session.go.
+// through the repo; see sessionTarget in handlers/session.go.

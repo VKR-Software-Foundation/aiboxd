@@ -29,7 +29,7 @@ const resumeBody = `{"sandbox":{"name":"sb-7","persistent":false,"createdAt":170
 // the flag to know whether anything moved.
 //
 // MUTATION: send `resume=1` (or no query at all) → red on the query assertion,
-// because the daemon only resumes on the literal "true" (handlers_sandbox.go).
+// because the daemon only resumes on the literal "true" (handlers/sandbox_get.go).
 func TestResumeSendsResumeTrueAndDecodesTheOutcome(t *testing.T) {
 	var gotPath, gotQuery, gotMethod string
 	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {

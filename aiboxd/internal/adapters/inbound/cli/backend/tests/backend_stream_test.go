@@ -14,8 +14,8 @@ import (
 )
 
 // The streamer selection is the same defect class as Runtime/Network/Agent/
-// Artifacts, and it was the last port still wired unconditionally: main.go set
-// Deps.Stream to newScriptedStreamer(rec) for EVERY backend, so -backend=real
+// Artifacts, and it was the last port still wired unconditionally: the wiring set
+// Deps.Stream to NewScriptedStreamer(rec) for EVERY backend, so -backend=real
 // handed a real Firecracker VM a scripted double that ignores the command and
 // answers "hello\n"/exit 0 then exit 7.
 //
@@ -96,11 +96,11 @@ func TestRealBackendDoesNotUseTheScriptedStream(t *testing.T) {
 	}
 }
 
-// TestRunWiresTheStreamFromTheBackend closes the gap the selectStream tests
-// leave open: they prove what selectStream RETURNS, not that run USES it.
+// TestRunWiresTheStreamFromTheBackend closes the gap the SelectStream tests
+// leave open: they prove what SelectStream RETURNS, not that run USES it.
 //
 // A mutation that kept the per-backend selection but then assigned
-// newScriptedStreamer(rec) over it inside run would pass every test above while
+// NewScriptedStreamer(rec) over it inside run would pass every test above while
 // restoring the exact bug this task exists to fix, so the assertion has to be on
 // run's own Deps.
 //

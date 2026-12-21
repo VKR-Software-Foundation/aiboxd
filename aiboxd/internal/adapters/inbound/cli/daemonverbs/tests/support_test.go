@@ -41,7 +41,7 @@ type daemonFixture struct {
 	// stdinWritten is the fixture's stdin ledger: the running total the probe
 	// reports and the writes advance. stdinShort, when set, is how many of a
 	// write's bytes the route accepts instead of all of them, which is the
-	// poisoned-pipe answer (handlers_stdin.go:121-127); the total becomes
+	// poisoned-pipe answer (handlers/stdin.go:119-125); the total becomes
 	// stdinOffset+accepted so a test can drive the short-write branch.
 	stdinWritten int
 	stdinClosed  bool
@@ -264,8 +264,8 @@ func (f *daemonFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, waiting := req["wait"]; !waiting {
 			// DETACHED. The route selects this form by the ABSENCE of wait
-			// (handlers_command.go:150) and answers plain JSON with a null
-			// exitCode (CommandResponse, dto.go:100).
+			// (handlers/command_exec.go:108) and answers plain JSON with a null
+			// exitCode (CommandResponse, dto.go:190).
 			io.WriteString(w, `{"command":`+detachedCommandJSON+`}`)
 			return
 		}
@@ -307,7 +307,7 @@ func (f *daemonFixture) serve(w http.ResponseWriter, r *http.Request) {
 		// zero, which is what the real route does — and close records the close.
 		//
 		// The decode target is the ROUTE's own request (commandStdinRequest,
-		// dto.go:146): []byte decodes from base64, so a fixture that used *string
+		// dto.go:234-238): []byte decodes from base64, so a fixture that used *string
 		// would count the ENCODED bytes.
 		var req struct {
 			Data   []byte `json:"data"`
@@ -352,7 +352,7 @@ func (f *daemonFixture) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.Method == http.MethodGet && r.URL.Path == "/v2/sandboxes/sessions/sess_sb-7/cmd/cmd_1/logs":
 		// BEFORE the generic cmd/ catch-all below: /logs is a replay, not the
-		// finish marker (handlers_command.go:476).
+		// finish marker (handlers/command_get.go:53).
 		if f.logNotFound {
 			respondError(w, http.StatusNotFound, "command_not_found",
 				`command \"nope\" not found`)
@@ -365,7 +365,7 @@ func (f *daemonFixture) serve(w http.ResponseWriter, r *http.Request) {
 		// The finish marker, answered AFTER /logs. A /logs GET that is not
 		// cmd_1's — TestLogsUnknownCommandFails asks for a name the record does
 		// not hold — is a command_not_found, not a finish marker whose body
-		// happens to be empty (handlers_command.go:483).
+		// happens to be empty (handlers/command_get.go:59-61).
 		if strings.HasSuffix(r.URL.Path, "/logs") {
 			respondError(w, http.StatusNotFound, "command_not_found",
 				`command not found in this session`)
@@ -480,7 +480,7 @@ func daemonCLIWithStdin(t *testing.T, f *daemonFixture, addr string, stdin io.Re
 }
 
 // detachedCommandJSON is the command object the detached forms answer with: a
-// RUNNING command, so exitCode is null (dto.go:86-97).
+// RUNNING command, so exitCode is null (dto.go:174-186).
 const detachedCommandJSON = `{"id":"cmd_1","name":"/bin/echo","args":["hi"],` +
 	`"cwd":"/vercel/sandbox","sessionId":"sess_sb-7","exitCode":null,"startedAt":1}`
 

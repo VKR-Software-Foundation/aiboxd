@@ -18,7 +18,7 @@ import (
 // Both dial FRESH, like every other port method here (agent.go, Agent's doc). That is
 // not incidental: the whole point of the stdin route is that the exec it writes
 // to was started by an earlier connection that has since been closed — the
-// handler that started it returned and called stream.Close (handlers_command.go),
+// handler that started it returned and called stream.Close (handlers/command_exec.go),
 // so the connection is gone by the time a client writes. Whether the GUEST
 // accepts a WriteStdin on a new connection for an exec started on an old one is
 // a property of kata-agent's process map, not of this adapter: it keys processes

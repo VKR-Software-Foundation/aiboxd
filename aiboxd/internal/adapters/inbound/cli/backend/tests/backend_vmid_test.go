@@ -93,7 +93,7 @@ func TestNetworkConfigUsesTheProductionRunner(t *testing.T) {
 // status report) sees a path a chdir could move.
 //
 // MUTATION: register the defaults as the raw relative strings and resolve them
-// in requireAsset → the defaults are relative here, red.
+// in RequireAsset → the defaults are relative here, red.
 func TestDefaultSettingsAreTheAssetRootsOwn(t *testing.T) {
 	root := t.TempDir()
 	withAssetsRoot(t, root)

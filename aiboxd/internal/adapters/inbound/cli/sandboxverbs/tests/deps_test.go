@@ -129,7 +129,7 @@ func TestSandboxReadOnlyVerbsIgnoreTheHostResolver(t *testing.T) {
 // and permitting a machine verb would be the leak.
 //
 // MUTATION: exempt `stop` from the refusal -> red, and the host then sees
-// realAssets() and openBackend(real) for `sandbox stop`. Refuse `list` -> red,
+// RealAssets() and backend.Open(real) for `sandbox stop`. Refuse `list` -> red,
 // because a verb that wires nothing has nothing to refuse.
 func TestSandboxRealBackendRefusedForEveryMachineVerb(t *testing.T) {
 	prevDeps, prevRepo := svdeps.GroupDeps, svdeps.GroupRepo

@@ -26,7 +26,7 @@ import (
 //
 // The machine is NOT part of the bind: the record carries the sandbox's ref
 // through the registry key, and the handler resolves the handle from the
-// aggregate (handlers_stdin.go), exactly as fs/write does.
+// aggregate (handlers/stdin.go), exactly as fs/write does.
 func TestBindCommandStdinRecordsTheGuestKeys(t *testing.T) {
 	g := command.NewCommandRegistry()
 	rec := g.Put("sb", command.Meta{ID: "cmd_1"})

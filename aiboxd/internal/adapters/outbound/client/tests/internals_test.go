@@ -34,8 +34,8 @@ import (
 
 // This file pins Exec, which is the one method with a PROTOCOL rather than a
 // single request: POST with wait:true opens the NDJSON stream
-// (handlers_command.go:150-156, 159-325), the records on it are
-// {stream,data} lines (command_registry.go:46-49), and the finish record is the
+// (handlers/command_exec.go:108-114, 118-301), the records on it are
+// {stream,data} lines (domain/command/store/record.go:30-38), and the finish record is the
 // last line. The SDK's own client reads it that way (api-client.js:256-288), and
 // this is the simpler client for a human.
 //
@@ -116,7 +116,7 @@ func jsonDecode(r io.Reader, v any) error {
 // writer already holds. A client that collected the records and wrote them once the
 // body ended has an empty writer there, and the user would see nothing until the
 // guest exited — the defect streaming exists to prevent, and the one `sandbox exec`
-// was rewritten to stop doing on the in-process path (sandbox.go:1029-1041).
+// was rewritten to stop doing on the in-process path (sandboxverbs/verbs/exec.go:54-59).
 //
 // MUTATION: buffer the log records and write them after the body ends → red here,
 // because stdout is empty while the server is gated.
@@ -232,10 +232,10 @@ func TestExecReturnsTheCommandsExitCode(t *testing.T) {
 }
 
 // TestExecSendsWaitTrueAndTheServerRequestBody pins the request: the route
-// selects the NDJSON form by the PRESENCE of `wait` (handlers_command.go:150,
-// 45-48), so a client that omitted it would receive the detached metadata and a
+// selects the NDJSON form by the PRESENCE of `wait` (handlers/command_exec.go:108,
+// handlers/command.go:39-42), so a client that omitted it would receive the detached metadata and a
 // 200 that streams nothing at all. The names are the server's
-// commandRequest (handlers_command.go:39-56), whose decodeJSON rejects unknown
+// commandRequest (handlers/command.go:28-50), whose decodeJSON rejects unknown
 // fields.
 //
 // MUTATION: omit wait (send the detached form) → the stand-in still streams, so
@@ -320,7 +320,7 @@ func TestExecPollsTheFinishMarkerInsteadOfReadingATruncatedStream(t *testing.T) 
 		mu.Lock()
 		pollPaths = append(pollPaths, r.URL.Path+"?"+r.URL.RawQuery)
 		mu.Unlock()
-		// The finish marker: exitCode is a NUMBER here (handlers_command.go:448).
+		// The finish marker: exitCode is a NUMBER here (handlers/command_get.go:42).
 		io.WriteString(w, `{"command":{"id":"cmd_9","name":"/bin/sh","args":[],"cwd":"/",`+
 			`"sessionId":"sess_sb-7","exitCode":3,"startedAt":1}}`)
 	})
@@ -545,12 +545,12 @@ func isTimeout(err error) bool {
 
 // This file pins StartDetached, the one method whose request body must OMIT the
 // `wait` key. The route selects the detached form by the PRESENCE of that key,
-// not its value (handlers_command.go:150 `if req.Wait == nil`), so a client that
+// not its value (handlers/command_exec.go:108 `if req.Wait == nil`), so a client that
 // sent `wait:false` would receive a stream and a status that never terminates —
 // the exact inversion of what `exec` needs. Asserting the key is ABSENT is
 // therefore the assertion, not a stylistic detail.
 
-// detachBody is the 200 body the detached form answers (handlers_command.go:152,
+// detachBody is the 200 body the detached form answers (handlers/command_exec.go:110,
 // CommandResponse): the command metadata with exitCode null, since nothing has
 // run to completion yet (validators.js:146).
 const detachBody = `{"command":{"id":"cmd_det_1","name":"/bin/sh","args":["-c","sleep 60"],` +
@@ -582,7 +582,7 @@ func TestStartDetachedOmitsWaitAndUnwrapsTheCommand(t *testing.T) {
 			gotMethod, gotPath)
 	}
 	// THE KEY IS ABSENT, not false. Presence is what selects the waiting form
-	// (handlers_command.go:150), so the value is irrelevant and only the absence
+	// (handlers/command_exec.go:108), so the value is irrelevant and only the absence
 	// proves the client asked for the detached form.
 	if _, present := gotBody["wait"]; present {
 		t.Errorf("the detached request carries wait=%v; the route selects the detached "+
@@ -613,7 +613,7 @@ func TestStartDetachedOmitsWaitAndUnwrapsTheCommand(t *testing.T) {
 }
 
 // TestStartDetachedAttachesStdinOnlyWhenAsked pins the one optional key. The
-// server models attachStdin as a *bool (handlers_command.go:54), so it must be
+// server models attachStdin as a *bool (handlers/command.go:48), so it must be
 // SENT only when a caller asked for it: an always-present `false` would be a
 // second, noisier spelling of a request nobody made.
 //

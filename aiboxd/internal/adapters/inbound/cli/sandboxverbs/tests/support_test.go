@@ -370,7 +370,7 @@ func seededRepo(t *testing.T, _ *sandbox.Sandbox) (*sandbox.Deps, *sandbox.Repo)
 }
 
 // scaffoldDeps is the Deps a verb resolves for -backend=fake, built through the
-// same openBackend switch runDaemon uses so a test cannot wire a different set.
+// same backend.Open switch runDaemon uses so a test cannot wire a different set.
 // It passes -dns because the host's resolv.conf is not the guest's: a fixture
 // that depended on it would pass on one host and refuse on another.
 func scaffoldDeps(t *testing.T) *sandbox.Deps {
@@ -449,16 +449,16 @@ func (s *interleavedStream) Stderr() <-chan []byte { return s.stderr }
 
 // scriptableStreamer returns the fake backend's streamer reset to CHUNK mode.
 //
-// THE RESET MATTERS: the binary wires newScriptedStreamer, which installs a
-// SetScript queue (main.go:487-493), and the fake prefers the script over the
-// chunks (fake/stream.go:200-216). A test that only called SetChunks would still
+// THE RESET MATTERS: the binary wires NewScriptedStreamer, which installs a
+// SetScript queue (composition/wiring/wiring.go:212-230), and the fake prefers the script over the
+// chunks (fake/stream.go:196-220). A test that only called SetChunks would still
 // receive the script's "hello\n"/0 and would prove nothing about its own fixture.
 // SetScript with an empty slice clears the queue, so the chunks and exit code the
 // test sets are what the verb sees.
 // scriptableStreamer returns the fake backend's scripted streamer AND installs
 // it as the group's stream seam, so the verb's invocation reads the very object
 // the test scripts. Without installing it, svinvoke.New would call the
-// default seam and build a SECOND streamer carrying newScriptedStreamer's
+// default seam and build a SECOND streamer carrying NewScriptedStreamer's
 // default "hello\n" script, and the test's chunks would never be read.
 func scriptableStreamer(t *testing.T, deps *sandbox.Deps) *fake.Streamer {
 	t.Helper()

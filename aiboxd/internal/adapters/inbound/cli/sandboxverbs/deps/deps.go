@@ -92,7 +92,7 @@ var CreateHook = func(deps *sandbox.Deps, cmd sandbox.CreateCommand) (*sandbox.S
 var ResolvConfPath = func() string { return options.ResolvConfPathVar }
 
 // Open is the production resolver: the backend's adapters, wired by
-// openBackend, which is the one switch the daemon also uses.
+// backend.Open, which is the one switch the daemon also uses.
 //
 // It takes the invocation's PARSED options, not a fresh registration, so -dns,
 // -gid-policy and -backend are the ones the operator typed.

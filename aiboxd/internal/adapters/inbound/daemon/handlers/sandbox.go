@@ -118,8 +118,8 @@ func sandboxDTO(sb *sandbox.Sandbox, v views.View) dto.SandboxDTO {
 // aggregate because they are what actually runs; the rest is the recorded view.
 //
 // The four optional facts are filled from the AGGREGATE rather than the view for
-// the same reason currentSnapshotId is: a resume clears them (domain/sandbox.go
-// SetStopReason, ClearSnapshot), and only one of the two copies can be the truth.
+// the same reason currentSnapshotId is: a resume clears them (model/sandbox_transition.go
+// SettleResume, ForgetSnapshot), and only one of the two copies can be the truth.
 // They are emitted only when they have a value, so a plain running session
 // renders exactly the ten required keys.
 func sessionDTO(sb *sandbox.Sandbox, v views.View) dto.SessionDTO {

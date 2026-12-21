@@ -27,7 +27,7 @@ import (
 //
 // THE DEFECT THESE TESTS EXIST FOR: fs/write used to go through
 // command.FileWriter.WriteFiles -> kata CopyFile to
-// /run/kata-containers/shared/containers/<path> (internal/adapters/outbound/runtime/kata/payload/payload_guest_paths.go:19). That is
+// /run/kata-containers/shared/containers/<path> (internal/adapters/outbound/runtime/kata/payload/payload_guest_paths.go:3-6). That is
 // a GUEST path. The container's filesystem is a different path object — its
 // mount table is exactly /proc /sys /dev /dev/pts /dev/shm /dev/mqueue
 // (internal/adapters/outbound/runtime/kata/payload/payload_spec.go:94-101) and CreateContainerRequest.SharedMounts is never
@@ -37,7 +37,7 @@ import (
 // a.txt` inside the container found nothing.
 //
 // fs/mkdir and fs/read were never broken because they exec inside the
-// container (handlers_fs_read_mkdir.go). fs/write now does the same, and these
+// container (handlers/fs_read_mkdir.go). fs/write now does the same, and these
 // tests assert the mechanism at the only layer that can see it: the exact guest
 // argv, on the same s.fs channel those two routes use.
 
@@ -93,7 +93,7 @@ func TestFsWriteIntoTheContainerIsWhatFeedsFsReadBack(t *testing.T) {
 // a quote, a backslash, a newline and a NUL. A mechanism that splices the
 // content into a shell command, or that decodes it as text anywhere, corrupts
 // or truncates this. fs/read earned the same assertion with `cat --` and an
-// ARGV path (handlers_fs_read_mkdir.go:116-130); fs/write must earn it the same
+// ARGV path (guestfs/read.go:36-38,67); fs/write must earn it the same
 // way.
 func TestFsWriteRoundTripsBinaryBytesThroughTheGuest(t *testing.T) {
 	raw := []byte{0x00, 0xff, 0xfe, 'h', 'i', '\n', 0x00, '\'', '\\', '"', 0x1b, 0x7f}

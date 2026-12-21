@@ -11,9 +11,9 @@
 //	cached image   <Root>/<sanitiseSlug(ref)>   e.g. <Root>/alpine_3.20
 //	sandbox clone  <Root>/<sandboxID>/         e.g. <Root>/alpine_3.20/artifact.ext4
 //
-// and the sandbox id is CLIENT-SUPPLIED (handlers_sandbox.go:101-106 passes the
-// create request's name straight through; domain/sandbox.go:193-207 allows
-// [A-Za-z0-9._-]). So a client that named a sandbox after a cached ref's key made
+// and the sandbox id is CLIENT-SUPPLIED (handlers/sandbox_create.go:51-56 passes the
+// create request's name straight through; domain/sandbox/model/ids.go:32,43-77 allows
+// [A-Za-z0-9.-]). So a client that named a sandbox after a cached ref's key made
 // Writable write its clone INSIDE the cached image's directory, and Stop ->
 // Discard RemoveAll'd the whole thing: one unauthenticated request destroyed a
 // cached image every other sandbox boots from.

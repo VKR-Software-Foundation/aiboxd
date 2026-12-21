@@ -20,7 +20,7 @@ import (
 // route to the process was curl against the same session. The ROUTES are the
 // SDK's: POST .../cmd/{id}/stdin and GET .../cmd/{id}/logs.
 //
-// THE OUTPUT CONVENTIONS ARE THE FAMILY'S (daemonverbs.go:33-38), with one
+// THE OUTPUT CONVENTIONS ARE THE FAMILY'S (daemonverbs/flags/flags.go:26-31), with one
 // difference each, and it is a difference in what the stream CARRIES rather than
 // in the shape:
 //

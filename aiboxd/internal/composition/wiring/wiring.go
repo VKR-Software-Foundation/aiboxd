@@ -26,7 +26,7 @@ import (
 // Adapters are the ports one backend wires, before they are assembled into
 // sandbox.Deps.
 //
-// THE BACKEND SWITCH LIVES WITH THE CONSTRUCTION (openBackend, in the caller),
+// THE BACKEND SWITCH LIVES WITH THE CONSTRUCTION (Open, in open.go),
 // not here: this type only names the ports, so a second consumer of the backend
 // choice still cannot copy a switch.
 type Adapters struct {
@@ -190,7 +190,7 @@ func SelectStreamFor(backend string, runtime any) cmdp.ExecStreamer {
 // reason the other four ports are selected in one switch.
 //
 // THE DEFECT THIS EXISTS TO PREVENT: Deps.Stream used to be
-// newScriptedStreamer(rec) unconditionally. That is a scripted double — it never
+// NewScriptedStreamer(rec) unconditionally. That is a scripted double — it never
 // looks at the command and answers "hello\n"/exit 0 then exit 7 — so under
 // -backend=real a command in a real Firecracker VM would report the script and
 // look like success. A false success is worse than a failure: it makes any "the

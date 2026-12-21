@@ -34,7 +34,7 @@ func representableUser(t *testing.T, cfg image.ImageConfig) image.ImageConfig {
 // The default working directory
 //
 // The HTTP layer advertises cwd "/vercel/sandbox" as this backend's session
-// default (internal/daemon/handlers_sandbox.go:33) and the SDK sends
+// default (internal/adapters/inbound/daemon/handlers/sandbox.go:38) and the SDK sends
 // it for a command that names no cwd. That path comes from nowhere in the OCI
 // spec, so an arbitrary image does not have it and the guest would fail the
 // SDK's default exec with ENOENT. The artifact therefore OPENS it during

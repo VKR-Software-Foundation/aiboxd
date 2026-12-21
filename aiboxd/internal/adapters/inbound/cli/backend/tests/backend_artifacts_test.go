@@ -59,7 +59,7 @@ func TestArtifactsConfigThreadsTheDeploymentAssets(t *testing.T) {
 
 // TestArtifactsConfigFailsClosedWhenTheFlagsAreEmpty: the store's own rejection
 // is the backstop, and it must name the field. An operator who reaches the store
-// with an empty -kernel has already passed requireAsset, so this can only happen
+// with an empty -kernel has already passed RequireAsset, so this can only happen
 // through a wiring change — and it must fail at construction, naming the field,
 // rather than on the first create inside the VMM.
 func TestArtifactsConfigFailsClosedWhenTheFlagsAreEmpty(t *testing.T) {

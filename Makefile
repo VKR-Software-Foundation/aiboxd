@@ -141,7 +141,7 @@ conformance: ## Run the real SDK against aiboxd end to end.
 # `conformance` proves the SDK and the HTTP surface agree, and it must keep
 # doing that against the fake backend. It cannot prove a guest ran: its two
 # behavioural assertions (stdout "hello\n", exit 7) are exactly the scripted
-# fake's output (cmd/aiboxd/main.go newScriptedStreamer), so the fake passes
+# fake's output (internal/composition/wiring/wiring.go NewScriptedStreamer), so the fake passes
 # them. This target is the missing half, and it is a separate suite on purpose —
 # adding a guest assertion to live.mjs would either break the fake gate or force
 # the fake to imitate a guest.
@@ -296,7 +296,8 @@ check-protos: ## Detect drift between the two vendored kata protocol trees (read
 # outside this change's scope (those packages are owned by another writer).
 #
 # The durable fix is to cite by SYMBOL, not by line (this change does that in
-# firecracker.go, boot.go, assetroot.go and backend.go). Until the rest is
+# runtime/firecracker/firecracker.go, runtime/firecracker/boot/boot.go,
+# cli/options/assets/assetroot.go and cli/backend/facade.go). Until the rest is
 # converted, do not add a checker.
 
 
@@ -330,7 +331,7 @@ resume-spike: ## Build cmd/resume-spike (the preserved-disk resume proof); does 
 race: ## go test -race ./... across every package (needs CGO).
 	cd $(AIBOXD_DIR) && CGO_ENABLED=1 $(GO) test -count=1 -race ./...
 
-# internal/adapters/artifacts lchowns a layer's files to preserve its ownership;
+# internal/adapters/outbound/artifacts lchowns a layer's files to preserve its ownership;
 # outside a user namespace archive.Apply hits EPERM, the tests t.Skip(), and
 # `make test` cannot tell a skip from a pass. So this is a separate target
 # rather than an -r on `test`: bare `go test ./...` stays privilege-free. It
@@ -457,9 +458,10 @@ stdin-probe: ## Measure the stdin route against a REAL aiboxd.
 # VM assets for `aiboxd -backend=real`
 # ---------------------------------------------------------------------------
 #
-# The daemon's asset defaults are consts at aiboxd/cmd/aiboxd/backend.go:44-53
-# and realAssets() (:292-307) checks them with os.Stat before anything is
-# constructed. Only FOUR are downloadable files:
+# The daemon's asset defaults are consts in
+# internal/adapters/inbound/cli/options/assets/assetroot.go and RealAssets() in
+# internal/adapters/inbound/cli/options/assets/assets.go checks them with
+# os.Stat before anything is constructed. Only FOUR are downloadable files:
 #
 #   1 -firecracker  assets/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64
 #   2 -jailer       assets/firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64
@@ -467,12 +469,13 @@ stdin-probe: ## Measure the stdin route against a REAL aiboxd.
 #                   (a symlink -> vmlinux-6.18.62-211, both from the kata tarball)
 #   4 -rootfs       assets/kata/p1.erofs
 #
-# All four are produced by `make assets` (cmd/assets) from nothing: the two
+# All four are produced by `make assets` (the `aiboxd assets` subcommand in
+# internal/adapters/outbound/host/assets) from nothing: the two
 # pinned release archives are downloaded, the binaries and the kernel
 # extracted, and p1.erofs is CARVED out of partition 1 of the kata disk image
 # (see the carve note below). No manual step remains.
 #
-# The other three entries realAssets() checks are OPERATOR-CREATED and are NOT
+# The other three entries the real backend checks are OPERATOR-CREATED and are NOT
 # fetched here: -chroot-base and -cache-dir (no defaults, must be on a
 # reflink-capable filesystem) and -netns-dir (default /var/run/netns). Create
 # them yourself; this target only guarantees the four files above.
@@ -480,10 +483,10 @@ stdin-probe: ## Measure the stdin route against a REAL aiboxd.
 # Everything else in the kata tarball is deliberately NOT installed: OVMF/edk2
 # .fd, System.map-*, vmlinuz-*, the initrds, kata-containers*.img and the
 # qemu/cloud-hypervisor/openvmm binaries have ZERO references in the code.
-# Firecracker boots with --no-api and direct kernel boot (boot.go:69-70), so
-# there is no firmware stage. The per-sandbox writable ext4 (vdb) is generated at
-# runtime from the OCI image by internal/adapters/artifacts/artifacts.go:291-416
-# and is NOT an asset to download.
+# Firecracker boots with --no-api and direct kernel boot
+# (runtime/firecracker/boot/launch/launch.go:73-74), so there is no firmware
+# stage. The per-sandbox writable ext4 (vdb) is generated at runtime from the OCI
+# image by internal/adapters/outbound/artifacts and is NOT an asset to download.
 #
 # assets/ IS GITIGNORED (.gitignore:11, root-anchored). These files are
 # reproduced by this target, not committed.
@@ -494,7 +497,7 @@ FIRECRACKER_VERSION = 1.17.0
 KATA_VERSION = 4.4.0
 
 # ASSETS_DIR is the only knob the targets below pass. The pinned checksums,
-# the source URLs and the carve live in the binary (internal/assetscmd): they are
+# the source URLs and the carve live in the binary (internal/adapters/outbound/host/assets/fetch): they are
 # program constants so a checksum and the code that enforces it cannot drift,
 # which a shell recipe's $(SHA256SUM) comparison could not guarantee.
 ASSETS_DIR := assets
@@ -516,7 +519,7 @@ ASSETS_CMD = cd $(AIBOXD_DIR) && $(GO) run ./cmd/aiboxd assets -dir "$(abspath $
 # host is the one that proves them.
 #
 # The work is `aiboxd assets`, not a shell recipe: the erofs rootfs has to be
-# CARVED out of partition 1 of the kata disk image (docs/FEASIBILITY.md:1024 --
+# CARVED out of partition 1 of the kata disk image (docs/FEASIBILITY.md:1075 --
 # the partitioned image attached whole is not bootable), and a shell target cannot
 # read an MBR. `aiboxd assets status` is the "is my tree usable" check; `aiboxd
 # assets verify` is the offline hash gate; `aiboxd assets clean` replaces the old
@@ -553,8 +556,8 @@ assets-clean-all: ## Remove what fetch produced AND the archives; the next fetch
 # ---------------------------------------------------------------------------
 #
 # WHY THIS TARGET EXISTS: `aiboxd -assets-dir` defaults to
-# /usr/share/aiboxd/assets (cmd/aiboxd/assetroot.go:57, pinned by
-# TestDefaultAssetsDirIsTheInstalledTree) and contrib/aiboxd.service passes it
+# /usr/share/aiboxd/assets (internal/adapters/inbound/cli/options/assets/assetroot.go:13,
+# pinned by TestDefaultAssetsDirIsTheInstalledTree) and contrib/aiboxd.service passes it
 # absolutely on ExecStart. Nothing in the repository created that tree, so an
 # operator who followed the README had a unit that refused to start for a
 # missing asset. This is the missing step.
@@ -569,7 +572,7 @@ assets-clean-all: ## Remove what fetch produced AND the archives; the next fetch
 #   ASSETS_PREFIX   /usr/share/aiboxd/assets — the binary's OWN compiled-in
 #                   default, not a second opinion. It defaults from PREFIX only
 #                   in the sense that it does NOT: hard-coding it here is the
-#                   point, because cmd/aiboxd/assetroot.go:57 hard-codes it too.
+#                   point, because internal/adapters/inbound/cli/options/assets/assetroot.go:13 hard-codes it too.
 #                   A PREFIX-driven assets path (/usr/local/share/...) would be
 #                   the exact defect this target exists to prevent — a unit and
 #                   a binary that disagree about where the assets are. Override
@@ -583,8 +586,8 @@ assets-clean-all: ## Remove what fetch produced AND the archives; the next fetch
 # "<BINARY>", "<CONFIG_PATH>" or "<ASSETS_DIR>". The recipe therefore generates
 # the installed unit from the shipped one with those three tokens substituted,
 # and installs it atomically through a temp file. The values come from the
-# install options, not from this Makefile: cmd/aiboxd/install.go:185-214 checks
-# that all three placeholders are present and replaces them with the LIVE paths
+# install options, not from this Makefile: internal/adapters/outbound/host/install/install.go:140-169
+# checks that all three placeholders are present and replaces them with the LIVE paths
 # (never the DESTDIR-prefixed ones) — <BINARY> with <prefix>/bin/aiboxd, the
 # WHOLE binary path and not a prefix the template appends to; <CONFIG_PATH> with
 # <configdir>/config.toml; <ASSETS_DIR> with --assets-prefix. So a --configdir or
@@ -593,14 +596,16 @@ assets-clean-all: ## Remove what fetch produced AND the archives; the next fetch
 # rather than being assumed already absolute.
 #
 # THE ASSETS ARE NOT `assets/` AS A TREE. That directory is 1.3 GB and most of it
-# is INPUT to cmd/assets, not something the daemon reads:
+# is INPUT to internal/adapters/outbound/host/assets, not something the daemon reads:
 #
 #   kata/kata-static-<v>-amd64.tar.zst   999 MB  INPUT  (inputArchives)
 #   kata/rootfs-extracted/               156 MB  scratch from an extraction
 #   firecracker/, boot/, rpm/                  scratch trees, not installed
 #
-# derivedPaths() in cmd/assets (main.go:720) and the daemon's own preflight
-# (realAssets, backend.go) both name exactly FIVE files, and those five are what
+# derivedPaths() in internal/adapters/outbound/host/assets/clean.go and the
+# daemon's own preflight (RealAssets in
+# internal/adapters/inbound/cli/options/assets/assets.go) agree on the four asset
+# paths; the asset plan produces exactly FIVE files, and those five are what
 # INSTALL_ASSETS lists and what gets installed. They total ~138 MB, almost all of
 # it p1.erofs and the kernel. vmlinux.container is the SYMLINK the daemon's
 # -kernel default uses; it is copied with install -l semantics preserved by
@@ -609,7 +614,8 @@ assets-clean-all: ## Remove what fetch produced AND the archives; the next fetch
 
 PREFIX ?= /usr/local
 DESTDIR ?=
-# Must equal cmd/aiboxd/assetroot.go:57 (installedAssetsDir). Verified by
+# Must equal internal/adapters/inbound/cli/options/assets/assetroot.go:13
+# (installedAssetsDir). Verified by
 # TestInstallTargetPathsAgreeWithTheUnit, which fails if the unit and this
 # disagree.
 ASSETS_PREFIX ?= /usr/share/aiboxd/assets
@@ -619,7 +625,7 @@ UNITDIR ?= $(PREFIX)/lib/systemd/system
 CONFIGDIR ?= /etc/aiboxd
 
 # The five outputs of the asset plan are listed HERE for the reader, and the
-# authoritative copy is installAssets in cmd/aiboxd/install.go: the binary copies
+# authoritative copy is Assets in internal/adapters/outbound/host/install/install.go: the binary copies
 # exactly those, and TestInstallTargetPathsAgreeWithTheUnit reads this variable to
 # keep the two in step. There is no shell loop over it any more.
 INSTALL_ASSETS := \
@@ -635,7 +641,7 @@ INSTALL_ASSETS := \
 #
 # Everything the recipe used to do in shell -- the <BINARY> substitution, the
 # generated config example, the five-asset copy and the kernel symlink -- is in
-# cmd/aiboxd/install.go, which is why there is no node(1) or install(1) here.
+# internal/adapters/outbound/host/install/install.go, which is why there is no node(1) or install(1) here.
 INSTALL_CMD = cd $(AIBOXD_DIR) && $(GO) run ./cmd/aiboxd
 
 install: ## Install the binary, unit, config example and assets.

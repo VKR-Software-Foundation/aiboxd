@@ -43,7 +43,7 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 		if err := opts.RealAssets(); err != nil {
 			return err
 		}
-		// -netns-dir is NOT an asset (see realAssets): it is created here, at the
+		// -netns-dir is NOT an asset (see RealAssets): it is created here, at the
 		// same startup gate, when it is absent and this process may create it,
 		// and refused with the remedy named when it may not. Doing it here rather
 		// than in the network adapter keeps a creatable host prerequisite out of

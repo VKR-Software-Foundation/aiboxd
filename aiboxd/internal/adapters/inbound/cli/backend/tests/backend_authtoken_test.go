@@ -54,8 +54,8 @@ func parseOptions(t *testing.T, args ...string) (*options.Options, error) {
 // make every other test in this change pass and the deployment open, which is
 // exactly what a required credential exists to prevent.
 //
-// The error must NAME the flag, in the same style as requireAsset
-// (backend.go:163-171): fail closed, name what is missing.
+// The error must NAME the flag, in the same style as RequireAsset
+// (options/assets/assets.go:18-32): fail closed, name what is missing.
 func TestDaemonRefusesToStartWithoutAnAuthToken(t *testing.T) {
 	_, err := resolveAuthTokenForTest(t, "")
 	if err == nil {

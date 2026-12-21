@@ -53,13 +53,13 @@ func assertInside(t *testing.T, child, parent, what string) {
 // sandbox deletes the cached image. Restore that layout and this test goes red
 // on every row whose id equals a cache key.
 //
-// ON THE IDS: the sandbox id is chosen by the CLIENT — handlers_sandbox.go:101-106
+// ON THE IDS: the sandbox id is chosen by the CLIENT — handlers/sandbox_create.go:51-56
 // passes the request's name straight through as the id, so this is an
 // unauthenticated local request with no malicious image involved. The ids here
-// use only [a-z0-9.-] on purpose: '_' is legal in domain's id alphabet
-// (domain/sandbox.go:193-207) but the jailer REFUSES it in an instance id
-// ("Invalid char (_)"), so a '_' id never reaches the runtime and would make this
-// test vacuous in exactly the way the operator observed. '.' and '-' are legal
+// use only [a-z0-9.-] on purpose: the domain's id alphabet refuses '_'
+// (domain/sandbox/model/ids.go:69-71) because the jailer REFUSES it in an
+// instance id ("Invalid char (_)"), so a '_' id never reaches the runtime and
+// would make this test vacuous in exactly the way the operator observed. '.' and '-' are legal
 // for both, and they are enough to collide with a sanitised ref: "alpine:3.20"
 // becomes "alpine-3.20" once ':' maps to '-'.
 func TestSandboxNameCannotCollideWithTheImageCache(t *testing.T) {
@@ -501,9 +501,9 @@ func (l *layerFailures) Pull(ctx context.Context, ref image.ImageRef) (image.Ima
 //
 // The exploit spelling never had to be a '_' name: the KEY is what the cache
 // directory is called, so ANY id equal to that key collides, and separators that
-// are both legal id characters and map to each other are enough. NOTE that '_' is
-// legal in domain's id alphabet (domain/sandbox.go:193-207) but the jailer
-// refuses it ("Invalid char (_)"), so the tests here use '.' and '-' — the
+// are both legal id characters and map to each other are enough. NOTE that the
+// domain's id alphabet refuses '_' (domain/sandbox/model/ids.go:69-71) because
+// the jailer refuses it ("Invalid char (_)"), so the tests here use '.' and '-' — the
 // characters the jailer and the id charset both accept — to stay on the path a
 // real create takes.
 //

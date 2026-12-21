@@ -190,7 +190,7 @@ func TestReconcileOrphanNetNSDeletesAHandleWithNoHolder(t *testing.T) {
 // Identity is the inode, not the name and not `kill -0`: the handle is reachable
 // only through the bind mount held by processes started with
 // --netns <NetNSDir>/<NetworkID> (the jailer's argv in
-// internal/runtime/firecracker/boot_launch.go), so an inode match is the only
+// internal/adapters/outbound/runtime/firecracker/boot/launch/launch.go:70), so an inode match is the only
 // attribution available. `kill -0` cannot say WHICH namespace a pid belongs to.
 //
 // Mutation that reddens it: deleting every `netns-*` handle on sight ("simplify

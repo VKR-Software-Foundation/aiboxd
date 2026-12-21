@@ -25,7 +25,7 @@ import (
 // views.go's sessionIDFor was sound only while StateStopped was TERMINAL: the
 // derived id could never describe a second boot. Resume moves Stopped → Booting,
 // so the sandbox now serves a NEW epoch under the SAME name, and
-// handlers_sandbox.go renders `sess_<name>_<n>` for later epochs. Recovering the
+// handlers/sandbox.go renders `sess_<name>_<n>` for later epochs. Recovering the
 // sandbox id by stripping "sess_" (sandboxIDFor) would then read "sess_sb-1_2"
 // as the sandbox "sb-1_2" — a lookup that silently misses, or, worse, finds a
 // DIFFERENT sandbox. Every session-scoped route therefore parses the id STRICTLY
@@ -526,7 +526,7 @@ func TestStopRefusalsFollowTheStateTable(t *testing.T) {
 // a 410 (the sandbox did not go away).
 //
 // This is the one mapping the spec left to the implementer; the choice is
-// recorded on stopError in handlers_sandbox.go.
+// recorded on StopError in handlers/session.go:163.
 func TestStopProcessSurvivedIsA409(t *testing.T) {
 	h := newHarness(t)
 	created := h.create(t, "stuck")

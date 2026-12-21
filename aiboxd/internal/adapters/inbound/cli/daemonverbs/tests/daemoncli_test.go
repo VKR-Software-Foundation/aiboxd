@@ -121,7 +121,7 @@ func TestEveryDaemonVerbHasAPage(t *testing.T) {
 // --- create ------------------------------------------------------------------
 
 // TestCreatePrintsOnlyTheSandboxIDOnStdout is the machine-readable contract, and
-// it is the same one `sandbox create` already keeps (sandbox.go:912-920): stdout
+// it is the same one `sandbox create` already keeps (sandboxverbs/verbs/create.go:57-62): stdout
 // carries the id ALONE so `id=$(aiboxd create ...)` works, and the human
 // sentence goes to stderr.
 //
@@ -500,7 +500,7 @@ func TestTheVerbsUseTheExistingTokenChain(t *testing.T) {
 
 // TestNoTokenNamesTheThreeSourcesItTried is the failure an operator gets with no
 // credential anywhere: the error must name the flag, the variable and the file,
-// in the same style as the daemon's own refusal (backend.go:467-473), because
+// in the same style as the daemon's own refusal (options/auth/auth.go:28-36), because
 // "unauthorized" alone sends them looking in the wrong place.
 //
 // MUTATION: return a bare "no token" → red, because the three sources are not

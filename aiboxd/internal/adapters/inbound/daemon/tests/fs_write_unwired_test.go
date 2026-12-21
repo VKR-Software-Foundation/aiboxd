@@ -63,10 +63,10 @@ func (h *harness) fsWrite(t *testing.T, sessionID, cwd string, entries []tarEntr
 	return rec
 }
 
-// tarEntry is the minimal tar fixture this file needs. The external test
-// package has an equivalent (fswrite_payload_test.go:356), but it is in
-// package tests and not visible here, and this test is internal on
-// purpose: it reads h.srv.fs to prove the unset state before asserting 501.
+// tarEntry is the minimal tar fixture this file needs. The internal test
+// package has an equivalent (export_test.go:640), but it is in package daemon
+// and not visible here, and that test is internal on purpose: it reads
+// h.srv.deps.Fs to prove the unset state before asserting 501.
 type tarEntry struct {
 	name string
 	typ  byte

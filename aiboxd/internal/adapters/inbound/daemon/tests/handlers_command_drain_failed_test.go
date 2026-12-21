@@ -18,7 +18,7 @@ import (
 // The WRITE-FAILURE path when Wait fails while detachRest is collecting.
 //
 // streamCommand's loop reaches detachRest twice: when the client's context is
-// cancelled (handlers_command.go:277) and when writeNDJSON fails (:307). The
+// cancelled (handlers/command_exec.go:237) and when writeNDJSON fails (:263). The
 // write-failure one is the reachable, deterministic one: a client that hangs up
 // is only DETECTED at a write, so a test cannot schedule "the write fails while
 // Wait is still outstanding" through a socket without racing the drain.

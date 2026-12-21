@@ -31,10 +31,10 @@ aiboxd/internal/
 | Layer | Directory | Role | May import |
 |---|---|---|---|
 | Domain | `domain/{command,guestfs,sandbox,snapshot}` | Rules, aggregates, ports and use cases | stdlib, `shared/{kernel,image}`, and `domain/sandbox` (command/snapshot only), per-slice allow-lists |
-| Inbound adapter | `adapters/inbound/{cli,daemon}` | Drive the domain from the command line or HTTP | `cli`: own subpackages, outbound facades, `shared/{config,kernel}`, domain slices, `composition/wiring`, inbound `daemon`. `daemon`: domain slices, `shared/{image,kernel}` as needed, own subpackages (`dto`, `httpx`, `views`, `handlers`); never wiring, outbound, fake, or testkit |
+| Inbound adapter | `adapters/inbound/{cli,daemon}` | Drive the domain from the command line or HTTP | `cli`: own subpackages (closed per-directory allow-lists), outbound facades, `shared/{config,kernel}`, domain slices, `composition/wiring`, inbound `daemon`. `daemon`: domain slices, `shared/{image,kernel}` as needed, own subpackages (`dto`, `httpx`, `views`, `handlers`); never wiring, outbound, fake, or testkit |
 | Outbound adapter | `adapters/outbound/{artifacts,client,fake,host,network,runtime/*}` | Implement domain ports against the host, VM, guest, disk and network; `fake` is the in-memory backend | domain model/ports, `shared/*`, its own subpackages; `client` is stdlib-only |
 | Shared value | `shared/{config,image,kernel}` | Leaf value objects every slice needs | stdlib; `image` may also import `shared/kernel` |
-| Composition | `composition/wiring` | The one place that maps ports to concrete adapters | stdlib, outbound adapters (`artifacts`, `host`, `network`, `runtime/{firecracker,kata}`), domain (`command`, `sandbox`, `snapshot`), `shared/kernel`, inbound `daemon`, `adapters/outbound/fake` |
+| Composition | `composition/wiring` | The one place that maps ports to concrete adapters | stdlib, outbound adapters (`artifacts`, `fake`, `network`, `runtime/{firecracker,kata}`), domain (`command`, `sandbox`, `snapshot`), `shared/kernel` |
 | Test-only fixtures | `*/testkit/` (`adapters/outbound/{artifacts,network}/testkit`) | Test doubles for tests | never imported by production files (repo-wide guard) |
 | Tool | `tools/resumespike` | Standalone preserved-disk resume gate | stdlib, domain `{command,guestfs,sandbox}`, `shared/{image,kernel}`, outbound `artifacts`/`host`, `composition/wiring` |
 
@@ -71,8 +71,9 @@ aiboxd/internal/
 
 ## Rules and guards
 
-- Each slice has a closed allow-list guard in its `tests/imports_test.go`; a new
-  dependency is a deliberate entry there.
+- Slices have closed allow-list guards in their `tests/imports_test.go` (the CLI
+  and daemon guards cover their subpackages per directory); a new dependency is
+  a deliberate entry there.
 - The repo-wide layout guard is
   `internal/tools/layout/tests/layout_test.go` (thin slice roots, no root test
   files, banned generic basenames, no subpackage importing its slice root).
@@ -85,9 +86,9 @@ aiboxd/internal/
 - Generated bindings (`*.pb.go`) are exempt from the hand-written dependency rule;
   the kata protocols live at `adapters/outbound/runtime/kata/protocols` and are
   checked by `make check-protos`.
-- Closed leaf exemptions from the thin-root rule: `shared/{kernel,image,config}`,
-  `domain/guestfs`, `adapters/outbound/client`,
-  `adapters/outbound/runtime/kata/protocols{,/grpc}`,
-  `adapters/outbound/fake`, `adapters/outbound/{network,artifacts}/testkit`,
-  and `tools/resumespike`. The daemon slice root (`adapters/inbound/daemon`)
-  remains a closed legacy thin-root exemption pending a future production split.
+- Closed leaf exemptions from the thin-root rule: `shared/kernel`,
+  `shared/config`, `domain/guestfs`, `adapters/outbound/client`,
+  `adapters/outbound/fake`, and `tools/resumespike` (each is checked to be a
+  slice root that exceeds the cap). The daemon slice root
+  (`adapters/inbound/daemon`) remains a closed legacy thin-root exemption
+  pending a future production split.

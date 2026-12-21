@@ -16,7 +16,7 @@ import (
 //
 // Every test talks to the same fake daemon the shared verb tests use
 // (daemoncli_test.go), whose ledger answers the stdin route the way
-// handlers_stdin.go does: `{}` is the offset probe, a request with data advances
+// handlers/stdin.go does: `{}` is the offset probe, a request with data advances
 // the total, and a close records the close.
 //
 // Each test names a MUTATION that turns it red.
@@ -26,7 +26,7 @@ import (
 // TestExecDetachPrintsCommandIDAndOmitsWait is the detached contract: stdout is
 // the command id ALONE so `id=$(aiboxd exec -detach ...)` works, and the body
 // carries NO wait key — the route selects the detached form by the absence of
-// wait, not by wait:false (handlers_command.go:150).
+// wait, not by wait:false (handlers/command_exec.go:108).
 //
 // MUTATION: send wait:false → red twice over, because the fixture answers the
 // waiting NDJSON form and the body assertion names the key. Print the "started"
@@ -73,7 +73,7 @@ func TestExecDetachPrintsCommandIDAndOmitsWait(t *testing.T) {
 
 // TestExecDetachJSONPrintsCommand is -json on the detached form: the command
 // object the route answered with, whose exitCode is null because the command is
-// still running (dto.go:86-97).
+// still running (dto.go:174-186).
 //
 // MUTATION: print the bare id under -json → red on the decode. Coerce a missing
 // exit code to 0 → red, because exitCode would then be a number.

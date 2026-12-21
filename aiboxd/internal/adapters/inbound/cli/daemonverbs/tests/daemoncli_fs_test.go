@@ -23,15 +23,15 @@ import (
 //
 // The two facts every write test checks are the route's, not this side's
 // opinion: the body is gzip(tar) with Content-Type application/gzip, and the
-// base directory travels in the x-cwd HEADER (handlers_fs.go:91-101). The entry
+// base directory travels in the x-cwd HEADER (handlers/fs.go:64-74). The entry
 // name inside the tar is PATH relative to that base.
 //
 // # A relative PATH requires an absolute -cwd
 //
 // There is no session-working-directory fallback. The routes REFUSE a relative
 // PATH with no base — /fs/write answers 400 "x-cwd header is required"
-// (handlers_fs.go:92-97) and /fs/read and /fs/mkdir answer 400 "cwd is required
-// for a relative path" (handlers_fs_read_mkdir.go:285-289) — so this side
+// (handlers/fs.go:70) and /fs/read and /fs/mkdir answer 400 "cwd is required
+// for a relative path" (handlers/fs_read_mkdir.go:266-270) — so this side
 // refuses the line as a USAGE error before sending anything: exit 2, a stderr
 // line naming -cwd, and no request. A relative PATH WITH -cwd is joined to an
 // absolute guest path and sent.
@@ -248,7 +248,7 @@ func TestFsWriteUploadsTarGzWithCwdHeader(t *testing.T) {
 
 // TestFsWriteRelativePath is the -cwd rule for a relative PATH: an absolute
 // -cwd is REQUIRED, because the write route refuses a relative PATH with no base
-// (handlers_fs.go:92-97, 400 "x-cwd header is required") and there is no
+// (handlers/fs.go:70, 400 "x-cwd header is required") and there is no
 // session-working-directory fallback. With -cwd the base travels in the header
 // and the entry is the path itself. An escaping PATH is refused as usage either
 // way, and so is a relative -cwd.
@@ -573,7 +573,7 @@ func TestFsWriteDaemonErrorPropagates(t *testing.T) {
 // MUTATION: print the path plus the bytes → red on the exact match. Pass a
 // relative PATH through with no base → red on the exit-2 assertion, because the
 // route answers 400 "cwd is required for a relative path"
-// (handlers_fs_read_mkdir.go:285-289) and that is the daemon's refusal, not a
+// (handlers/fs_read_mkdir.go:266-270) and that is the daemon's refusal, not a
 // usage error.
 func TestFsReadWritesRawBytes(t *testing.T) {
 	t.Run("absolute path", func(t *testing.T) {

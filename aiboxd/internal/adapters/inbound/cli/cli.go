@@ -23,7 +23,7 @@ import (
 // deep in every direction and lets a reader open `internal/adapters/inbound/cli/statuscmd` to see
 // everything `status` does.
 //
-// THE EXIT CODES are `cmd/assets`', verbatim, because a caller has to tell the
+// THE EXIT CODES are `host/assets`', verbatim, because a caller has to tell the
 // three apart without parsing English:
 //
 //	0  the command succeeded

@@ -220,7 +220,7 @@ func TestSandboxReadsTheConfigFile(t *testing.T) {
 // root's sentence.
 //
 // MUTATION: give the group's registration the root's "precedes the command"
-// wording -> red, because the group's SYNTAX (and splitSandboxArgs) accept the
+// wording -> red, because the group's SYNTAX (and SplitArgs) accept the
 // flag after the group name and before the verb.
 func TestSandboxConfigFlagIsDocumentedInTheRightPlaces(t *testing.T) {
 	rootPage := testhelp.SectionBody(t, testhelp.RootHelp(t), "GLOBAL OPTIONS")

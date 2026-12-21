@@ -81,7 +81,7 @@ func fsReadBody(args []string, stdout, stderr io.Writer) int {
 // relative: the daemon's own join is what the operator would get from a shell.
 //
 // A RELATIVE PATH WITH NO -cwd IS REFUSED, because this route refuses it too:
-// handlers_fs_read_mkdir.go:285-289 answers an empty base with 400 "cwd is
+// handlers/fs_read_mkdir.go:266-270 answers an empty base with 400 "cwd is
 // required for a relative path". An absolute PATH with no -cwd is accepted as
 // is, which is how the server's cwd-less form is spelled.
 //

@@ -550,7 +550,7 @@ func renderDisagreement(t *testing.T, rt route) *httptest.ResponseRecorder {
 // archive is read, so a refused request issues no exec. That is what makes the
 // fake backend honest rather than merely noisy.
 //
-// The handler's guard is handlers_fs.go:85-87; this observes it rather than
+// The handler's guard is handlers/fs.go:60-62; this observes it rather than
 // quoting it.
 func TestFsWriteWithoutAChannelIsTyped501(t *testing.T) {
 	h := newHarness(t)
@@ -638,7 +638,7 @@ func (h *harness) fsWrite(t *testing.T, sessionID, cwd string, entries []tarEntr
 }
 
 // tarEntry is the minimal tar fixture this file needs. The external test
-// package has an equivalent (fswrite_payload_test.go:356), but it is in
+// package has an equivalent (fs_write_unwired_test.go:70), but it is in
 // package tests and not visible here, and this test is internal on
 // purpose: it reads h.srv.deps.Fs to prove the unset state before asserting 501.
 type tarEntry struct {
@@ -682,7 +682,7 @@ func buildTarGz(t *testing.T, entries []tarEntry) []byte {
 // for the two new routes: with the fake backend the setter is never called, so
 // both answer a TYPED 501 and no guest call is made.
 //
-// It is the fs/write rule (handlers_fs.go:85-87) applied to the routes that now
+// It is the fs/write rule (handlers/fs.go:60-62) applied to the routes that now
 // share the channel: the in-memory fake has no guest, and a route that pretended
 // to have one would report work that did not happen.
 func TestReadAndMkdirAre501UnderTheFakeBackend(t *testing.T) {
@@ -939,7 +939,7 @@ func TestSandboxStatusMappingIsTotal(t *testing.T) {
 		"pending": true, "running": true, "stopping": true,
 		"stopped": true, "failed": true, "aborted": true, "snapshotting": true,
 	}
-	// Every State declared in domain/sandbox.go:12-27.
+	// Every State declared in domain/sandbox/model/state.go:10-23.
 	states := []sandbox.State{
 		sandbox.StatePending,
 		sandbox.StateBooting,
@@ -1488,7 +1488,7 @@ func TestCreateReturnsSandboxSessionRoutes(t *testing.T) {
 
 // TestGetStoppedSandboxIs200: Sandbox.get is NOT wrapped in withResume
 // (sandbox.js:490-518 vs :649-660), so a stopped sandbox must still describe
-// itself; see the rationale in handlers_sandbox.go.
+// itself; see the rationale in handlers/sandbox_get.go.
 func TestGetStoppedSandboxIs200(t *testing.T) {
 	h := newHarness(t)
 	h.create(t, "stopped-one")
@@ -1874,8 +1874,8 @@ func TestStopSessionIsIdempotentlyStopped(t *testing.T) {
 // from the JSON one.
 //
 // POST .../fs/write carries a tar.gz, not a JSON object, and its handler owns a
-// far larger bound (guestfs.MaxBody, handlers_fs.go:54; applied while
-// decompressing in readTarGz). The router's small requestBodyMaxBytes is for the
+// far larger bound (guestfs.MaxBody, guestfs/write_decode.go:29; applied while
+// decompressing in guestfs.ReadTarGz). The router's small requestBodyMaxBytes is for the
 // JSON API only: if it also wrapped this route, any archive over 1 MiB would be
 // cut off before the handler saw it and answered "invalid tar.gz body" for a
 // body that is perfectly valid under the handler's own cap.

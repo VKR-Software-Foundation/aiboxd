@@ -16,29 +16,32 @@
 # daemon's settings; see `aiboxd run -h` for every key, and `aiboxd help` for the
 # flag > env > config > default precedence.
 #
-# NOT ENABLED. This file is a template; install it and `systemctl enable` it
-# yourself. Nothing in the repository installs, enables or starts it.
+# NOT ENABLED. This file is a template: `make install` (or `aiboxd install`)
+# substitutes the placeholders and installs it, but nothing in the repository
+# enables or starts it — run `systemctl enable --now aiboxd` yourself.
 #
 # THE PRIVILEGES ARE READ FROM THE CODE, not guessed:
 #
-#   * `User=root`. `-backend=real` creates network namespaces (`ip netns add`), TAP
-#     devices (`ip tuntap add`, internal/adapters/network/network.go:521), chowns a
-#     TAP to the VMM's uid so an unprivileged Firecracker can attach to it
-#     (`CAP_CHOWN`, network.go:236), and launches the jailer that chroots and drops
-#     privileges (cmd/aiboxd/main.go). None of that is available to an ordinary
-#     uid.
+#   * `User=root`. `-backend=real` creates network namespaces (`ip netns add`,
+#     internal/adapters/outbound/network/attach.go:82) and TAP devices (`ip
+#     tuntap add ... user <VMMUID>`, attach.go:65) so an unprivileged Firecracker
+#     can attach to the TAP, and launches the jailer that chroots and drops
+#     privileges (internal/adapters/outbound/runtime/firecracker/boot/launch/launch.go).
+#     None of that is available to an ordinary uid.
 #   * `AmbientCapabilities` is listed explicitly anyway, which is not redundant:
 #     it is the contract a future hardening pass would have to satisfy if this unit
 #     ever moves off root. The set is the one the code paths above exercise —
 #     CAP_NET_ADMIN (netns/TAP), CAP_SYS_ADMIN (namespace + mount setup for the
-#     jail), CAP_CHOWN (the TAP's owner), CAP_MKNOD (FIFOs/devices inside the jail),
+#     jail), CAP_CHOWN (the staged jail's owner, runtime/firecracker/boot/stage/stage.go),
+#     CAP_MKNOD (FIFOs/devices inside the jail),
 #     CAP_SETUID/CAP_SETGID (the jailer's --uid/--gid drop), CAP_DAC_OVERRIDE
 #     (writing into a jail tree whose files may be other-owned), and CAP_SETFCAP.
 #
 #     CAP_SETFCAP is NOT optional and was MISSING here: the ingest pipeline
 #     removes the security.capability xattr from every image file
-#     (internal/adapters/artifacts/sanitise.go:208, the operator's own decision
-#     that a file capability is a grant the sandbox must not inherit), and
+#     (internal/adapters/outbound/artifacts/ingest/sanitise.go,
+#     dropSecurityCapability: the operator's own decision that a file capability
+#     is a grant the sandbox must not inherit), and
 #     removexattr on that attribute requires CAP_SETFCAP. Without it every
 #     materialize fails with
 #       remove security.capability from <rootfs>: operation not permitted

@@ -21,7 +21,7 @@ import (
 // is opened once the flags are resolved, and how `run`/`daemon` bring a listener
 // up and wait for a signal.
 //
-// It is separate from main.go (the entrypoint) because opening a real backend and
+// It is separate from cli/main.go (the entrypoint) because opening a real backend and
 // serving until SIGTERM is a lifetime, not a parse.
 
 // writerOr returns w when it is set, otherwise fallback. It is how a daemon
@@ -61,7 +61,7 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// guestSpec, internal/adapters/outbound/runtime/kata/payload/payload_spec.go:60 containerSpec). One policy, two consumers, so a non-root container cannot
 	// be handed a directory it is unable to write.
 	//
-	// The backend.Adapters are swapped in openBackend and nowhere else, so this function
+	// The backend.Adapters are swapped in backend.Open and nowhere else, so this function
 	// and the `sandbox` command group reach the same use cases with the same
 	// wiring and only the ports' implementations differ.
 	a, err := backend.Open(opts.Backend(), opts, gidPolicy, dns, d.hostHard)

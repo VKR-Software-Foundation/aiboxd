@@ -29,7 +29,7 @@ import (
 //
 // It is wired for the real backend and deliberately left UNSET for the fake: the
 // in-memory fake has no guest, and the handler's unset branch answers a TYPED 501
-// (handlers_fs.go:85-87 -> errorf(CodeNotImplemented) -> statusForCode -> 501),
+// (handlers/fs.go:60-62 -> errorf(CodeNotImplemented) -> statusForCode -> 501),
 // not a nil-interface panic.
 
 // stubAgent is a cmdp.GuestAgent that is not the kata agent, so the selection can be

@@ -327,7 +327,7 @@ func TestAttachmentMacIsTheGuestMac(t *testing.T) {
 // ran `ip netns del <name>`. When `ip netns add` itself fails EEXIST, the
 // namespace it collided with is BY DEFINITION not this call's, and it may be
 // live: cleanup then deletes a running sandbox's namespace — the exact bug
-// fitName's doc comment records as previously fixed (network.go:304-312).
+// FitName's doc comment records as previously fixed (naming/naming.go:35-53).
 //
 // The error must stay ErrNetNSCreate and must SAY that the name already exists;
 // masking it as "the create failed" leaves the operator with no way to know the

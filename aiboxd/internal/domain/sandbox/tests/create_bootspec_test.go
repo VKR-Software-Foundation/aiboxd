@@ -101,7 +101,7 @@ func newBootSpecHarness() (*support, *bootSpecStore) {
 // kernel blob) and the create use case copied that empty string into sandbox.BootSpec, so the first
 // create after a successful registry pull died with
 // "firecracker: invalid boot spec: no kernel path" — validation in
-// boot_config.go that the startup side had already promised would pass.
+// firecracker/config/errors.go that the startup side had already promised would pass.
 func TestBootSpecCarriesTheKernelAndTheGuestRootFS(t *testing.T) {
 	h, store := newBootSpecHarness()
 
@@ -116,7 +116,7 @@ func TestBootSpecCarriesTheKernelAndTheGuestRootFS(t *testing.T) {
 	spec := specs[0]
 	if spec.KernelPath == "" {
 		t.Fatal("sandbox.BootSpec.KernelPath is empty: the runtime rejects this with " +
-			"\"no kernel path\" (the validate func in boot_config.go), which is the observed create failure")
+			"\"no kernel path\" (the validate func in firecracker/config/errors.go:37), which is the observed create failure")
 	}
 	if spec.KernelPath != store.kernelPath {
 		t.Errorf("sandbox.BootSpec.KernelPath = %q, want the artifact store's -kernel asset %q",

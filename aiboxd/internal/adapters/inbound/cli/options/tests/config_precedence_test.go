@@ -461,7 +461,7 @@ func TestNetNSDirErrorNamesTheRemedy(t *testing.T) {
 // absent on every fresh host and `ip netns` creates it, so the asset check must
 // not demand it; that mixup is what made first run an error.
 //
-// MUTATION: put -netns-dir back in realAssets' list. A fully provisioned host is
+// MUTATION: put -netns-dir back in RealAssetProblems' list. A fully provisioned host is
 // then still refused before it has ever created a namespace.
 func TestNetNSDirIsNotOneOfTheFourAssets(t *testing.T) {
 	dir := t.TempDir()

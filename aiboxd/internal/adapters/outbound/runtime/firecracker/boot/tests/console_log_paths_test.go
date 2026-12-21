@@ -22,9 +22,9 @@ import (
 //
 // The defect it pins: a caller passed []string{"serial.log",
 // "fc-stderr.log"} -- RELATIVE. But the serial log is written INSIDE the jail
-// root (config serial_out_path is chroot-relative, boot_config.go), while
+// root (config serial_out_path is chroot-relative, boot/config/config.go), while
 // fc-stderr.log is the jailer's own stderr and sits OUTSIDE root/, in the
-// sandbox directory (the jailer argv in boot_launch.go). Two different bases, so
+// sandbox directory (the jailer argv in boot/launch/launch.go). Two different bases, so
 // no single relative name resolves to either, and the daemon's CWD is not a base
 // at all. The scanner therefore read two files that never existed while the VMM
 // wrote two other files.

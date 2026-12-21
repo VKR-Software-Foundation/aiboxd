@@ -11,13 +11,13 @@ import (
 
 // TestGitignoreDoesNotShadowThisPackage: `.gitignore` carried a bare `assets/`,
 // and a pattern with no slash matches at ANY depth — so this whole package
-// (aiboxd/cmd/assets/) was ignored, absent from a fresh clone, and `make
+// (aiboxd/internal/adapters/outbound/host/assets/) was ignored, absent from a fresh clone, and `make
 // assets` failed with "no Go files". Anchoring the pattern to `/assets/` fixed
 // it.
 //
 // The three assertions are the defect and both directions of the fix:
 //   - the repo-root assets tree stays ignored (the anchor did not widen);
-//   - this package's own main.go is NOT ignored;
+//   - this package's own assets.go is NOT ignored;
 //   - node_modules under demo/ is still ignored (unrelated rule, unchanged).
 //
 // Mutation that makes it red: restoring the bare `assets/` in .gitignore — the

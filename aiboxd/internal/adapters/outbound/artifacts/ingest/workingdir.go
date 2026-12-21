@@ -7,7 +7,7 @@ import "aiboxd/internal/shared/kernel"
 //
 // It is an ALIAS of kernel.DefaultWorkingDir, not a second constant. The value
 // has to be the same one internal/adapters/inbound/daemon serves as the session default
-// (handlers_sandbox.go's defaultCwd), and the two adapters must not reference
+// (handlers/sandbox.go's DefaultCwd), and the two adapters must not reference
 // each other, so the value lives in kernel and both name it. It used to be a
 // literal here, which made two sources of truth: an edit to one would leave the
 // served cwd naming a directory the image does not contain, and the SDK's

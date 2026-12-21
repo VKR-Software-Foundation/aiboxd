@@ -277,8 +277,8 @@ func CommandPageWithExitStatus(binary, pathPrefix, cmd, description string, fs *
 }
 
 // ExitStatusLines is the EXIT STATUS block every page of this tool family
-// prints. The three codes are the family's discipline (cmd/assets/main.go's
-// package comment and cmd/aiboxd's exitOK/exitFail/exitUsage): 0 success, 1 the
+// prints. The three codes are the family's discipline (host/assets' package
+// comment and options' ExitOK/ExitFail/ExitUsage): 0 success, 1 the
 // command ran and failed, 2 the command line was wrong. They are shared because a
 // caller cannot tell the two binaries apart from their exit codes, which is the
 // point of sharing them.

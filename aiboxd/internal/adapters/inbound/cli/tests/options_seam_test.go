@@ -880,9 +880,9 @@ func (r *resolver) walkExpr(e ast.Expr) tc {
 // without calling them (for example `f := o.SetBackend`), interface dispatch,
 // and cross-package wrappers returning an Options are not tracked; no production
 // hit of any of these forms exists today. Selector chains through a struct
-// field typed *options.Options (for example `inv.opts.SetBackend()`, as in
-// sandboxverbs/sandbox_invocation.go:27, statuscmd/status_report.go:24, and
-// daemonrun/cli_daemon.go:164) are classified tcUnknown and not tracked; no
+// field typed *options.Options (for example `inv.Options.SetBackend()`, as in
+// sandboxverbs/invoke/invocation.go:29, statuscmd/status_report.go:24, and
+// daemonrun/cli_daemon.go:167) are classified tcUnknown and not tracked; no
 // current production hit exists.
 func TestOptionsTestSeamsAreCalledOnlyByTests(t *testing.T) {
 	root := moduleRoot(t)

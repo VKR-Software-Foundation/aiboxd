@@ -16,7 +16,7 @@ import (
 //
 // The route answers Content-Type application/x-ndjson and a body of PURE log
 // records — no command record, because the SDK parses every line as a LogLine
-// (api-client.js:543, handlers_command.go:469-498). stream is "stdout" or
+// (api-client.js:543, handlers/command_get.go:46-75). stream is "stdout" or
 // "stderr"; anything else means this client would be guessing, so it is an error
 // rather than silently routed to stdout.
 //

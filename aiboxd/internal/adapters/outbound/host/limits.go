@@ -1,7 +1,7 @@
 // Package host is an outbound adapter slice:
 // it answers the host prerequisite questions from syscalls and /proc.
 // It may depend only on the standard library and its own subpackages; the rule is enforced by internal/adapters/outbound/host/tests/imports_test.go.
-// Package host answers three questions about the machine aiboxd runs on, and
+// The package answers three questions about the machine aiboxd runs on, and
 // nothing else: how many descriptors this process may hold, how much memory is
 // actually available, and how large the kernel's neighbour table is.
 //

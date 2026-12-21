@@ -16,22 +16,22 @@ import (
 )
 
 // This file pins client.Stdin against the REAL server semantics, read out of
-// handlers_stdin.go and cmd_stdin_ledger.go rather than invented:
+// handlers/stdin.go and domain/command/store/ledger.go rather than invented:
 //
-//   - The body is a commandStdinRequest (dto.go:146-150): all THREE keys are
+//   - The body is a commandStdinRequest (dto.go:234-238): all THREE keys are
 //     pointers, data is []byte (base64 on the wire for free), and "absent" is a
 //     different request from "zero".
 //   - `{}` is a PROBE: an empty WriteStdin CLOSES stdin at the guest
 //     (rpc.rs:739-761), so a client MUST probe with an empty body and never with
-//     `data:""` (handlers_stdin.go:79-94, ledger.go:84).
+//     `data:""` (handlers/stdin.go:77-94, store/ledger.go:102).
 //   - `offset` is a STREAM position the client advances by bytesWritten
 //     (command.js:317), and the server refuses a write whose offset is past what
-//     it has accepted as a GAP, 400 bad_request (ledger.go:121-124).
+//     it has accepted as a GAP, 400 bad_request (store/ledger.go:139-142).
 //   - A SHORT write answers 200 with bytesWritten smaller than what was sent and
-//     POISONS the pipe (handlers_stdin.go:121-127): the client must notice and
+//     POISONS the pipe (handlers/stdin.go:119-125): the client must notice and
 //     stop, because the tail is gone.
 //   - On EOF the client closes with `{"offset":N,"close":true}` unless told not
-//     to (handlers_stdin.go:129-137, command.js:341-347).
+//     to (handlers/stdin.go:127-136, command.js:341-347).
 
 // stdinServer records every request body it received, in order, and answers the
 // way the server does: an increasing running total after each accepted write.
@@ -74,7 +74,7 @@ func (s *stdinServer) handler() http.HandlerFunc {
 			s.accepted += n
 		}
 
-		// The answer: CommandStdinResponse{command, bytesWritten} (dto.go:112-115).
+		// The answer: CommandStdinResponse{command, bytesWritten} (dto.go:200-203).
 		out := map[string]any{
 			"command": map[string]any{
 				"id": "cmd_in", "name": "/bin/cat", "args": []any{},

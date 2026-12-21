@@ -372,7 +372,7 @@ func TestSessionIDIsDerivedFromSandboxID(t *testing.T) {
 		}
 	}
 	// A stop leaves the epoch where it was: unlike the pre-resume contract,
-	// stopped is NOT terminal (domain/sandbox.go:50-75), so what this pins now
+	// stopped is NOT terminal (domain/sandbox/model/state.go:46-72), so what this pins now
 	// is that STOP alone never mints a second id.
 	h := newHarness(t)
 	h.create(t, "terminal")

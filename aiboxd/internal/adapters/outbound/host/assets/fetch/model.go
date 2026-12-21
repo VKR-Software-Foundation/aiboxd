@@ -123,7 +123,7 @@ func PinFor(a Asset) string {
 // Plan is every output this tool produces, in the order it prints.
 //
 // The paths are the daemon's defaults verbatim
-// (aiboxd/cmd/aiboxd/backend.go:45-48): -firecracker, -jailer, -kernel
+// (options/assets/assetroot.go:22-27): -firecracker, -jailer, -kernel
 // (a symlink) and -rootfs. Changing them here without changing the daemon's
 // consts gives a tree `-backend=real` reports as missing.
 func Plan(dir string) []Asset {

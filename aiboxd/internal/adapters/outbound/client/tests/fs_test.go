@@ -15,17 +15,17 @@ import (
 )
 
 // This file pins client.WriteFiles, client.ReadFile and client.Mkdir against the fs routes, whose wire
-// shapes were read out of handlers_fs.go and handlers_fs_read_mkdir.go (and the
+// shapes were read out of handlers/fs.go and handlers/fs_read_mkdir.go (and the
 // conformance driver, conformance/fs-write.mjs):
 //
 //   - client.WriteFiles posts gzip(tar) with Content-Type application/gzip and the base
-//     directory in the x-cwd HEADER, not the body (handlers_fs.go:91-101,
-//     write-file-archive.js). Success is `{}` (handlers_fs.go:139-140).
+//     directory in the x-cwd HEADER, not the body (handlers/fs.go:64-74,
+//     write-file-archive.js). Success is `{}` (handlers/fs.go:112).
 //   - client.ReadFile posts {path, cwd} JSON and answers application/octet-stream with
 //     the raw bytes on success, a 404 for a missing file, and an empty 200 for an
-//     empty one (handlers_fs_read_mkdir.go:100-165).
-//   - client.Mkdir posts {path, cwd} JSON and answers `{}` (handlers_fs_read_mkdir.go:94).
-//     A relative path REQUIRES an absolute cwd (handlers_fs_read_mkdir.go:285-291).
+//     empty one (handlers/fs_read_mkdir.go:107-155).
+//   - client.Mkdir posts {path, cwd} JSON and answers `{}` (handlers/fs_read_mkdir.go:103).
+//     A relative path REQUIRES an absolute cwd (handlers/fs_read_mkdir.go:266-270).
 
 // untarGz decodes a gzip'd tar and returns the entries in order, so a test can
 // assert exactly what the client put in the archive rather than trusting a length.
@@ -68,7 +68,7 @@ func untarGz(t *testing.T, b []byte) []struct {
 // whose entries carry the name, mode and content the caller passed.
 //
 // MUTATION: put cwd in the body instead of the header → red, because the server
-// answers 400 "x-cwd header is required" (handlers_fs.go:97). Write the content
+// answers 400 "x-cwd header is required" (handlers/fs.go:70). Write the content
 // with mode 0 → red on the mode assertion.
 func TestWriteFilesPostsAGzipTarWithTheBaseInXCwd(t *testing.T) {
 	var gotMethod, gotPath, gotCT, gotCwd, gotAccept, gotAuth string

@@ -68,7 +68,7 @@ func seedFile(t *testing.T, dir, name string) string {
 // NEW argv shape: a missing required asset on `run` exits 1 with the typed error,
 // naming the flag and the path.
 //
-// MUTATION: a `run` that skips realAssets. The daemon then starts against a
+// MUTATION: a `run` that skips RealAssets. The daemon then starts against a
 // -kernel that does not exist and fails on the first boot inside the jailer,
 // where the path is chroot-relative and names no flag.
 func TestRunStillRefusesAMissingAsset(t *testing.T) {

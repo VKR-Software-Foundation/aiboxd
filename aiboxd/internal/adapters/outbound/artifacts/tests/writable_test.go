@@ -18,7 +18,7 @@ import (
 // TestArtifactsRejectsAnEmptyKernel pins the first half of the startup contract
 // at the store rather than at the flags.
 //
-// -kernel is validated by cmd/aiboxd's requireAsset and must then be BOUND to
+// -kernel is validated by options/assets' RequireAsset and must then be BOUND to
 // the store, because the store is what reports the host paths the runtime boots
 // from (sandbox.Artifact.KernelPath). A store constructed with no kernel would
 // hand out KernelPath: "" and the first create would fail inside the VMM spec

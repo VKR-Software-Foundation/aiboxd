@@ -169,7 +169,7 @@ func TestBackendFakeRequiresNoAssets(t *testing.T) {
 	if err := o.Validate(); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	// realAssets is not consulted for fake; the wiring function decides by
+	// RealAssets is not consulted for fake; the wiring function decides by
 	// backend, and this records the requirement in a test.
 	if o.Backend() != options.BackendFake {
 		t.Fatalf("backend = %q, want %q", o.Backend(), options.BackendFake)

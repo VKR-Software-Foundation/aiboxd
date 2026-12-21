@@ -13,8 +13,8 @@ import (
 
 // This file pins client.Logs and client.LogsRaw against the logs route: GET
 // .../cmd/{cmdID}/logs answers 200 with Content-Type exactly application/x-ndjson
-// (handlers_command.go:487) and a body of PURE {stream,data} records with no
-// command record (handlers_command.go:469-498), because getLogsStream runs every
+// (handlers/command_get.go:64) and a body of PURE {stream,data} records with no
+// command record (handlers/command_get.go:46-75), because getLogsStream runs every
 // line through a LogLine union the SDK rejects a command record in
 // (api-client.js:543). A client that wrote the raw body would deliver the JSON
 // envelope rather than the command's output; client.LogsRaw exists for a caller that

@@ -16,7 +16,7 @@ import (
 // RUNNING daemon answers, `write`, `read` and `mkdir`.
 //
 // It is a client of the daemon for the same reason the five top-level verbs are
-// (daemonverbs.go:17-38): the files live in a guest the daemon owns, so a
+// (daemonverbs/doc.go:1-8): the files live in a guest the daemon owns, so a
 // process-local adapter could not see them. The routes are the SDK's
 // (`/fs/write`, `/fs/read`, `/fs/mkdir`) and require a session id, which is why
 // every verb resolves NAME to its CURRENT session first.
@@ -39,8 +39,8 @@ import (
 //	               route needs a base and an archive entry relative to that
 //	               base, and a PATH outside it is not expressible as one entry.
 //	PATH relative  REQUIRES an absolute -cwd, and must not escape it. The routes
-//	               refuse a relative path with an empty base (handlers_fs.go:92-97
-//	               "x-cwd header is required", handlers_fs_read_mkdir.go:285-289
+//	               refuse a relative path with an empty base (handlers/fs.go:70
+//	               "x-cwd header is required", handlers/fs_read_mkdir.go:266-270
 //	               "cwd is required for a relative path"), and there is no
 //	               session-cwd fallback to rely on.
 //
@@ -99,7 +99,7 @@ func fsVerbNames() []string {
 // fsWriteLimit is the largest source `fs write` will send in one upload.
 //
 // It is a CLIENT limit matching the routes' own: the daemon reads the whole
-// archive before writing anything (handlers_fs.go:103) and caps one entry at 64
+// archive before writing anything (handlers/fs.go:76) and caps one entry at 64
 // MiB. Refusing on this side means a 100 MiB file fails as "the file is too big"
 // before it is read into memory, rather than after.
 const fsWriteLimit = 64 << 20
@@ -142,7 +142,7 @@ func fsGroupPageFlagSet() *flag.FlagSet {
 }
 
 // splitFsArgs finds the VERB: the first token that is neither a flag nor a
-// flag's value, the rule splitSandboxArgs states (sandbox.go:469-471) and this
+// flag's value, the rule sandboxverbs/help's SplitArgs states (sandboxverbs/help/help_page.go:60-74) and this
 // copies because the two walk different flag sets — a group page here, a group
 // page plus every verb's own there.
 func splitFsArgs(args []string) (verb string, before, after []string) {
@@ -213,7 +213,7 @@ func CmdWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 // and VERB's page for `help VERB` or `-h VERB`.
 //
 // A page is answered only after the flags beside it parse, which is the group's
-// policy (sandbox.go:416-421): a page printed for an argv that does not parse
+// policy (sandboxverbs/sandbox.go:131-146): a page printed for an argv that does not parse
 // teaches that a typo is harmless.
 func fsHelpPage(verb string, before, after []string, stdout, stderr io.Writer) int {
 	wantVerb := ""

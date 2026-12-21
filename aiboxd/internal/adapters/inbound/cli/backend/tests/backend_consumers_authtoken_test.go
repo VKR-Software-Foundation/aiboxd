@@ -234,7 +234,7 @@ func TestGuestMakefileTargetThreadsTheToken(t *testing.T) {
 //
 // The resolution chosen is to stop trimming on the client side and say so, rather
 // than to reject whitespace in the daemon: the daemon already documents that it
-// errors on a whitespace-only token (backend.go resolveAuthToken) and returns
+// errors on a whitespace-only token (options/auth/auth.go ResolveAuthToken) and returns
 // anything else verbatim, and the client's job is to send exactly what it was
 // given. A comment recording that is required, because otherwise the next reader
 // "harmonises" the two sides back into the mismatch.

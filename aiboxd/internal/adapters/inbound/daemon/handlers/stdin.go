@@ -28,11 +28,11 @@ import (
 //     sandbox's is, and the SDK branches on the two differently
 //     (sandbox.js:35-49 vs pipe-stdin.js:93-97).
 //  3. BODY DECODED with the shared decoder, so DisallowUnknownFields and the EOF
-//     rule are the same as everywhere else (router.go:450).
+//     rule are the same as everywhere else (httpx/httpx.go:138).
 //  4. RECORD FOUND. An unknown command is 404 command_not_found: the client's
 //     command object is still meaningful, and the SDK must not read it as "the
 //     pipe closed".
-//  5. PLAN under stdinMu and no other lock. plan() is pure (cmd_stdin_ledger.go),
+//  5. PLAN under stdinMu and no other lock. plan() is pure (store/ledger.go),
 //     so a refusal here has changed nothing.
 //  6. WRITE and/or CLOSE holding NO lock: the guest call is the slow part, and a
 //     lock held across it is a lock the registry's eviction path waits on.
@@ -40,7 +40,7 @@ import (
 //     write or a channel failure.
 //  8. RE-CHECK IDENTITY under g.mu ALONE, with no record lock held. That is why
 //     the ledger has its own mutex: eviction is g.mu -> recMu
-//     (command_registry.go:164-181), so holding recMu here and reaching for g.mu
+//     (store/registry.go:225-244), so holding recMu here and reaching for g.mu
 //     would invert it.
 //  9. ANSWER CommandStdinResponse{command, bytesWritten}, the latter being the
 //     running total (command.js:317) and never optional (command.js:357).

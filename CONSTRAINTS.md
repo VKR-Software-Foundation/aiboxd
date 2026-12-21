@@ -45,7 +45,7 @@ descend into another module.
 **Command:** `make race` → `cd aiboxd && CGO_ENABLED=1 go test -count=1 -race ./...`
 **Expected:** exit 0.
 **Baseline:** exit 0 (P0, `/tmp/opencode/baseline/race.txt`).
-**CI job:** **not gated in CI.** The target exists (`Makefile:330-331`) and needs
+**CI job:** **not gated in CI.** The target exists (`Makefile:331-332`) and needs
 CGO plus a race runtime, which the runner image is not guaranteed to provide.
 Treat it as a required manual gate before a release; it is not optional by
 intent, only unverified automatically.
@@ -117,22 +117,26 @@ The layout rule the restructure is built on:
 - NO `*_test.go` directly in `internal/shared/kernel/` or `internal/shared/image/`.
 - At most one `export_test.go` per slice, and only if a test genuinely cannot be
   written against the exported API.
-- Thin slice roots: a slice root holds at most 4 production files and 600
-  production lines; no production file exceeds 350 lines (generated `*.pb.go`
-  and test-only `testkit/` trees are exempt from the 350-line cap; the closed
-  production leaf list in `layout_test.go` — which includes
-  `internal/adapters/outbound/fake`, the in-memory backend at 9 files/~1284
-  lines — is exempt from the thin-root rule only, and every entry is checked to
-  be a slice root that exceeds the cap). The daemon slice root
-  (`internal/adapters/inbound/daemon`) remains a closed legacy thin-root
-  exemption pending a future production split.
+- Thin slice roots: a library slice root under `internal/` holds at most 4
+  production files and 600 production lines (`cmd/` entry points are checked by
+  the other rules); no production file under `internal/` or `cmd/` exceeds 350
+  lines (generated `*.pb.go` and test-only `tests/` and `testkit/` trees are
+  exempt from the 350-line cap). The closed production leaf list in
+  `layout_test.go` — `internal/shared/kernel`, `internal/shared/config`,
+  `internal/domain/guestfs`, `internal/adapters/outbound/client`,
+  `internal/adapters/outbound/fake` (the in-memory backend at 9 files/~1284
+  lines), and `internal/tools/resumespike` — is exempt from the thin-root rule
+  only, and every entry is checked to be a slice root that exceeds the cap. The
+  daemon slice root (`internal/adapters/inbound/daemon`) remains a closed legacy
+  thin-root exemption pending a future production split.
 - Banned generic bucket basenames under `internal/` and `cmd/`: `support.go`,
   `support_shared.go`, `*_support.go`, `*_shared.go`, `helpers.go`,
   `*_helpers.go`, `common.go`, `util.go`, `*_util.go`, `shared.go`, `misc.go`,
   `other.go`, `miscellaneous.go`, `*_bodies.go`, `*_paths.go`, non-generated
   `types.go`, `for_tests.go`, `assertions.go`; `doc.go`, `errors.go`,
   `dispatch.go`/`exports.go` (exempt at any depth) and generated `*.pb.go` are
-  allowed.
+  allowed. The one closed content-named exception is
+  `internal/adapters/outbound/runtime/kata/payload/payload_guest_paths.go`.
 - No subpackage imports its slice root.
 - Test-only `testkit/` trees (`adapters/outbound/{artifacts,network}/testkit`)
   are fixtures, never production dependencies; no production file may import a
@@ -176,6 +180,15 @@ ls aiboxd/internal/shared/kernel/*_test.go aiboxd/internal/shared/image/*_test.g
 section records the measured floor so a later change cannot quietly lower it.
 
 ### Measured baseline (P0, before the P1 extraction)
+
+The package paths in this table are the P0 homes (except the fake row, which
+names its current home), recorded before the bounded-context restructure moved
+them into
+`internal/adapters/{inbound,outbound}`,
+`internal/domain/{sandbox,command,guestfs,snapshot}`,
+`internal/shared/{kernel,image,config}`, `internal/composition/wiring`, and
+`internal/tools/{layout,resumespike}`. The numbers are the historical floor, not
+restated for the new paths.
 
 | Package | Coverage |
 |---|---|

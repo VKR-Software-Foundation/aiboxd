@@ -179,7 +179,7 @@ func TestHTTPCreateUsesTheGIDPolicy(t *testing.T) {
 // POST /v3/sandboxes, not through run()'s demo, so resolvers wired only into
 // run() would leave the realistic path refusing every create (the use case
 // requires a resolver) or, worse, serving one with a resolver nobody chose.
-// handlers_sandbox.go builds its own sandbox.CreateCommand, so the list has to be
+// handlers/sandbox_create.go builds its own sandbox.CreateCommand, so the list has to be
 // installed on the server and read there.
 //
 // MUTATION: dropping SetDNS from serveHTTP's install block, or the DNS field

@@ -29,7 +29,7 @@ func RunCreateCommand(image string, memMiB, vcpus int, gidPolicy kernel.UserGrou
 // passes them through.
 //
 // Run uses it through runCreateCommand. The HTTP path builds its own command in
-// handlers_sandbox.go, which is why the same policy is also installed on the
+// handlers/sandbox_create.go, which is why the same policy is also installed on the
 // server there (Server.SetGIDPolicy) and why the resolvers are installed there
 // too (Server.SetDNS). Both are values threaded from here, never re-derived per
 // request: a sandbox's resolver must not depend on when it was created.
