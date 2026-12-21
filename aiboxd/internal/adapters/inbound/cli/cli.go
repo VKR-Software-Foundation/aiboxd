@@ -13,7 +13,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs"
 	"aiboxd/internal/adapters/inbound/cli/sdkcmd"
 	"aiboxd/internal/adapters/inbound/cli/statuscmd"
-	assetscmd "aiboxd/internal/adapters/outbound/host/assets"
+	"aiboxd/internal/adapters/outbound/host/assets"
 )
 
 // This file is the command surface: `aiboxd [-config <path>] <command> [flags]`.
@@ -143,7 +143,7 @@ var commands = map[string]command{
 	},
 	"assets": {
 		summary: "provision the VM assets -backend=real needs",
-		usage:   assetscmd.AssetsGroupUsage,
+		usage:   assets.AssetsGroupUsage,
 		run:     assetsCmd,
 		group:   true,
 	},
@@ -169,7 +169,7 @@ var commands = map[string]command{
 // internal/adapters/outbound/host/assets; this is the three lines that name it, so `aiboxd assets` is
 // a group OF THIS BINARY rather than a second binary's argv.
 func assetsCmd(args []string, stdout, stderr io.Writer) int {
-	return assetscmd.Assets(args, stdout, stderr)
+	return assets.Assets(args, stdout, stderr)
 }
 
 // sortedCommandNames is the dispatch table's keys in a stable order.

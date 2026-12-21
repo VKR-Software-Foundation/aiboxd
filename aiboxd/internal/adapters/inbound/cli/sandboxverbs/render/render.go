@@ -55,7 +55,7 @@ func WriteJSON(w io.Writer, v any) error {
 }
 
 // sandboxListHeader is the human table's column set, and the single definition of
-// what a row carries. THE ORDER IS FIXED BY THE RENDERER: cliui.Table never pads the
+// what a row carries. THE ORDER IS FIXED BY THE RENDERER: ui.Table never pads the
 // last column, so a Right-aligned numeric column must not be last — MEMORY and VCPUS
 // are Right and sit where something follows them.
 //
@@ -67,15 +67,15 @@ var sandboxListHeader = []string{"NAME", "STATE", "MEMORY", "VCPUS", "IMAGE", "I
 
 // sandboxListAlign is sandboxListHeader's per-column alignment. The numeric
 // columns are Right so their digits line up; the rest are Left.
-var sandboxListAlign = []cliui.Align{
-	cliui.Left, cliui.Left, cliui.Right, cliui.Right, cliui.Left, cliui.Left,
+var sandboxListAlign = []ui.Align{
+	ui.Left, ui.Left, ui.Right, ui.Right, ui.Left, ui.Left,
 }
 
 // Row is the human table's row for one sandbox, painted per p.
 //
 // Only the STATE cell is painted: it is the one cell that says whether the sandbox
 // is usable, and a colour anywhere else would compete with it.
-func Row(sb *sandbox.Sandbox, p cliui.Painter) []string {
+func Row(sb *sandbox.Sandbox, p ui.Painter) []string {
 	r := RecordOf(sb)
 	return []string{
 		r.ID,
@@ -90,7 +90,7 @@ func Row(sb *sandbox.Sandbox, p cliui.Painter) []string {
 // PaintState styles the STATE cell: ready green, stopped dim, failed red. Any other
 // state (pending, booting, stopping) is left plain rather than given a colour that
 // would claim more than it knows.
-func PaintState(state string, p cliui.Painter) string {
+func PaintState(state string, p ui.Painter) string {
 	switch state {
 	case sandbox.StateReady.String():
 		return p.Green(state)
@@ -103,11 +103,11 @@ func PaintState(state string, p cliui.Painter) string {
 	}
 }
 
-// Table renders rows through cliui.Table, which is where the column
+// Table renders rows through ui.Table, which is where the column
 // arithmetic lives: this command owns the column SET, and the renderer owns the
 // layout.
-func Table(rows [][]string, p cliui.Painter) string {
-	return cliui.Table{
+func Table(rows [][]string, p ui.Painter) string {
+	return ui.Table{
 		Headers: sandboxListHeader,
 		Rows:    rows,
 		Align:   sandboxListAlign,

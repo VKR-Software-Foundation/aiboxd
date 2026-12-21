@@ -187,29 +187,29 @@ func sandboxDispatch(args []string, stdout, stderr io.Writer) int {
 }
 
 // sandboxPainterEnv and sandboxPainterNoColor are the two environment probes
-// cliui.PainterFor takes as functions, so a test can decide them.
+// ui.PainterFor takes as functions, so a test can decide them.
 //
 // They are variables for the same reason deps.GroupDeps is: the policy is
-// cliui's, and this is the binary's statement of `os.Getenv` / NO_COLOR's
+// ui's, and this is the binary's statement of `os.Getenv` / NO_COLOR's
 // presence. In production neither is replaced.
 var (
 	sandboxPainterEnv     = os.Getenv
 	sandboxPainterNoColor = func(name string) bool { _, ok := os.LookupEnv(name); return ok }
 	sandboxPainterIsTTY   = func(w io.Writer) bool {
 		f, ok := w.(*os.File)
-		return ok && cliui.IsTerminal(f.Fd())
+		return ok && ui.IsTerminal(f.Fd())
 	}
 )
 
 // painterForStdout decides the colour policy for a command's stdout.
 //
-// cliui.PainterFor requires the writer to BE os.Stdout for colour to be on at all,
+// ui.PainterFor requires the writer to BE os.Stdout for colour to be on at all,
 // so a test's bytes.Buffer, a pipe and a redirected file are all plain text with no
 // further probe. That is why a test asserts content and not escape codes.
-func painterForStdout(w io.Writer) cliui.Painter {
-	return cliui.PainterFor(w, sandboxPainterEnv, sandboxPainterNoColor, sandboxPainterIsTTY)
+func painterForStdout(w io.Writer) ui.Painter {
+	return ui.PainterFor(w, sandboxPainterEnv, sandboxPainterNoColor, sandboxPainterIsTTY)
 }
 
 // PainterForStdout is painterForStdout, exported: the daemon's create verb paints
 // the same way, and a second definition of "when is colour on" is a second answer.
-func PainterForStdout(w io.Writer) cliui.Painter { return painterForStdout(w) }
+func PainterForStdout(w io.Writer) ui.Painter { return painterForStdout(w) }

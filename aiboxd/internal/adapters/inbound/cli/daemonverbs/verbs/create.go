@@ -162,7 +162,7 @@ func ListCmd(args []string, stdout, stderr io.Writer) int {
 	for _, sb := range sandboxes {
 		rows = append(rows, []string{sb.Name, sb.Status, sb.CurrentSessionID})
 	}
-	fmt.Fprint(stdout, cliui.Table{
+	fmt.Fprint(stdout, ui.Table{
 		Headers: daemonListHeader,
 		Align:   daemonListAlign,
 		Rows:    rows,
@@ -180,7 +180,7 @@ var daemonListHeader = []string{"NAME", "STATUS", "SESSION"}
 
 // daemonListAlign is daemonListHeader's alignment: three text columns, all Left,
 // because none of them is numeric.
-var daemonListAlign = []cliui.Align{cliui.Left, cliui.Left, cliui.Left}
+var daemonListAlign = []ui.Align{ui.Left, ui.Left, ui.Left}
 
 // --- get ----------------------------------------------------------------------
 
@@ -226,6 +226,6 @@ func GetCmd(args []string, stdout, stderr io.Writer) int {
 		[2]string{"CREATED", strconv.FormatInt(sb.CreatedAt, 10)},
 		[2]string{"UPDATED", strconv.FormatInt(sb.UpdatedAt, 10)},
 	)
-	fmt.Fprint(stdout, cliui.KV{Pairs: pairs}.Render(sandboxverbs.PainterForStdout(stdout)))
+	fmt.Fprint(stdout, ui.KV{Pairs: pairs}.Render(sandboxverbs.PainterForStdout(stdout)))
 	return options.ExitOK
 }

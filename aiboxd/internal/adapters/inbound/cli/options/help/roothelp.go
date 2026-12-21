@@ -7,7 +7,7 @@ import (
 
 	"aiboxd/internal/adapters/inbound/cli/options/flags"
 	"aiboxd/internal/adapters/inbound/cli/options/model"
-	cliui "aiboxd/internal/adapters/inbound/cli/ui"
+	"aiboxd/internal/adapters/inbound/cli/ui"
 )
 
 // RootFlagSet is the ROOT's own flag set: -config and nothing else.
@@ -67,10 +67,10 @@ func RenderRootHelp(root, runSet *flag.FlagSet, table func() (names, descs []str
 	return ManualPage(
 		Section{Header: "NAME", Lines: []string{"  aiboxd - Firecracker/Kata sandbox daemon for the Vercel Sandbox API"}},
 		Section{Header: "SYNOPSIS", Lines: []string{"  aiboxd [GLOBAL OPTIONS] COMMAND [OPTIONS]"}},
-		Section{Header: "DESCRIPTION", Lines: cliui.WrapParagraph(rootSummary)},
-		Section{Header: "COMMANDS", Lines: cliui.Columns(cmdLabels, cmdDescs)},
-		cliui.OptionsSection("GLOBAL OPTIONS", cliui.OptionEntries(root, nil)),
-		cliui.OptionsSection("RUN OPTIONS", cliui.OptionEntries(runSet, RequiredFlagNames)),
+		Section{Header: "DESCRIPTION", Lines: ui.WrapParagraph(rootSummary)},
+		Section{Header: "COMMANDS", Lines: ui.Columns(cmdLabels, cmdDescs)},
+		ui.OptionsSection("GLOBAL OPTIONS", ui.OptionEntries(root, nil)),
+		ui.OptionsSection("RUN OPTIONS", ui.OptionEntries(runSet, RequiredFlagNames)),
 		Section{Header: "EXIT STATUS", Lines: ExitStatusLines()},
 		Section{Header: "EXAMPLES", Lines: rootExamples()},
 		Section{Header: "SEE ALSO", Lines: []string{"  aiboxd(8), ip-netns(8), systemd.service(5)"}},
@@ -88,7 +88,7 @@ func RunUsage() string {
 func HelpUsage() string {
 	return ManualPage(
 		Section{Header: "USAGE", Lines: []string{"  aiboxd help [COMMAND]"}},
-		Section{Header: "DESCRIPTION", Lines: cliui.WrapParagraph(
+		Section{Header: "DESCRIPTION", Lines: ui.WrapParagraph(
 			"Print the top-level manual page, or COMMAND's own page.")},
 		Section{Header: "EXAMPLES", Lines: []string{
 			"  aiboxd help",

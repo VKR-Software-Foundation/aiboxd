@@ -1,4 +1,4 @@
-// Package cliui renders a command-line tool's manual pages.
+// Package ui renders a command-line tool's manual pages.
 //
 // It exists because two binaries print help and both must print the SAME shape:
 // `aiboxd` and `assets`. Rendering a flag set through Go's `flag` package
@@ -19,7 +19,7 @@
 //
 // Nothing here knows what a sandbox or an asset is: the binary name, the
 // description, the examples and the required set are all arguments.
-package cliui
+package ui
 
 import (
 	"flag"

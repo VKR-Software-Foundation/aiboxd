@@ -205,7 +205,7 @@ func TestListQuietPrintsIDsOnly(t *testing.T) {
 	}
 }
 
-// TestListPrintsATableWithEverySandbox is the human default: the cliui table,
+// TestListPrintsATableWithEverySandbox is the human default: the ui table,
 // with the same column set the in-process list uses, and both sandboxes in it.
 //
 // MUTATION: print only the first sandbox → red on sb-8. Drop the header → red on

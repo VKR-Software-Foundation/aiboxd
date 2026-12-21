@@ -209,7 +209,7 @@ func minimalAssetsTree() fstest.MapFS {
 func assetsGuardSelfTests(t *testing.T) {
 	t.Run("allowed import passes", func(t *testing.T) {
 		m := minimalAssetsTree()
-		m["assets.go"] = &fstest.MapFile{Data: []byte("package assetscmd\nimport \"aiboxd/internal/adapters/outbound/host/assets/fetch\"\n")}
+		m["assets.go"] = &fstest.MapFile{Data: []byte("package assets\nimport \"aiboxd/internal/adapters/outbound/host/assets/fetch\"\n")}
 		if _, _, errs := guardAssetsTree(m); len(errs) != 0 {
 			t.Fatalf("errs=%v, want none", errs)
 		}

@@ -21,7 +21,7 @@ func GroupSummary() string { return help.GroupSummary() }
 // Summary is the group's one-line summary.
 func Summary() string { return help.Summary() }
 
-// VerbUsage is `<verb> -h`: the verb's own page, rendered by cliui.
+// VerbUsage is `<verb> -h`: the verb's own page, rendered by ui.
 func VerbUsage(verb string) string { return help.VerbUsage(verb) }
 
 // GroupFlagSet is the page's and argv splitter's view of the group's own flags.

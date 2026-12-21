@@ -1,4 +1,4 @@
-package assetscmd
+package assets
 
 import (
 	"fmt"

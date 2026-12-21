@@ -7,7 +7,7 @@ import (
 	"runtime/debug"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
-	cliui "aiboxd/internal/adapters/inbound/cli/ui"
+	"aiboxd/internal/adapters/inbound/cli/ui"
 )
 
 // This file is `aiboxd version`.
@@ -25,7 +25,7 @@ import (
 // remains the fallback a `go build` and a `go run` see.
 const Version = "0.1.0"
 
-// The pinned asset versions, duplicated from internal/assetscmd's constants.
+// The pinned asset versions, duplicated from the assets package's constants.
 //
 // STILL DUPLICATED, though the reason changed. It used to be unavoidable: the
 // installer was package main and could not be imported. It is an importable
@@ -45,7 +45,7 @@ func VersionUsage() string {
 	return options.ManualPage(
 		options.Section{Header: "NAME", Lines: []string{"  aiboxd version - print the build and pinned asset versions"}},
 		options.Section{Header: "SYNOPSIS", Lines: []string{"  aiboxd version"}},
-		options.Section{Header: "DESCRIPTION", Lines: cliui.WrapParagraph(
+		options.Section{Header: "DESCRIPTION", Lines: ui.WrapParagraph(
 			"Print the binary's version, the Go toolchain that built it, its VCS revision " +
 				"when the build has one, and the pinned Firecracker and Kata versions. " +
 				"Reads no config: a version report must work where nothing else does.")},

@@ -1,4 +1,4 @@
-package bootconfig
+package config
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"

@@ -1,4 +1,4 @@
-package cliui
+package ui
 
 import "golang.org/x/sys/unix"
 

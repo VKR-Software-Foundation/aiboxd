@@ -10,7 +10,7 @@ import (
 
 	"aiboxd/internal/adapters/inbound/cli/ui"
 
-	assetscmd "aiboxd/internal/adapters/outbound/host/assets"
+	"aiboxd/internal/adapters/outbound/host/assets"
 	"aiboxd/internal/adapters/outbound/host/assets/cli"
 )
 
@@ -53,7 +53,7 @@ var assetCommandSections = []string{
 // this restructure exists to remove. What the tests need is a way to call that one
 // entry point with a captured argv, which is what this is.
 func run(args []string, stdout, stderr io.Writer) int {
-	return assetscmd.Assets(args, stdout, stderr)
+	return assets.Assets(args, stdout, stderr)
 }
 
 // TestAssetsHelpHasTheManPageSectionsInOrder is fault 1 stated as a measurement:
@@ -325,9 +325,9 @@ func TestExitStatusMatchesWhatTheCodeReturns(t *testing.T) {
 // here — the widest rendered label plus a two-space gutter, plus the block's
 // two-space margin — and that number is the same one the page shows.
 //
-// The column is deliberately NOT asked of internal/cliui. Asking cliui for its
-// own column makes the test a tautology: a change inside cliui moves both sides
-// and the assertion stays green (observed — widening cliui's gutter by one space
+// The column is deliberately NOT asked of the ui package. Asking ui for its
+// own column makes the test a tautology: a change inside ui moves both sides
+// and the assertion stays green (observed — widening ui's gutter by one space
 // left this test passing). Reading the labels back out of the rendered page and
 // recomputing the arithmetic here means a divergence between the two binaries'
 // layout and the shared rule is visible on both sides of the package line, which
@@ -340,7 +340,7 @@ func TestBothBinariesLayoutOptionsThroughTheSharedRenderer(t *testing.T) {
 		var wantLabels []string
 		fs.VisitAll(func(f *flag.Flag) {
 			label := "-" + f.Name
-			if ph := cliui.ArgPlaceholder(f); ph != "" {
+			if ph := ui.ArgPlaceholder(f); ph != "" {
 				label += " " + ph
 			}
 			wantLabels = append(wantLabels, label)
@@ -391,9 +391,9 @@ func TestBothBinariesLayoutOptionsThroughTheSharedRenderer(t *testing.T) {
 func TestNoRenderedLineExceedsTheWrapColumn(t *testing.T) {
 	for _, page := range []string{"help", "fetch", "verify", "status", "clean"} {
 		for _, line := range strings.Split(cli.Page(page), "\n") {
-			if len(line) > cliui.WrapColumn {
+			if len(line) > ui.WrapColumn {
 				t.Errorf("`assets %s -h` has a %d-character line (wrap column %d): %q",
-					page, len(line), cliui.WrapColumn, line)
+					page, len(line), ui.WrapColumn, line)
 			}
 		}
 	}

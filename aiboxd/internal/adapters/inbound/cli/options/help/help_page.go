@@ -6,23 +6,23 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/options/assets"
 	"aiboxd/internal/adapters/inbound/cli/options/flags"
 	"aiboxd/internal/adapters/inbound/cli/options/model"
-	cliui "aiboxd/internal/adapters/inbound/cli/ui"
+	"aiboxd/internal/adapters/inbound/cli/ui"
 )
 
 // Section is one titled block of this binary's manual pages.
-type Section = cliui.Section
+type Section = ui.Section
 
-// HelpWrapColumn is cliui's wrap column, under the name the man-page tests use.
-const HelpWrapColumn = cliui.WrapColumn
+// HelpWrapColumn is ui's wrap column, under the name the man-page tests use.
+const HelpWrapColumn = ui.WrapColumn
 
 // ManualPage renders sections as a man page's body.
 func ManualPage(sections ...Section) string {
-	return cliui.ManualPage(sections...)
+	return ui.ManualPage(sections...)
 }
 
 // ExitStatusLines is the EXIT STATUS block.
 func ExitStatusLines() []string {
-	return cliui.ExitStatusLines()
+	return ui.ExitStatusLines()
 }
 
 // RequiredFlagNames is the set of flags the real backend's preflight refuses to
@@ -69,7 +69,7 @@ func assetsResolve(name string, o *model.Options) bool {
 
 // CommandPage is `<cmd> -h`: the command's own page, rendered by ui.
 func CommandPage(cmd, description string, fs *flag.FlagSet, extra, tail []Section) string {
-	return cliui.CommandPageWithExitStatus("aiboxd", "aiboxd ", cmd, description, fs,
+	return ui.CommandPageWithExitStatus("aiboxd", "aiboxd ", cmd, description, fs,
 		RequiredFlagNames, "RUN OPTIONS", extra, tail, ExitStatusLines(), commandExamples(cmd),
 		[]string{"  aiboxd(8)"}, "")
 }
@@ -77,7 +77,7 @@ func CommandPage(cmd, description string, fs *flag.FlagSet, extra, tail []Sectio
 // PlainCommandPage is CommandPage for a command whose flags are not the daemon's
 // RUN OPTIONS.
 func PlainCommandPage(cmd, description string, fs *flag.FlagSet, examples []string) string {
-	return cliui.CommandPage("aiboxd", "aiboxd ", cmd, description, fs,
+	return ui.CommandPage("aiboxd", "aiboxd ", cmd, description, fs,
 		RequiredFlagNames, "OPTIONS", nil, nil, examples,
 		[]string{"  aiboxd(8)"})
 }
@@ -110,7 +110,7 @@ func commandExamples(cmd string) []string {
 
 // DNSSection is `run`'s reference block for -dns.
 func DNSSection() Section {
-	return Section{Header: "DNS", Lines: cliui.WrapParagraph(
+	return Section{Header: "DNS", Lines: ui.WrapParagraph(
 		"-dns takes the upstream nameservers the guest should use; with the flag unset " +
 			"AIBOXD_DNS supplies them, and with neither the host's resolver is consulted. " +
 			"systemd-resolved's stub, 127.0.0.53, is refused in every position: it answers " +
@@ -120,7 +120,7 @@ func DNSSection() Section {
 
 // RealBackendSection is `run`'s extended reference block.
 func RealBackendSection() Section {
-	return Section{Header: "REAL BACKEND", Lines: cliui.WrapParagraph(
+	return Section{Header: "REAL BACKEND", Lines: ui.WrapParagraph(
 		"-backend=real refuses to start unless -chroot-base and -cache-dir are set and " +
 			"every asset path exists: -jailer, -firecracker, -kernel and -rootfs, each " +
 			"resolved against -" + model.AssetsDirFlag + " (default " + assets.InstalledAssetsDir() + ") " +

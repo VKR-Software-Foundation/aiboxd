@@ -110,11 +110,11 @@ func TestSandboxPagesStateTheRealBackendRefusal(t *testing.T) {
 	}
 }
 
-// --- 6. every page renders through cliui ----------------------------------
+// --- 6. every page renders through ui ----------------------------------
 
 // TestEverySandboxPageRendersThroughCliui is requirement 6. The layout is
-// internal/cliui's, shared with cmd/assets and the root page, and the assertion
-// is the one cliui's own cross-binary test makes: the OPTIONS column is the
+// the ui package's, shared with cmd/assets and the root page, and the assertion
+// is the one ui's own cross-binary test makes: the OPTIONS column is the
 // renderer's arithmetic, recomputed INDEPENDENTLY here (2 + the widest label +
 // 2) so a change that moves both sides cannot pass.
 //

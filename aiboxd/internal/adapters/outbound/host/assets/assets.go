@@ -10,7 +10,7 @@
 // `git -C <dir>` does.
 //
 // Exit codes match the daemon's discipline: 0 success, 1 failure, 2 usage.
-package assetscmd
+package assets
 
 import (
 	"fmt"

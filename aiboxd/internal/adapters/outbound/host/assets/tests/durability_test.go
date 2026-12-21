@@ -111,7 +111,7 @@ func TestInstallTmpLeavesTheDestinationOnAFailedSync(t *testing.T) {
 }
 
 // TestAssetsInstallSymlinkSyncsTheDirectory: the temp-link + rename pair is
-// already atomic (assetscmd has done that since the fetch landed); what this pins
+// already atomic (assets has done that since the fetch landed); what this pins
 // is that the directory metadata reaches the disk afterwards.
 //
 // MUTATION: drop the directory Sync -> red (no "sync-dir").

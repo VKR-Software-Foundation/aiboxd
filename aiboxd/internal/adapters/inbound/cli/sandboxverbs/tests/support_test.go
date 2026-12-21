@@ -144,11 +144,11 @@ func mergeTimeline(ws ...*timedWriter) []string {
 	return out
 }
 
-// --- S4: list/get render through cliui.Table, and -q prints bare ids ------
+// --- S4: list/get render through ui.Table, and -q prints bare ids ------
 
 // sandboxColumns is the human table's column set ASSERTED INDEPENDENTLY of the
 // renderer and of the production code: the order the brief fixes, because the
-// cliui renderer never pads the last column and a numeric column there would not
+// ui renderer never pads the last column and a numeric column there would not
 // line up.
 var sandboxColumns = []string{"NAME", "STATE", "MEMORY", "VCPUS", "IMAGE", "IP"}
 

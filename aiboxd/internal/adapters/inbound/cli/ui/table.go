@@ -1,4 +1,4 @@
-package cliui
+package ui
 
 import (
 	"fmt"
@@ -75,7 +75,7 @@ func (t Table) Render(p Painter) string {
 	rows := make([][]string, len(t.Rows))
 	for r, row := range t.Rows {
 		if len(row) != width {
-			panic(fmt.Sprintf("cliui.Table: row %d has %d cells, want %d (one per header)",
+			panic(fmt.Sprintf("ui.Table: row %d has %d cells, want %d (one per header)",
 				r, len(row), width))
 		}
 		cells := make([]string, len(row))

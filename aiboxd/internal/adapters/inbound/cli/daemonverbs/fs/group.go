@@ -269,14 +269,14 @@ func GroupUsage() string {
 		{Header: "SYNOPSIS", Lines: []string{
 			"  aiboxd fs [GLOBAL OPTIONS] VERB [ARGS]",
 		}},
-		{Header: "DESCRIPTION", Lines: cliui.WrapParagraph(
+		{Header: "DESCRIPTION", Lines: ui.WrapParagraph(
 			"Upload, download and create files in the session of a sandbox on the running " +
 				"daemon. PATH is a guest path with Unix semantics: absolute, or relative to " +
 				"-cwd, where a relative PATH requires an absolute -cwd. -cwd is always " +
 				"absolute, and a PATH outside it is refused here rather than by the daemon.")},
-		{Header: "COMMANDS", Lines: cliui.Columns(labels, descs)},
-		cliui.OptionsSection("GLOBAL OPTIONS", cliui.OptionEntries(fsGroupPageFlagSet(), nil)),
-		{Header: "EXIT STATUS", Lines: cliui.ExitStatusLines()},
+		{Header: "COMMANDS", Lines: ui.Columns(labels, descs)},
+		ui.OptionsSection("GLOBAL OPTIONS", ui.OptionEntries(fsGroupPageFlagSet(), nil)),
+		{Header: "EXIT STATUS", Lines: ui.ExitStatusLines()},
 		{Header: "EXAMPLES", Lines: []string{
 			"  aiboxd fs write sb-1 app/hello.txt -cwd /vercel/sandbox -source hello.txt",
 			"  aiboxd fs read sb-1 app/hello.txt -cwd /vercel/sandbox",

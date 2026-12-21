@@ -10,7 +10,7 @@ import (
 )
 
 // TestSandboxListIsATable is S4's structural claim: the human `list` output is the
-// six-column cliui table, and the columns line up because the renderer padded
+// six-column ui table, and the columns line up because the renderer padded
 // them, not because the values happened to be the same width.
 //
 // Two sandboxes with DIFFERENT image lengths make the IMAGE column the widest

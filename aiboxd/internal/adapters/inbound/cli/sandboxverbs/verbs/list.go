@@ -14,14 +14,14 @@ import (
 //
 // They are together because they share one output contract: -json is the record
 // array, -q is the ids one per line with nothing else, and the default is the
-// cliui table. get is list with exactly one row, and splitting them would be
+// ui table. get is list with exactly one row, and splitting them would be
 // splitting one contract across two files.
 
 // RunList prints every sandbox this process holds.
 //
 // THREE OUTPUTS, one per switch, and the two machine ones are exact: -json is the
 // record array, -q is the ids one per line with nothing else, and the default is the
-// cliui table. An EMPTY repo is exit 0 with empty stdout in all three, and the
+// ui table. An EMPTY repo is exit 0 with empty stdout in all three, and the
 // sentence explaining why moves to stderr — human context, not data.
 func RunList(_ context.Context, inv *invoke.Invocation) (int, error) {
 	ids := inv.Repo.IDs()

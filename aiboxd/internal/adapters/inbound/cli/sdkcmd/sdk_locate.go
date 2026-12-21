@@ -111,7 +111,7 @@ func latestUsage() string {
 // sdkVerbs is the group's table: a name and the body. There is one verb today,
 // and the table is what makes a second one a row rather than an edit to dispatch.
 //
-// The bodies are assigned in init() for the reason assetscmd's table states: a
+// The bodies are assigned in init() for the reason the assets package's table states: a
 // function value inside a package-level literal creates an initialization cycle
 // as soon as the function transitively reads this package's own tables (the
 // usage text does, through `commands`).
@@ -132,26 +132,26 @@ func GroupUsage() string {
 		labels = append(labels, name)
 		descs = append(descs, "report the pin range, the lockfile version and the registry latest")
 	}
-	return cliui.ManualPage(
-		cliui.Section{Header: "NAME", Lines: []string{
+	return ui.ManualPage(
+		ui.Section{Header: "NAME", Lines: []string{
 			"  aiboxd sdk - report on the pinned @vercel/sandbox dependency",
 		}},
-		cliui.Section{Header: "SYNOPSIS", Lines: []string{
+		ui.Section{Header: "SYNOPSIS", Lines: []string{
 			"  aiboxd sdk VERB [OPTIONS]",
 		}},
-		cliui.Section{Header: "DESCRIPTION", Lines: cliui.WrapParagraph(
+		ui.Section{Header: "DESCRIPTION", Lines: ui.WrapParagraph(
 			"Report on the @vercel/sandbox pin the conformance guest is written against. The " +
 				"range lives in conformance/package.json, the version npm ci installs lives in " +
 				"conformance/package-lock.json, and latest is the registry's dist-tags.latest. " +
 				"Nothing here installs or updates anything: it reports, and every informational " +
 				"result is exit 0.")},
-		cliui.Section{Header: "COMMANDS", Lines: cliui.Columns(labels, descs)},
-		cliui.Section{Header: "EXIT STATUS", Lines: cliui.ExitStatusLines()},
-		cliui.Section{Header: "EXAMPLES", Lines: []string{
+		ui.Section{Header: "COMMANDS", Lines: ui.Columns(labels, descs)},
+		ui.Section{Header: "EXIT STATUS", Lines: ui.ExitStatusLines()},
+		ui.Section{Header: "EXAMPLES", Lines: []string{
 			"  aiboxd sdk latest",
 			"  aiboxd sdk latest -dir conformance",
 		}},
-		cliui.Section{Header: "SEE ALSO", Lines: []string{"  aiboxd(8)"}},
+		ui.Section{Header: "SEE ALSO", Lines: []string{"  aiboxd(8)"}},
 	)
 }
 

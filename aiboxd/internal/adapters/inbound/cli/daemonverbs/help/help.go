@@ -57,11 +57,11 @@ func VerbUsage(verb string) string {
 		pathPrefix, cmd = "aiboxd fs ", strings.TrimPrefix(verb, "fs ")
 	}
 	d := daemonVerbDocFor(verb)
-	exitStatus := cliui.ExitStatusLines()
+	exitStatus := ui.ExitStatusLines()
 	if len(d.exitStatus) > 0 {
 		exitStatus = d.exitStatus
 	}
-	return cliui.CommandPageWithExitStatus("aiboxd", pathPrefix, cmd, d.description,
+	return ui.CommandPageWithExitStatus("aiboxd", pathPrefix, cmd, d.description,
 		flags.FlagSet(verb), nil, "OPTIONS", []options.Section{daemonAddressSection()},
 		nil, exitStatus, d.examples, []string{"  aiboxd(8)", "  aiboxd-sandbox(8)"},
 		d.operand)
@@ -82,7 +82,7 @@ type daemonVerbDoc struct {
 // state five sources and their order, and the order is the whole answer to "why is
 // it talking to the wrong port".
 func daemonAddressSection() options.Section {
-	return options.Section{Header: "CONNECTION", Lines: cliui.WrapParagraph(
+	return options.Section{Header: "CONNECTION", Lines: ui.WrapParagraph(
 		"The daemon is addressed with -" + options.HTTPFlagName() + ", then " + options.HTTPEnvName() + ", then the " +
 			"config file's " + options.HTTPFlagName() + " key, and with none of them " + client.DefaultAddr +
 			", the address the example config and the unit use — so a plain `aiboxd " +

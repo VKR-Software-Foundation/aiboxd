@@ -10,7 +10,7 @@ import (
 )
 
 // This file renders `aiboxd sandbox`'s pages. The per-verb pages go through
-// cliui, as every other command's do; the GROUP page is a manual page with a
+// ui, as every other command's do; the GROUP page is a manual page with a
 // COMMANDS block instead of an OPTIONS block, because a group takes verbs where
 // a command takes work.
 //
@@ -178,7 +178,7 @@ func sandboxGroupSections(group *flag.FlagSet) []options.Section {
 		{Header: "SYNOPSIS", Lines: []string{
 			"  aiboxd sandbox [GLOBAL OPTIONS] VERB [ARGS]",
 		}},
-		{Header: "DESCRIPTION", Lines: cliui.WrapParagraph(
+		{Header: "DESCRIPTION", Lines: ui.WrapParagraph(
 			"Create, inspect, exec into and stop sandboxes through the application layer, " +
 				"with no daemon and no socket. The sandbox a verb creates lives in this " +
 				"process only: a later invocation starts with an empty list, so nothing a " +
@@ -189,9 +189,9 @@ func sandboxGroupSections(group *flag.FlagSet) []options.Section {
 				"sandboxes, start the daemon and use the daemon verbs: `aiboxd create`, " +
 				"`aiboxd list`, `aiboxd get`, `aiboxd exec`, `aiboxd stop`, " +
 				"`aiboxd start`, `aiboxd stdin`, `aiboxd logs` and `aiboxd fs`.")},
-		{Header: "COMMANDS", Lines: cliui.Columns(labels, descs)},
-		cliui.OptionsSection("GLOBAL OPTIONS", cliui.OptionEntries(group, nil)),
-		{Header: "EXIT STATUS", Lines: cliui.ExitStatusLines()},
+		{Header: "COMMANDS", Lines: ui.Columns(labels, descs)},
+		ui.OptionsSection("GLOBAL OPTIONS", ui.OptionEntries(group, nil)),
+		{Header: "EXIT STATUS", Lines: ui.ExitStatusLines()},
 		{Header: "EXAMPLES", Lines: []string{
 			"  aiboxd sandbox create -image alpine:3.20 -dns 192.0.2.53",
 			"  aiboxd sandbox list -json",
@@ -215,10 +215,10 @@ func sandboxVerbColumns() (labels, descs []string) {
 // GroupUsage is `aiboxd sandbox help`: the group's own page.
 func GroupUsage() string {
 	fs, _ := flags.GroupFlagSet()
-	return cliui.ManualPage(sandboxGroupSections(fs)...)
+	return ui.ManualPage(sandboxGroupSections(fs)...)
 }
 
-// VerbUsage is `<verb> -h`: the verb's own page, rendered by cliui.
+// VerbUsage is `<verb> -h`: the verb's own page, rendered by ui.
 //
 // optionsHeader is OPTIONS rather than RUN OPTIONS because these are verbs of a
 // group rather than the daemon, and requiredOf is nil because no verb of this
@@ -228,9 +228,9 @@ func VerbUsage(verb string) string {
 	v := docs[verb]
 	exitStatus := v.exitStatus
 	if len(exitStatus) == 0 {
-		exitStatus = cliui.ExitStatusLines()
+		exitStatus = ui.ExitStatusLines()
 	}
-	return cliui.CommandPageWithExitStatus("aiboxd", "aiboxd sandbox ", verb, v.description,
+	return ui.CommandPageWithExitStatus("aiboxd", "aiboxd sandbox ", verb, v.description,
 		flags.VerbFlagSet(verb), nil, "OPTIONS", nil,
 		nil, exitStatus, v.examples, []string{"  aiboxd-sandbox(8)"}, v.operand)
 }

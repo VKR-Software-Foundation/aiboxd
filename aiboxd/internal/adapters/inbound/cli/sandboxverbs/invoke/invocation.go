@@ -36,7 +36,7 @@ type Invocation struct {
 	Help    bool
 	Stdout  io.Writer
 	Stderr  io.Writer
-	Painter cliui.Painter
+	Painter ui.Painter
 	Quiet   bool
 	// Stop is stop's use case, bound by New from the deps it wired. A function
 	// field rather than a *sandbox.StopSandbox so a test can bind one and observe

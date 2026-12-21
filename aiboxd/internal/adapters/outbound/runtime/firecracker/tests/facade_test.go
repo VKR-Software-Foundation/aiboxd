@@ -50,11 +50,11 @@ func TestSentinelsAreTheComponents(t *testing.T) {
 	}
 }
 
-// TestConsoleLogNamesAreExposed is a smoke that the facade did not drop a
-// constant the adapter's public surface still owns.
-func TestConsoleLogNamesAreExposed(t *testing.T) {
-	names := firecracker.Config{}.ConsoleLogPaths("sb-1", nil)
-	if len(names) != 2 {
-		t.Fatalf("ConsoleLogPaths(nil) returned %d names, want the adapter's own two", len(names))
+// TestConsoleLogPathsAreExposed is a smoke that the facade did not drop the
+// path resolver the adapter's public surface still owns.
+func TestConsoleLogPathsAreExposed(t *testing.T) {
+	paths := firecracker.Config{}.ConsoleLogPaths("sb-1", nil)
+	if len(paths) != 2 {
+		t.Fatalf("ConsoleLogPaths(nil) returned %d paths, want the adapter's own two", len(paths))
 	}
 }
