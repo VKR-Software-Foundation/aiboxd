@@ -153,28 +153,8 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	// the process runs; it starts only after every refusal path, the startup
 	// sweep and the listener are behind us, and it is stopped and waited for
 	// before ServeHTTP returns.
-	reapCtx, stopReap := context.WithCancel(ctx)
-	var reapWG sync.WaitGroup
-	reapWG.Add(1)
-	go func() {
-		defer reapWG.Done()
-		ticker := time.NewTicker(snapshotReapInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-reapCtx.Done():
-				return
-			case <-ticker.C:
-				if _, err := snapSvc.ReapExpired(reapCtx); err != nil {
-					fmt.Fprintf(writerOr(logw, os.Stderr), "snapshot reaper: %v\n", err)
-				}
-			}
-		}
-	}()
-	defer func() {
-		stopReap()
-		reapWG.Wait()
-	}()
+	stopReaper := startSnapshotReaper(ctx, snapSvc, logw, snapshotReapInterval)
+	defer stopReaper()
 
 	server := &http.Server{
 		Handler: srv,
@@ -210,4 +190,31 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	}
 	fmt.Fprintln(writerOr(logw, os.Stdout), "HTTP server stopped")
 	return nil
+}
+
+// startSnapshotReaper starts the daemon-lifetime snapshot reaper and returns
+// the stop closure that cancels it and waits for its goroutine to exit.
+func startSnapshotReaper(ctx context.Context, svc *snapshot.SnapshotService, logw io.Writer, interval time.Duration) (stop func()) {
+	reapCtx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-reapCtx.Done():
+				return
+			case <-ticker.C:
+				if _, err := svc.ReapExpired(reapCtx); err != nil {
+					fmt.Fprintf(writerOr(logw, os.Stderr), "snapshot reaper: %v\n", err)
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		wg.Wait()
+	}
 }
