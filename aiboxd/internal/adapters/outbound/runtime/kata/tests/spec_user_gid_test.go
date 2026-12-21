@@ -54,7 +54,6 @@ func TestSpecUserNumericUIDGIDIsParsed(t *testing.T) {
 // for here: the operator selects one, and DefaultUserGroupPolicy is only the
 // compiled-in default. The neighbouring zero-value test covers the unset case.
 func TestSpecUIDOnlyGIDFollowsTheConfiguredPolicy(t *testing.T) {
-	att := testAttachment()
 	cfg := image.ImageConfig{Entrypoint: []string{"/bin/true"}, User: "1000"}
 
 	tests := []struct {
@@ -68,7 +67,7 @@ func TestSpecUIDOnlyGIDFollowsTheConfiguredPolicy(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			create, err := payload.CreateContainerFromImage("sb", "c", att, cfg, tt.req)
+			create, err := payload.CreateContainerFromImage("c", cfg, tt.req)
 			if err != nil {
 				t.Fatalf("CreateContainerFromImage(%v) = %v", tt.req.GIDPolicy, err)
 			}

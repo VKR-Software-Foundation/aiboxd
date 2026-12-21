@@ -11,23 +11,9 @@ import (
 	"time"
 )
 
-// agentService is the ttrpc service name every kata-agent RPC is addressed to
-// (agent_ttrpc.pb.go:58, srv.RegisterService("grpc.AgentService", ...)).
-const agentService = "grpc.AgentService"
-
 // defaultAgentVsockPort is the guest port kata-agent listens on
 // (DEFAULT_AGENT_VSOCK_PORT; demo/agent-probe/main.go:19).
 const defaultAgentVsockPort uint32 = 1024
-
-// containerID is the id of the one real container this adapter creates per VM.
-//
-// Container identity: the pause and real
-// containers are created once per VM, but command.Command carries no container
-// id, so a second Exec has nothing to name a different container with. One
-// sandbox currently means exactly one container, and every Exec targets this
-// one. Multi-container sandboxes need a container id on the command, which is a
-// port change and is deliberately NOT made here.
-const containerID = "ctr-1"
 
 // Agent is the kata-agent implementation of command.Agent.
 //

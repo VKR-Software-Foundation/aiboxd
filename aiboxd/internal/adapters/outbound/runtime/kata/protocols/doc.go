@@ -1,9 +1,10 @@
-// Package protocols is an outbound adapter slice:
-// it holds the generated kata-agent protocol bindings.
-// It is exempt from the hand-written dependency rules; the rule is enforced by internal/adapters/outbound/runtime/kata/tests/imports_test.go.
-// Package protocols holds the Protocol Buffer bindings that describe the
+// Package protocols is an outbound adapter slice: it holds the generated
+// kata-agent protocol bindings, the Protocol Buffer bindings that describe the
 // kata-agent wire protocol. Every message type here is generated; none of it
 // is written by hand.
+//
+// It is exempt from the hand-written dependency rules; the rule is enforced by
+// internal/adapters/outbound/runtime/kata/tests/imports_test.go.
 //
 // Provenance: the files were generated from kata-containers 4.4.0 and copied
 // verbatim from this repository's probe at

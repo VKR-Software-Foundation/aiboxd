@@ -19,6 +19,7 @@ import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
+	"fmt"
 )
 
 // Booter launches one VM per call.
@@ -107,13 +108,11 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 	if err := stage.Stage(b.cfg, spec); err != nil {
 		// StageOne can fail midway: whatever it already copied is this
 		// attempt's and nothing else's.
-		_ = proc.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
-		return nil, err
+		return nil, cleanupAfterFailedBoot(b.cfg.SandboxDir(spec.SandboxID), err)
 	}
 	cfg := bootconfig.Build(spec, b.cfg.KernelArg, b.cfg.RootFSArg, b.cfg.WritableArg)
 	if err := bootconfig.Write(b.cfg.JailRoot(spec.SandboxID), cfg); err != nil {
-		_ = proc.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
-		return nil, err
+		return nil, cleanupAfterFailedBoot(b.cfg.SandboxDir(spec.SandboxID), err)
 	}
 	w, err := b.launcher.Launch(spec)
 	if err != nil {
@@ -122,7 +121,7 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		// after it, Launch either reaped the child itself or returned a watch
 		// the caller owns (see Launch's doc).
 		if w == nil {
-			_ = proc.RemoveJailTree(b.cfg.SandboxDir(spec.SandboxID))
+			err = cleanupAfterFailedBoot(b.cfg.SandboxDir(spec.SandboxID), err)
 		}
 		return nil, err
 	}
@@ -153,4 +152,13 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		// kernel and rootfs copies live above root/.
 		jailDir: b.cfg.SandboxDir(spec.SandboxID),
 	}, nil
+}
+
+// cleanupAfterFailedBoot removes the staged jail tree and joins any cleanup
+// failure onto the boot error while preserving errors.Is on the original.
+func cleanupAfterFailedBoot(dir string, err error) error {
+	if cleanupErr := proc.RemoveJailTree(dir); cleanupErr != nil {
+		return fmt.Errorf("%w (cleanup: %v)", err, cleanupErr)
+	}
+	return err
 }

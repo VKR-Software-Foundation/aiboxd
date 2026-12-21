@@ -34,7 +34,8 @@ import (
 //     of domain values: no transport, no ttrpc, no I/O. It may NOT import
 //     guest, because a builder that reached back into the implementation would
 //     make the two packages one package with a directory boundary.
-//   - transport/, protocols/ and protocols/grpc/ are unchanged.
+//   - transport/ is the hand-written wire code; protocols/ and
+//     protocols/grpc/ are the generated bindings.
 //   - tests/ and transport/tests/ are the only homes for tests in this slice,
 //     both as package tests.
 //
@@ -58,27 +59,14 @@ func TestKataImportsOnlyItsAllowedSiblings(t *testing.T) {
 	// The implementation: the payload builders, the wire, the ports it
 	// implements and the small slices it delegates to.
 	guestAllowed := stdlibList(
-		"bufio",
 		"context",
-		"errors",
 		"fmt",
-		"io",
-		"strconv",
-		"strings",
-		"sync",
 		"sync/atomic",
 		"time",
 	).with(
-		"github.com/containerd/ttrpc",
-		"google.golang.org/grpc/codes",
-		"google.golang.org/grpc/status",
-		"google.golang.org/protobuf/proto",
 		"google.golang.org/protobuf/types/known/emptypb",
 
 		"aiboxd/internal/domain/command",
-		"aiboxd/internal/shared/image",
-		"aiboxd/internal/shared/kernel",
-		"aiboxd/internal/domain/sandbox/model",
 		"aiboxd/internal/domain/sandbox/ports",
 
 		"aiboxd/internal/adapters/outbound/runtime/kata/guest/execstream",
@@ -86,7 +74,6 @@ func TestKataImportsOnlyItsAllowedSiblings(t *testing.T) {
 		"aiboxd/internal/adapters/outbound/runtime/kata/guest/ready",
 		"aiboxd/internal/adapters/outbound/runtime/kata/guest/readstream",
 		"aiboxd/internal/adapters/outbound/runtime/kata/payload",
-		"aiboxd/internal/adapters/outbound/runtime/kata/protocols",
 		"aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc",
 		"aiboxd/internal/adapters/outbound/runtime/kata/transport",
 	)

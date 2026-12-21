@@ -32,20 +32,6 @@ var ErrDial = errors.New("kata transport: cannot reach the agent socket")
 type Client struct {
 	conn   net.Conn
 	client *ttrpc.Client
-	// hostPort is the port the muxer reported in its OK reply, i.e. the
-	// host-side port it allocated. It is zero for a client built with New.
-	// Nothing branches on it; it exists because it is the only evidence a
-	// handshake succeeded and is worth logging when a sandbox misbehaves.
-	hostPort uint32
-}
-
-// HostPort returns the host-side port the muxer allocated for this connection,
-// or zero when the client was built with New and no handshake happened.
-func (c *Client) HostPort() uint32 {
-	if c == nil {
-		return 0
-	}
-	return c.hostPort
 }
 
 // New dials the agent's unix socket and returns a client for it.

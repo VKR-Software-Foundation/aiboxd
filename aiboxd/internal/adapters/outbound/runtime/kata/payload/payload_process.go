@@ -55,7 +55,7 @@ func defaultCapabilities() *agentgrpc.LinuxCapabilities {
 // have its files rewritten and its commands escalated through fs/* and cmd/*.
 // The zero value still yields 0:0, which is the image's own answer when no USER
 // is declared.
-func ExecProcess(sandboxID, containerID, execID string, cmd command.Command) *agentgrpc.ExecProcessRequest {
+func ExecProcess(containerID, execID string, cmd command.Command) *agentgrpc.ExecProcessRequest {
 	env := cmd.Env
 	if env == nil {
 		env = defaultEnv()

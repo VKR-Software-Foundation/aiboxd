@@ -43,24 +43,24 @@ func (a *Agent) Sync(ctx context.Context, m ports.Machine) error {
 	defer func() { _ = c.Close() }()
 
 	execID := fmt.Sprintf("sync-%d", a.nextExecSeq())
-	req := payload.ExecProcess("", containerID, execID,
+	req := payload.ExecProcess(payload.ContainerID, execID,
 		command.Command{Path: "/bin/sh", Args: []string{"-c", syncScript}})
 
 	var accepted emptypb.Empty
-	if err := c.Call(ctx, agentService, "ExecProcess", req, &accepted); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "ExecProcess", req, &accepted); err != nil {
 		return fmt.Errorf("sync machine %d: %w", m.Ref(), err)
 	}
 
 	// Draining before waiting is the same ordering Exec needs: an unread pipe
 	// can fill and block sync, and WaitProcess has nothing to wait for until it
 	// exits.
-	if _, _, err := readstream.ReadBoth(ctx, c, agentService, containerID, execID); err != nil {
+	if _, _, err := readstream.ReadBoth(ctx, c, payload.AgentService, payload.ContainerID, execID); err != nil {
 		return fmt.Errorf("sync machine %d: %w", m.Ref(), err)
 	}
 
 	var waited agentgrpc.WaitProcessResponse
-	if err := c.Call(ctx, agentService, "WaitProcess",
-		&agentgrpc.WaitProcessRequest{ContainerId: containerID, ExecId: execID}, &waited); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "WaitProcess",
+		&agentgrpc.WaitProcessRequest{ContainerId: payload.ContainerID, ExecId: execID}, &waited); err != nil {
 		return fmt.Errorf("sync machine %d: wait: %w", m.Ref(), err)
 	}
 	if code := execstream.WaitProcessStatus(waited.GetStatus()); code != 0 {

@@ -14,7 +14,7 @@ import (
 // can observe the bound without sleeping for it.
 func CleanupContext(ctx context.Context) context.Context {
 	d, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupBudget)
-	_ = cancel // the deadline bounds it; the timer is released when d is done
+	context.AfterFunc(d, cancel)
 	return d
 }
 

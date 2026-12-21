@@ -37,24 +37,24 @@ func (a *Agent) Exec(ctx context.Context, m ports.Machine, cmd command.Command) 
 	// adapter starts.
 	execID := fmt.Sprintf("exec-%d", a.nextExecSeq())
 
-	req := payload.ExecProcess("", containerID, execID, cmd)
+	req := payload.ExecProcess(payload.ContainerID, execID, cmd)
 	if cmd.Dir != "" && req.GetProcess() != nil {
 		req.Process.Cwd = cmd.Dir
 	}
 
 	var accepted emptypb.Empty
-	if err := c.Call(ctx, agentService, "ExecProcess", req, &accepted); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "ExecProcess", req, &accepted); err != nil {
 		return command.ExecResult{}, fmt.Errorf("exec %q in machine %d: %w", cmd.Path, m.Ref(), err)
 	}
 
-	stdout, stderr, err := readstream.ReadBoth(ctx, c, agentService, containerID, execID)
+	stdout, stderr, err := readstream.ReadBoth(ctx, c, payload.AgentService, payload.ContainerID, execID)
 	if err != nil {
 		return command.ExecResult{}, fmt.Errorf("exec %q in machine %d: %w", cmd.Path, m.Ref(), err)
 	}
 
 	var waited agentgrpc.WaitProcessResponse
-	if err := c.Call(ctx, agentService, "WaitProcess",
-		&agentgrpc.WaitProcessRequest{ContainerId: containerID, ExecId: execID}, &waited); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "WaitProcess",
+		&agentgrpc.WaitProcessRequest{ContainerId: payload.ContainerID, ExecId: execID}, &waited); err != nil {
 		return command.ExecResult{}, fmt.Errorf("exec %q in machine %d: wait: %w", cmd.Path, m.Ref(), err)
 	}
 

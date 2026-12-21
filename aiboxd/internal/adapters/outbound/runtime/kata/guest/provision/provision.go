@@ -13,20 +13,6 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-// containerID is the id of the one real container this adapter creates per VM.
-//
-// Container identity: the pause and real
-// containers are created once per VM, but command.Command carries no container
-// id, so a second Exec has nothing to name a different container with. One
-// sandbox currently means exactly one container, and every Exec targets this
-// one. Multi-container sandboxes need a container id on the command, which is a
-// port change and is deliberately NOT made here.
-const containerID = "ctr-1"
-
-// agentService is the ttrpc service name every kata-agent RPC is addressed to
-// (agent_ttrpc.pb.go:58, srv.RegisterService("grpc.AgentService", ...)).
-const agentService = "grpc.AgentService"
-
 // Deps are the seams Run uses. Verb names the calling verb in error messages,
 // Ref is the machine ref rendered in them, and the function fields default to
 // the payload builders when nil.
@@ -35,7 +21,7 @@ type Deps struct {
 	Ref            model.MachineRef
 	Dial           func(context.Context, ports.Machine) (*transport.Client, error)
 	CreateSandbox  func(sandboxID, hostname string, resolvers []string) (*agentgrpc.CreateSandboxRequest, error)
-	ImageContainer func(sandboxID, containerID string, att model.Attachment) (*agentgrpc.CreateContainerRequest, error)
+	ImageContainer func(containerID string) (*agentgrpc.CreateContainerRequest, error)
 }
 
 // Run creates the guest side of one booted VM, in the order the demo
@@ -82,10 +68,22 @@ func Run(ctx context.Context, m ports.Machine, spec ports.GuestSpec, deps Deps) 
 		return fmt.Errorf("%s machine %d: %w", deps.Verb, deps.Ref, err)
 	}
 
+	// Build and validate the network payloads BEFORE dialling or sending any
+	// RPC: a malformed attachment must be refused locally, not inside the
+	// guest after CreateSandbox has already mutated it.
+	iface, err := payload.UpdateInterface(spec.Network)
+	if err != nil {
+		return fmt.Errorf("%s machine %d: %w", deps.Verb, deps.Ref, err)
+	}
+	routes, err := payload.UpdateRoutes(spec.Network)
+	if err != nil {
+		return fmt.Errorf("%s machine %d: %w", deps.Verb, deps.Ref, err)
+	}
+
 	imageContainer := deps.ImageContainer
 	if imageContainer == nil {
-		imageContainer = func(sandboxID, containerID string, att model.Attachment) (*agentgrpc.CreateContainerRequest, error) {
-			return payload.CreateContainerFromImage(sandboxID, containerID, att, spec.ImageConfig,
+		imageContainer = func(containerID string) (*agentgrpc.CreateContainerRequest, error) {
+			return payload.CreateContainerFromImage(containerID, spec.ImageConfig,
 				payload.SpecRequest{GIDPolicy: spec.GIDPolicy})
 		}
 	}
@@ -96,7 +94,7 @@ func Run(ctx context.Context, m ports.Machine, spec ports.GuestSpec, deps Deps) 
 	}
 	defer func() { _ = c.Close() }()
 
-	if err := provisionOn(ctx, c, req, spec.Network, imageContainer); err != nil {
+	if err := provisionOn(ctx, c, req, iface, routes, imageContainer); err != nil {
 		return fmt.Errorf("%s machine %d: %w", deps.Verb, deps.Ref, err)
 	}
 	return nil
@@ -104,21 +102,20 @@ func Run(ctx context.Context, m ports.Machine, spec ports.GuestSpec, deps Deps) 
 
 // provisionOn runs the provisioning sequence over an already-dialled connection.
 //
-// The request is built by the payload builders and passed in verbatim, so this
-// function never constructs a payload of its own; it owns only the RPC ORDER,
-// which is the part that must not be re-derived.
+// The requests are built by the payload builders and passed in verbatim, so
+// this function never constructs a payload of its own; it owns only the RPC
+// ORDER, which is the part that must not be re-derived. Run builds and
+// validates the network payloads before dialling, so no malformed attachment
+// can reach a state-changing RPC.
 //
 // The real container's request comes from realContainer, which is why it is a
 // parameter and not a call to CreateContainer here: the image config (and the
 // gid policy acting on its User) belongs to the caller, and building the
 // container from a zero config is exactly the bug this parameter makes
 // impossible to reintroduce silently.
-//
-// The attachment comes from the GuestSpec rather than from the machine: what is
-// configured in the guest must be the network the caller actually gave, never a
-// re-derivation.
-func provisionOn(ctx context.Context, c *transport.Client, req *agentgrpc.CreateSandboxRequest, att model.Attachment,
-	realContainer func(sandboxID, containerID string, att model.Attachment) (*agentgrpc.CreateContainerRequest, error)) error {
+func provisionOn(ctx context.Context, c *transport.Client, req *agentgrpc.CreateSandboxRequest,
+	iface *agentgrpc.UpdateInterfaceRequest, routes *agentgrpc.UpdateRoutesRequest,
+	realContainer func(containerID string) (*agentgrpc.CreateContainerRequest, error)) error {
 	// Empty is the response message ttrpc unmarshals a successful void reply
 	// into. It cannot be a bare struct{}: ttrpc refuses an unknown type with
 	// "cannot unmarshal into unknown type". emptypb.Empty is exactly what the
@@ -129,32 +126,28 @@ func provisionOn(ctx context.Context, c *transport.Client, req *agentgrpc.Create
 
 	sandboxID := req.GetSandboxId()
 
-	if err := c.Call(ctx, agentService, "CreateSandbox", req, &empty); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "CreateSandbox", req, &empty); err != nil {
 		return fmt.Errorf("create sandbox %q: %w", sandboxID, err)
 	}
 
 	// Firecracker has no DHCP, so the guest NIC is addressed here, from the
 	// attachment the VM was actually booted with — never a re-derivation.
-	if err := c.Call(ctx, agentService, "UpdateInterface", payload.UpdateInterface(att), &protocols.Interface{}); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "UpdateInterface", iface, &protocols.Interface{}); err != nil {
 		return fmt.Errorf("update interface for sandbox %q: %w", sandboxID, err)
 	}
-	routes, err := payload.UpdateRoutes(att)
-	if err != nil {
-		return fmt.Errorf("update routes for sandbox %q: %w", sandboxID, err)
-	}
-	if err := c.Call(ctx, agentService, "UpdateRoutes", routes, &agentgrpc.Routes{}); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "UpdateRoutes", routes, &agentgrpc.Routes{}); err != nil {
 		return fmt.Errorf("update routes for sandbox %q: %w", sandboxID, err)
 	}
 
 	// Pause container first: it creates the pid namespace the real container
 	// joins. Start is a separate RPC from Create; an unstarted pause container
 	// registers nothing, so both are sequenced before the real container.
-	pause := payload.PauseContainer(sandboxID)
-	if err := c.Call(ctx, agentService, "CreateContainer", pause, &empty); err != nil {
+	pause := payload.PauseContainer()
+	if err := c.Call(ctx, payload.AgentService, "CreateContainer", pause, &empty); err != nil {
 		return fmt.Errorf("create pause container for sandbox %q: %w", sandboxID, err)
 	}
 	start := &agentgrpc.StartContainerRequest{ContainerId: pause.GetContainerId()}
-	if err := c.Call(ctx, agentService, "StartContainer", start, &empty); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "StartContainer", start, &empty); err != nil {
 		return fmt.Errorf("start pause container for sandbox %q: %w", sandboxID, err)
 	}
 
@@ -164,15 +157,15 @@ func provisionOn(ctx context.Context, c *transport.Client, req *agentgrpc.Create
 	// and StartContainer below are the only mutations this branch can make, so
 	// refusing here leaves the guest with a sandbox and a pause container and
 	// no half-configured real one.
-	real, err := realContainer(sandboxID, containerID, att)
+	real, err := realContainer(payload.ContainerID)
 	if err != nil {
 		return fmt.Errorf("build the container for sandbox %q: %w", sandboxID, err)
 	}
-	if err := c.Call(ctx, agentService, "CreateContainer", real, &empty); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "CreateContainer", real, &empty); err != nil {
 		return fmt.Errorf("create container for sandbox %q: %w", sandboxID, err)
 	}
-	start = &agentgrpc.StartContainerRequest{ContainerId: containerID}
-	if err := c.Call(ctx, agentService, "StartContainer", start, &empty); err != nil {
+	start = &agentgrpc.StartContainerRequest{ContainerId: payload.ContainerID}
+	if err := c.Call(ctx, payload.AgentService, "StartContainer", start, &empty); err != nil {
 		return fmt.Errorf("start container for sandbox %q: %w", sandboxID, err)
 	}
 	return nil

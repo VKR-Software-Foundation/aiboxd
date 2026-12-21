@@ -4,6 +4,7 @@ import (
 	"aiboxd/internal/adapters/outbound/runtime/kata/guest/provision"
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
+	"fmt"
 )
 
 // Provision creates the guest side of one booted VM.
@@ -17,6 +18,9 @@ import (
 // name lookup with "bad address", which reads as a network fault. The payload
 // builder owns the refusal so no adapter can send the DNS-less request.
 func (a *Agent) Provision(ctx context.Context, m ports.Machine, spec ports.GuestSpec) error {
+	if m == nil {
+		return fmt.Errorf("provision: no machine")
+	}
 	return provision.Run(ctx, m, spec, provision.Deps{
 		Verb: "provision",
 		Ref:  m.Ref(),
@@ -43,6 +47,9 @@ func (a *Agent) Provision(ctx context.Context, m ports.Machine, spec ports.Guest
 // is the non-idempotency Provision documents; provisioning and resuming are both
 // not idempotent and the caller owns calling each once (command.Agent).
 func (a *Agent) Resume(ctx context.Context, m ports.Machine, spec ports.GuestSpec) error {
+	if m == nil {
+		return fmt.Errorf("resume: no machine")
+	}
 	return provision.Run(ctx, m, spec, provision.Deps{
 		Verb: "resume",
 		Ref:  m.Ref(),

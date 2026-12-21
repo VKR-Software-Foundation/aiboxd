@@ -48,19 +48,16 @@ const guestMTU uint64 = 1500
 //   - IPAddresses[0].Mask is the bare decimal prefix length. The agent parses it
 //     with str::parse::<u8>, so a dotted netmask fails.
 //
-// The payload is built from the attachment only; it cannot fail, because the
-// attachment is validated when it is recorded on the sandbox
-// (model.Attachment.validate) and the values here are read straight from it.
-func UpdateInterface(att model.Attachment) *agentgrpc.UpdateInterfaceRequest {
+// The payload is built from the attachment only. A malformed value is an
+// error, never a silently substituted interface: the caller reports it before
+// dialling or sending any RPC, so it cannot fail inside the guest after
+// CreateSandbox has already mutated it.
+func UpdateInterface(att model.Attachment) (*agentgrpc.UpdateInterfaceRequest, error) {
 	iface, err := guestInterfaceFor(att)
 	if err != nil {
-		// Unreachable for a validated attachment; returning the interface
-		// without the offending field would hide the defect, so the payload is
-		// built with the values that exist and the caller's guard
-		// (InterfaceAttachment) reports the problem before the RPC.
-		iface = &protocols.Interface{Device: guestIfname, Name: guestIfname}
+		return nil, err
 	}
-	return &agentgrpc.UpdateInterfaceRequest{Interface: iface}
+	return &agentgrpc.UpdateInterfaceRequest{Interface: iface}, nil
 }
 
 // InterfaceAttachment validates an attachment for use as an UpdateInterface

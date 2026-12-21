@@ -193,10 +193,6 @@ const (
 // console reader both look for.
 const SerialLogName = serialLogName
 
-// StderrLogName is the jailer's own stderr, outside the chroot, beside root/.
-// A failed boot is diagnosed from it first.
-const StderrLogName = stderrLogName
-
 // consoleLogNames are the files the VMM writes, by their JAIL-RELATIVE names.
 //
 // The adapter owns these paths, and the two do NOT share a base:
@@ -216,14 +212,6 @@ const StderrLogName = stderrLogName
 // from, so a sweep that stops at the first readable path sees the VMM's own
 // error before the guest console.
 var consoleLogNames = []string{stderrLogName, serialLogName}
-
-// ConsoleLogNames returns the adapter's own two console files, in the order a
-// reader should try them, as a copy so a caller cannot rewrite the default.
-func ConsoleLogNames() []string {
-	out := make([]string, len(consoleLogNames))
-	copy(out, consoleLogNames)
-	return out
-}
 
 // LogTailLines bounds every quoted log in an error. A boot failure has to
 // explain itself; it does not have to paste a megabyte into one line.

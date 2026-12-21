@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"aiboxd/internal/adapters/outbound/runtime/kata/payload"
 	agentgrpc "aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox/ports"
@@ -68,11 +69,11 @@ func (a *Agent) WriteStdin(ctx context.Context, m ports.Machine, execID string, 
 
 	var written agentgrpc.WriteStreamResponse
 	req := &agentgrpc.WriteStreamRequest{
-		ContainerId: containerID,
+		ContainerId: payload.ContainerID,
 		ExecId:      execID,
 		Data:        data,
 	}
-	if err := c.Call(ctx, agentService, "WriteStdin", req, &written); err != nil {
+	if err := c.Call(ctx, payload.AgentService, "WriteStdin", req, &written); err != nil {
 		return 0, fmt.Errorf("write stdin to %q on machine %d: %w", execID, refOf(m), err)
 	}
 
@@ -109,8 +110,8 @@ func (a *Agent) CloseStdin(ctx context.Context, m ports.Machine, execID string) 
 	defer func() { _ = c.Close() }()
 
 	var empty emptypb.Empty
-	req := &agentgrpc.CloseStdinRequest{ContainerId: containerID, ExecId: execID}
-	if err := c.Call(ctx, agentService, "CloseStdin", req, &empty); err != nil {
+	req := &agentgrpc.CloseStdinRequest{ContainerId: payload.ContainerID, ExecId: execID}
+	if err := c.Call(ctx, payload.AgentService, "CloseStdin", req, &empty); err != nil {
 		return fmt.Errorf("close stdin of %q on machine %d: %w", execID, refOf(m), err)
 	}
 	return nil

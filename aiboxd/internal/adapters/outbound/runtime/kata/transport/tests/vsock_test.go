@@ -275,14 +275,11 @@ func TestNewVsockSendsConnectWithTheGuestPort(t *testing.T) {
 // compared the two would work only against a fake that echoed the request.
 func TestNewVsockAcceptsARepliedHostPortThatDiffersFromTheGuestPort(t *testing.T) {
 	udsPath, mux := startMuxer(t, func(t *testing.T, conn net.Conn) {
-		go func() {
-			b := make([]byte, 512)
-			for {
-				if _, err := conn.Read(b); err != nil {
-					return
-				}
-			}
-		}()
+		serveTTRPCOn(t, conn, &fakeHealth{
+			onCheck: func(_ context.Context, req *agentgrpc.CheckRequest) (*agentgrpc.HealthCheckResponse, error) {
+				return &agentgrpc.HealthCheckResponse{Status: agentgrpc.HealthCheckResponse_SERVING}, nil
+			},
+		})
 	})
 	// Reply with a port far from the guest port, exactly as the demo observed.
 	mux.rawReply = func(string) string { return "OK 5300000\n" }
@@ -293,8 +290,14 @@ func TestNewVsockAcceptsARepliedHostPortThatDiffersFromTheGuestPort(t *testing.T
 	}
 	defer c.Close()
 
-	if got := c.HostPort(); got != testHostPort {
-		t.Fatalf("HostPort = %d, want the replied %d", got, testHostPort)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var resp agentgrpc.HealthCheckResponse
+	if err := c.Call(ctx, "grpc.Health", "Check", &agentgrpc.CheckRequest{Service: "grpc.Health"}, &resp); err != nil {
+		t.Fatalf("Call after a differing host port: %v", err)
+	}
+	if resp.Status != agentgrpc.HealthCheckResponse_SERVING {
+		t.Fatalf("status = %v, want SERVING", resp.Status)
 	}
 	if mux.waitRequest(t) != "CONNECT 1024\n" {
 		t.Fatal("client did not send the expected CONNECT line")

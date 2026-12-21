@@ -1,6 +1,6 @@
 package payload
 
-// kataSharedDir is kata-agent's KATA_GUEST_SHARE_DIR, verbatim from
+// kata-agent's KATA_GUEST_SHARE_DIR, verbatim from
 // kata-containers 4.4.0 src/agent/src/rpc.rs:136:
 //
 //	const KATA_GUEST_SHARE_DIR: &str = "/run/kata-containers/shared/containers/";
@@ -16,7 +16,6 @@ package payload
 // and is still what the storage and the OCI spec name. Do NOT "correct" the file
 // write path back to the rootfs — that is the defect that made every fs/write
 // fail inside the agent.
-const kataSharedDir = "/run/kata-containers/shared/containers/"
 
 // CopyFile is kata-agent's only host-to-guest BYTE primitive, and NOTHING in this
 // repository calls it any more. This comment is the constraint it leaves behind, so
@@ -49,7 +48,7 @@ const kataSharedDir = "/run/kata-containers/shared/containers/"
 // containerRootfsMount ("/run/kata-containers/rootfs", payload_container.go), is
 // refused with "prefix not found" and the write never happens.
 //
-// So a file at guest path P is reached by CopyFile-ing to kataSharedDir + P — in
+// So a file at guest path P is reached by CopyFile-ing to the shared dir + P — in
 // the GUEST, which is exactly why it is not the container's P, and exactly why it
 // cannot serve fs/write.
 //
@@ -71,5 +70,5 @@ const kataSharedDir = "/run/kata-containers/shared/containers/"
 //   - file_mode is masked with 0o7777 (FILE_PERMISSION_MASK, rpc.rs:157), so
 //     the type bits (S_IFDIR) survive and the permission bits are applied.
 //
-// kataSharedDir itself stays defined here, because it is where the GUEST's path
-// space begins and that is a fact about the agent, not about this route.
+// The shared directory is where the GUEST's path space begins; that is a fact
+// about the agent, not about this route.

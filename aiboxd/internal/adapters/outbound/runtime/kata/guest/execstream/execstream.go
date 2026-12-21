@@ -70,8 +70,8 @@ var ErrStreamReadFailed = errors.New("stream read failed")
 // (command.ExecStream) made concrete: a cancelled HTTP request cannot reach the
 // guest process, but Close can stop the local readers.
 type Stream struct {
-	// Service is the ttrpc service name every call is addressed to.
-	Service string
+	// service is the ttrpc service name every call is addressed to.
+	service string
 	conn    *transport.Client
 	// cancel stops the readers. It is called by Close, and by a reader that
 	// fails, so a dead stdout does not leave a stderr read parked forever.
@@ -118,7 +118,7 @@ func Start(ctx context.Context, conn *transport.Client, service, containerID, ex
 	// forbids; Close is the only stop.
 	readCtx, cancel := context.WithCancel(context.Background())
 	s := &Stream{
-		Service:     service,
+		service:     service,
 		conn:        conn,
 		cancel:      cancel,
 		containerID: containerID,
@@ -180,7 +180,7 @@ func (s *Stream) ReadErr() error {
 // still parked — the caller gave up, and a cancelled reader context says so.
 func (s *Stream) read(ctx context.Context, ch chan<- []byte, method string) {
 	defer s.readers.Done()
-	err := readstream.ReadStreamChunks(ctx, s.conn, s.Service, method, s.containerID, s.execID, func(chunk []byte) error {
+	err := readstream.ReadStreamChunks(ctx, s.conn, s.service, method, s.containerID, s.execID, func(chunk []byte) error {
 		// The guest's slice is copied out of the response before it is handed on:
 		// the consumer may keep a chunk past this call, and the protobuf decoder
 		// is free to reuse its buffers.
@@ -277,7 +277,7 @@ func (s *Stream) Wait(ctx context.Context) (command.ExecResult, error) {
 	var waited agentgrpc.WaitProcessResponse
 	// The container and exec ids are re-derived from the request that started
 	// this stream, so they are carried on the stream rather than guessed here.
-	if err := s.conn.Call(ctx, s.Service, "WaitProcess", &agentgrpc.WaitProcessRequest{
+	if err := s.conn.Call(ctx, s.service, "WaitProcess", &agentgrpc.WaitProcessRequest{
 		ContainerId: s.containerID,
 		ExecId:      s.execID,
 	}, &waited); err != nil {

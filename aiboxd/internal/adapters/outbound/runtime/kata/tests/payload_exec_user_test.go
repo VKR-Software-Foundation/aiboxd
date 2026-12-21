@@ -20,7 +20,7 @@ import (
 // where they drive the adapter.
 func TestExecProcessUserGroupsAreNotInvented(t *testing.T) {
 	cmd := command.Command{Path: "/bin/id", UID: 1000, GID: 4242}
-	req := payload.ExecProcess("sb-1", "ctr-1", "exec-1", cmd)
+	req := payload.ExecProcess("ctr-1", "exec-1", cmd)
 	if req.GetProcess() == nil {
 		t.Fatal("ExecProcess built no Process")
 	}

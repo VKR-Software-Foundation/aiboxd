@@ -39,12 +39,12 @@ func (a *Agent) Start(ctx context.Context, m ports.Machine, cmd command.Command)
 	}
 
 	execID := fmt.Sprintf("exec-%d", a.nextExecSeq())
-	req := payload.ExecProcess("", containerID, execID, cmd)
+	req := payload.ExecProcess(payload.ContainerID, execID, cmd)
 	if cmd.Dir != "" && req.GetProcess() != nil {
 		req.Process.Cwd = cmd.Dir
 	}
 
-	s, err := execstream.Start(ctx, c, agentService, containerID, execID, req)
+	s, err := execstream.Start(ctx, c, payload.AgentService, payload.ContainerID, execID, req)
 	if err != nil {
 		return nil, fmt.Errorf("start %q on machine %d: %w", cmd.Path, m.Ref(), err)
 	}

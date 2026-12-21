@@ -14,11 +14,22 @@ import (
 // rather than returning a half-built spec.
 func buildSpec(t *testing.T, cfg image.ImageConfig, req payload.SpecRequest) (*agentgrpc.Spec, error) {
 	t.Helper()
-	r, err := payload.CreateContainerFromImage("sb-1", "ctr-1", testAttachment(), cfg, req)
+	r, err := payload.CreateContainerFromImage("ctr-1", cfg, req)
 	if err != nil {
 		return nil, err
 	}
 	return r.OCI, nil
+}
+
+// mustUpdateInterface builds the UpdateInterface request, failing the test if
+// the attachment is rejected.
+func mustUpdateInterface(t *testing.T, att model.Attachment) *agentgrpc.UpdateInterfaceRequest {
+	t.Helper()
+	req, err := payload.UpdateInterface(att)
+	if err != nil {
+		t.Fatalf("UpdateInterface: %v", err)
+	}
+	return req
 }
 
 // mustSpec builds the container spec for an image that names /bin/sh with no

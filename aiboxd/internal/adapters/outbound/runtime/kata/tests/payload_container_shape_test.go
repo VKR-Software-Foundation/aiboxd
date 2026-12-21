@@ -80,9 +80,7 @@ func TestSpecIsBuiltInExactlyOnePlace(t *testing.T) {
 // after a pause container has registered one. Without SandboxPidns the agent
 // got EINVAL joining pidns, then ENOMEM forking from its multithreaded runtime.
 func TestSecondContainerCarriesSandboxPidns(t *testing.T) {
-	att := testAttachment()
-
-	pause := payload.PauseContainer("sb-1")
+	pause := payload.PauseContainer()
 	if pause.SandboxPidns {
 		t.Error("pause container sets SandboxPidns; it is the one that CREATES the namespace")
 	}
@@ -90,7 +88,7 @@ func TestSecondContainerCarriesSandboxPidns(t *testing.T) {
 		t.Errorf("pause ContainerId = %q, want %q", got, payload.PauseContainerID)
 	}
 
-	real := payload.CreateContainer("sb-1", "c-1", att, nil)
+	real := payload.CreateContainer("c-1", nil)
 	if !real.SandboxPidns {
 		t.Fatal("CreateContainer does not set SandboxPidns; ExecProcess would fail with EINVAL joining pidns")
 	}

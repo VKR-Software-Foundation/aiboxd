@@ -17,7 +17,7 @@ import (
 // does not read Device, but it does read Name (rename target and compare key),
 // and the proven demo payload sets both, so both are asserted.
 func TestUpdateInterfaceDeviceAndNameAreEth0(t *testing.T) {
-	req := payload.UpdateInterface(testAttachment())
+	req := mustUpdateInterface(t, testAttachment())
 
 	if req.Interface == nil {
 		t.Fatal("UpdateInterfaceRequest.Interface is nil; the agent would receive an empty message")
@@ -37,7 +37,7 @@ func TestUpdateInterfaceDeviceAndNameAreEth0(t *testing.T) {
 // str::parse::<u8> (kata-containers 4.4.0 src/agent/src/netlink.rs), so a
 // prefixed address or a dotted netmask is a runtime error, not a style choice.
 func TestUpdateInterfaceAddressIsBareIPWithDecimalMask(t *testing.T) {
-	req := payload.UpdateInterface(testAttachment())
+	req := mustUpdateInterface(t, testAttachment())
 
 	if len(req.Interface.IPAddresses) != 1 {
 		t.Fatalf("len(IPAddresses) = %d, want 1", len(req.Interface.IPAddresses))
@@ -76,7 +76,7 @@ func TestUpdateInterfaceAddressIsBareIPWithDecimalMask(t *testing.T) {
 // Interface.Mtu with `.mtu(iface.mtu as _)` unconditionally, so the value is
 // not optional; 0 reached the kernel as IFLA_MTU 0 and returned EINVAL.
 func TestUpdateInterfaceMtuIs1500(t *testing.T) {
-	req := payload.UpdateInterface(testAttachment())
+	req := mustUpdateInterface(t, testAttachment())
 
 	if got := req.Interface.Mtu; got != 1500 {
 		t.Errorf("Interface.Mtu = %d, want 1500", got)
@@ -86,7 +86,7 @@ func TestUpdateInterfaceMtuIs1500(t *testing.T) {
 	// takes a model.Attachment, which carries no MTU, so the only way to get
 	// 0 is a builder bug. This asserts the invariant directly.
 	t.Run("zero_mtu_cannot_be_constructed", func(t *testing.T) {
-		req := payload.UpdateInterface(mustAttachment(model.AttachmentSpec{
+		req := mustUpdateInterface(t, mustAttachment(model.AttachmentSpec{
 			NetworkID: "netns-sb-1",
 			TAP:       "tap0",
 			IP:        "10.0.0.2",
@@ -120,7 +120,7 @@ func TestUpdateInterfaceHwAddrIsTheAttachmentMAC(t *testing.T) {
 		MAC:       "02:00:de:ad:be:ef", // deliberately not the demo MAC
 	})
 
-	req := payload.UpdateInterface(att)
+	req := mustUpdateInterface(t, att)
 
 	if got := req.Interface.HwAddr; got != att.MAC() {
 		t.Fatalf("Interface.HwAddr = %q, want the attachment's %q", got, att.MAC())
@@ -235,7 +235,7 @@ func TestStoragePointsAtDevVdb(t *testing.T) {
 	}
 
 	// And the container request must actually carry it.
-	req := payload.CreateContainer("sb-1", "c-1", testAttachment(), nil)
+	req := payload.CreateContainer("c-1", nil)
 	if len(req.Storages) != 1 || req.Storages[0].Source != "/dev/vdb" {
 		t.Errorf("CreateContainerRequest.Storages = %v, want one /dev/vdb storage", req.Storages)
 	}
@@ -248,7 +248,7 @@ func TestPayloadsRoundTripThroughProtobuf(t *testing.T) {
 	att := testAttachment()
 
 	t.Run("update_interface", func(t *testing.T) {
-		in := payload.UpdateInterface(att)
+		in := mustUpdateInterface(t, att)
 		out := &agentgrpc.UpdateInterfaceRequest{}
 		mustRoundTrip(t, in, out)
 
@@ -293,7 +293,7 @@ func TestPayloadsRoundTripThroughProtobuf(t *testing.T) {
 	})
 
 	t.Run("create_container", func(t *testing.T) {
-		in := payload.CreateContainer("sb-1", "c-1", att, nil)
+		in := payload.CreateContainer("c-1", nil)
 		out := &agentgrpc.CreateContainerRequest{}
 		mustRoundTrip(t, in, out)
 
@@ -307,7 +307,7 @@ func TestPayloadsRoundTripThroughProtobuf(t *testing.T) {
 	})
 
 	t.Run("pause_container", func(t *testing.T) {
-		in := payload.PauseContainer("sb-1")
+		in := payload.PauseContainer()
 		out := &agentgrpc.CreateContainerRequest{}
 		mustRoundTrip(t, in, out)
 

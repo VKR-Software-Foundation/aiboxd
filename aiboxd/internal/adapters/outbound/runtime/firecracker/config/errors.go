@@ -63,8 +63,8 @@ func Validate(spec ports.BootSpec) error {
 		return fmt.Errorf("%w: network attachment has no network namespace id", ErrInvalidSpec)
 	}
 	// The console names are jail-relative file names, never host paths: the
-	// adapter chooses the base of each one (see ConsoleLogNames). An empty list
-	// is legal and means the adapter's own two.
+	// adapter chooses the base of each one (see ConsoleLogPaths and
+	// consoleLogNames). An empty list is legal and means the adapter's own two.
 	for _, name := range spec.ConsoleLogPaths {
 		if err := ValidateConsoleLogName(name); err != nil {
 			return err

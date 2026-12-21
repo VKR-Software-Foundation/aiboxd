@@ -119,13 +119,11 @@ func TestAllFiveCapabilitySetsAgree(t *testing.T) {
 // in memory. This marshals the real requests and looks for the names in the
 // wire bytes.
 func TestCapabilitiesAppearInTheEncodedBytes(t *testing.T) {
-	att := testAttachment()
-
-	create, err := proto.Marshal(payload.CreateContainer("sb-1", "c-1", att, nil))
+	create, err := proto.Marshal(payload.CreateContainer("c-1", nil))
 	if err != nil {
 		t.Fatalf("marshal CreateContainerRequest: %v", err)
 	}
-	exec, err := proto.Marshal(payload.ExecProcess("sb-1", "c-1", "e-1", command.Command{
+	exec, err := proto.Marshal(payload.ExecProcess("c-1", "e-1", command.Command{
 		Path: "/bin/sh", Args: []string{"-c", "true"},
 	}))
 	if err != nil {

@@ -6,7 +6,6 @@ import (
 	"aiboxd/internal/adapters/outbound/runtime/kata/payload"
 	agentgrpc "aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc"
 	"aiboxd/internal/adapters/outbound/runtime/kata/transport"
-	"aiboxd/internal/domain/sandbox/model"
 	"aiboxd/internal/domain/sandbox/ports"
 	"aiboxd/internal/shared/image"
 	"aiboxd/internal/shared/kernel"
@@ -383,8 +382,8 @@ func TestProvisionKeepsTheContainerShape(t *testing.T) {
 		Dial: func(ctx context.Context, mm ports.Machine) (*transport.Client, error) {
 			return transport.NewVsock(ctx, mm.VsockPath(), agentTestGuestPort)
 		},
-		ImageContainer: func(sandboxID, cid string, att model.Attachment) (*agentgrpc.CreateContainerRequest, error) {
-			return payload.CreateContainerFromImage(sandboxID, cid, att, spec.ImageConfig,
+		ImageContainer: func(cid string) (*agentgrpc.CreateContainerRequest, error) {
+			return payload.CreateContainerFromImage(cid, spec.ImageConfig,
 				payload.SpecRequest{GIDPolicy: spec.GIDPolicy})
 		},
 	}

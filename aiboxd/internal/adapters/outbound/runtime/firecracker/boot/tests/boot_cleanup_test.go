@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -165,6 +166,42 @@ func TestBootRemovesTheStagedJailOnPreStartFailures(t *testing.T) {
 		}
 		assertJailGone(t, h.sandboxDir)
 	})
+}
+
+// TestBootSurfacesStagedJailCleanupFailure pins that a failed boot reports a
+// cleanup failure instead of discarding it, while keeping the original failure
+// matchable with errors.Is.
+func TestBootSurfacesStagedJailCleanupFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove a read-only directory")
+	}
+	h := newHarness(t, nil)
+	spec := h.withWritable(t)
+	locked := filepath.Join(h.sandboxDir, "root", "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(locked, "child"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	errChown := errors.New("chown seam refused")
+	h.rt.SetChown(func(string, int, int) error { return errChown })
+
+	_, err := h.rt.Boot(context.Background(), spec)
+	if err == nil {
+		t.Fatal("Boot = nil, want staging and cleanup failure")
+	}
+	if !errors.Is(err, errChown) {
+		t.Fatalf("Boot error = %v, want the original staging error %v preserved", err, errChown)
+	}
+	if !strings.Contains(err.Error(), "remove jail tree") {
+		t.Fatalf("Boot error = %v, want the cleanup failure surfaced", err)
+	}
 }
 
 // TestBootStopsTheJailerWhenThePidFileNeverAppears is the handle-less path: the

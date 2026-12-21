@@ -50,8 +50,7 @@ var HandshakeTimeout = 5 * time.Second
 // connection (it allocates from near 2^30 upwards), NOT the guest port that was
 // requested; the two legitimately differ and are never compared. The reply's
 // only meaning is that a guest listener existed — the muxer closes the socket
-// without a reply when none did. The value is kept on the client for
-// diagnostics.
+// without a reply when none did.
 //
 // The handshake happens before a ttrpc client is constructed on the conn, and
 // no client is returned if it fails: the connection is closed rather than left
@@ -75,7 +74,7 @@ func NewVsock(ctx context.Context, udsPath string, guestPort uint32) (*Client, e
 		return nil, fmt.Errorf("%w: dial %s: %w", ErrDial, udsPath, err)
 	}
 
-	wrap, hostPort, err := Handshake(ctx, conn, guestPort)
+	wrap, _, err := Handshake(ctx, conn, guestPort)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -83,7 +82,7 @@ func NewVsock(ctx context.Context, udsPath string, guestPort uint32) (*Client, e
 	if wrap != nil {
 		conn = wrap(conn)
 	}
-	return &Client{conn: conn, client: ttrpc.NewClient(conn), hostPort: hostPort}, nil
+	return &Client{conn: conn, client: ttrpc.NewClient(conn)}, nil
 }
 
 // errNoReply distinguishes a muxer that accepted and then closed without

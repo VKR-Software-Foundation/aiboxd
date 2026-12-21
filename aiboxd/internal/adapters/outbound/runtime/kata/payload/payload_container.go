@@ -2,7 +2,6 @@ package payload
 
 import (
 	agentgrpc "aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc"
-	"aiboxd/internal/domain/sandbox/model"
 	"fmt"
 
 	"aiboxd/internal/shared/image"
@@ -22,6 +21,20 @@ const containerDevice = "/dev/vdb"
 // namespace. ExecProcess needs a pid namespace with a path, and the agent only
 // produces one once a container has registered /proc/<pid>/ns/pid.
 const PauseContainerID = "pause-0"
+
+// ContainerID is the id of the one real container this adapter creates per VM.
+//
+// Container identity: the pause and real
+// containers are created once per VM, but command.Command carries no container
+// id, so a second Exec has nothing to name a different container with. One
+// sandbox currently means exactly one container, and every Exec targets this
+// one. Multi-container sandboxes need a container id on the command, which is a
+// port change and is deliberately NOT made here.
+const ContainerID = "ctr-1"
+
+// AgentService is the ttrpc service name every kata-agent RPC is addressed to
+// (agent_ttrpc.pb.go:58, srv.RegisterService("grpc.AgentService", ...)).
+const AgentService = "grpc.AgentService"
 
 // ContainerStorage is the container rootfs storage: the ext4 image Firecracker
 // exposes as /dev/vdb.
@@ -43,7 +56,7 @@ func ContainerStorage() *agentgrpc.Storage {
 // pid namespace it registers stays alive. It therefore carries an empty
 // ImageConfig and an explicit argv, and it passes through the same builder so
 // there is still exactly one Spec literal.
-func PauseContainer(sandboxID string) *agentgrpc.CreateContainerRequest {
+func PauseContainer() *agentgrpc.CreateContainerRequest {
 	req := &agentgrpc.CreateContainerRequest{
 		ContainerId: PauseContainerID,
 		Storages:    []*agentgrpc.Storage{ContainerStorage()},
@@ -69,7 +82,7 @@ func pauseArgs() []string { return []string{"/bin/sh", "-c", "sleep 3600"} }
 // refuses it), so the no-args call means "create it with something that exits".
 // Callers that have the image's config should use CreateContainerFromImage,
 // where an empty command is an error rather than a substitution.
-func CreateContainer(sandboxID, containerID string, att model.Attachment, args []string) *agentgrpc.CreateContainerRequest {
+func CreateContainer(containerID string, args []string) *agentgrpc.CreateContainerRequest {
 	if len(args) == 0 {
 		args = defaultContainerArgs()
 	}
@@ -97,7 +110,7 @@ func defaultContainerArgs() []string { return []string{"/bin/sh", "-c", "echo co
 // empty command are errors, not a degraded spec: no request is returned, so a
 // caller that ignores the error sends nothing rather than a container that
 // runs as a user the image did not ask for.
-func CreateContainerFromImage(sandboxID, containerID string, att model.Attachment, cfg image.ImageConfig, req SpecRequest) (*agentgrpc.CreateContainerRequest, error) {
+func CreateContainerFromImage(containerID string, cfg image.ImageConfig, req SpecRequest) (*agentgrpc.CreateContainerRequest, error) {
 	spec, err := containerSpec(cfg, req)
 	if err != nil {
 		return nil, fmt.Errorf("build container %q spec: %w", containerID, err)

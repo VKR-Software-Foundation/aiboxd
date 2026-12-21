@@ -34,7 +34,7 @@ func RemoveJailTree(dir string) error {
 	// exact bug this exists to fix.
 	if _, err := os.Stat(dir); err == nil {
 		return fmt.Errorf("firecracker: jail tree %s still exists after removal", dir)
-	} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrPermission) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("firecracker: jail tree %s: %w", dir, err)
 	}
 	return nil
