@@ -38,6 +38,7 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 	if err := opts.Validate(); err != nil {
 		return err
 	}
+	var hostHard uint64
 	if opts.Backend() == options.BackendReal {
 		if err := opts.RealAssets(); err != nil {
 			return err
@@ -61,6 +62,7 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 		if err != nil {
 			return fmt.Errorf("read RLIMIT_NOFILE: %w", err)
 		}
+		hostHard = hard
 		capacity, err := opts.CapacityOf()
 		if err != nil {
 			return err
@@ -145,6 +147,7 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 		authToken: authToken,
 		authLine:  authLine,
 		dns:       dns,
+		hostHard:  hostHard,
 		logw:      logw,
 	})
 }
@@ -170,6 +173,7 @@ type daemonRun struct {
 	authToken string
 	authLine  string
 	dns       []string
+	hostHard  uint64
 	logw      io.Writer
 }
 

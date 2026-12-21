@@ -2,15 +2,19 @@ package tests
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	rootcli "aiboxd/internal/adapters/inbound/cli"
 	"aiboxd/internal/adapters/inbound/cli/backend"
+	"aiboxd/internal/adapters/inbound/cli/daemonrun"
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/inbound/cli/testhelp"
 )
 
 // cli is cliMain with the daemon's environment cleared per test, so a variable
@@ -136,39 +140,182 @@ func TestRunRefusesADuplicateChrootBase(t *testing.T) {
 	}
 }
 
+// lockedBuffer is a bytes.Buffer safe to read while a daemon goroutine writes.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (w *lockedBuffer) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
+}
+
+func (w *lockedBuffer) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.String()
+}
+
+// waitForRunOutput polls snapshot until it contains every want, or fails if the
+// daemon exits first or the deadline passes.
+func waitForRunOutput(t *testing.T, done <-chan int, snapshot func() string, wants ...string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := snapshot()
+		all := true
+		for _, want := range wants {
+			if !strings.Contains(got, want) {
+				all = false
+				break
+			}
+		}
+		if all {
+			return
+		}
+		select {
+		case code := <-done:
+			t.Fatalf("run exited %d before writing %v; output was %q", code, wants, got)
+		default:
+		}
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			<-done
+			t.Fatalf("run did not write %v within 5s; output was %q", wants, snapshot())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func stopRun(t *testing.T, done <-chan int) int {
+	t.Helper()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatalf("send SIGTERM: %v", err)
+	}
+	select {
+	case code := <-done:
+		return code
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not stop after SIGTERM")
+		return -1
+	}
+}
+
 // TestRunWritesItsStartupReportToTheConfiguredLog is the operator's "what did it
 // decide at startup" without a service manager: `run` opens `[log] file` and
-// writes the summary there, and to stderr when there is no file.
+// writes the startup summary, sweep line and serving lines there.
 //
 // MUTATION: ignore [log] file. A run under a shell redirect then writes to the
 // redirect and the configured path stays empty, which is a setting that silently
 // does nothing.
 func TestRunWritesItsStartupReportToTheConfiguredLog(t *testing.T) {
+	clearDaemonEnv(t)
+	t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
+
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "logs", "aiboxd.log")
-	w, closeLog, err := options.OpenLog(logPath, io.Discard)
-	if err != nil {
-		t.Fatalf("options.OpenLog(%s): %v", logPath, err)
+	cfg := testhelp.ConfigFile(t, "backend = \"fake\"\n[log]\nfile = \""+logPath+"\"\n")
+
+	var out, errb bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- daemonrun.Run([]string{
+			"-config", cfg,
+			"-backend=fake",
+			"-http=127.0.0.1:0",
+			"-dns=203.0.113.9",
+			"-auth-token=test-token",
+		}, &out, &errb)
+	}()
+
+	waitForRunOutput(t, done, func() string {
+		b, _ := os.ReadFile(logPath)
+		return string(b)
+	}, "backend=fake", "serving the Vercel-compatible API")
+
+	if code := stopRun(t, done); code != options.ExitOK {
+		t.Fatalf("run exited %d after SIGTERM, want 0 (stdout %q stderr %q)", code, out.String(), errb.String())
 	}
-	defer closeLog()
-	if _, err := w.Write([]byte("startup sweep: 0 jail(s) removed\n")); err != nil {
-		t.Fatalf("write: %v", err)
-	}
+
 	got, err := os.ReadFile(logPath)
 	if err != nil {
-		t.Fatalf("read the log (its parent directory was not created?): %v", err)
+		t.Fatalf("read the log: %v", err)
 	}
-	if !strings.Contains(string(got), "startup sweep") {
-		t.Fatalf("the log %s does not hold what was written: %q", logPath, got)
+	logged := string(got)
+	for _, want := range []string{
+		"backend=fake",
+		"dns=203.0.113.9",
+		"auth=bearer-required",
+		"startup sweep:",
+		"serving the Vercel-compatible API",
+		"HTTP server stopped",
+	} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("the log %s does not contain %q: %q", logPath, want, logged)
+		}
 	}
-	// An empty path means stderr, which is the caller's writer and no file.
-	w2, close2, err := options.OpenLog("", io.Discard)
-	if err != nil {
-		t.Fatalf("options.OpenLog(\"\"): %v", err)
+	if strings.Contains(logged, "test-token") {
+		t.Errorf("the log leaks the bearer token: %q", logged)
 	}
-	defer close2()
-	if w2 == nil {
-		t.Fatal("options.OpenLog(\"\") returned no writer; with no file the daemon must log to its " +
-			"inherited stderr")
+	if errb.Len() != 0 {
+		t.Errorf("with [log] file configured, stderr still received output: %q", errb.String())
+	}
+	if out.Len() != 0 {
+		t.Errorf("with [log] file configured, stdout still received output: %q", out.String())
+	}
+}
+
+// TestRunWritesItsStartupReportToStderrWithoutALogFile: an empty/absent [log]
+// file falls back to the inherited stderr writer, and not to stdout.
+func TestRunWritesItsStartupReportToStderrWithoutALogFile(t *testing.T) {
+	clearDaemonEnv(t)
+	t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
+
+	cfg := testhelp.ConfigFile(t, "backend = \"fake\"\n")
+	var out bytes.Buffer
+	var errb lockedBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- daemonrun.Run([]string{
+			"-config", cfg,
+			"-backend=fake",
+			"-http=127.0.0.1:0",
+			"-dns=203.0.113.9",
+			"-auth-token=test-token",
+		}, &out, &errb)
+	}()
+
+	waitForRunOutput(t, done, errb.String, "backend=fake", "serving the Vercel-compatible API")
+	if code := stopRun(t, done); code != options.ExitOK {
+		t.Fatalf("run exited %d after SIGTERM, want 0 (stdout %q stderr %q)", code, out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "HTTP server stopped") {
+		t.Errorf("stderr does not carry the stop line: %q", errb.String())
+	}
+	if out.Len() != 0 {
+		t.Errorf("with no [log] file, stdout received output: %q", out.String())
+	}
+}
+
+// TestRunHelpPrintsUsageAndExitsZero: `run` itself must answer -h/-help/--help
+// with the run page on stdout and exit 0, not treat the flag as unknown.
+func TestRunHelpPrintsUsageAndExitsZero(t *testing.T) {
+	for _, flag := range []string{"-h", "-help", "--help"} {
+		t.Run(flag, func(t *testing.T) {
+			clearDaemonEnv(t)
+			var out, errb bytes.Buffer
+			code := daemonrun.Run([]string{flag}, &out, &errb)
+			if code != options.ExitOK {
+				t.Fatalf("run %s exited %d (stdout %q stderr %q), want 0", flag, code, out.String(), errb.String())
+			}
+			if !strings.Contains(out.String(), "aiboxd run") {
+				t.Errorf("run %s stdout does not carry the run page: %q", flag, out.String())
+			}
+			if errb.Len() != 0 {
+				t.Errorf("run %s wrote to stderr: %q", flag, errb.String())
+			}
+		})
 	}
 }

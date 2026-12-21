@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -42,7 +43,7 @@ import (
 // Shutdown waits for in-flight requests: a create that is halfway through
 // materialising an image is a real VM on a real host, and abandoning it on
 // Ctrl-C would leak it. The timeout is the backstop for a wedged request.
-func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, run *cmdp.RunCommand, stop *sandbox.StopSandbox, repo *sandbox.Repo, images daemon.ImageMapSource, deps sandbox.Deps, cmdDeps cmdp.Deps, snapDeps snapshot.Deps, backendName string, gidPolicy kernel.UserGroupPolicy, authToken, chrootBase string, dns []string) error {
+func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, run *cmdp.RunCommand, stop *sandbox.StopSandbox, repo *sandbox.Repo, images daemon.ImageMapSource, deps sandbox.Deps, cmdDeps cmdp.Deps, snapDeps snapshot.Deps, backendName string, gidPolicy kernel.UserGroupPolicy, authToken, chrootBase string, dns []string, logw io.Writer) error {
 	// The token is checked HERE, before the server is built and before
 	// net.Listen, not inside the handler. main already refused to get this far
 	// without one; the repeat is because serveHTTP is a seam a test (or a
@@ -124,7 +125,7 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	// daemon and user-chosen sandbox names can collide.
 	netnsRec, _ := deps.Network.(backend.NetNSReconciler)
 	lock, lerr := backend.StartupSweepLogged(ctx, backendName, chrootBase, sweeper, func(f string, a ...any) {
-		fmt.Fprintf(os.Stderr, f+"\n", a...)
+		fmt.Fprintf(writerOr(logw, os.Stderr), f+"\n", a...)
 	}, netnsRec)
 	if lerr != nil {
 		return lerr
@@ -155,7 +156,7 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 
 	errc := make(chan error, 1)
 	go func() {
-		fmt.Printf("serving the Vercel-compatible API on http://%s (image map: %s)\n", ln.Addr(), images.Source)
+		fmt.Fprintf(writerOr(logw, os.Stdout), "serving the Vercel-compatible API on http://%s (image map: %s)\n", ln.Addr(), images.Source)
 		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
@@ -172,6 +173,6 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shut down the HTTP server: %w", err)
 	}
-	fmt.Println("HTTP server stopped")
+	fmt.Fprintln(writerOr(logw, os.Stdout), "HTTP server stopped")
 	return nil
 }

@@ -33,7 +33,7 @@ import (
 func TestServeHTTPRefusesAnEmptyToken(t *testing.T) {
 	base := t.TempDir()
 	err := daemonrun.ServeHTTP(nil, "127.0.0.1:0", nil, nil, nil, nil, daemon.ImageMapSource{},
-		sandbox.Deps{}, cmdp.Deps{}, snapshot.Deps{}, options.BackendReal, kernel.GIDRoot, "", base, nil)
+		sandbox.Deps{}, cmdp.Deps{}, snapshot.Deps{}, options.BackendReal, kernel.GIDRoot, "", base, nil, nil)
 	if err == nil {
 		t.Fatal("serveHTTP accepted an empty token and would have bound a listener")
 	}

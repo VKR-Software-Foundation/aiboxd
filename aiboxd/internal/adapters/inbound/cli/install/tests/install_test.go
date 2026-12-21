@@ -30,7 +30,7 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 	//
 	//    THE PATHS ARE PLACEHOLDERS NOW. They used to be literal /etc/aiboxd and
 	//    /usr/share/aiboxd/assets strings in the template, which meant a
-	//    --configdir or --assets-prefix install wrote a unit naming somewhere
+	//    -configdir or -assets-prefix install wrote a unit naming somewhere
 	//    else entirely. The template carries <CONFIG_PATH> and <ASSETS_DIR> and
 	//    install.go fills them from the options.Options it was given, so the guard is
 	//    that the placeholders exist AND that the substitution reads the options.
@@ -86,12 +86,12 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 		// The two paths must come from the OPTIONS. A literal "/etc/aiboxd" or
 		// "/usr/share/aiboxd/assets" written into install.go would pass every
 		// other check and still produce the drift this substitution exists to
-		// remove: assets installed under --assets-prefix, unit naming /usr/share.
+		// remove: assets installed under -assets-prefix, unit naming /usr/share.
 		{`"<ASSETS_DIR>", opts.AssetsPrefix`, "the unit's " +
-			"-assets-dir is not substituted from --assets-prefix, so a relocated asset " +
+			"-assets-dir is not substituted from -assets-prefix, so a relocated asset " +
 			"tree leaves the unit pointing at the default"},
 		{`"<CONFIG_PATH>", configPath`, "the unit's -config " +
-			"is not substituted from --configdir, so a relocated config leaves the unit " +
+			"is not substituted from -configdir, so a relocated config leaves the unit " +
 			"reading /etc/aiboxd"},
 	} {
 		if !strings.Contains(installGo, want.literal) {

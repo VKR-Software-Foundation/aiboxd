@@ -11,7 +11,6 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/backend"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs"
-	"aiboxd/internal/adapters/outbound/host"
 	"aiboxd/internal/composition/wiring"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
@@ -25,28 +24,14 @@ import (
 // It is separate from main.go (the entrypoint) because opening a real backend and
 // serving until SIGTERM is a lifetime, not a parse.
 
-// gidPolicyEnv is the environment variable consulted when -gid-policy was not
-// passed explicitly. A flag wins over it; an unset variable is not an error,
-// because an empty value parses to DefaultUserGroupPolicy.
-const gidPolicyEnv = "AIBOXD_GID_POLICY"
-
-// hostNoFileHard is this process's hard RLIMIT_NOFILE, as a seam: a test
-// substitutes it so the real path's derivation is assertable on any runner.
-//
-// It is read HERE, on the real-backend path only. -backend=fake never consults it,
-// which is what keeps the fake path free of host facts.
-var hostNoFileHard = func() uint64 {
-	h, err := hostHardNoFile()
-	if err != nil {
-		return 0
+// writerOr returns w when it is set, otherwise fallback. It is how a daemon
+// print reaches the configured [log] writer, or the process stream when a caller
+// invokes the lifecycle directly without one.
+func writerOr(w, fallback io.Writer) io.Writer {
+	if w != nil {
+		return w
 	}
-	return h
-}
-
-// hostHardNoFile is the real read, in its own function so the seam above can stay
-// a plain no-argument replacement.
-func hostHardNoFile() (uint64, error) {
-	return host.NoFileHardLimit()
+	return fallback
 }
 
 // runDaemon is the daemon body: wiring, then either the HTTP API or the CLI demo.
@@ -79,10 +64,11 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// The backend.Adapters are swapped in openBackend and nowhere else, so this function
 	// and the `sandbox` command group reach the same use cases with the same
 	// wiring and only the ports' implementations differ.
-	a, err := backend.Open(opts.Backend(), opts, gidPolicy, dns, hostNoFileHard())
+	a, err := backend.Open(opts.Backend(), opts, gidPolicy, dns, d.hostHard)
 	if err != nil {
 		return err
 	}
+	fmt.Fprintln(writerOr(d.logw, os.Stdout), opts.Summarize(d.ids, d.dns, d.authField()))
 	// The repo is built FIRST and handed to buildDeps, so Deps.Sandboxes IS this
 	// repo: the capacity admission rule reads the same collection the creates
 	// below write to. A second Repo would make the count permanently zero.
@@ -117,18 +103,16 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// It runs on both backends (the fake records the call so conformance covers
 	// it) and a failure is logged, never fatal.
 	sweepStore, _ := deps.Artifacts.(backend.SweepRecorder)
-	if err := backend.StartupArtifactSweep(ctx, sweepStore, repo.IDs(), nil, func(f string, a ...any) {
-		fmt.Fprintf(os.Stderr, f+"\n", a...)
-	}); err != nil {
-		return err
-	}
+	backend.StartupArtifactSweep(ctx, sweepStore, repo.IDs(), nil, func(f string, a ...any) {
+		fmt.Fprintf(writerOr(d.logw, os.Stderr), f+"\n", a...)
+	})
 
 	// -http serves the API and nothing else: the demo below creates, execs and
 	// stops a sandbox, and doing that on the same repo would make the API's
 	// lists depend on whether the demo ran. A served process is a control
 	// plane; the demo stays the CLI it has always been.
 	if httpAddr != "" {
-		return ServeHTTP(ctx, httpAddr, create, cmdp.NewRunCommand(cmdDeps, repo), stop, repo, images, deps, cmdDeps, snapDeps, opts.Backend(), gidPolicy, authToken, opts.ChrootBase(), dns)
+		return ServeHTTP(ctx, httpAddr, create, cmdp.NewRunCommand(cmdDeps, repo), stop, repo, images, deps, cmdDeps, snapDeps, opts.Backend(), gidPolicy, authToken, opts.ChrootBase(), dns, d.logw)
 	}
 
 	// No -http is the DEMO, and it is the same four verbs a person would type:
@@ -139,7 +123,7 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// conformance`'s demo and a hand-typed `aiboxd sandbox create` cannot diverge.
 	rec := a.CallLog()
 	return runSandboxDemo(ctx, rec, opts, deps, repo,
-		backend.RunCreateCommand(image, memMiB, vcpus, gidPolicy, dns), execLine)
+		backend.RunCreateCommand(image, memMiB, vcpus, gidPolicy, dns), execLine, d.logw)
 }
 
 // runSandboxDemo is `aiboxd run` with no -http: the four verbs, in order, on the
@@ -155,7 +139,9 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 // settings (-backend, -gid-policy, -dns) are the ones the daemon resolved, and a
 // second copy would be a different configuration wearing the same name.
 func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
-	cmd sandbox.CreateCommand, execLine string) error {
+	cmd sandbox.CreateCommand, execLine string, w io.Writer) error {
+	out := writerOr(w, os.Stdout)
+	errw := writerOr(w, os.Stderr)
 	// create: the same body `aiboxd sandbox create` runs. The command's DNS and
 	// GIDPolicy are carried exactly as the daemon resolved them, and its
 	// confirmation is discarded — the `created ...` line below is this function's.
@@ -168,36 +154,36 @@ func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Opt
 	}
 
 	att := sb.Attachment()
-	fmt.Printf("created %s from %v (%v, %v): state=%v machine=%d net=%s tap=%s guest=%s/%d\n",
+	fmt.Fprintf(out, "created %s from %v (%v, %v): state=%v machine=%d net=%s tap=%s guest=%s/%d\n",
 		sb.ID(), sb.Image(), sb.MemoryMiB(), sb.VCPUs(), sb.State(),
 		sb.MachineRef(), att.NetworkID(), att.TAP(), att.IP(), att.PrefixLen())
 	if calls != nil {
-		fmt.Printf("boot order: %s\n", strings.Join(calls.Calls(), " -> "))
+		fmt.Fprintf(out, "boot order: %s\n", strings.Join(calls.Calls(), " -> "))
 	} else {
-		fmt.Println("boot order: ")
+		fmt.Fprintln(out, "boot order: ")
 	}
 
 	// exec: the verb's body, so the guest's streams go to the CLI's and the
 	// exit code is the guest's.
-	code, err = sandboxverbs.DemoExec(ctx, opts, deps, repo, sb.ID(), strings.Fields(execLine), os.Stdout, os.Stderr)
+	code, err = sandboxverbs.DemoExec(ctx, opts, deps, repo, sb.ID(), strings.Fields(execLine), out, errw)
 	if err != nil {
 		return err
 	}
 	if code != options.ExitOK {
 		return fmt.Errorf("exec exited %d", code)
 	}
-	fmt.Printf("exec %q: exit=%d\n", execLine, code)
+	fmt.Fprintf(out, "exec %q: exit=%d\n", execLine, code)
 
 	// stop, twice: the second proves idempotence, which is the contract. The
 	// verb's own `stopped ...` line is kept for the first and discarded for the
 	// second, so the demo reads as it always has while both go through the verb.
-	if _, err := sandboxverbs.DemoStop(ctx, opts, deps, repo, sb.ID(), os.Stdout, os.Stderr); err != nil {
+	if _, err := sandboxverbs.DemoStop(ctx, opts, deps, repo, sb.ID(), out, errw); err != nil {
 		return err
 	}
 	if _, err := sandboxverbs.DemoStop(ctx, opts, deps, repo, sb.ID(), io.Discard, io.Discard); err != nil {
 		return err
 	}
-	fmt.Println("second stop: nil (idempotent)")
+	fmt.Fprintln(out, "second stop: nil (idempotent)")
 
 	// A refused exec after stop must be a typed error, not a panic or a silent
 	// success.
@@ -205,7 +191,7 @@ func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Opt
 		if !errors.Is(err, sandbox.ErrNotReady) {
 			return err
 		}
-		fmt.Printf("exec after stop: refused (%v)\n", err)
+		fmt.Fprintf(out, "exec after stop: refused (%v)\n", err)
 	} else {
 		return errors.New("exec after stop succeeded, want a refusal")
 	}

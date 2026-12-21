@@ -22,19 +22,19 @@ import (
 // "FAILED: %v" shape every command uses.
 func Run(args []string, stdout, stderr io.Writer) int {
 	rootArgs, rest := options.SplitRootArgs(args)
-	fs := options.NewFlagSet()
-	fs.SetOutput(io.Discard)
-	help := false
-	fs.BoolVar(&help, "h", false, "print this page")
-	fs.BoolVar(&help, "help", false, "print this page")
+	for _, a := range rest {
+		if a == "--" {
+			break
+		}
+		if a == "-h" || a == "-help" || a == "--help" {
+			fmt.Fprint(stdout, options.RunUsage())
+			return options.ExitOK
+		}
+	}
 
 	opts, root, err := options.ResolveConfig(rootArgs, rest, os.LookupEnv)
 	if err != nil {
 		return options.ExitFor(stderr, err)
-	}
-	if help {
-		fmt.Fprint(stdout, options.RunUsage())
-		return options.ExitOK
 	}
 	if err := daemonMain(opts, root, stderr); err != nil {
 		return options.Fail(stderr, err)

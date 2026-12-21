@@ -1,7 +1,6 @@
 package install
 
 import (
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -20,7 +19,7 @@ import (
 // a destination path: the layout, the preflight, the atomic rename and the symlink
 // are that package's, tested there against a seam that can fail each step.
 
-// installCmd is `aiboxd install`. The root check is separate so a test can pass a
+// Run is `aiboxd install`. The root check is separate so a test can pass a
 // DESTDIR it owns.
 func Run(args []string, stdout, stderr io.Writer) int {
 	opts := install.DefaultOpts()
@@ -76,7 +75,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if opts.BinarySource == "" {
-		opts.BinarySource = filepath.Join(opts.SourceDir, "aiboxd", "aiboxd")
+		opts.BinarySource = filepath.Join(opts.SourceDir, "aiboxd")
 	}
 
 	if os.Geteuid() != 0 && opts.DestDir == "" {
@@ -87,7 +86,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	return install.Run(opts, stdout, stderr)
 }
 
-// uninstallCmd is `aiboxd uninstall`: remove exactly what install writes.
+// UninstallRun is `aiboxd uninstall`: remove exactly what install writes.
 func UninstallRun(args []string, stdout, stderr io.Writer) int {
 	opts := install.DefaultOpts()
 	fs := options.NewFlagSet()
@@ -135,6 +134,9 @@ func Usage() string {
 	fs.String("configdir", o.ConfigDir, "where config.toml.example is installed")
 	fs.String("source", "", "checkout holding contrib/aiboxd.service and the built binary")
 	fs.String("binary", "", "the aiboxd binary to install")
+	fs.String(options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
+	fs.Bool("h", false, "print this page")
+	fs.Bool("help", false, "print this page")
 	return options.PlainCommandPage("install",
 		"Install the binary, systemd unit, config example and the five VM assets.",
 		fs, []string{
@@ -153,8 +155,9 @@ func UninstallUsage() string {
 	fs.String("assets-prefix", o.AssetsPrefix, "where the five assets were installed")
 	fs.String("unitdir", o.UnitDir, "where aiboxd.service was installed")
 	fs.String("configdir", o.ConfigDir, "where config.toml.example was installed")
+	fs.String(options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
+	fs.Bool("h", false, "print this page")
+	fs.Bool("help", false, "print this page")
 	return options.PlainCommandPage("uninstall", "Remove exactly what install wrote.",
 		fs, []string{"  aiboxd uninstall"})
 }
-
-var _ = flag.ContinueOnError
