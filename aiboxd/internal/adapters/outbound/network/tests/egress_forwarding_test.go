@@ -108,7 +108,7 @@ func TestEgressForwardsInTheNamespaceAfterTheDefaultRouteAndBeforeTheRule(t *tes
 	// never match and would report the step as missing.
 	nsWrite := wantNetnsForwardWrite(ns)
 	iForward := findIndex(lines, "ip netns exec "+ns+" "+strings.Join(nsWrite[3:], " "))
-	iHostForward := findIndex(lines, "sh -c", "echo 1 > "+egress.ProcSysForward)
+	iHostForward := findIndex(lines, "writefile", egress.ProcSysForward)
 	iRule := findIndex(lines, "-A POSTROUTING", wantedGuestNetwork(t, "sb-1"))
 
 	for name, idx := range map[string]int{
@@ -177,7 +177,7 @@ func TestEgressEnablesForwardingInBothPlaces(t *testing.T) {
 	lines := rec.Lines()[start:]
 
 	nsWrite := wantNetnsForwardWrite(ns)
-	iHost := findIndex(lines, "sh -c", "echo 1 > "+egress.ProcSysForward)
+	iHost := findIndex(lines, "writefile", egress.ProcSysForward)
 	iNS := findIndex(lines, "ip netns exec "+ns+" "+strings.Join(nsWrite[3:], " "))
 	if iHost < 0 {
 		t.Fatalf("the host-wide forwarding write is gone; the host must forward from the veth "+

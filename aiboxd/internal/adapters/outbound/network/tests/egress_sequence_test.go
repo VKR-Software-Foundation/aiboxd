@@ -109,16 +109,13 @@ func TestEgressWritesForwardingToProcSys(t *testing.T) {
 	_, start := egressRecording(t, rec, iptablesBackend)
 	lines := rec.Lines()[start:]
 
-	idx := findIndex(lines, egress.ProcSysForward)
+	idx := findIndex(lines, "writefile", egress.ProcSysForward)
 	if idx < 0 {
 		t.Fatalf("ip_forward was never written; emitted:\n  %s", strings.Join(lines, "\n  "))
 	}
 	c := rec.Calls()[start+idx]
-	if c.Name != "sh" || !strings.Contains(strings.Join(c.Args, " "), "> "+egress.ProcSysForward) {
-		t.Errorf("forwarding write = %q, want a shell redirect into the sysctl file", c.Line())
-	}
-	if !strings.Contains(strings.Join(c.Args, " "), "echo 1") {
-		t.Errorf("forwarding write = %q, want it to write 1", c.Line())
+	if c.Name != "writefile" || !hasPrefixArgs(c.Args, egress.ProcSysForward, "1") {
+		t.Errorf("forwarding write = %q, want a direct writefile of 1 to %s", c.Line(), egress.ProcSysForward)
 	}
 }
 

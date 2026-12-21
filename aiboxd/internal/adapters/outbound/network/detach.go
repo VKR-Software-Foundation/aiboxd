@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"aiboxd/internal/adapters/outbound/network/naming"
@@ -53,7 +54,7 @@ func (n *Network) Detach(ctx context.Context, att model.Attachment) error {
 	var errs []error
 	name := att.NetworkID()
 	if name == "" {
-		name = naming.NetnsName(att.TAP())
+		name = naming.NetnsName(strings.TrimPrefix(att.TAP(), "tap-"))
 	}
 	// The NAT rule goes first: it lives in the ROOT namespace and would
 	// survive `ip netns del`, so removing it afterwards would leave it behind.

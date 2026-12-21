@@ -9,9 +9,7 @@ import (
 	"aiboxd/internal/adapters/outbound/network/ports"
 )
 
-// The two lookups Egress needs from the host and nothing else: which NAT
-// implementation exists, and the small integer formatting the command table
-// uses.
+// The lookup Egress needs from the host: which NAT implementation exists.
 
 // firewallTool is the interface egress uses, aliased so the call sites read
 // without repeating the ports prefix.
@@ -31,20 +29,6 @@ func (e *Egress) firewallTool() (ports.FirewallTool, error) {
 	return nil, fmt.Errorf("%w: neither %s nor %s is installed; the sandbox cannot reach "+
 		"the internet without NAT, so this is a host configuration error rather than a "+
 		"sandbox one", ports.ErrNoFirewallTool, saw[0], saw[1])
-}
-
-// itoa is strconv.Itoa without the import, kept so the command table reads as
-// the argv it is.
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	return string(b)
 }
 
 // hostRouteDevice returns the device the host route to prefix currently leaves

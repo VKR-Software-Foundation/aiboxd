@@ -3,6 +3,7 @@ package egress
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"aiboxd/internal/adapters/outbound/network/ports"
@@ -46,6 +47,23 @@ const vethPrefix = 30
 // The same write INSIDE a namespace deliberately does not use this path. See
 // enableNetnsForwarding.
 const ProcSysForward = "/proc/sys/net/ipv4/ip_forward"
+
+// fileWriter is an optional seam for writing a file directly. The test
+// recorder implements it so a direct procfs write stays observable without
+// touching the host; production runners fall back to os.WriteFile.
+type fileWriter interface {
+	WriteFile(path string, data []byte, perm os.FileMode) error
+}
+
+// writeForwarding enables IPv4 forwarding on the host by writing the procfs
+// file directly, without a shell redirect or an external binary.
+func (e *Egress) writeForwarding() error {
+	const data = "1"
+	if w, ok := e.Runner.(fileWriter); ok {
+		return w.WriteFile(ProcSysForward, []byte(data), 0)
+	}
+	return os.WriteFile(ProcSysForward, []byte(data), 0)
+}
 
 // netnsForwardKey is the namespace-scoped forwarding sysctl, spelled the way
 // `sysctl` accepts it: dotted, no /proc/sys prefix.

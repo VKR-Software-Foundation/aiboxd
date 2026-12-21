@@ -23,11 +23,13 @@ import (
 // forwardable for a sandbox that no longer exists — a small widening, but one
 // with no owner left to justify it.
 func (e *Egress) DetachRule(ctx context.Context, att model.Attachment, errs *[]error) {
-	if att.HostPeer() == "" {
-		// Egress never ran for this attachment (a create that failed before
-		// it, or one recorded before egress existed). Running `iptables -D`
-		// now would report a rule that was never installed and turn a clean
-		// stop into a Failed sandbox.
+	networkID := att.NetworkID()
+	up, recorded := e.recordedUplink(networkID)
+	if att.HostPeer() == "" && !recorded {
+		// Egress never ran for this attachment in this process (a create that
+		// failed before it, or one recorded before egress existed). Running
+		// `iptables -D` now would report a rule that was never installed and
+		// turn a clean stop into a Failed sandbox.
 		return
 	}
 	tool, err := e.firewallTool()
@@ -37,14 +39,19 @@ func (e *Egress) DetachRule(ctx context.Context, att model.Attachment, errs *[]e
 		*errs = append(*errs, err)
 		return
 	}
-	up, uerr := tool.Uplink(ctx, e.run)
-	if uerr != nil {
-		*errs = append(*errs, fmt.Errorf("read the default uplink: %w", uerr))
-		return
+	if !recorded {
+		// No record (for example an attachment persisted by an earlier
+		// process): fall back to the host's current default route.
+		var uerr error
+		up, uerr = tool.Uplink(ctx, e.run)
+		if uerr != nil {
+			*errs = append(*errs, fmt.Errorf("read the default uplink: %w", uerr))
+			return
+		}
 	}
 	// The SAME derivation Egress used, from the same id, so the delete names
 	// exactly the subnet the insert named.
-	subnet, serr := naming.SubnetFor(att.NetworkID())
+	subnet, serr := naming.SubnetFor(networkID)
 	if serr != nil {
 		*errs = append(*errs, serr)
 		return
@@ -56,6 +63,7 @@ func (e *Egress) DetachRule(ctx context.Context, att model.Attachment, errs *[]e
 	if derr := tool.DelForwardAccept(ctx, e.run, routeTo); derr != nil && !firewall.IsRuleGone(derr) {
 		*errs = append(*errs, fmt.Errorf("remove the FORWARD ACCEPT rules: %w", derr))
 	}
+	e.forgetUplink(networkID)
 }
 
 // DeleteHostRoute removes the host's route back to the guest subnet. It runs

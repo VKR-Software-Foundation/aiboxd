@@ -114,9 +114,11 @@ func deleteUntilAbsent(ctx context.Context, run ports.RunFunc, present, remove [
 	var errs []error
 	for i := 0; i < masqueradeDeleteCap; i++ {
 		if _, err := run(ctx, present); err != nil {
-			// Not present (or unreadable): the end state, or a table the
-			// caller will report from the delete below. Either way, stop.
-			return nil
+			if IsRuleGone(err) {
+				return nil
+			}
+			errs = append(errs, err)
+			return errors.Join(errs...)
 		}
 		if _, err := run(ctx, remove); err != nil {
 			if IsRuleGone(err) {
@@ -169,21 +171,50 @@ func (iptables) AddForwardAccept(ctx context.Context, run ports.RunFunc, subnet 
 	return nil
 }
 
-// DelForwardAccept removes both rules, with the same match they were added
-// with: -D matches on the specification, so a different subnet or the wrong
-// direction would find nothing and leak the other rule.
+// DelForwardAccept removes every copy of both rules, with the same match they
+// were added with: -D matches on the specification, so a different subnet or
+// the wrong direction would find nothing and leak the other rule.
 //
-// A rule that is already gone is not an error, and neither is the second: the
-// two deletes are independent, so one failing must not skip the other.
+// Like the masquerade teardown it probes with -C and deletes until the rule is
+// absent, bounded by masqueradeDeleteCap, so a host that carries duplicates
+// converges and a frontend that never confirms the delete fails instead of
+// hanging. A rule that is already gone is not an error, and neither is the
+// second direction: the two deletes are independent, so one failing must not
+// skip the other.
 func (iptables) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet string) error {
 	var errs []error
 	for _, spec := range forwardAcceptSpecs(subnet) {
-		_, err := run(ctx, []string{"iptables", "-w", "-D", "FORWARD", spec[0], spec[1], "-j", "ACCEPT"})
-		if err != nil && !IsRuleGone(err) {
+		check := []string{"iptables", "-w", "-C", "FORWARD", spec[0], spec[1], "-j", "ACCEPT"}
+		del := []string{"iptables", "-w", "-D", "FORWARD", spec[0], spec[1], "-j", "ACCEPT"}
+		if err := deleteForwardUntilAbsent(ctx, run, check, del); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// deleteForwardUntilAbsent is the FORWARD delete loop. It deletes first and
+// then probes: a missing rule is reported by `-D` itself as "Bad rule", and
+// probing first would emit no delete on a host whose FORWARD table the caller
+// knows carries the rule (including recorders that do not model the table).
+// The loop stops when the delete or the probe reports the rule gone, when the
+// probe reports a real error, or at masqueradeDeleteCap.
+func deleteForwardUntilAbsent(ctx context.Context, run ports.RunFunc, check, remove []string) error {
+	for i := 0; i < masqueradeDeleteCap; i++ {
+		if _, err := run(ctx, remove); err != nil {
+			if IsRuleGone(err) {
+				return nil
+			}
+			return err
+		}
+		if _, err := run(ctx, check); err != nil {
+			if IsRuleGone(err) {
+				return nil
+			}
+			return err
+		}
+	}
+	return fmt.Errorf("the FORWARD rule is still present after %d deletes: %w", masqueradeDeleteCap, ports.ErrEgress)
 }
 
 // defaultDev extracts the device from `ip -4 route show default` output,
@@ -213,5 +244,6 @@ func IsRuleGone(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "bad rule") ||
 		strings.Contains(msg, "no chain/target/match") ||
-		strings.Contains(msg, "does not exist")
+		strings.Contains(msg, "does not exist") ||
+		(strings.Contains(msg, "could not process rule") && strings.Contains(msg, "no such file or directory"))
 }

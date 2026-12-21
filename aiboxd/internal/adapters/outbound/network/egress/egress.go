@@ -9,6 +9,7 @@ package egress
 
 import (
 	"context"
+	"sync"
 
 	"aiboxd/internal/adapters/outbound/network/ports"
 	"aiboxd/internal/domain/sandbox/model"
@@ -16,13 +17,47 @@ import (
 
 // Egress is the host-side wiring for sandboxes. It carries the two host seams
 // Egress and Detach need — the command runner and the firewall-tool lookup —
-// and holds no package-level state.
+// and records the uplink each sandbox's MASQUERADE rule was installed on so
+// teardown deletes the rule that was actually inserted. That record is
+// per-instance state, not package-level, and the zero value is usable.
 type Egress struct {
 	// Runner executes every command.
 	Runner ports.Runner
 	// LookPath finds a firewall executable. Required: the caller decides which
 	// tools a host has (production passes exec.LookPath, a test pins it).
 	LookPath func(name string) (string, error)
+
+	mu      sync.Mutex
+	uplinks map[string]string
+}
+
+// recordUplink remembers the host device Egress installed the rule on.
+func (e *Egress) recordUplink(networkID, uplink string) {
+	if networkID == "" || uplink == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.uplinks == nil {
+		e.uplinks = make(map[string]string)
+	}
+	e.uplinks[networkID] = uplink
+}
+
+// recordedUplink returns the device Egress installed the rule on, if this
+// instance recorded one.
+func (e *Egress) recordedUplink(networkID string) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	up, ok := e.uplinks[networkID]
+	return up, ok
+}
+
+// forgetUplink drops the record after teardown has removed the rules.
+func (e *Egress) forgetUplink(networkID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.uplinks, networkID)
 }
 
 // Egress implements sandbox.Network's egress step.

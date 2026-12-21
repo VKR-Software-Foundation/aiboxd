@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"aiboxd/internal/adapters/outbound/network/naming"
@@ -30,9 +31,6 @@ import (
 // A failure at any step removes what it created, so a half-built attachment is
 // never handed back.
 func (n *Network) Attach(ctx context.Context, sandboxID string) (model.Attachment, error) {
-	if err := ValidatePrefix(prefixLen); err != nil {
-		return model.Attachment{}, err
-	}
 	if sandboxID == "" {
 		return model.Attachment{}, fmt.Errorf("%w: empty sandbox id", ErrInvalidConfig)
 	}
@@ -64,10 +62,10 @@ func (n *Network) Attach(ctx context.Context, sandboxID string) (model.Attachmen
 		wrap error
 		cmd  []string
 	}{
-		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "tuntap", "add", tap, "mode", "tap", "user", uitoa(n.cfg.VMMUID)}}, // run.sh:480
-		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "addr", "add", subnet.HostIP + "/" + itoa(prefixLen), "dev", tap}}, // run.sh:482
-		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "link", "set", tap, "up"}},                                         // run.sh:484
-		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "link", "set", "lo", "up"}},                                        // run.sh:485
+		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "tuntap", "add", tap, "mode", "tap", "user", strconv.FormatUint(uint64(n.cfg.VMMUID), 10)}}, // run.sh:480
+		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "addr", "add", subnet.HostIP + "/" + strconv.Itoa(prefixLen), "dev", tap}},                  // run.sh:482
+		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "link", "set", tap, "up"}},                                                                  // run.sh:484
+		{wrap: nil, cmd: []string{"ip", "netns", "exec", name, "ip", "link", "set", "lo", "up"}},                                                                 // run.sh:485
 	}
 
 	// THE NAMESPACE CREATION IS DELIBERATELY NOT IN `steps`, and the boolean it

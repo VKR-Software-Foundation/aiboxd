@@ -82,6 +82,9 @@ type RunFunc = func(ctx context.Context, argv []string) ([]byte, error)
 // A runner may return a bare error (a test recorder does); it is wrapped in a
 // *CmdError so the command is always named.
 func Run(r Runner, ctx context.Context, argv []string) ([]byte, error) {
+	if len(argv) == 0 {
+		return nil, &CmdError{Cmd: argv, Code: -1, Err: errors.New("empty argv"), Stderr: "empty argv"}
+	}
 	out, err := r.Run(ctx, argv[0], argv[1:]...)
 	if err != nil {
 		var ce *CmdError

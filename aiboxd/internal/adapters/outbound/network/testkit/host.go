@@ -91,6 +91,15 @@ func FilterTable(rec *Runner) {
 		case HasPrefixArgs(c.Args, "-w", "-I", "FORWARD"):
 			present = append(present, key(c.Args))
 			return nil, nil
+		case HasPrefixArgs(c.Args, "-w", "-D", "FORWARD"):
+			k := key(c.Args)
+			for i, p := range present {
+				if p == k {
+					present = append(present[:i], present[i+1:]...)
+					return nil, nil
+				}
+			}
+			return nil, errors.New("iptables: Bad rule (does a matching rule exist in that chain?)")
 		}
 		return nil, ErrNoOpinion
 	}

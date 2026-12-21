@@ -9,6 +9,7 @@ package testkit
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 
@@ -106,6 +107,25 @@ func (r *Runner) Run(_ context.Context, name string, args ...string) ([]byte, er
 	return nil, nil
 }
 
+// WriteFile records a direct procfs write Egress performs without a command.
+// The production path calls os.WriteFile; implementing this optional method on
+// the fake Runner lets tests observe and order the write without touching the
+// host.
+func (r *Runner) WriteFile(path string, data []byte, _ os.FileMode) error {
+	r.mu.Lock()
+	c := Cmd{Name: "writefile", Args: []string{path, strings.TrimSpace(string(data))}}
+	r.seen = append(r.seen, c)
+	n := len(r.seen) - 1
+	respond := r.Respond
+	r.mu.Unlock()
+	if respond != nil {
+		if _, err := respond(c, n); !errors.Is(err, ErrNoOpinion) {
+			return err
+		}
+	}
+	return nil
+}
+
 // Calls returns the recorded invocations, copied so a caller may not mutate the
 // recorder's history.
 func (r *Runner) Calls() []Cmd {
@@ -126,7 +146,8 @@ func (r *Runner) Lines() []string {
 // IsLinkShow reports whether c is the carrier observation command:
 // ip netns exec <ns> ip -o link show dev <tap> (run.sh:701).
 func IsLinkShow(c Cmd) bool {
-	return c.Name == "ip" && HasPrefixArgs(c.Args, "netns", "exec") && HasPrefixArgs(c.Args[3:], "ip", "-o", "link", "show")
+	return c.Name == "ip" && HasPrefixArgs(c.Args, "netns", "exec") &&
+		len(c.Args) >= 5 && HasPrefixArgs(c.Args[3:], "ip", "-o", "link", "show")
 }
 
 // PresenceProbe reports whether c is an iptables `-C` on either of the two
@@ -148,7 +169,7 @@ func PresenceProbe(c Cmd) bool {
 		case "-C":
 			verb = "-C"
 		case "POSTROUTING", "FORWARD":
-			if verb == "-C" && i+1 <= len(c.Args) {
+			if verb == "-C" && i+1 < len(c.Args) {
 				return true
 			}
 		}

@@ -2,12 +2,19 @@ package egress
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
+	"time"
 
 	"aiboxd/internal/adapters/outbound/network/naming"
 	"aiboxd/internal/adapters/outbound/network/ports"
 	"aiboxd/internal/domain/sandbox/model"
 )
+
+// cleanupTimeout bounds each undo command, detached from the caller's context
+// so a cancelled request still reverses what it created.
+const cleanupTimeout = 30 * time.Second
 
 // egressState is the mutable state of one Egress call: the attachment being
 // wired, the selected firewall tool and uplink, the derived names and subnet,
@@ -23,7 +30,7 @@ type egressState struct {
 	subnet  naming.Subnet
 	vgIP    string
 	routeTo string
-	undo    []func()
+	undo    []func() error
 }
 
 // validateAttachment refuses an attachment that names no network.
@@ -91,16 +98,14 @@ func (s *egressState) createVeth(ctx context.Context) error {
 		return s.fail("create veth pair", err)
 	}
 	// From here on the veth exists; every later failure must delete it.
-	s.undo = append(s.undo, func() {
-		// Best effort: the veth may already be gone, and the caller's failure
-		// is the one worth reporting.
-		_, _ = s.e.Runner.Run(context.Background(), "ip", "link", "del", s.vh)
+	s.undo = append(s.undo, func() error {
+		return s.undoRun(ctx, []string{"ip", "link", "del", s.vh})
 	})
 
 	if _, err := s.e.run(ctx, []string{"ip", "link", "set", s.vg, "netns", s.ns}); err != nil {
 		return s.fail("move veth into namespace", err)
 	}
-	if _, err := s.e.run(ctx, []string{"ip", "addr", "add", s.subnet.HostVethIP + "/" + itoa(vethPrefix), "dev", s.vh}); err != nil {
+	if _, err := s.e.run(ctx, []string{"ip", "addr", "add", s.subnet.HostVethIP + "/" + strconv.Itoa(vethPrefix), "dev", s.vh}); err != nil {
 		return s.fail("address the host veth end", err)
 	}
 	if _, err := s.e.run(ctx, []string{"ip", "link", "set", s.vh, "up"}); err != nil {
@@ -109,7 +114,7 @@ func (s *egressState) createVeth(ctx context.Context) error {
 	// The in-namespace end must be ADDRESSED, not merely up. Up with no address
 	// gives the namespace no route to its peer, so the guest's off-link packets
 	// are dropped by the namespace itself (the fatal first defect).
-	if _, err := s.e.run(ctx, []string{"ip", "netns", "exec", s.ns, "ip", "addr", "add", s.vgIP + "/" + itoa(vethPrefix), "dev", s.vg}); err != nil {
+	if _, err := s.e.run(ctx, []string{"ip", "netns", "exec", s.ns, "ip", "addr", "add", s.vgIP + "/" + strconv.Itoa(vethPrefix), "dev", s.vg}); err != nil {
 		return s.fail("address the namespace veth end", err)
 	}
 	if _, err := s.e.run(ctx, []string{"ip", "netns", "exec", s.ns, "ip", "link", "set", s.vg, "up"}); err != nil {
@@ -158,23 +163,29 @@ func (s *egressState) addHostRoute(ctx context.Context) error {
 		if holder != s.vh {
 			// Nothing was created here yet, so nothing needs unwinding beyond
 			// what the steps above made.
-			s.unwind()
+			uerr := s.unwind()
+			var collisionErr error
 			if holder == "" {
-				return fmt.Errorf("%w: subnet %s is already routed on the host by a "+
+				collisionErr = fmt.Errorf("%w: subnet %s is already routed on the host by a "+
 					"device the kernel will not name (%s returned no matching route), so this "+
 					"sandbox (%s) cannot have it; re-id the sandbox",
 					ports.ErrSubnetCollision, s.routeTo, "ip -4 route show "+s.routeTo, s.ns)
+			} else {
+				collisionErr = fmt.Errorf("%w: subnet %s is already routed via %s, so sandbox %s "+
+					"(which derives the same /30) would share a host route with it and lose every "+
+					"reply; re-id the sandbox", ports.ErrSubnetCollision, s.routeTo, holder, s.ns)
 			}
-			return fmt.Errorf("%w: subnet %s is already routed via %s, so sandbox %s "+
-				"(which derives the same /30) would share a host route with it and lose every "+
-				"reply; re-id the sandbox", ports.ErrSubnetCollision, s.routeTo, holder, s.ns)
+			if uerr != nil {
+				return errors.Join(collisionErr, uerr)
+			}
+			return collisionErr
 		}
 	}
-	s.undo = append(s.undo, func() {
+	s.undo = append(s.undo, func() error {
 		// The route names the device, so it must go before the delete below,
 		// which the reverse-order unwind guarantees (this undo was appended
 		// after the veth's).
-		_, _ = s.e.Runner.Run(context.Background(), "ip", "route", "del", s.routeTo, "dev", s.vh)
+		return s.undoRun(ctx, []string{"ip", "route", "del", s.routeTo, "dev", s.vh})
 	})
 	return nil
 }
@@ -195,7 +206,7 @@ func (s *egressState) enableForwarding(ctx context.Context) error {
 	// Forwarding is host-wide and not restored on teardown: another sandbox,
 	// or the operator, may depend on it, and turning it off under a live
 	// tenant would be the worse defect.
-	if _, err := s.e.run(ctx, []string{"sh", "-c", "echo 1 > " + ProcSysForward}); err != nil {
+	if err := s.e.writeForwarding(); err != nil {
 		return s.fail("enable IPv4 forwarding", err)
 	}
 	return nil
@@ -231,33 +242,68 @@ func (s *egressState) applyFirewall(ctx context.Context) error {
 	// that never matches — the exact state measured on the live host, where
 	// FORWARD had policy DROP and had dropped 63 packets while the MASQUERADE
 	// counter stayed at 0.
+	// Registered BEFORE the insert: a failure halfway through AddForwardAccept
+	// (the outbound rule inserted, the reply rule refused) must still reverse
+	// the rule that was inserted, because the attachment is never persisted.
+	s.undo = append(s.undo, func() error {
+		return s.tool.DelForwardAccept(ctx, s.undoRunFunc(ctx), s.routeTo)
+	})
 	if err := s.tool.AddForwardAccept(ctx, s.e.run, s.routeTo); err != nil {
 		return s.fail("accept forwarded sandbox traffic", err)
 	}
-	s.undo = append(s.undo, func() {
-		// Appended only after AddForwardAccept succeeded, so a failure here is
-		// the one that has to be reversed; a partial insert is still reversed
-		// by DelForwardAccept, which tolerates a rule that is not there.
-		_ = s.tool.DelForwardAccept(context.Background(), func(ctx context.Context, argv []string) ([]byte, error) {
-			return s.e.Runner.Run(ctx, argv[0], argv[1:]...)
-		}, s.routeTo)
-	})
 
 	if err := s.tool.AddMasquerade(ctx, s.e.run, s.routeTo, s.up); err != nil {
 		return s.fail("add the masquerade rule", err)
 	}
+	s.undo = append(s.undo, func() error {
+		return s.tool.DelMasquerade(ctx, s.undoRunFunc(ctx), s.routeTo, s.up)
+	})
+	s.e.recordUplink(s.att.NetworkID(), s.up)
 	return nil
 }
 
-// unwind runs the recorded undos in reverse order.
-func (s *egressState) unwind() {
-	for i := len(s.undo) - 1; i >= 0; i-- {
-		s.undo[i]()
+// undoRun runs one cleanup command on a context detached from the caller's
+// cancellation and bounded by cleanupTimeout.
+func (s *egressState) undoRun(ctx context.Context, argv []string) error {
+	if len(argv) == 0 {
+		return errors.New("empty undo argv")
+	}
+	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	_, err := ports.Run(s.e.Runner, uctx, argv)
+	return err
+}
+
+// undoRunFunc is the firewall tool's RunFunc form of undoRun, with one bounded
+// context per call.
+func (s *egressState) undoRunFunc(ctx context.Context) ports.RunFunc {
+	return func(_ context.Context, argv []string) ([]byte, error) {
+		if len(argv) == 0 {
+			return nil, errors.New("empty undo argv")
+		}
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		return ports.Run(s.e.Runner, uctx, argv)
 	}
 }
 
-// fail unwinds what was committed and wraps the step error.
+// unwind runs the recorded undos in reverse order and returns any errors.
+func (s *egressState) unwind() error {
+	var errs []error
+	for i := len(s.undo) - 1; i >= 0; i-- {
+		if err := s.undo[i](); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// fail unwinds what was committed and wraps the step error, reporting any
+// unwind failure alongside it rather than swallowing it.
 func (s *egressState) fail(step string, err error) error {
-	s.unwind()
-	return fmt.Errorf("%w: %s: %w", ports.ErrEgress, step, err)
+	base := fmt.Errorf("%w: %s: %w", ports.ErrEgress, step, err)
+	if uerr := s.unwind(); uerr != nil {
+		return errors.Join(base, fmt.Errorf("%w: unwind after %s: %w", ports.ErrEgress, step, uerr))
+	}
+	return base
 }

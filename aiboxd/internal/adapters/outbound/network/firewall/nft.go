@@ -34,7 +34,11 @@ func masqueradeRuleBody(subnet, uplink string) []string {
 // non-zero; the caller reads that as "no rules", not as a failure, because that
 // is the first-run state.
 func listPostrouting(ctx context.Context, run ports.RunFunc) ([]byte, error) {
-	return run(ctx, []string{"nft", "-a", "list", "chain", "ip", "aiboxd", "postrouting"})
+	return listChain(ctx, run, "postrouting")
+}
+
+func listChain(ctx context.Context, run ports.RunFunc, chain string) ([]byte, error) {
+	return run(ctx, []string{"nft", "-a", "list", "chain", "ip", "aiboxd", chain})
 }
 
 // AddMasquerade installs the SNAT rule for subnet on uplink, once.
@@ -53,8 +57,13 @@ func (nft) AddMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 		return err
 	}
 	body := masqueradeRuleBody(subnet, uplink)
-	if out, err := listPostrouting(ctx, run); err == nil && chainHasRule(out, body) {
-		return nil
+	out, lerr := listPostrouting(ctx, run)
+	if lerr == nil {
+		if chainHasRule(out, body) {
+			return nil
+		}
+	} else if !IsRuleGone(lerr) {
+		return lerr
 	}
 	_, err = run(ctx, append([]string{"nft", "add", "rule", "ip", "aiboxd", "postrouting"}, body...))
 	return err
@@ -66,20 +75,23 @@ func (nft) AddMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 // chain listing no longer contains the body, bounded like the iptables path.
 // A chain that does not exist is the converged end state, not an error.
 func (nft) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink string) error {
-	body := masqueradeRuleBody(subnet, uplink)
-	present := func(ctx context.Context, run ports.RunFunc) error {
-		out, err := listPostrouting(ctx, run)
+	return deleteNftRuleUntilAbsent(ctx, run, "postrouting", masqueradeRuleBody(subnet, uplink))
+}
+
+// deleteNftRuleUntilAbsent removes every copy of one nft rule body from chain.
+// A missing chain is the converged end state; any other list or exec error is
+// propagated rather than mistaken for absence.
+func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain string, body []string) error {
+	remove := append([]string{"nft", "delete", "rule", "ip", "aiboxd", chain}, body...)
+	for i := 0; i < masqueradeDeleteCap; i++ {
+		out, err := listChain(ctx, run, chain)
 		if err != nil {
+			if IsRuleGone(err) {
+				return nil
+			}
 			return err
 		}
 		if !chainHasRule(out, body) {
-			return errors.New("nft: the rule is not in the chain")
-		}
-		return nil
-	}
-	remove := append([]string{"nft", "delete", "rule", "ip", "aiboxd", "postrouting"}, body...)
-	for i := 0; i < masqueradeDeleteCap; i++ {
-		if err := present(ctx, run); err != nil {
 			return nil
 		}
 		if _, err := run(ctx, remove); err != nil {
@@ -102,11 +114,11 @@ func (nft) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 //	rule   — the same match, `ip saddr` for the outbound packet and `ip daddr`
 //	         for the reply
 //
-// There is deliberately no `priority` argument, unlike the nat chain. The nat
-// hook's priority decides whether the rule sees the packet before or after
-// other nat rules, and 100 is the standard postrouting slot. nft's forward hook
-// has no equivalent ordering hazard for this rule: the chain only ever accepts,
-// so wherever the kernel evaluates it, a packet it matches is permitted.
+// The forward chain carries an explicit negative priority so it is evaluated
+// BEFORE competing filter base chains at the standard priority 0 (a host
+// firewall or container engine's DROP chain among them). Equal-priority base
+// chains have no guaranteed relative order, so omitting the priority could let
+// a DROP chain run first and drop the sandbox's traffic before this ACCEPT.
 //
 // Idempotency uses nft's own semantics: a rule added twice is two rules, so the
 // chain is listed first and a rule already present is skipped. `nft list chain`
@@ -118,15 +130,19 @@ func (nft) AddForwardAccept(ctx context.Context, run ports.RunFunc, subnet strin
 		return err
 	}
 	if _, err := run(ctx, []string{"nft", "add", "chain", "ip", "aiboxd", "forward",
-		"{", "type", "filter", "hook", "forward", ";", "}"}); err != nil &&
+		"{", "type", "filter", "hook", "forward", "priority", "-10", ";", "}"}); err != nil &&
 		!strings.Contains(strings.ToLower(err.Error()), "exists") {
 		return err
 	}
 	for _, dir := range []string{"saddr", "daddr"} {
 		body := []string{"ip", dir, subnet, "accept"}
-		if out, err := run(ctx, []string{"nft", "-a", "list", "chain", "ip", "aiboxd", "forward"}); err == nil &&
-			chainHasRule(out, body) {
-			continue
+		out, lerr := listChain(ctx, run, "forward")
+		if lerr == nil {
+			if chainHasRule(out, body) {
+				continue
+			}
+		} else if !IsRuleGone(lerr) {
+			return lerr
 		}
 		if _, err := run(ctx, append([]string{"nft", "add", "rule", "ip", "aiboxd", "forward"}, body...)); err != nil {
 			return err
@@ -135,13 +151,13 @@ func (nft) AddForwardAccept(ctx context.Context, run ports.RunFunc, subnet strin
 	return nil
 }
 
-// DelForwardAccept deletes both rules, tolerating one that is already gone.
+// DelForwardAccept removes every copy of both rules, converging like the
+// masquerade teardown and tolerating an already-missing chain.
 func (nft) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet string) error {
 	var errs []error
 	for _, dir := range []string{"saddr", "daddr"} {
-		_, err := run(ctx, []string{"nft", "delete", "rule", "ip", "aiboxd", "forward",
-			"ip", dir, subnet, "accept"})
-		if err != nil && !IsRuleGone(err) {
+		body := []string{"ip", dir, subnet, "accept"}
+		if err := deleteNftRuleUntilAbsent(ctx, run, "forward", body); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -156,10 +172,27 @@ func (nft) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet strin
 // containment test on the normalised line is exact enough to tell "already
 // there" from "not there" without parsing nft's comment syntax.
 func chainHasRule(out []byte, want []string) bool {
-	needle := " " + strings.Join(want, " ") + " "
+	if len(want) == 0 {
+		return false
+	}
 	for _, line := range strings.Split(string(out), "\n") {
-		if strings.Contains(" "+strings.Join(strings.Fields(line), " ")+" ", needle) {
-			return true
+		if i := strings.IndexByte(line, '#'); i >= 0 {
+			line = line[:i]
+		}
+		line = strings.ReplaceAll(line, "\"", "")
+		line = strings.ReplaceAll(line, "'", "")
+		fields := strings.Fields(line)
+		for start := 0; start+len(want) <= len(fields); start++ {
+			match := true
+			for j := range want {
+				if fields[start+j] != want[j] {
+					match = false
+					break
+				}
+			}
+			if match {
+				return true
+			}
 		}
 	}
 	return false

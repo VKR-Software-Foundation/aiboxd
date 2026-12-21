@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 )
 
 // NetnsName is the namespace identity for a sandbox. It is the NetworkID the
@@ -192,8 +193,8 @@ func SubnetFor(sandboxID string) (Subnet, error) {
 	return Subnet{
 		HostIP:      quad(1),
 		GuestIP:     quad(2),
-		HostNet:     quad(0) + "/" + itoa(PrefixLen),
-		GuestNet:    quad(4) + "/" + itoa(PrefixLen),
+		HostNet:     quad(0) + "/" + strconv.Itoa(PrefixLen),
+		GuestNet:    quad(4) + "/" + strconv.Itoa(PrefixLen),
 		HostVethIP:  quad(6),
 		NetnsVethIP: quad(5),
 	}, nil
@@ -238,7 +239,7 @@ func VethGuestName(netns string) string { return FitName("vg-", netns) }
 // guest's traffic matched none of them; and it once computed from a package
 // constant, which was correct for one sandbox and wrong for two.
 func GuestRoutePrefix(s Subnet) string {
-	_, ipnet, err := net.ParseCIDR(s.GuestIP + "/" + itoa(PrefixLen))
+	_, ipnet, err := net.ParseCIDR(s.GuestIP + "/" + strconv.Itoa(PrefixLen))
 	if err != nil {
 		// SubnetFor builds GuestIP from four bytes, so it always parses; a
 		// failure here means the field was overwritten, and returning an empty
@@ -252,24 +253,3 @@ func GuestRoutePrefix(s Subnet) string {
 // value because the pool is a compile-time constant: reaching it means this
 // package is wrong, not the host.
 var ErrPool = errors.New("network: subnet pool")
-
-// itoa is strconv.Itoa without the import, kept so the command table reads as
-// the argv it is.
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b []byte
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	if neg {
-		return "-" + string(b)
-	}
-	return string(b)
-}

@@ -1,38 +1,5 @@
-// Package network is an outbound adapter slice:
-// it implements sandboxports.Network with netns and TAP setup.
-// It may depend on the domain model and ports and its own subpackages; the rule is enforced by internal/adapters/outbound/network/tests/imports_test.go.
-// Package network implements sandboxports.Network with the netns + TAP setup proven by
-// demo/jailer-net/run.sh.
-//
-// Every command, argument and its order is copied from that script, and where a
-// value is not obvious the line that fixes it is cited. The script is the
-// authority: it produced a live boot with guest→host and host→guest ICMP
-// (0.207/0.267/0.328 ms and 0.147/0.192/0.238 ms on a real privileged run).
-//
-// THE DEMO INSTALLS NO NAT RULES. run.sh:466-486 is the whole network setup --
-// netns, TAP, address, link up, loopback up -- and there is no iptables, nft,
-// sysctl or forwarding command anywhere in it. That is correct for the proven
-// topology: a /30 puts the host at .1 and the guest at .2 on one segment, so
-// the two directions the demo checks (STEP5 host→guest, STEP6 guest→host,
-// run.sh:852-895) need no forwarding. The guest has no egress and the demo never
-// claims it has. This package therefore adds none: inventing forwarding here
-// would make the code claim an authority the demo does not give it.
-//
-// CARRIER IS NOT OBSERVED HERE. A TAP has NO carrier until a process holds its
-// tun fd: `ip tuntap add` creates the interface administratively UP, and
-// LOWER_UP appears only once something opens /dev/net/tun and attaches, which
-// in this architecture is the VMM at boot. sandboxports.Network.Attach runs BEFORE
-// sandbox.Runtime.Boot (domain/sandbox/usecase/create.go:224 then
-// domain/sandbox/usecase/provision.go:99), so a LOWER_UP poll inside
-// Attach can never succeed -- it is a guaranteed timeout, not a slow path.
-//
-// run.sh polls for LOWER_UP only after the VMM is spawned (run.sh:687-707),
-// and that is where it belongs. sandboxports.Network declares no post-boot step and
-// nothing in the application layer would call one, so this adapter does not
-// poll at all: waiting for carrier is the boot-then-readiness orchestrator's
-// job. What Attach must get right is the precondition the poll checks --
-// attaching to a TAP owned by the wrong uid fails with EPERM inside the VMM and
-// produces exactly the no-carrier guest this poll would have caught late.
+// Package network implements sandboxports.Network with the netns + TAP setup
+// proven by demo/jailer-net/run.sh, plus per-sandbox egress.
 //
 // The package is a FACADE over five layers, each of which imports strictly
 // downward and never back up:
@@ -46,6 +13,19 @@
 // This file and its siblings below keep the public adapter surface — Attach,
 // Detach, Carrier, Egress, ReconcileNetNS — and the aliases that let a caller
 // name one slice without reaching into the layers.
+//
+// Attach creates the namespace and TAP in the order run.sh:468-485 does and
+// returns as soon as the link is administratively up. Egress wires the host
+// side for one sandbox: the veth pair, the host route back to the guest /30,
+// IPv4 forwarding inside the namespace and on the host, proxy ARP in the
+// namespace, the FORWARD ACCEPT rules, and the POSTROUTING MASQUERADE rule.
+// Every step after the first records an undo so a failure reverses what it
+// made, and Detach tears the same objects down.
+//
+// Carrier is a POST-BOOT step, not part of Attach. A TAP has no carrier until
+// a process holds its tun fd, which is the VMM at boot; Attach therefore never
+// polls for LOWER_UP, and Carrier waits for LOWER_UP (bounded by
+// CarrierTimeout) only after Runtime.Boot.
 package network
 
 import (
@@ -256,20 +236,4 @@ func (n *Network) ReconcileNetNS(ctx context.Context, log func(string, ...any)) 
 		},
 		IsAlreadyGone: isAlreadyGone,
 	}, log)
-}
-
-// itoa is strconv.Itoa without the import, kept so the command table reads as
-// the argv it is.
-func itoa(n int) string { return uitoa(uint32(n)) }
-
-func uitoa(n uint32) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	return string(b)
 }

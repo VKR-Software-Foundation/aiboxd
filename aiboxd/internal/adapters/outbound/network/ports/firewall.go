@@ -8,13 +8,17 @@ import (
 // implementations are the only place iptables and nft differ; everything above
 // them is the same sequence.
 type FirewallTool interface {
-	// Uplink returns the host interface carrying the default route. It is read
-	// per call rather than configured, so a host that switches uplink does not
-	// keep a stale rule on the old device.
+	// Uplink returns the host interface carrying the default route at the
+	// moment it is called. Egress calls it once when installing rules and
+	// records the device it used, so teardown deletes the rule that was
+	// actually inserted even if the host switches uplink later. Teardown falls
+	// back to calling Uplink only when no recorded uplink is available (for
+	// example, an attachment persisted by an earlier process).
 	Uplink(ctx context.Context, run RunFunc) (string, error)
 	// AddMasquerade installs the SNAT rule for subnet on uplink.
 	AddMasquerade(ctx context.Context, run RunFunc, subnet, uplink string) error
-	// DelMasquerade removes it. It must tolerate a rule that is already gone.
+	// DelMasquerade removes every copy of the rule for subnet on the given
+	// uplink. It must tolerate a rule that is already gone.
 	DelMasquerade(ctx context.Context, run RunFunc, subnet, uplink string) error
 	// AddForwardAccept lets subnet traverse the FORWARD chain in BOTH
 	// directions, and must not stack a duplicate on a repeated call.
@@ -30,8 +34,9 @@ type FirewallTool interface {
 	// BOTH directions, because they are two different packets: -s matches the
 	// outbound packet and -d matches the reply.
 	AddForwardAccept(ctx context.Context, run RunFunc, subnet string) error
-	// DelForwardAccept removes them. It must tolerate rules that are already
-	// gone, for the same reason DelMasquerade must.
+	// DelForwardAccept removes every copy of both rules. It must converge and
+	// tolerate rules that are already gone, for the same reason DelMasquerade
+	// must, and it must not delete when the rules are absent.
 	DelForwardAccept(ctx context.Context, run RunFunc, subnet string) error
 	// Name is the tool's executable name, for error messages.
 	Name() string

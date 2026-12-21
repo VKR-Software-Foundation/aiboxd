@@ -274,26 +274,45 @@ func TestDelMasqueradeIsBounded(t *testing.T) {
 // Eight is the documented value (firewall/iptables.go masqueradeDeleteCap).
 const masqueradeDeleteCapForTest = 8
 
-// nftFixture models the nft backend's `ip aiboxd postrouting` chain listing
-// and delete. nft deletes by rule body (one copy per command), and the listing
-// carries handles, so the model is a multiset keyed by the rule body the way
-// the real listing shows it.
+// nftFixture models the nft backend's `ip aiboxd postrouting` and `forward`
+// chains. nft deletes by rule body (one copy per command), and the listing
+// carries handles and quotes string arguments, so the model is a multiset keyed
+// by the rule body the way the real listing shows it.
 type nftFixture struct {
-	rules []string
+	rules   []string
+	forward []string
 }
 
-func (f *nftFixture) listing() []byte {
-	var b strings.Builder
-	for i, r := range f.rules {
-		b.WriteString("\t\tlimit rate 1/second\n")
-		b.WriteString("\t\tcomment \"sandbox-" + strconv.Itoa(i) + "\"\n")
-		b.WriteString("\t\t" + r + " comment \"handle " + strconv.Itoa(i+1) + "\"\n")
+// quoteNftRule renders a stored rule body the way `nft list chain` prints it:
+// string arguments such as the output interface are quoted. Matching a stored
+// unquoted body against this listing is what the production chainHasRule must
+// tolerate.
+func quoteNftRule(r string) string {
+	fields := strings.Fields(r)
+	for i := 0; i+1 < len(fields); i++ {
+		if fields[i] == "oifname" {
+			fields[i+1] = strconv.Quote(fields[i+1])
+		}
 	}
+	return strings.Join(fields, " ")
+}
+
+func nftChainListing(chain string, rules []string) []byte {
+	var b strings.Builder
+	b.WriteString("table ip aiboxd {\n")
+	b.WriteString("\tchain " + chain + " {\n")
+	for i, r := range rules {
+		b.WriteString("\t\t" + quoteNftRule(r) + " # handle " + strconv.Itoa(i+1) + "\n")
+	}
+	b.WriteString("\t}\n}\n")
 	return []byte(b.String())
 }
 
-// nftBackend models the nft frontend: it answers `nft -a list chain ip aiboxd
-// postrouting` from f and applies `nft delete rule` and `nft add rule` to it.
+func (f *nftFixture) listing() []byte        { return nftChainListing("postrouting", f.rules) }
+func (f *nftFixture) forwardListing() []byte { return nftChainListing("forward", f.forward) }
+
+// nftBackend models the nft frontend: it answers `nft -a list chain` from f and
+// applies `nft delete rule` and `nft add rule` to the named chain.
 func nftBackend(rec *testkit.Runner, f *nftFixture) {
 	inner := rec.Respond
 	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
@@ -309,14 +328,28 @@ func nftBackend(rec *testkit.Runner, f *nftFixture) {
 		switch {
 		case strings.HasPrefix(joined, "-a list chain ip aiboxd postrouting"):
 			return f.listing(), nil
+		case strings.HasPrefix(joined, "-a list chain ip aiboxd forward"):
+			return f.forwardListing(), nil
 		case strings.HasPrefix(joined, "add rule ip aiboxd postrouting "):
 			f.rules = append(f.rules, strings.TrimPrefix(joined, "add rule ip aiboxd postrouting "))
+			return nil, nil
+		case strings.HasPrefix(joined, "add rule ip aiboxd forward "):
+			f.forward = append(f.forward, strings.TrimPrefix(joined, "add rule ip aiboxd forward "))
 			return nil, nil
 		case strings.HasPrefix(joined, "delete rule ip aiboxd postrouting "):
 			body := strings.TrimPrefix(joined, "delete rule ip aiboxd postrouting ")
 			for i, r := range f.rules {
 				if r == body {
 					f.rules = append(f.rules[:i], f.rules[i+1:]...)
+					return nil, nil
+				}
+			}
+			return nil, errors.New("nft: Could not process rule: No such file or directory")
+		case strings.HasPrefix(joined, "delete rule ip aiboxd forward "):
+			body := strings.TrimPrefix(joined, "delete rule ip aiboxd forward ")
+			for i, r := range f.forward {
+				if r == body {
+					f.forward = append(f.forward[:i], f.forward[i+1:]...)
 					return nil, nil
 				}
 			}
