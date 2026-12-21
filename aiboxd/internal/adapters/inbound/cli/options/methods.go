@@ -17,10 +17,8 @@ import (
 	"aiboxd/internal/adapters/outbound/artifacts"
 	"aiboxd/internal/adapters/outbound/network"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker"
-	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/kernel"
-	"aiboxd/internal/testkit/fake"
 )
 
 // Adapter translation.
@@ -39,14 +37,6 @@ func (o *Options) NetworkConfig(ids VMIDs) network.Config {
 
 func ArtifactsConfig(o *Options, policy kernel.UserGroupPolicy, resolvers []string) artifacts.Config {
 	return adapters.ArtifactsConfig(&o.Options, policy, resolvers)
-}
-
-func FileSystem(backend string, agent cmdp.GuestAgent) cmdp.GuestAgent {
-	return adapters.FileSystem(backend, agent)
-}
-
-func SelectStream(backend string, rec *fake.Recorder, realAgent cmdp.ExecStreamer) cmdp.ExecStreamer {
-	return adapters.SelectStream(backend, rec, realAgent)
 }
 
 func (o *Options) Summarize(ids VMIDs, dnsList []string, authSummary string) string {

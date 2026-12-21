@@ -3,15 +3,14 @@ package model
 import (
 	"fmt"
 
-	"aiboxd/internal/composition/wiring"
 	"aiboxd/internal/shared/config"
 	"aiboxd/internal/shared/kernel"
 )
 
 // Backend selectors.
 const (
-	BackendFake = "fake"
-	BackendReal = wiring.BackendReal
+	BackendFake = kernel.BackendFake
+	BackendReal = kernel.BackendReal
 )
 
 // Demo defaults.

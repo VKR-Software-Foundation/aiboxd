@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/composition/wiring"
 	"aiboxd/internal/domain/sandbox"
 	"context"
 	"testing"
@@ -59,13 +60,13 @@ var _ cmdp.GuestAgent = (*stubAgent)(nil)
 // the same channel the command route uses.
 func TestFileSystemIsWiredForTheRealBackend(t *testing.T) {
 	a := kata.NewAgent(0)
-	got := options.FileSystem(options.BackendReal, a)
+	got := wiring.FileSystem(options.BackendReal, a)
 	if got == nil {
-		t.Fatal("options.FileSystem(real) = nil: the fs routes would answer 501 in the binary " +
+		t.Fatal("wiring.FileSystem(real) = nil: the fs routes would answer 501 in the binary " +
 			"while their handlers are bound")
 	}
 	if _, isKata := got.(*kata.Agent); !isKata {
-		t.Fatalf("options.FileSystem(real) = %T, want the *kata.Agent the agent port also uses: a "+
+		t.Fatalf("wiring.FileSystem(real) = %T, want the *kata.Agent the agent port also uses: a "+
 			"second object would be a second dialler", got)
 	}
 }
@@ -82,14 +83,14 @@ func TestFileSystemIsWiredForTheRealBackend(t *testing.T) {
 // It also asserts that nothing reached the supplied agent: the decision is made
 // at wiring time, before a request exists.
 func TestFileWriterIsUnsetForTheFakeBackend(t *testing.T) {
-	if got := options.FileSystem(options.BackendFake, fake.NewAgent(fake.NewRecorder())); got != nil {
-		t.Fatalf("options.FileSystem(fake) = %T, want nil: the in-memory fake has no guest; the "+
+	if got := wiring.FileSystem(options.BackendFake, fake.NewAgent(fake.NewRecorder())); got != nil {
+		t.Fatalf("wiring.FileSystem(fake) = %T, want nil: the in-memory fake has no guest; the "+
 			"routes answer a typed 501 for an unset channel", got)
 	}
 
 	stub := &stubAgent{}
-	if got := options.FileSystem(options.BackendFake, stub); got != nil {
-		t.Fatalf("options.FileSystem(fake) = %T even though the agent satisfies cmdp.GuestAgent; "+
+	if got := wiring.FileSystem(options.BackendFake, stub); got != nil {
+		t.Fatalf("wiring.FileSystem(fake) = %T even though the agent satisfies cmdp.GuestAgent; "+
 			"the fake backend must not claim to serve files from a guest", got)
 	}
 	if stub.calls != 0 {

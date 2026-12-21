@@ -14,8 +14,8 @@ import (
 
 // Import and shape guards for the backend slice.
 //
-// The slice is split into a thin root facade plus three subpackages
-// (adapters, sweep, preflight) and all tests live in tests/. Each production
+// The slice is split into a thin root facade plus two subpackages
+// (sweep, preflight) and all tests live in tests/. Each production
 // directory gets its own CLOSED allow-list, so a new import is a review moment
 // and a subpackage cannot reach back into the root.
 
@@ -30,7 +30,6 @@ var sliceDirs = map[string]sliceDirSpec{
 	"..": {
 		path: sliceImportPath,
 		allowed: []string{
-			"aiboxd/internal/adapters/inbound/cli/backend/adapters",
 			"aiboxd/internal/adapters/inbound/cli/backend/preflight",
 			"aiboxd/internal/adapters/inbound/cli/backend/sweep",
 			"aiboxd/internal/adapters/inbound/cli/options",
@@ -40,21 +39,6 @@ var sliceDirs = map[string]sliceDirSpec{
 			"aiboxd/internal/domain/sandbox",
 			"aiboxd/internal/domain/snapshot",
 			"aiboxd/internal/shared/kernel",
-		},
-	},
-	"../adapters": {
-		path: sliceImportPath + "/adapters",
-		allowed: []string{
-			"aiboxd/internal/adapters/inbound/cli/options",
-			"aiboxd/internal/adapters/outbound/artifacts",
-			"aiboxd/internal/adapters/outbound/network",
-			"aiboxd/internal/adapters/outbound/runtime/firecracker",
-			"aiboxd/internal/adapters/outbound/runtime/kata",
-			"aiboxd/internal/testkit/fake",
-			"aiboxd/internal/domain/command",
-			"aiboxd/internal/domain/sandbox",
-			"aiboxd/internal/shared/kernel",
-			"aiboxd/internal/composition/wiring",
 		},
 	},
 	"../sweep": {
@@ -73,7 +57,6 @@ var sliceDirs = map[string]sliceDirSpec{
 }
 
 var expectedSliceSubdirs = map[string]bool{
-	"adapters":  true,
 	"sweep":     true,
 	"preflight": true,
 	"tests":     true,
@@ -161,16 +144,16 @@ func TestSliceImportsOnlyAllowedPackages(t *testing.T) {
 		if !sliceStdlib("fmt") {
 			t.Fatal("sliceStdlib did not classify fmt as stdlib")
 		}
-		if got := sliceImportViolation("adapters", "x.go", "aiboxd/internal/domain/sandbox", allowed); got == "" {
+		if got := sliceImportViolation("sweep", "x.go", "aiboxd/internal/domain/sandbox", allowed); got == "" {
 			t.Error("unallowed aiboxd/internal path passed the allow-list")
 		}
-		if got := sliceImportViolation("adapters", "x.go", "aiboxd/internal/adapters/inbound/cli/options", allowed); got != "" {
+		if got := sliceImportViolation("sweep", "x.go", "aiboxd/internal/adapters/inbound/cli/options", allowed); got != "" {
 			t.Errorf("allowed aiboxd/internal path was flagged: %s", got)
 		}
-		if got := sliceImportViolation("adapters", "x.go", sliceImportPath, allowed); got == "" {
+		if got := sliceImportViolation("sweep", "x.go", sliceImportPath, allowed); got == "" {
 			t.Error("a subpackage importing the slice root was not flagged")
 		}
-		if got := sliceImportViolation("..", "x.go", sliceImportPath+"/adapters", map[string]bool{sliceImportPath + "/adapters": true}); got != "" {
+		if got := sliceImportViolation("..", "x.go", sliceImportPath+"/sweep", map[string]bool{sliceImportPath + "/sweep": true}); got != "" {
 			t.Errorf("the root importing a subpackage was flagged: %s", got)
 		}
 	})
@@ -230,7 +213,7 @@ func TestSliceImportsOnlyAllowedPackages(t *testing.T) {
 
 func TestSlicePackageDirsExist(t *testing.T) {
 	t.Run("guard self-tests", func(t *testing.T) {
-		for _, name := range []string{"adapters", "sweep", "preflight", "tests"} {
+		for _, name := range []string{"sweep", "preflight", "tests"} {
 			if !expectedSliceSubdirs[name] {
 				t.Errorf("expected dir %q is missing from the guard's expectation set", name)
 			}
@@ -263,7 +246,7 @@ func TestSlicePackageDirsExist(t *testing.T) {
 	}
 
 	checkedDirs, checkedFiles, checkedImports := 0, 0, 0
-	for _, name := range []string{"adapters", "sweep", "preflight"} {
+	for _, name := range []string{"sweep", "preflight"} {
 		dir := filepath.Join(root, name)
 		files := listProductionFiles(t, dir)
 		if len(files) == 0 {
@@ -285,7 +268,7 @@ func TestSlicePackageDirsExist(t *testing.T) {
 		checkedFiles += len(files)
 		checkedImports += imports
 	}
-	if checkedDirs != 3 || checkedFiles == 0 || checkedImports == 0 {
+	if checkedDirs != 2 || checkedFiles == 0 || checkedImports == 0 {
 		t.Fatalf("checked %d dirs, %d files, %d imports: non-vacuity failed", checkedDirs, checkedFiles, checkedImports)
 	}
 }
@@ -295,7 +278,7 @@ func TestNoSubpackageImportsSliceRoot(t *testing.T) {
 		if sliceImportPath != "aiboxd/internal/adapters/inbound/cli/backend" {
 			t.Fatalf("slice import path = %q", sliceImportPath)
 		}
-		if sliceImportPath+"/adapters" == sliceImportPath {
+		if sliceImportPath+"/sweep" == sliceImportPath {
 			t.Error("subpackage path must not equal the slice root path")
 		}
 	})
@@ -303,7 +286,7 @@ func TestNoSubpackageImportsSliceRoot(t *testing.T) {
 	base := testsDir(t)
 	fset := token.NewFileSet()
 	scanned := 0
-	for _, rel := range []string{"../adapters", "../sweep", "../preflight"} {
+	for _, rel := range []string{"../sweep", "../preflight"} {
 		dir := filepath.Clean(filepath.Join(base, rel))
 		for _, name := range listProductionFiles(t, dir) {
 			scanned++
@@ -339,7 +322,7 @@ func TestNoRootTestFiles(t *testing.T) {
 
 	base := testsDir(t)
 	scanned := 0
-	for _, rel := range []string{"..", "../adapters", "../sweep", "../preflight"} {
+	for _, rel := range []string{"..", "../sweep", "../preflight"} {
 		dir := filepath.Clean(filepath.Join(base, rel))
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -400,7 +383,7 @@ func TestProductionFilesStayUnderLineCap(t *testing.T) {
 
 	base := testsDir(t)
 	scanned := 0
-	for _, rel := range []string{"..", "../adapters", "../sweep", "../preflight"} {
+	for _, rel := range []string{"..", "../sweep", "../preflight"} {
 		dir := filepath.Clean(filepath.Join(base, rel))
 		for _, name := range listProductionFiles(t, dir) {
 			scanned++

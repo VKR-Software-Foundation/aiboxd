@@ -1,7 +1,6 @@
 package options
 
 import (
-	"aiboxd/internal/adapters/inbound/cli/options/adapters"
 	"aiboxd/internal/adapters/inbound/cli/options/assets"
 	"aiboxd/internal/adapters/inbound/cli/options/auth"
 	"aiboxd/internal/adapters/inbound/cli/options/config"
@@ -87,10 +86,9 @@ const (
 
 // Re-exported sentinel values.
 var (
-	ErrUsage                  = model.ErrUsage
-	ErrRealBackendUnavailable = adapters.ErrRealBackendUnavailable
-	ErrSystemdResolvedStub    = dns.ErrSystemdResolvedStub
-	ResolvConfPathVar         = dns.ResolvConfPathVar
+	ErrUsage               = model.ErrUsage
+	ErrSystemdResolvedStub = dns.ErrSystemdResolvedStub
+	ResolvConfPathVar      = dns.ResolvConfPathVar
 )
 
 // The 22 read-only accessors.

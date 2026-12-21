@@ -2,8 +2,8 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/cli/backend"
-	"aiboxd/internal/adapters/inbound/cli/backend/adapters"
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/composition/wiring"
 	"aiboxd/internal/domain/sandbox"
 	"testing"
 
@@ -35,28 +35,28 @@ func TestStreamSelectionFollowsTheBackend(t *testing.T) {
 
 	t.Run("real selects the kata streamer, never the scripted fake", func(t *testing.T) {
 		a := kata.NewAgent(0)
-		got := options.SelectStream(options.BackendReal, rec, a)
+		got := wiring.SelectStream(options.BackendReal, rec, a)
 		if got == nil {
-			t.Fatal("options.SelectStream(real) = nil; the command route needs a streamer")
+			t.Fatal("wiring.SelectStream(real) = nil; the command route needs a streamer")
 		}
 		if _, isFake := got.(*fake.Streamer); isFake {
-			t.Fatalf("options.SelectStream(real) returned the scripted fake (*fake.Streamer): every "+
+			t.Fatalf("wiring.SelectStream(real) returned the scripted fake (*fake.Streamer): every "+
 				"command in a real guest would report canned output (%q then exit 7) instead "+
 				"of the guest's, so a real run would look successful while proving nothing",
 				"hello\\n")
 		}
 		if got != cmdp.ExecStreamer(a) {
-			t.Errorf("options.SelectStream(real) = %T, want the kata agent %p itself: kata.Agent "+
+			t.Errorf("wiring.SelectStream(real) = %T, want the kata agent %p itself: kata.Agent "+
 				"implements cmdp.ExecStreamer (internal/adapters/outbound/runtime/kata/guest/agent.go:144), and a separate object would "+
 				"be a second dialler with its own exec counter", got, a)
 		}
 	})
 
 	t.Run("fake selects the scripted streamer", func(t *testing.T) {
-		got := options.SelectStream(options.BackendFake, rec, nil)
+		got := wiring.SelectStream(options.BackendFake, rec, nil)
 		s, isFake := got.(*fake.Streamer)
 		if !isFake {
-			t.Fatalf("options.SelectStream(fake) = %T, want *fake.Streamer: the conformance driver "+
+			t.Fatalf("wiring.SelectStream(fake) = %T, want *fake.Streamer: the conformance driver "+
 				"observes a 0 and a non-zero exit through the script", got)
 		}
 		if s.Rec != rec {
@@ -69,9 +69,9 @@ func TestStreamSelectionFollowsTheBackend(t *testing.T) {
 		// The fake backend must not accidentally use the real adapter just
 		// because one was passed: the selection is by backend, not by what is
 		// available.
-		got := options.SelectStream(options.BackendFake, rec, kata.NewAgent(0))
+		got := wiring.SelectStream(options.BackendFake, rec, kata.NewAgent(0))
 		if _, isFake := got.(*fake.Streamer); !isFake {
-			t.Fatalf("options.SelectStream(fake, realAgent) = %T, want the scripted fake", got)
+			t.Fatalf("wiring.SelectStream(fake, realAgent) = %T, want the scripted fake", got)
 		}
 	})
 }
@@ -85,14 +85,14 @@ func TestStreamSelectionFollowsTheBackend(t *testing.T) {
 // separate privileged run. What it does prove is that the binary can no longer
 // answer a real command with the script.
 func TestRealBackendDoesNotUseTheScriptedStream(t *testing.T) {
-	got := options.SelectStream(options.BackendReal, fake.NewRecorder(), kata.NewAgent(0))
+	got := wiring.SelectStream(options.BackendReal, fake.NewRecorder(), kata.NewAgent(0))
 	if _, isFake := got.(*fake.Streamer); isFake {
 		t.Fatal("-backend=real wires the scripted *fake.Streamer as Deps.Stream; a real " +
 			"command would report \"hello\\n\"/exit 0 and then exit 7 regardless of what " +
 			"the guest ran")
 	}
 	if _, isKata := got.(*kata.Agent); !isKata {
-		t.Fatalf("options.SelectStream(real) = %T, want *kata.Agent", got)
+		t.Fatalf("wiring.SelectStream(real) = %T, want *kata.Agent", got)
 	}
 }
 
@@ -109,7 +109,7 @@ func TestRealBackendDoesNotUseTheScriptedStream(t *testing.T) {
 // and which is asserted here.
 func TestRunWiresTheStreamFromTheBackend(t *testing.T) {
 	t.Run("real", func(t *testing.T) {
-		agent := adapters.KataNewAgent(0)
+		agent := kata.NewAgent(0)
 		deps := backend.BuildCommandDeps(backend.Adapters{
 			Runtime:     fake.NewRuntime(fake.NewRecorder()),
 			Network:     fake.NewNetwork(fake.NewRecorder()),

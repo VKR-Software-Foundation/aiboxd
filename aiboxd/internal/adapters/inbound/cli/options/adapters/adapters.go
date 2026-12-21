@@ -1,7 +1,6 @@
 package adapters
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -10,10 +9,7 @@ import (
 	"aiboxd/internal/adapters/outbound/artifacts"
 	"aiboxd/internal/adapters/outbound/network"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker"
-	"aiboxd/internal/composition/wiring"
-	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/shared/kernel"
-	"aiboxd/internal/testkit/fake"
 )
 
 // FirecrackerConfig returns the runtime adapter's configuration bound to the
@@ -53,23 +49,6 @@ func ArtifactsConfig(o *model.Options, policy kernel.UserGroupPolicy, resolvers 
 		Resolvers:       resolvers,
 	}
 }
-
-// FileSystem selects the cmdp.GuestAgent for the chosen backend.
-func FileSystem(backend string, agent cmdp.GuestAgent) cmdp.GuestAgent {
-	if backend != model.BackendReal {
-		return nil
-	}
-	return agent
-}
-
-// SelectStream picks the cmdp.ExecStreamer for the chosen backend.
-func SelectStream(backend string, rec *fake.Recorder, realAgent cmdp.ExecStreamer) cmdp.ExecStreamer {
-	return wiring.SelectStream(backend, rec, realAgent)
-}
-
-// ErrRealBackendUnavailable is the sentinel for "this binary was asked for the
-// real adapters and could not wire them".
-var ErrRealBackendUnavailable = errors.New("real backend unavailable")
 
 // Summarize is the startup line for the chosen backend.
 func Summarize(o *model.Options, uid, gid uint32, dns []string, auth string) string {

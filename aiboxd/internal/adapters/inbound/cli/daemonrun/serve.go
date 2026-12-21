@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/composition/wiring"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
@@ -94,14 +95,14 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	// the real backend wires. The fake never sets either, so a failed assertion
 	// stays nil and the routes keep answering their typed 501.
 	machines, _ := deps.Machines.(*sandbox.Machines)
-	if a := options.FileSystem(backendName, cmdDeps.Control); a != nil {
+	if a := wiring.FileSystem(backendName, cmdDeps.Control); a != nil {
 		srv.SetFileSystem(a, machines)
 	}
 	// The stdin route writes into a command started earlier, so it needs the
 	// guest channel and the machine registry — same rule again: the real backend
 	// wires it, the fake leaves it unset and the route answers a typed 501
 	// instead of reporting bytesWritten for a pipe that does not exist.
-	if w := backend.StdinWriter(backendName, cmdDeps.Control); w != nil {
+	if w := wiring.StdinWriter(backendName, cmdDeps.Control); w != nil {
 		srv.SetStdinWriter(w, machines)
 	}
 

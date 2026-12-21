@@ -39,19 +39,16 @@ var sliceDirs = map[string]sliceDirSpec{
 			sliceImportPath + "/adapters",
 			sliceImportPath + "/help",
 			sliceImportPath + "/jailer",
-			"aiboxd/internal/domain/command",
 			"aiboxd/internal/domain/sandbox",
 			"aiboxd/internal/adapters/outbound/artifacts",
 			"aiboxd/internal/adapters/outbound/network",
 			"aiboxd/internal/adapters/outbound/runtime/firecracker",
 			"aiboxd/internal/shared/kernel",
-			"aiboxd/internal/testkit/fake",
 		},
 	},
 	"../model": {
 		path: sliceImportPath + "/model",
 		allowed: []string{
-			"aiboxd/internal/composition/wiring",
 			"aiboxd/internal/domain/sandbox",
 			"aiboxd/internal/shared/config",
 			"aiboxd/internal/shared/kernel",
@@ -105,13 +102,10 @@ var sliceDirs = map[string]sliceDirSpec{
 		allowed: []string{
 			sliceImportPath + "/model",
 			sliceImportPath + "/jailer",
-			"aiboxd/internal/composition/wiring",
-			"aiboxd/internal/domain/command",
 			"aiboxd/internal/adapters/outbound/artifacts",
 			"aiboxd/internal/adapters/outbound/network",
 			"aiboxd/internal/adapters/outbound/runtime/firecracker",
 			"aiboxd/internal/shared/kernel",
-			"aiboxd/internal/testkit/fake",
 		},
 	},
 	"../help": {

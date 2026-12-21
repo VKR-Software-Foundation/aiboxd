@@ -4,25 +4,40 @@ import (
 	"context"
 	"os"
 
-	"aiboxd/internal/adapters/inbound/cli/backend/adapters"
 	"aiboxd/internal/adapters/inbound/cli/backend/preflight"
 	"aiboxd/internal/adapters/inbound/cli/backend/sweep"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/outbound/host"
-	cmdp "aiboxd/internal/domain/command"
+	"aiboxd/internal/composition/wiring"
 	"aiboxd/internal/shared/kernel"
 )
 
 // Open constructs the adapters for backendName. It is the slice root's entry to
-// the adapter constructor in adapters.
+// the adapter constructor in composition/wiring.
 func Open(backendName string, opts *options.Options, policy kernel.UserGroupPolicy, dns []string, hostHard uint64) (Adapters, error) {
-	return adapters.Open(backendName, opts, policy, dns, hostHard)
+	return wiring.Open(backendName, RealConfigFrom(opts, policy, dns, hostHard))
 }
 
-// StdinWriter selects the cmdp.StdinWriter for the backend, or nil when the
-// backend has no guest.
-func StdinWriter(backendName string, agent cmdp.GuestAgent) cmdp.StdinWriter {
-	return adapters.StdinWriter(backendName, agent)
+// RealConfigFrom translates the CLI's parsed options into the composition
+// root's RealConfig. It lives here, not in options, because options must not
+// import composition/wiring.
+func RealConfigFrom(opts *options.Options, policy kernel.UserGroupPolicy, dns []string, hostHard uint64) wiring.RealConfig {
+	return wiring.RealConfig{
+		ArtifactsRoot:   opts.CacheDir(),
+		KernelPath:      opts.KernelPath(),
+		GuestRootFSPath: opts.RootFSPath(),
+		UserGroupPolicy: policy,
+		Resolvers:       dns,
+		JailerPath:      opts.JailerPath(),
+		ExecPath:        opts.FirecrackerPath(),
+		ChrootBase:      opts.ChrootBase(),
+		NetNSDir:        opts.NetNSDir(),
+		RunUID:          uint32(opts.VMMUID()),
+		RunGID:          uint32(opts.VMMGID()),
+		NoFileLimit: wiring.NoFileLimitString(
+			options.JailerNoFile(uint64(opts.VMMNoFile()), uint64(opts.VMMNoFileCeiling()), hostHard),
+		),
+	}
 }
 
 // Preflight is the daemon's startup check.

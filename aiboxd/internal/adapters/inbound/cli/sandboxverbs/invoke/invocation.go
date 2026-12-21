@@ -147,7 +147,7 @@ func New(verb string, before, after []string) (*Invocation, error) {
 	}
 	// The command slice's wiring is DERIVED from the lifecycle half here rather
 	// than opened a second time: a second agent dialler would be a second guest
-	// channel, and the streaming seam has to be the one options.SelectStream picks for the
+	// channel, and the streaming seam has to be the one wiring.SelectStream picks for the
 	// backend. nil stays nil (the read-only verbs wire nothing at all).
 	var cmdDeps *cmdp.Deps
 	if d != nil {

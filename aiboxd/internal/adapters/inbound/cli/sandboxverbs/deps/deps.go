@@ -6,9 +6,9 @@ import (
 	"context"
 	"fmt"
 
+	"aiboxd/internal/composition/wiring"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
-	"aiboxd/internal/testkit/fake"
 )
 
 // This file holds the sandbox group's SHARED SEAMS: the indirections a test
@@ -33,15 +33,11 @@ var GroupDeps = Open
 // It is a variable for the same reason GroupDeps is: a test that stands in
 // its own Deps must also be able to stand in the streamer, because the stream a
 // verb reads (and the exit code it forwards) is that object. The default derives
-// it from the lifecycle half's runtime — the fake runtime carries the recorder
-// the scripted streamer logs to — so a test that only stubs GroupDeps
+// it from the lifecycle half's runtime — the lifecycle runtime's recorder is
+// derived in composition/wiring — so a test that only stubs GroupDeps
 // still gets a working, backend-correct stream.
 var GroupStream = func(backend string, deps *sandbox.Deps) cmdp.ExecStreamer {
-	var rec *fake.Recorder
-	if rt, ok := deps.Runtime.(*fake.Runtime); ok {
-		rec = rt.Rec
-	}
-	return options.SelectStream(backend, rec, nil)
+	return wiring.SelectStreamFor(backend, deps.Runtime)
 }
 
 // GroupRepo is the repo one invocation operates on. It is a variable for

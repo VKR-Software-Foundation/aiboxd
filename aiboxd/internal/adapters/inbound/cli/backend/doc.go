@@ -1,11 +1,11 @@
-// Package backend is the composition root's adapter side: it wires the concrete
-// ports for a chosen backend and assembles them into the application's Deps, and
-// it holds the startup checks (preflight, the artifact/jail sweep) a real backend
-// must pass before it serves.
+// Package backend is the CLI-side facade for the backend choice: it translates
+// parsed options into wiring.RealConfig, delegates construction to
+// composition/wiring, and holds the CLI-only demo, preflight and startup sweep.
 //
-// It is the ONLY command-side package that names the concrete adapters
-// (artifacts, firecracker, network, kata, fake) and internal/composition/wiring, so every
-// other verb package can stay ignorant of which implementation runs.
+// It is no longer the ONLY command-side package that names the concrete
+// adapters: internal/composition/wiring owns backend selection and adapter
+// construction, so every other verb package can stay ignorant of which
+// implementation runs.
 package backend
 
 import "aiboxd/internal/composition/wiring"

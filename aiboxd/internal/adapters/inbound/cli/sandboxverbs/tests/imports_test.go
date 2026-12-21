@@ -85,9 +85,9 @@ var sliceDirs = map[string]sliceDirSpec{
 		allowed: []string{
 			"aiboxd/internal/adapters/inbound/cli/options",
 			"aiboxd/internal/adapters/inbound/cli/backend",
+			"aiboxd/internal/composition/wiring",
 			"aiboxd/internal/domain/command",
 			"aiboxd/internal/domain/sandbox",
-			"aiboxd/internal/testkit/fake",
 		},
 	},
 	"../render": {

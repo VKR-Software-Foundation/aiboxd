@@ -4,6 +4,7 @@ import (
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
+	"aiboxd/internal/shared/kernel"
 	"aiboxd/internal/testkit/fake"
 )
 
@@ -125,9 +126,45 @@ func SnapshotDeps(a Adapters, backend string, s SharedState) snapshot.Deps {
 }
 
 // BackendReal is the backend name that selects the host adapters; every other
-// value is the fake. It is stated here because SelectStream and the composition
-// root both branch on it and one spelling is what keeps them agreeing.
-const BackendReal = "real"
+// value is the fake. It is stated in the shared kernel leaf so options/model and
+// this composition root share one spelling without options importing wiring.
+const (
+	BackendReal = kernel.BackendReal
+	BackendFake = kernel.BackendFake
+)
+
+// FileSystem selects the cmdp.GuestAgent for the chosen backend: the real
+// backend hands the guest agent to SetFileSystem; the fake has no guest.
+func FileSystem(backend string, agent cmdp.GuestAgent) cmdp.GuestAgent {
+	if backend != BackendReal {
+		return nil
+	}
+	return agent
+}
+
+// StdinWriter selects the cmdp.StdinWriter for the backend, or nil when the
+// backend has no guest.
+func StdinWriter(backend string, agent cmdp.GuestAgent) cmdp.StdinWriter {
+	if backend != BackendReal {
+		return nil
+	}
+	w, ok := agent.(cmdp.StdinWriter)
+	if !ok {
+		return nil
+	}
+	return w
+}
+
+// SelectStreamFor derives the streamer from a lifecycle Deps.Runtime value.
+// It exists so callers that only hold sandbox.Deps (sandboxverbs/deps) do
+// not name the fake runtime type.
+func SelectStreamFor(backend string, runtime any) cmdp.ExecStreamer {
+	var rec *fake.Recorder
+	if rt, ok := runtime.(*fake.Runtime); ok {
+		rec = rt.Rec
+	}
+	return SelectStream(backend, rec, nil)
+}
 
 // SelectStream picks the cmdp.ExecStreamer for the chosen backend, for the same
 // reason the other four ports are selected in one switch.
