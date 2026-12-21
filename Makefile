@@ -28,7 +28,7 @@ LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)
 # and the driver both read this one value, so a conflict cannot silently pass.
 pick-port = $(shell $(NODE) -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
 
-.PHONY: help conformance conformance-deps conformance-guest conformance-fs test test-demo check-protos race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall
+.PHONY: help conformance conformance-deps conformance-guest conformance-fs test test-demo check-protos vet layout-guard cover check check-full race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall
 
 help: ## List the targets.
 	@printf '%-19s %s\n' \
@@ -39,9 +39,14 @@ help: ## List the targets.
 	  'agent-demo'    'Run the LLM tool loop against a REAL aiboxd (AIBOXD_URL, AIBOXD_AUTH_TOKEN, OPENAI_API_KEY, OPENAI_MODEL; SCENARIO=lorem|uname).' \
 	  'multi-api'     'Run the fetch/write/read harness against a REAL aiboxd (add NO_MODEL=1 for tools-only; OPENAI_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL, PROBE_URL).' \
 	  'stdin-probe'   'Measure the stdin route against a REAL aiboxd (AIBOXD_URL, AIBOXD_AUTH_TOKEN).' \
-	  'test'          'go test ./... in aiboxd.' \
+	  'test'          'go test -count=1 ./... in aiboxd.' \
 	  'test-demo'     'go test ./... in the demo modules (demo/, demo/agent-probe/).' \
 	  'check-protos'  'Detect drift between the two vendored kata protocol trees (read-only).' \
+	  'vet'           'go vet ./... in aiboxd and the demo modules.' \
+	  'layout-guard'  'Run the repo-wide layout guard tests (internal/tools/layout/tests).' \
+	  'cover'         'Aggregate statement coverage over production packages, failing below COVER_FLOOR.' \
+	  'check'         'Run the fast local gate: fmt vet test test-demo check-protos layout-guard cover.' \
+	  'check-full'    'Run check plus race and test-userns (needs CGO and unprivileged user namespaces).' \
 	  'race'          'go test -race ./... across every package (needs CGO).' \
 	  'test-userns'   'go test ./... in aiboxd inside `unshare -r` (see target comment).' \
 	  'fmt'           'Fail if anything under aiboxd is not gofmt-formatted.' \
@@ -272,8 +277,8 @@ SDK_LOCK := $(CONFORMANCE_DIR)/package-lock.json
 sdk-latest: ## Report the pinned SDK version, the lockfile-resolved version and registry latest.
 	cd $(AIBOXD_DIR) && $(GO) run ./cmd/aiboxd sdk latest -dir "$(abspath $(CONFORMANCE_DIR))"
 
-test: ## go test ./... in aiboxd.
-	cd $(AIBOXD_DIR) && $(GO) test ./...
+test: ## go test -count=1 ./... in aiboxd.
+	cd $(AIBOXD_DIR) && $(GO) test -count=1 ./...
 
 # The demo tree has its OWN two Go modules — demo/go.mod and
 # demo/agent-probe/go.mod — which `make test` cannot reach: `go test ./...` in
@@ -334,19 +339,15 @@ check-protos: ## Detect drift between the two vendored kata protocol trees (read
 
 # check-citations is NOT implemented here on purpose.
 #
-# Every `run.sh:N` comment is already stale: the demo script has been edited
-# since the numbers were written (this change adds two lines, but the drift is
-# far larger and pre-dates it — e.g. network_test.go cites :701 for
-# `ip -o link show`, which now lands inside the fc.json JSON validation
-# block). A mechanical checker would therefore either fail every build or
-# encode the current, wrong numbers as "correct", and fixing ~130 citations
-# across aiboxd/internal/adapters/outbound/network and aiboxd/internal/adapters/outbound/runtime/firecracker and their tests is
-# outside this change's scope (those packages are owned by another writer).
+# The citation sweep is complete: 152 stale `run.sh:N` citations across 25 files
+# were converted (plus 4 more in Wave 12E and 33 in boot tests), leaving 0 stale
+# citations. The 8 remaining `run.sh:<line>` citations are correct.
 #
-# The durable fix is to cite by SYMBOL, not by line (this change does that in
-# runtime/firecracker/firecracker.go, runtime/firecracker/boot/boot.go,
-# cli/options/assets/assetroot.go and cli/backend/facade.go). Until the rest is
-# converted, do not add a checker.
+# The durable fix is to cite by SYMBOL, not by line (runtime/firecracker/
+# firecracker.go, runtime/firecracker/boot/boot.go, cli/options/assets/
+# assetroot.go and cli/backend/facade.go were converted that way). A mechanical
+# line-number checker cannot validate symbol citations and would re-encode any
+# future line drift, so do not add one.
 
 
 # Builds cmd/resume-spike to the same place `install` builds aiboxd — INSIDE
@@ -371,6 +372,53 @@ check-protos: ## Detect drift between the two vendored kata protocol trees (read
 resume-spike: ## Build cmd/resume-spike (the preserved-disk resume proof); does not run it.
 	cd $(AIBOXD_DIR) && $(GO) build -o resume-spike ./cmd/resume-spike
 
+# go vet is a separate target because `go test` only runs a subset of vet's
+# analyzers and `make test` never fails on the rest.
+vet: ## go vet ./... in aiboxd and the demo modules.
+	@set -e; \
+	( cd $(AIBOXD_DIR) && $(GO) vet ./... ); \
+	for d in $(DEMO_DIRS); do \
+	  echo "go vet ./... in $$d"; \
+	  ( cd "$$d" && $(GO) vet ./... ); \
+	done
+
+# The repo-wide layout guard (CONSTRAINTS.md §7) lives in its own test package.
+layout-guard: ## Run the repo-wide layout guard tests.
+	cd $(AIBOXD_DIR) && $(GO) test ./internal/tools/layout/tests -count=1
+
+# Aggregate statement coverage over PRODUCTION packages. `go test -cover ./...`
+# reports 0.0% for every package whose tests live in a sibling tests/ package,
+# so -coverpkg is required to instrument the production package from its
+# black-box tests. The generated kata protocol bindings are excluded from the
+# denominator: they are not hand-written code and have no tests of their own.
+# cmd/covercheck merges the per-test-binary duplicate blocks, prints the total,
+# and fails when it drops below COVER_FLOOR. Raise the floor (and the matching
+# number in CONSTRAINTS.md) only after improving coverage.
+COVER_FLOOR ?= 82.0
+
+cover: ## Aggregate statement coverage over production packages, failing below COVER_FLOOR.
+	@set -e; \
+	profile=$$(mktemp); \
+	trap 'rm -f "$$profile"' EXIT; \
+	cd $(AIBOXD_DIR); \
+	pkgs=(); \
+	while IFS= read -r p; do \
+	  case "$$p" in \
+	    ""|*/tests|*/tests/*|*/testkit|*/testkit/*|*/protocols|*/protocols/*|*/cli/testhelp) continue;; \
+	  esac; \
+	  pkgs+=("$$p"); \
+	done < <($(GO) list -f '{{if .GoFiles}}{{.ImportPath}}{{end}}' ./internal/... ./cmd/...); \
+	coverpkg=$$(IFS=,; echo "$${pkgs[*]}"); \
+	$(GO) test -count=1 -coverpkg="$$coverpkg" -coverprofile="$$profile" ./...; \
+	$(GO) run ./cmd/covercheck -profile "$$profile" -floor $(COVER_FLOOR)
+
+# The fast local gate: everything that runs without CGO or a user namespace.
+check: fmt vet test test-demo check-protos layout-guard cover ## Run the fast local gate.
+
+# The full gate: `check` plus the two host-dependent suites (race needs CGO,
+# test-userns needs unprivileged user namespaces).
+check-full: check race test-userns ## Run check plus race and test-userns.
+
 # The race detector is a separate target, not a flag on `test`, for the same
 # reason the artifact suite is: it needs CGO and a thread sanitizer runtime, so
 # folding it into `test` would make the default gate host-dependent. But a
@@ -384,9 +432,13 @@ race: ## go test -race ./... across every package (needs CGO).
 # `make test` cannot tell a skip from a pass. So this is a separate target
 # rather than an -r on `test`: bare `go test ./...` stays privilege-free. It
 # deliberately does NOT fall back to a plain run when unshare is missing --
-# that would just move the silent skip under a new name. Note: `unshare -r`
-# maps only 0:0 here (uid_map "0 1000 1"), so assertions needing another id
-# still skip; the ingest assertions do run.
+# that would just move the silent skip under a new name. Inside `unshare -r`
+# only uid 0 is mapped (uid_map "0 1000 1"), so chown to the jailer's 1000:1000
+# fails with EINVAL; the boot config tests probe that and substitute their
+# chown seam when it is unavailable, while the ownership contract itself stays
+# asserted through the seam by stage_chown_test.go. The snapshot cleanup test
+# injects its cleanup failure instead of relying on a chmod 0555 directory
+# (uid 0 has CAP_DAC_OVERRIDE, so read-only permissions do not block removal).
 test-userns: ## go test ./... in aiboxd inside `unshare -r`.
 	@cd $(AIBOXD_DIR) && command -v $(UNSHARE) >/dev/null 2>&1 || { \
 	  echo "FAILED: $(UNSHARE) not found; this target requires a user namespace" >&2; \

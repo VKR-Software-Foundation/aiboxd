@@ -1,0 +1,122 @@
+package tests
+
+import (
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// The Makefile is the repository's gate surface and the Gitea workflow is what
+// actually runs it. Neither is importable, so these guards read them as text:
+// a target that is removed, or a workflow step that stops calling it, would
+// otherwise leave a green pipeline that no longer checks the dimension.
+
+func TestMakefileDefinesVerificationGates(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
+	mk := string(readFileTest(t, filepath.Join(root, "Makefile")))
+
+	for _, name := range []string{"vet", "layout-guard", "cover", "check", "check-full"} {
+		if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(name) + `\s*:`).MatchString(mk) {
+			t.Errorf("the Makefile does not define a %q target", name)
+		}
+	}
+
+	phony := ""
+	for _, line := range strings.Split(mk, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), ".PHONY:") {
+			phony += " " + strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ".PHONY:"))
+		}
+	}
+	for _, name := range []string{"vet", "layout-guard", "cover", "check", "check-full"} {
+		if !containsToken(phony, name) {
+			t.Errorf(".PHONY does not list %q; a stale file named %s would satisfy make", name, name)
+		}
+	}
+
+	vet := makeTargetBlock(mk, "vet")
+	if !strings.Contains(vet, "vet ./...") {
+		t.Errorf("vet target does not run `go vet ./...`:\n%s", vet)
+	}
+	layout := makeTargetBlock(mk, "layout-guard")
+	if !strings.Contains(layout, "./internal/tools/layout/tests") || !strings.Contains(layout, "-count=1") {
+		t.Errorf("layout-guard target does not run the layout tests with -count=1:\n%s", layout)
+	}
+	cover := makeTargetBlock(mk, "cover")
+	for _, want := range []string{"-coverpkg=", "-coverprofile=", "covercheck", "-floor"} {
+		if !strings.Contains(cover, want) {
+			t.Errorf("cover target does not contain %q; it must measure production packages "+
+				"with -coverpkg and enforce the floor through covercheck:\n%s", want, cover)
+		}
+	}
+	testTarget := makeTargetBlock(mk, "test")
+	if !strings.Contains(testTarget, "-count=1") {
+		t.Errorf("test target does not pass -count=1; cached results cannot prove the tree passes now:\n%s", testTarget)
+	}
+
+	check := makeTargetBlock(mk, "check")
+	for _, want := range []string{"fmt", "vet", "test", "test-demo", "check-protos", "layout-guard", "cover"} {
+		if !containsToken(check, want) {
+			t.Errorf("check target does not include %q:\n%s", want, check)
+		}
+	}
+	full := makeTargetBlock(mk, "check-full")
+	for _, want := range []string{"check", "race", "test-userns"} {
+		if !containsToken(full, want) {
+			t.Errorf("check-full target does not include %q:\n%s", want, full)
+		}
+	}
+}
+
+func TestGiteaWorkflowRunsVerificationGates(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
+	wf := string(readFileTest(t, filepath.Join(root, ".gitea", "workflows", "ci.yml")))
+
+	for _, want := range []string{
+		"make test", "make test-demo", "make fmt", "make check-protos", "make conformance",
+		"make vet", "make cover", "make race", "make test-userns", "make layout-guard",
+	} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("the Gitea workflow does not run %q", want)
+		}
+	}
+}
+
+// makeTargetBlock returns a target's prerequisite line plus its tab-indented
+// recipe, stopping at the next column-0 rule/assignment. Blank lines and
+// comments between recipe lines do not end the block, matching make.
+func makeTargetBlock(mk, name string) string {
+	var (
+		out    []string
+		inRule bool
+	)
+	target := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `\s*:`)
+	for _, line := range strings.Split(mk, "\n") {
+		if !inRule {
+			if target.MatchString(line) {
+				inRule = true
+				out = append(out, line)
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "\t") {
+			out = append(out, line)
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, " ") {
+			continue
+		}
+		inRule = false
+	}
+	return strings.Join(out, "\n")
+}
+
+// containsToken reports whether token appears as a whitespace-delimited word.
+func containsToken(text, token string) bool {
+	for _, f := range strings.Fields(text) {
+		if f == token {
+			return true
+		}
+	}
+	return false
+}

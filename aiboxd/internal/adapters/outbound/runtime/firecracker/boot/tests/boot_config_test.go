@@ -10,13 +10,38 @@ import (
 
 // chownCall is one recorded Chown invocation.
 
+// allowStagingChownInUserNS keeps the real Config.Chown active unless this
+// process cannot chown to the jailer's RunUID:RunGID, which is the case inside
+// `unshare -r`: only uid 0 is mapped, so chown(1000, 1000) fails with EINVAL.
+// In that case substitute the chownRecorder seam so tests whose subject is the
+// generated config or the staged jail still boot; the ownership contract itself
+// is asserted by stage_chown_test.go through that same seam.
+func allowStagingChownInUserNS(t *testing.T, h *harness) {
+	t.Helper()
+	probe := filepath.Join(t.TempDir(), "probe")
+	if err := os.WriteFile(probe, nil, 0o644); err != nil {
+		t.Fatalf("write chown probe: %v", err)
+	}
+	cfg := h.rt.Config()
+	if err := os.Chown(probe, int(cfg.RunUID), int(cfg.RunGID)); err == nil {
+		return
+	} else {
+		t.Logf("chown to %d:%d is unavailable (%v); using the chown seam for staging",
+			cfg.RunUID, cfg.RunGID, err)
+	}
+	rec := &chownRecorder{}
+	h.rt.SetChown(rec.chown)
+}
+
 // Boot writes the proven fc.json key by key, stages the jail, and passes the proven jailer argv in order.
 
 // TestBootWritesTheProvenConfig asserts the generated config key by key
-// against demo/jailer-net/run.sh:400-439. Spawning a process is not evidence
-// that the VMM was configured correctly; this file is.
+// against the fc.json heredoc written by the "writing fc.json with
+// chroot-relative paths" step in demo/jailer-net/run.sh. Spawning a process is
+// not evidence that the VMM was configured correctly; this file is.
 func TestBootWritesTheProvenConfig(t *testing.T) {
 	h := newHarness(t, nil)
+	allowStagingChownInUserNS(t, h)
 	// With a writable drive, so vdb's proven values are asserted too; the
 	// stateless variant is covered by TestBootStagesNoWritableDriveWhenTheSpecHasNone.
 	spec := h.withWritable(t)
@@ -27,15 +52,15 @@ func TestBootWritesTheProvenConfig(t *testing.T) {
 
 	boot := object(t, cfg["boot-source"], "boot-source")
 	if got := boot["kernel_image_path"]; got != provenKernel {
-		t.Errorf("boot-source.kernel_image_path = %v, want %q (run.sh:403)", got, provenKernel)
+		t.Errorf("boot-source.kernel_image_path = %v, want %q (run.sh fc.json boot-source.kernel_image_path)", got, provenKernel)
 	}
 	if got := boot["boot_args"]; got != provenBootArgs {
-		t.Errorf("boot-source.boot_args = %v, want %q (run.sh:404)", got, provenBootArgs)
+		t.Errorf("boot-source.boot_args = %v, want %q (run.sh fc.json boot-source.boot_args)", got, provenBootArgs)
 	}
 
 	drives := array(t, cfg["drives"], "drives")
 	if len(drives) != 2 {
-		t.Fatalf("drives has %d entries, want exactly 2: vda root + vdb writable (run.sh:406-419)", len(drives))
+		t.Fatalf("drives has %d entries, want exactly 2: vda root + vdb writable (run.sh fc.json drives array)", len(drives))
 	}
 	wantDrives := []struct {
 		id       string
@@ -44,8 +69,8 @@ func TestBootWritesTheProvenConfig(t *testing.T) {
 		readOnly bool
 		line     string
 	}{
-		{id: "vda", path: provenRootFS, isRoot: true, readOnly: true, line: "run.sh:408-412"},
-		{id: "vdb", path: provenArtifact, isRoot: false, readOnly: false, line: "run.sh:414-418"},
+		{id: "vda", path: provenRootFS, isRoot: true, readOnly: true, line: "run.sh fc.json drives vda entry"},
+		{id: "vdb", path: provenArtifact, isRoot: false, readOnly: false, line: "run.sh fc.json drives vdb entry"},
 	}
 	for i, want := range wantDrives {
 		d := object(t, drives[i], "drives["+want.id+"]")
@@ -65,24 +90,25 @@ func TestBootWritesTheProvenConfig(t *testing.T) {
 
 	mc := object(t, cfg["machine-config"], "machine-config")
 	if got := mc["vcpu_count"]; got != float64(h.spec.VCPUs) {
-		t.Errorf("machine-config.vcpu_count = %v, want %d from the spec (run.sh:421)", got, h.spec.VCPUs)
+		t.Errorf("machine-config.vcpu_count = %v, want %d from the spec (run.sh fc.json machine-config.vcpu_count)", got, h.spec.VCPUs)
 	}
 	if got := mc["mem_size_mib"]; got != float64(h.spec.MemoryMiB) {
-		t.Errorf("machine-config.mem_size_mib = %v, want %d from the spec (run.sh:422)", got, h.spec.MemoryMiB)
+		t.Errorf("machine-config.mem_size_mib = %v, want %d from the spec (run.sh fc.json machine-config.mem_size_mib)", got, h.spec.MemoryMiB)
 	}
 	// The brief asks for smt:false "if the demo sets it". It does not
-	// (run.sh:420-423), so the field is absent rather than invented.
+	// (the run.sh fc.json machine-config block omits smt), so the field is
+	// absent rather than invented.
 	if _, present := mc["smt"]; present {
-		t.Errorf("machine-config has an smt key; the proven config does not (run.sh:420-423)")
+		t.Errorf("machine-config has an smt key; the proven config does not (the run.sh fc.json machine-config block omits smt)")
 	}
 
 	nic := array(t, cfg["network-interfaces"], "network-interfaces")
 	if len(nic) != 1 {
-		t.Fatalf("network-interfaces has %d entries, want 1 (run.sh:424-430)", len(nic))
+		t.Fatalf("network-interfaces has %d entries, want 1 (run.sh fc.json network-interfaces array)", len(nic))
 	}
 	net := object(t, nic[0], "network-interfaces[0]")
 	if got := net["iface_id"]; got != "eth0" {
-		t.Errorf("network-interfaces[0].iface_id = %v, want eth0 (run.sh:426)", got)
+		t.Errorf("network-interfaces[0].iface_id = %v, want eth0 (run.sh fc.json network-interfaces[0].iface_id)", got)
 	}
 	if got := net["host_dev_name"]; got != h.spec.Network.TAP() {
 		t.Errorf("network-interfaces[0].host_dev_name = %v, want %q from the attachment", got, h.spec.Network.TAP())
@@ -93,23 +119,24 @@ func TestBootWritesTheProvenConfig(t *testing.T) {
 
 	vsock := object(t, cfg["vsock"], "vsock")
 	if got := vsock["guest_cid"]; got != float64(3) {
-		t.Errorf("vsock.guest_cid = %v, want 3 (run.sh:432)", got)
+		t.Errorf("vsock.guest_cid = %v, want 3 (run.sh fc.json vsock.guest_cid)", got)
 	}
 	if got := vsock["uds_path"]; got != provenUDS {
-		t.Errorf("vsock.uds_path = %v, want %q (run.sh:433)", got, provenUDS)
+		t.Errorf("vsock.uds_path = %v, want %q (run.sh fc.json vsock.uds_path)", got, provenUDS)
 	}
 
 	serial := object(t, cfg["serial"], "serial")
 	if got := serial["serial_out_path"]; got != provenSerial {
-		t.Errorf("serial.serial_out_path = %v, want %q (run.sh:436)", got, provenSerial)
+		t.Errorf("serial.serial_out_path = %v, want %q (run.sh fc.json serial.serial_out_path)", got, provenSerial)
 	}
 }
 
-// TestBootStagesTheJail mirrors what run.sh:361-392 puts in the chroot before
-// the VMM starts. The config's paths are chroot-relative, so a file that was
-// not copied into the jail simply does not exist at boot.
+// TestBootStagesTheJail mirrors what the chroot staging step in run.sh puts in
+// the jail before the VMM starts. The config's paths are chroot-relative, so a
+// file that was not copied into the jail simply does not exist at boot.
 func TestBootStagesTheJail(t *testing.T) {
 	h := newHarness(t, nil)
+	allowStagingChownInUserNS(t, h)
 	h.spec.WritablePath = writeFile(t, t.TempDir(), "artifact.ext4", "ext4-bytes")
 	if _, err := h.rt.Boot(context.Background(), h.spec); err != nil {
 		t.Fatalf("Boot: %v", err)
@@ -121,7 +148,7 @@ func TestBootStagesTheJail(t *testing.T) {
 		}
 	}
 	// The writable drive is opened read-write by the VMM, so the staged copy
-	// must be writable (run.sh:390-391).
+	// must be writable (run.sh chmods artifact.ext4 to 0644 in the staging step).
 	info, err := os.Stat(filepath.Join(jail, "artifact.ext4"))
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +176,7 @@ func TestBootStagesNoWritableDriveWhenTheSpecHasNone(t *testing.T) {
 }
 
 // TestBootPassesTheProvenJailerArgs pins the argument set and its order
-// against run.sh:568-579.
+// against the jailer argv in run.sh.
 func TestBootPassesTheProvenJailerArgs(t *testing.T) {
 	h := newHarness(t, nil)
 	if _, err := h.rt.Boot(context.Background(), h.spec); err != nil {
@@ -160,16 +187,16 @@ func TestBootPassesTheProvenJailerArgs(t *testing.T) {
 	// "<path>" marks the two slots whose value is configured rather than
 	// literal; they are checked separately below.
 	want := []string{
-		"--id", h.spec.SandboxID, // run.sh:569
-		"--exec-file", "<exec>", // run.sh:570
-		"--uid", "1000", // run.sh:571
-		"--gid", "1000", // run.sh:572
-		"--chroot-base-dir", h.rt.Config().ChrootBase, // run.sh:573
-		"--netns", "/var/run/netns/netns-sb-1", // run.sh:574
-		"--resource-limit", "no-file=4096", // run.sh:575
-		"--",                        // run.sh:576
-		"--config-file", "/fc.json", // run.sh:577
-		"--no-api", // run.sh:578
+		"--id", h.spec.SandboxID, // run.sh jailer argv: --id "$SB"
+		"--exec-file", "<exec>", // run.sh jailer argv: --exec-file "$FC"
+		"--uid", "1000", // run.sh jailer argv: --uid "$RUN_UID"
+		"--gid", "1000", // run.sh jailer argv: --gid "$RUN_GID"
+		"--chroot-base-dir", h.rt.Config().ChrootBase, // run.sh jailer argv: --chroot-base-dir "$JAIL_BASE"
+		"--netns", "/var/run/netns/netns-sb-1", // run.sh jailer argv: --netns "/var/run/netns/$NETNS"
+		"--resource-limit", "no-file=4096", // run.sh jailer argv: --resource-limit no-file=4096
+		"--",                        // run.sh jailer argv: "--" separator
+		"--config-file", "/fc.json", // run.sh jailer argv: --config-file /fc.json
+		"--no-api", // run.sh jailer argv: --no-api
 	}
 	if len(argv) != len(want) {
 		t.Fatalf("jailer argv has %d args, want %d:\n%q", len(argv), len(want), argv)
@@ -188,10 +215,12 @@ func TestBootPassesTheProvenJailerArgs(t *testing.T) {
 }
 
 // TestBootDoesNotPartitionTheWritableDrive: the demo boots the raw ext4 as a
-// whole block device (run.sh:415). A "p1" suffix or a /dev/ node there would
-// silently boot a partition table that does not exist.
+// whole block device (the run.sh fc.json vdb path_on_host is /artifact.ext4).
+// A "p1" suffix or a /dev/ node there would silently boot a partition table
+// that does not exist.
 func TestBootDoesNotPartitionTheWritableDrive(t *testing.T) {
 	h := newHarness(t, nil)
+	allowStagingChownInUserNS(t, h)
 	h.spec.WritablePath = writeFile(t, t.TempDir(), "alpine.ext4", "ext4-bytes")
 	if _, err := h.rt.Boot(context.Background(), h.spec); err != nil {
 		t.Fatalf("Boot: %v", err)
@@ -206,6 +235,6 @@ func TestBootDoesNotPartitionTheWritableDrive(t *testing.T) {
 		t.Fatalf("drives[1].path_on_host = %q is a partition or block device, want a raw filesystem image", got)
 	}
 	if d["is_read_only"] != false {
-		t.Fatalf("drives[1].is_read_only = %v, want false (run.sh:417)", d["is_read_only"])
+		t.Fatalf("drives[1].is_read_only = %v, want false (run.sh fc.json drives vdb is_read_only false)", d["is_read_only"])
 	}
 }
