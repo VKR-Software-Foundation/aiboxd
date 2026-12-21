@@ -1,10 +1,12 @@
-package cliui
+package tests
 
 import (
 	"flag"
 	"io"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/cli/ui"
 )
 
 // This file pins the LAYOUT contract every consumer of this package shares: the
@@ -37,12 +39,12 @@ func TestColumnsPutEveryDescriptionAtOneColumn(t *testing.T) {
 	labels := []string{"-a", "-longer-label", "-m"}
 	descs := []string{"first", "second", "third"}
 
-	rows := Columns(labels, descs)
+	rows := cliui.Columns(labels, descs)
 	if len(rows) != len(labels) {
 		t.Fatalf("Columns returned %d rows, want %d", len(rows), len(labels))
 	}
 
-	want := columnWidth(labels)
+	want := cliui.ColumnWidth(labels)
 	if want != len("-longer-label")+2 {
 		t.Fatalf("columnWidth = %d, want the widest label plus two (%d)", want, len("-longer-label")+2)
 	}
@@ -65,15 +67,15 @@ func TestColumnsPutEveryDescriptionAtOneColumn(t *testing.T) {
 // column) → a line exceeds WrapColumn and red.
 func TestWrapParagraphNeverExceedsTheWrapColumn(t *testing.T) {
 	word := strings.Repeat("x", 30)
-	lines := WrapParagraph(strings.TrimSpace(strings.Repeat(word+" ", 8)))
+	lines := cliui.WrapParagraph(strings.TrimSpace(strings.Repeat(word+" ", 8)))
 
 	if len(lines) < 2 {
 		t.Fatalf("a %d-character paragraph stayed on one line (%d lines); it was not wrapped",
 			len(word)*8, len(lines))
 	}
 	for _, line := range lines {
-		if len(line) > WrapColumn {
-			t.Errorf("a wrapped line is %d characters (wrap column %d): %q", len(line), WrapColumn, line)
+		if len(line) > cliui.WrapColumn {
+			t.Errorf("a wrapped line is %d characters (wrap column %d): %q", len(line), cliui.WrapColumn, line)
 		}
 		if !strings.HasPrefix(line, "  ") {
 			t.Errorf("a wrapped line is not indented by two spaces: %q", line)
@@ -96,8 +98,8 @@ func TestArgPlaceholderIsDerivedFromTheValueType(t *testing.T) {
 	}
 	fs := syntheticFlagSet()
 	fs.VisitAll(func(f *flag.Flag) {
-		if got, ok := want[f.Name]; ok && ArgPlaceholder(f) != got {
-			t.Errorf("ArgPlaceholder(-%s) = %q, want %q", f.Name, ArgPlaceholder(f), got)
+		if got, ok := want[f.Name]; ok && cliui.ArgPlaceholder(f) != got {
+			t.Errorf("ArgPlaceholder(-%s) = %q, want %q", f.Name, cliui.ArgPlaceholder(f), got)
 		}
 	})
 }
@@ -111,7 +113,7 @@ func TestArgPlaceholderIsDerivedFromTheValueType(t *testing.T) {
 // MUTATION: drop one flag, or read the default from anywhere but DefValue → red.
 // Ignore requiredOf → the marked flag loses its marker and red.
 func TestOptionEntriesFollowTheFlagSet(t *testing.T) {
-	entries := OptionEntries(syntheticFlagSet(), func(name string) bool { return name == "dir" })
+	entries := cliui.OptionEntries(syntheticFlagSet(), func(name string) bool { return name == "dir" })
 
 	var labels []string
 	for _, e := range entries {
@@ -121,7 +123,7 @@ func TestOptionEntriesFollowTheFlagSet(t *testing.T) {
 	if strings.Join(labels, ",") != strings.Join(want, ",") {
 		t.Fatalf("entries = %v, want %v", labels, want)
 	}
-	byLabel := map[string]OptionEntry{}
+	byLabel := map[string]cliui.OptionEntry{}
 	for _, e := range entries {
 		byLabel[e.Label] = e
 	}
@@ -146,13 +148,13 @@ func TestOptionEntriesFollowTheFlagSet(t *testing.T) {
 // MUTATION: put the default back on the entry line → the -firecracker ENTRY line
 // then breaks the one-line rule and red. Drop the "(required)" prefix → red.
 func TestRenderOptionsMarksDefaultsAndRequired(t *testing.T) {
-	lines := RenderOptions(OptionEntries(syntheticFlagSet(),
+	lines := cliui.RenderOptions(cliui.OptionEntries(syntheticFlagSet(),
 		func(name string) bool { return name == "dir" }))
 
 	var sawRequired, sawDefault bool
 	for _, line := range lines {
-		if strings.HasPrefix(line, "  -") && len(line) > WrapColumn {
-			t.Errorf("an OPTIONS entry line is %d characters (wrap column %d): %q", len(line), WrapColumn, line)
+		if strings.HasPrefix(line, "  -") && len(line) > cliui.WrapColumn {
+			t.Errorf("an OPTIONS entry line is %d characters (wrap column %d): %q", len(line), cliui.WrapColumn, line)
 		}
 		if strings.Contains(line, "(required)") {
 			sawRequired = true
@@ -176,9 +178,9 @@ func TestRenderOptionsMarksDefaultsAndRequired(t *testing.T) {
 // MUTATION: append " (default ...)" to the entry line → the entry line then
 // contains the value and red. Indent the default to column 2 → red.
 func TestDefaultsRideTheirOwnLineAtTheDescriptionColumn(t *testing.T) {
-	entries := OptionEntries(syntheticFlagSet(), nil)
-	lines := RenderOptions(entries)
-	col := OptionColumn(entries)
+	entries := cliui.OptionEntries(syntheticFlagSet(), nil)
+	lines := cliui.RenderOptions(entries)
+	col := cliui.OptionColumn(entries)
 
 	var sawDefault bool
 	for _, line := range lines {
@@ -205,9 +207,9 @@ func TestDefaultsRideTheirOwnLineAtTheDescriptionColumn(t *testing.T) {
 // MUTATION: join blocks with "\n" (no blank line) → red. Append a second
 // trailing newline → red.
 func TestManualPageSeparatesSectionsWithOneBlankLine(t *testing.T) {
-	page := ManualPage(
-		Section{Header: "NAME", Lines: []string{"  thing - does a thing"}},
-		Section{Header: "EXAMPLES", Lines: []string{"  thing"}},
+	page := cliui.ManualPage(
+		cliui.Section{Header: "NAME", Lines: []string{"  thing - does a thing"}},
+		cliui.Section{Header: "EXAMPLES", Lines: []string{"  thing"}},
 	)
 	want := "NAME\n  thing - does a thing\n\nEXAMPLES\n  thing\n"
 	if page != want {
@@ -224,7 +226,7 @@ func TestOptionsSectionSaysSoWhenThereAreNoFlags(t *testing.T) {
 	empty := flag.NewFlagSet("bare", flag.ContinueOnError)
 	empty.SetOutput(io.Discard)
 
-	got := OptionsSection("OPTIONS", OptionEntries(empty, nil))
+	got := cliui.OptionsSection("OPTIONS", cliui.OptionEntries(empty, nil))
 	if len(got.Lines) == 0 || !strings.Contains(strings.Join(got.Lines, "\n"), "no options") {
 		t.Fatalf("an OPTIONS block with no flags is %q; it must say the command takes none",
 			strings.Join(got.Lines, "\n"))
@@ -243,13 +245,13 @@ func TestOptionsSectionSaysSoWhenThereAreNoFlags(t *testing.T) {
 // arithmetic and the two pages' OPTIONS columns diverge → red. Change the section
 // ORDER in one place only → red, because the two pages are compared to one want.
 func TestCommandPageNamesTheOneRendererBothBinariesUse(t *testing.T) {
-	entries := OptionEntries(syntheticFlagSet(), nil)
-	col := OptionColumn(entries)
+	entries := cliui.OptionEntries(syntheticFlagSet(), nil)
+	col := cliui.OptionColumn(entries)
 
 	for _, tc := range []struct {
 		binary, prefix string
 	}{{"aiboxd", "aiboxd "}, {"assets", "assets "}} {
-		page := CommandPage(tc.binary, tc.prefix, "run", "Run the thing.",
+		page := cliui.CommandPage(tc.binary, tc.prefix, "run", "Run the thing.",
 			syntheticFlagSet(), nil, "RUN OPTIONS", nil, nil,
 			[]string{"  " + tc.prefix + "run"}, []string{"  " + tc.binary + "(8)"})
 

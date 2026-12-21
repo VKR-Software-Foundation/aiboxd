@@ -13,6 +13,9 @@ import (
 // os.Stdout never gets escape codes at all.
 type Painter struct{ on bool }
 
+// NewPainter builds a Painter with painting explicitly on or off.
+func NewPainter(on bool) Painter { return Painter{on: on} }
+
 // On reports whether styles are painted. A caller that builds its own line (a
 // progress redraw) asks this rather than re-deriving the policy, so there is one
 // answer to "may I write control bytes here".

@@ -53,7 +53,6 @@ var thinRootLeafExemptions = map[string]bool{
 // cap and are known Wave B/C targets in 05-repo-wide-audit.md and
 // 07-priority-waves.md. This list is closed and must only shrink per wave.
 var thinRootLegacyExemptions = map[string]bool{
-	"internal/adapters/inbound/cli":    true,
 	"internal/adapters/inbound/daemon": true,
 }
 
@@ -66,13 +65,6 @@ var legacyRootTestDirs = map[string]bool{
 	"internal/adapters/inbound/daemon":                       true,
 	"internal/adapters/inbound/daemon/httpx":                 true,
 	"internal/adapters/inbound/daemon/views":                 true,
-	"internal/adapters/inbound/cli":                          true,
-	"internal/adapters/inbound/cli/configcmd":                true,
-	"internal/adapters/inbound/cli/daemonrun":                true,
-	"internal/adapters/inbound/cli/install":                  true,
-	"internal/adapters/inbound/cli/sdkcmd":                   true,
-	"internal/adapters/inbound/cli/statuscmd":                true,
-	"internal/adapters/inbound/cli/ui":                       true,
 	"internal/shared/config":                                 true,
 	"internal/adapters/outbound/artifacts/disk":              true,
 	"internal/adapters/outbound/artifacts/ingest":            true,
@@ -93,7 +85,6 @@ var legacyRootTestDirs = map[string]bool{
 var legacyBannedNames = map[string]bool{
 	"internal/adapters/inbound/cli/options/for_tests.go":      true,
 	"internal/adapters/inbound/cli/options/assertions.go":     true,
-	"internal/adapters/inbound/cli/cli_support.go":            true,
 	"internal/adapters/inbound/cli/testhelp/helpers.go":       true,
 	"internal/adapters/outbound/artifacts/testkit/support.go": true,
 	"internal/domain/guestfs/types.go":                        true,

@@ -1,6 +1,7 @@
-package cli
+package tests
 
 import (
+	rootcli "aiboxd/internal/adapters/inbound/cli"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"strings"
 	"testing"
@@ -169,9 +170,9 @@ func TestNoOptionEntryWrapsOntoAContinuationLine(t *testing.T) {
 			if line != strings.TrimLeft(line, " ") {
 				continue
 			}
-			if len(line) > helpWrapColumn {
+			if len(line) > rootcli.HelpWrapColumn {
 				t.Errorf("a %s row is %d characters (wrap column %d), which means the entry "+
-					"was not wrapped: %q", header, len(line), helpWrapColumn, line)
+					"was not wrapped: %q", header, len(line), rootcli.HelpWrapColumn, line)
 			}
 		}
 	}

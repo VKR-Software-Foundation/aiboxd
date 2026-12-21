@@ -1,6 +1,7 @@
-package cli
+package tests
 
 import (
+	rootcli "aiboxd/internal/adapters/inbound/cli"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"strings"
 	"testing"
@@ -27,10 +28,10 @@ const oldName = "sandboxd"
 // "  sandboxd - ..." — → red, naming the page and the line.
 func TestRenderedHelpNamesAiboxdEverywhere(t *testing.T) {
 	pages := map[string]string{
-		"root":       renderRootHelp(newRootFlagSet(), newRunFlagSet(t)),
+		"root":       rootcli.RenderRootHelp(newRootFlagSet(), newRunFlagSet(t)),
 		"help -h":    options.HelpUsage(),
 		"run -h":     options.RunUsage(),
-		"version -h": versionUsage(),
+		"version -h": rootcli.VersionUsage(),
 
 		// commandPage is the per-command renderer feeding `run -h`; keeping one
 		// synthetic call makes a name reintroduced in its prefix argument

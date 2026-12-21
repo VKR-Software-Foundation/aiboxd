@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"runtime/debug"
 
+	"aiboxd/internal/adapters/inbound/cli/options"
 	cliui "aiboxd/internal/adapters/inbound/cli/ui"
 )
 
@@ -19,10 +20,10 @@ import (
 // It takes no -config and reads no file. A broken config must not be able to stop a
 // bug being reported, and `version` must work on a host where nothing else does.
 
-// version is the binary's own version. It is a constant rather than a linker flag
+// Version is the binary's own version. It is a constant rather than a linker flag
 // because nothing in this build sets one; when a release process adds -X, this
 // remains the fallback a `go build` and a `go run` see.
-const version = "0.1.0"
+const Version = "0.1.0"
 
 // The pinned asset versions, duplicated from internal/assetscmd's constants.
 //
@@ -33,42 +34,42 @@ const version = "0.1.0"
 // dependency surface into the daemon for two strings. TestAssetVersionsMatchTheInstaller
 // pins them together.
 const (
-	firecrackerVersion = "1.17.0"
-	kataVersion        = "4.4.0"
+	FirecrackerVersion = "1.17.0"
+	KataVersion        = "4.4.0"
 
-	firecrackerPin = "firecracker=" + firecrackerVersion
-	kataPin        = "kata=" + kataVersion
+	firecrackerPin = "firecracker=" + FirecrackerVersion
+	kataPin        = "kata=" + KataVersion
 )
 
-func versionUsage() string {
-	return optionsManualPage(
-		section{Header: "NAME", Lines: []string{"  aiboxd version - print the build and pinned asset versions"}},
-		section{Header: "SYNOPSIS", Lines: []string{"  aiboxd version"}},
-		section{Header: "DESCRIPTION", Lines: cliui.WrapParagraph(
+func VersionUsage() string {
+	return options.ManualPage(
+		options.Section{Header: "NAME", Lines: []string{"  aiboxd version - print the build and pinned asset versions"}},
+		options.Section{Header: "SYNOPSIS", Lines: []string{"  aiboxd version"}},
+		options.Section{Header: "DESCRIPTION", Lines: cliui.WrapParagraph(
 			"Print the binary's version, the Go toolchain that built it, its VCS revision " +
 				"when the build has one, and the pinned Firecracker and Kata versions. " +
 				"Reads no config: a version report must work where nothing else does.")},
-		section{Header: "EXIT STATUS", Lines: optionsExitStatusLines()},
-		section{Header: "EXAMPLES", Lines: []string{"  aiboxd version"}},
-		section{Header: "SEE ALSO", Lines: []string{"  aiboxd(8)"}},
+		options.Section{Header: "EXIT STATUS", Lines: options.ExitStatusLines()},
+		options.Section{Header: "EXAMPLES", Lines: []string{"  aiboxd version"}},
+		options.Section{Header: "SEE ALSO", Lines: []string{"  aiboxd(8)"}},
 	)
 }
 
-func versionCmd(args []string, stdout, stderr io.Writer) int {
+func VersionCmd(args []string, stdout, stderr io.Writer) int {
 	// `version` takes no flags, but an unknown one is still a usage error rather
 	// than something to ignore: `aiboxd version -config x` is somebody
 	// believing version reads the config.
-	fs := newFlagSet()
+	fs := options.NewFlagSet()
 	if err := fs.Parse(args); err != nil {
-		return exitFor(stderr, usageErr(err))
+		return options.ExitFor(stderr, options.UsageErr(err))
 	}
 	if fs.NArg() > 0 {
-		return exitFor(stderr, usageErr(fmt.Errorf("unexpected argument %q; version takes none",
+		return options.ExitFor(stderr, options.UsageErr(fmt.Errorf("unexpected argument %q; version takes none",
 			fs.Arg(0))))
 	}
 
-	fmt.Fprintf(stdout, "aiboxd %s\n", version)
-	fmt.Fprintf(stdout, "go %s (built by %s)\n", goVersion(), runtime.Compiler)
+	fmt.Fprintf(stdout, "aiboxd %s\n", Version)
+	fmt.Fprintf(stdout, "go %s (built by %s)\n", GoVersion(), runtime.Compiler)
 
 	if rev := vcsRevision(); rev != "" {
 		fmt.Fprintf(stdout, "vcs revision %s%s\n", rev, dirtySuffix())
@@ -76,14 +77,14 @@ func versionCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "vcs revision (none: built without -buildvcs or not in a working tree)\n")
 	}
 
-	fmt.Fprintf(stdout, "firecracker: %s\n", firecrackerVersion)
-	fmt.Fprintf(stdout, "kata: %s\n", kataVersion)
+	fmt.Fprintf(stdout, "firecracker: %s\n", FirecrackerVersion)
+	fmt.Fprintf(stdout, "kata: %s\n", KataVersion)
 	fmt.Fprintf(stdout, "assets: %s %s\n", firecrackerPin, kataPin)
 	return exitOK
 }
 
-// goVersion is runtime.Version() with the toolchain's "go" prefix kept.
-func goVersion() string { return runtime.Version() }
+// GoVersion is runtime.Version() with the toolchain's "go" prefix kept.
+func GoVersion() string { return runtime.Version() }
 
 // vcsRevision reads the revision from the build info.
 func vcsRevision() string {

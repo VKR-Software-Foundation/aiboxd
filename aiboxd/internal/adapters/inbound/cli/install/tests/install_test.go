@@ -1,4 +1,4 @@
-package install
+package tests
 
 import (
 	"os"
@@ -19,7 +19,7 @@ import (
 // behavioural check, run by hand; this is the drift guard that catches the edit
 // nobody re-ran.
 func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
 	mk := string(readFileTest(t, filepath.Join(root, "Makefile")))
 	unit := string(readFileTest(t, filepath.Join(root, "aiboxd", "contrib", "aiboxd.service")))
 
@@ -77,7 +77,7 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 	//    placeholder still in it, or with a relative path where systemd needs an
 	//    absolute one. So the expectation is checked against the code that performs
 	//    it, and the recipe is checked only for delegating there.
-	installGo := string(readFileTest(t, filepath.Join("..", "..", "..", "..", "..", "internal", "adapters", "outbound", "host", "install", "install.go")))
+	installGo := string(readFileTest(t, filepath.Join("..", "..", "..", "..", "..", "..", "internal", "adapters", "outbound", "host", "install", "install.go")))
 	for _, want := range []struct{ literal, why string }{
 		{"<BINARY>", "install.go no longer knows the placeholder, so it cannot dial " +
 			"it out of the installed unit"},
@@ -128,7 +128,7 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 // kernel's symlink. Installing a superset ships the 1 GB archive tree to
 // /usr/share; installing a subset gives a unit that cannot start.
 func TestInstallAssetsAreTheDaemonsDefaults(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "..", "..")
+	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
 	mk := string(readFileTest(t, filepath.Join(root, "Makefile")))
 
 	// The install target's recipe names the five outputs relative to the asset

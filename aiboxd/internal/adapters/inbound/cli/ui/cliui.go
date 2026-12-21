@@ -57,7 +57,7 @@ func ManualPage(sections ...Section) string {
 // which is exactly how PrintDefaults misaligns.
 func Columns(labels, descs []string) []string {
 	out := make([]string, 0, len(labels))
-	col := columnWidth(labels)
+	col := ColumnWidth(labels)
 	for i, label := range labels {
 		pad := col - len(label)
 		if pad < 1 {
@@ -68,11 +68,11 @@ func Columns(labels, descs []string) []string {
 	return out
 }
 
-// columnWidth is the width of a block's label column: the widest label and the
+// ColumnWidth is the width of a block's label column: the widest label and the
 // two-space gutter after it. It is exported to the consumers' view as
 // OptionColumn, because "every row of a block starts its description at the same
 // column" is a claim a test has to be able to measure.
-func columnWidth(labels []string) int {
+func ColumnWidth(labels []string) int {
 	col := 0
 	for _, l := range labels {
 		if len(l)+2 > col {
@@ -160,7 +160,7 @@ func OptionColumn(entries []OptionEntry) int {
 	for i, e := range entries {
 		labels[i] = e.Label
 	}
-	return columnWidth(labels)
+	return ColumnWidth(labels)
 }
 
 // RenderOptions lays entries out as one OPTIONS block: every entry line shares the
@@ -176,7 +176,7 @@ func RenderOptions(entries []OptionEntry) []string {
 			descs[i] = "(required) " + descs[i]
 		}
 	}
-	col := columnWidth(labels)
+	col := ColumnWidth(labels)
 
 	lines := Columns(labels, descs)
 	// Defaults ride their own line. They are emitted in the entries' order and

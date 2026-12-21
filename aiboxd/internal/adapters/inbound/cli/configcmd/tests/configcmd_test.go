@@ -1,6 +1,7 @@
-package configcmd
+package tests
 
 import (
+	"aiboxd/internal/adapters/inbound/cli/configcmd"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/testhelp"
 	"bytes"
@@ -13,12 +14,13 @@ import (
 // This file pins `aiboxd config`: validate a config file and print the values it
 // PARSED, without applying the environment, the run flags, or any host read.
 //
-// Every test calls configCmd/configUsage DIRECTLY rather than through cliMain:
-// the dispatch-table registration of `config` is a separate step, so these tests
-// must not depend on it. The two -config positions that cliMain produces both
-// reach configCmd as the same root argv, which splitRootConfig then consumes.
+// Every test calls configcmd.Run/configcmd.Usage DIRECTLY rather than through the
+// root dispatcher: the dispatch-table registration of `config` is a separate step,
+// so these tests must not depend on it. The two -config positions the root
+// dispatcher produces both reach configcmd.Run as the same root argv, which
+// options.SplitRootConfig then consumes.
 
-// runConfigCmd calls configCmd with the daemon's environment cleared, so a
+// runConfigCmd calls configcmd.Run with the daemon's environment cleared, so a
 // variable left in the runner's environment cannot decide the outcome of a test
 // that is about the file alone.
 func runConfigCmd(t *testing.T, env map[string]string, args ...string) (int, string, string) {
@@ -28,7 +30,7 @@ func runConfigCmd(t *testing.T, env map[string]string, args ...string) (int, str
 		t.Setenv(name, value)
 	}
 	var out, errb bytes.Buffer
-	code := Run(args, &out, &errb)
+	code := configcmd.Run(args, &out, &errb)
 	return code, out.String(), errb.String()
 }
 
@@ -353,7 +355,7 @@ func TestConfigCommandIgnoresEnvironment(t *testing.T) {
 // TestConfigCommandHelp: the page names the command and documents -config, -json,
 // EXIT STATUS and the examples; asking for it exits 0.
 func TestConfigCommandHelp(t *testing.T) {
-	page := Usage()
+	page := configcmd.Usage()
 	for _, want := range []string{
 		"aiboxd config -",
 		"-config",
@@ -405,7 +407,7 @@ func TestConfigResolveConfigFile(t *testing.T) {
 // TestConfigCommandNeverEchoesAuthToken: a file holding the token plus any defect
 // never echoes the value back through the config command, in either a config
 // parse error or a policy error. (TestAuthTokenNeverAppearsInAnError already
-// covers the resolveConfig path; this one covers configCmd's.)
+// covers the ResolveConfig path; this one covers configcmd.Run's.)
 func TestConfigCommandNeverEchoesAuthToken(t *testing.T) {
 	const secret = "super-secret-token"
 	for _, cfg := range []string{
@@ -427,9 +429,9 @@ func TestConfigCommandNeverEchoesAuthToken(t *testing.T) {
 }
 
 // TestConfigIsDispatchedByName is the DISPATCH-LEVEL half of `config`: the tests
-// above call configCmd directly and pass whether or not the table knows the
-// name. Through cliMain, `aiboxd config ...` must reach configCmd, in BOTH
-// -config positions, and a bare `config -h` must exit 0 on the command's page.
+// above call configcmd.Run directly and pass whether or not the table knows the
+// name. Through the root dispatcher, `aiboxd config ...` must reach configcmd.Run,
+// in BOTH -config positions, and a bare `config -h` must exit 0 on the command's page.
 //
 // MUTATION: drop `config` from the dispatch table → red on "no such command".
 // Route it to a verb that does not split the root flags → red on the
@@ -444,7 +446,7 @@ func TestConfigIsDispatchedByName(t *testing.T) {
 	} {
 		// The root's own splitter moves a preceding -config into the root's argv;
 		// this package must not import the root, so the same exported helper
-		// reproduces it and both spellings reach configCmd as one argv.
+		// reproduces it and both spellings reach configcmd.Run as one argv.
 		root, rest := options.SplitRootConfig(args)
 		code, stdout, stderr := runConfig(t, append(root, rest[1:]...)...)
 		if code != options.ExitOK {
@@ -459,7 +461,7 @@ func TestConfigIsDispatchedByName(t *testing.T) {
 	if code != options.ExitOK {
 		t.Fatalf("aiboxd config -h exited %d, want 0 (stderr %q)", code, stderr)
 	}
-	if stdout != Usage() {
+	if stdout != configcmd.Usage() {
 		t.Errorf("aiboxd config -h did not print the command's page:\n%q", stdout)
 	}
 
@@ -483,6 +485,6 @@ func TestConfigIsDispatchedByName(t *testing.T) {
 func runConfig(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errb strings.Builder
-	code = Run(args, &out, &errb)
+	code = configcmd.Run(args, &out, &errb)
 	return code, out.String(), errb.String()
 }

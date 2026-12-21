@@ -1,4 +1,4 @@
-package daemonrun
+package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/cli/options"

@@ -1,4 +1,4 @@
-package cliui
+package tests
 
 import (
 	"bytes"
@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/cli/ui"
 )
 
 // This file pins the OUTPUT-SIDE renderer: colour policy, data tables, key/value
@@ -63,7 +65,7 @@ func TestPainterForTurnsColourOffForEveryCondition(t *testing.T) {
 		}, absent, tty, false, "drop the TERM=dumb rule"},
 		{"off: not a TTY", stdoutWriter(), clean, absent, notTTY, false, "drop the isTTY rule"},
 	} {
-		p := PainterFor(tc.w, tc.env, tc.noColor, tc.isTTY)
+		p := cliui.PainterFor(tc.w, tc.env, tc.noColor, tc.isTTY)
 		if p.On() != tc.wantOn {
 			t.Errorf("%s: PainterFor.On() = %v, want %v (mutation that reds it: %s)",
 				tc.name, p.On(), tc.wantOn, tc.mutation)
@@ -84,18 +86,18 @@ func TestPainterForTurnsColourOffForEveryCondition(t *testing.T) {
 // MUTATION: drop the `if !p.on` guard → the OFF assertions find an escape and
 // red. Return the bare string when ON → the ON assertions red.
 func TestPainterStylesAreNoOpsWhenOff(t *testing.T) {
-	off := Painter{on: false}
-	on := Painter{on: true}
+	off := cliui.NewPainter(false)
+	on := cliui.NewPainter(true)
 
 	styles := []struct {
 		name string
-		fn   func(Painter, string) string
+		fn   func(cliui.Painter, string) string
 		code string
 	}{
-		{"Bold", Painter.Bold, "\x1b[1m"},
-		{"Green", Painter.Green, "\x1b[32m"},
-		{"Dim", Painter.Dim, "\x1b[2m"},
-		{"Red", Painter.Red, "\x1b[31m"},
+		{"Bold", cliui.Painter.Bold, "\x1b[1m"},
+		{"Green", cliui.Painter.Green, "\x1b[32m"},
+		{"Dim", cliui.Painter.Dim, "\x1b[2m"},
+		{"Red", cliui.Painter.Red, "\x1b[31m"},
 	}
 	for _, s := range styles {
 		if got := s.fn(off, "x"); got != "x" {
@@ -117,7 +119,7 @@ func TestPainterStylesAreNoOpsWhenOff(t *testing.T) {
 // trailing spaces and the no-trailing-space assertion reds. Pad the wrong
 // number of gutters → the column-start offsets red.
 func TestTableAlignsEveryColumnAndPadsTheLast(t *testing.T) {
-	tbl := Table{
+	tbl := cliui.Table{
 		Headers: []string{"NAME", "STATE"},
 		Rows: [][]string{
 			{"sb-1", "running"},
@@ -125,7 +127,7 @@ func TestTableAlignsEveryColumnAndPadsTheLast(t *testing.T) {
 			{"sb-3", "paused-from-sleep"},
 		},
 	}
-	lines := strings.Split(strings.TrimSuffix(tbl.Render(Painter{}), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(tbl.Render(cliui.NewPainter(false)), "\n"), "\n")
 	if want := 1 + len(tbl.Rows); len(lines) != want {
 		t.Fatalf("rendered %d lines, want %d (header + one per row):\n%s", len(lines), want, strings.Join(lines, "\n"))
 	}
@@ -190,18 +192,18 @@ func TestTableAlignsEveryColumnAndPadsTheLast(t *testing.T) {
 // because widening column 2 hides the shift, which is why the whole line is
 // compared.
 func TestTableRightAlignsNumbers(t *testing.T) {
-	tbl := Table{
+	tbl := cliui.Table{
 		Headers: []string{"NAME", "N", "STATE"},
 		Rows: [][]string{
 			{"a", "1", "x"},
 			{"b", "1234", "y"},
 		},
-		Align: []Align{Left, Right, Left},
+		Align: []cliui.Align{cliui.Left, cliui.Right, cliui.Left},
 	}
-	if tbl.Align[1] != Right {
+	if tbl.Align[1] != cliui.Right {
 		t.Fatal("the fixture does not mark column 1 Right; the test proves nothing")
 	}
-	got := tbl.Render(Painter{})
+	got := tbl.Render(cliui.NewPainter(false))
 
 	// Widths and the lines, computed from Headers/Rows/Align without the renderer.
 	widths := []int{len(tbl.Headers[0]), len(tbl.Headers[1]), len(tbl.Headers[2])}
@@ -220,7 +222,7 @@ func TestTableRightAlignsNumbers(t *testing.T) {
 			}
 			if c < len(cells)-1 {
 				n := widths[c] - len(cell)
-				if tbl.Align[c] == Right {
+				if tbl.Align[c] == cliui.Right {
 					b.WriteString(strings.Repeat(" ", n))
 					b.WriteString(cell)
 				} else {
@@ -264,14 +266,14 @@ func TestTableSanitizesTabsAndNewlines(t *testing.T) {
 	tab, nl := "\t", "\n"
 	row0 := []string{"a" + nl + "b", "x" + tab + "y"}
 	row0Want := []string{"a b", "x y"}
-	tbl := Table{
+	tbl := cliui.Table{
 		Headers: []string{"K", "V"},
 		Rows:    [][]string{row0, {"c", "z"}},
 	}
 	if len(row0) != 2 || len(row0Want) != 2 {
 		t.Fatalf("fixture built %d/%d cells, want 2/2", len(row0), len(row0Want))
 	}
-	got := tbl.Render(Painter{})
+	got := tbl.Render(cliui.NewPainter(false))
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
 	if want := 1 + len(tbl.Rows); len(lines) != want {
 		t.Fatalf("a cell's newline produced %d physical lines, want %d:\n%q", len(lines), want, got)
@@ -291,7 +293,7 @@ func TestTableSanitizesTabsAndNewlines(t *testing.T) {
 // MUTATION: remove the length check → no panic, the recover() yields nil and
 // this test reds.
 func TestTablePanicsOnAShortRow(t *testing.T) {
-	assertPanicNamesCounts(t, Table{
+	assertPanicNamesCounts(t, cliui.Table{
 		Headers: []string{"A", "B", "C"},
 		Rows:    [][]string{{"1", "2", "3"}, {"only-one"}},
 	}, 3, 1)
@@ -303,7 +305,7 @@ func TestTablePanicsOnAShortRow(t *testing.T) {
 // MUTATION: check only `len(row) < len(Headers)` → this test reds because the
 // row renders instead of panicking.
 func TestTablePanicsOnALongRow(t *testing.T) {
-	assertPanicNamesCounts(t, Table{
+	assertPanicNamesCounts(t, cliui.Table{
 		Headers: []string{"A", "B"},
 		Rows:    [][]string{{"1", "2", "3"}},
 	}, 2, 3)
@@ -316,11 +318,11 @@ func TestTablePanicsOnALongRow(t *testing.T) {
 // assertion red. Compute widths from Headers only → the wide cell loses its
 // alignment and the column-start assertion reds.
 func TestTableNoHeader(t *testing.T) {
-	tbl := Table{
+	tbl := cliui.Table{
 		Rows:     [][]string{{"wide-cell", "r"}, {"x", "wider"}},
 		NoHeader: true,
 	}
-	lines := strings.Split(strings.TrimSuffix(tbl.Render(Painter{}), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(tbl.Render(cliui.NewPainter(false)), "\n"), "\n")
 	if len(lines) != len(tbl.Rows) {
 		t.Fatalf("rendered %d lines, want %d (no header line):\n%s", len(lines), len(tbl.Rows), strings.Join(lines, "\n"))
 	}
@@ -339,8 +341,8 @@ func TestTableNoHeader(t *testing.T) {
 // MUTATION: pad the value to a column → the trailing-space assertion reds. Use a
 // fixed gutter instead of the widest key → the value column differs and reds.
 func TestKVAlignsValues(t *testing.T) {
-	kv := KV{Pairs: [][2]string{{"id", "sb-1"}, {"created", "2026-12-18T00:00:00Z"}, {"state", "running"}}}
-	lines := strings.Split(strings.TrimSuffix(kv.Render(Painter{}), "\n"), "\n")
+	kv := cliui.KV{Pairs: [][2]string{{"id", "sb-1"}, {"created", "2026-12-18T00:00:00Z"}, {"state", "running"}}}
+	lines := strings.Split(strings.TrimSuffix(kv.Render(cliui.NewPainter(false)), "\n"), "\n")
 	if len(lines) != len(kv.Pairs) {
 		t.Fatalf("rendered %d lines, want %d:\n%s", len(lines), len(kv.Pairs), strings.Join(lines, "\n"))
 	}
@@ -370,7 +372,7 @@ func TestKVAlignsValues(t *testing.T) {
 // "\rshort" and the residue assertion reds.
 func TestProgressStepClearsPreviousLongerLabel(t *testing.T) {
 	var buf bytes.Buffer
-	p := NewProgress(&buf, Painter{on: true})
+	p := cliui.NewProgress(&buf, cliui.NewPainter(true))
 
 	p.Step("pulling image")
 	if got, want := buf.String(), "\rpulling image"; got != want {
@@ -393,7 +395,7 @@ func TestProgressStepClearsPreviousLongerLabel(t *testing.T) {
 // MUTATION: write "\r" unconditionally → the zero-byte assertion reds.
 func TestProgressIsSilentWhenOff(t *testing.T) {
 	var buf bytes.Buffer
-	p := NewProgress(&buf, Painter{on: false})
+	p := cliui.NewProgress(&buf, cliui.NewPainter(false))
 	p.Step("doing something")
 	if buf.Len() != 0 {
 		t.Fatalf("a non-TTY Step wrote %d bytes %q, want none", buf.Len(), buf.String())
@@ -410,7 +412,7 @@ func TestProgressIsSilentWhenOff(t *testing.T) {
 // off → the plain-line assertion reds.
 func TestProgressDoneEndsWithNewline(t *testing.T) {
 	var on bytes.Buffer
-	p := NewProgress(&on, Painter{on: true})
+	p := cliui.NewProgress(&on, cliui.NewPainter(true))
 	p.Step("working")
 	p.Done("done")
 	if got := on.String(); !strings.HasSuffix(got, "\rdone\n") {
@@ -418,7 +420,7 @@ func TestProgressDoneEndsWithNewline(t *testing.T) {
 	}
 
 	var off bytes.Buffer
-	q := NewProgress(&off, Painter{on: false})
+	q := cliui.NewProgress(&off, cliui.NewPainter(false))
 	q.Step("working")
 	q.Done("done")
 	if got, want := off.String(), "done\n"; got != want {
@@ -440,14 +442,14 @@ func TestIsTerminalIsFalseForAPipe(t *testing.T) {
 	}
 	defer r.Close()
 	defer w.Close()
-	if IsTerminal(w.Fd()) {
+	if cliui.IsTerminal(w.Fd()) {
 		t.Error("IsTerminal(the write end of a pipe) = true, want false")
 	}
 }
 
 // assertPanicNamesCounts runs Render and requires a panic whose message carries
 // the two counts. A table whose renderer returns quietly is the defect.
-func assertPanicNamesCounts(t *testing.T, tbl Table, wantCols, wantCells int) {
+func assertPanicNamesCounts(t *testing.T, tbl cliui.Table, wantCols, wantCells int) {
 	t.Helper()
 	defer func() {
 		v := recover()
@@ -465,7 +467,7 @@ func assertPanicNamesCounts(t *testing.T, tbl Table, wantCols, wantCells int) {
 			}
 		}
 	}()
-	_ = tbl.Render(Painter{})
+	_ = tbl.Render(cliui.NewPainter(false))
 }
 
 func itoa(n int) string {

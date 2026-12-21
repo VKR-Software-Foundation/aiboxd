@@ -1,4 +1,4 @@
-package cli
+package tests
 
 import (
 	"os"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	rootcli "aiboxd/internal/adapters/inbound/cli"
 	"aiboxd/internal/adapters/inbound/cli/options"
 )
 
@@ -36,7 +37,7 @@ func TestVersionWritesNoTokenFile(t *testing.T) {
 func runVersion(t *testing.T) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errb strings.Builder
-	code = versionCmd(nil, &out, &errb)
+	code = rootcli.VersionCmd(nil, &out, &errb)
 	return code, out.String(), errb.String()
 }
 

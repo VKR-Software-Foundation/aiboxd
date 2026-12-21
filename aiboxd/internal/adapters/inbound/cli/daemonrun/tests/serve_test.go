@@ -1,4 +1,4 @@
-package daemonrun
+package tests
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/internal/adapters/inbound/cli/daemonrun"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/daemon"
 	cmdp "aiboxd/internal/domain/command"
@@ -31,7 +32,7 @@ import (
 // file behind and redden the assertion below.
 func TestServeHTTPRefusesAnEmptyToken(t *testing.T) {
 	base := t.TempDir()
-	err := ServeHTTP(nil, "127.0.0.1:0", nil, nil, nil, nil, daemon.ImageMapSource{},
+	err := daemonrun.ServeHTTP(nil, "127.0.0.1:0", nil, nil, nil, nil, daemon.ImageMapSource{},
 		sandbox.Deps{}, cmdp.Deps{}, snapshot.Deps{}, options.BackendReal, kernel.GIDRoot, "", base, nil)
 	if err == nil {
 		t.Fatal("serveHTTP accepted an empty token and would have bound a listener")

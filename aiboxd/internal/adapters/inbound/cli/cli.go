@@ -81,8 +81,8 @@ var commands = map[string]command{
 	},
 	"version": {
 		summary: "print version, toolchain and pinned assets",
-		usage:   versionUsage,
-		run:     versionCmd,
+		usage:   VersionUsage,
+		run:     VersionCmd,
 	},
 	"create": {
 		summary: "create a sandbox on the running daemon",
@@ -172,6 +172,37 @@ func assetsCmd(args []string, stdout, stderr io.Writer) int {
 	return assetscmd.Assets(args, stdout, stderr)
 }
 
+// sortedCommandNames is the dispatch table's keys in a stable order.
+func sortedCommandNames() []string {
+	names := make([]string, 0, len(commands))
+	for name := range commands {
+		names = append(names, name)
+	}
+	// Insertion sort: three entries, and the alternative is an import for it.
+	for i := 1; i < len(names); i++ {
+		for j := i; j > 0 && names[j] < names[j-1]; j-- {
+			names[j], names[j-1] = names[j-1], names[j]
+		}
+	}
+	return names
+}
+
+// CommandInfo is the read-only view of one dispatch-table entry.
+type CommandInfo struct {
+	Summary string
+	Usage   func() string
+	Group   bool
+}
+
+// Commands is the dispatch table's read-only view for tests.
+var Commands = func() map[string]CommandInfo {
+	out := make(map[string]CommandInfo, len(commands))
+	for name, cmd := range commands {
+		out[name] = CommandInfo{Summary: cmd.summary, Usage: cmd.usage, Group: cmd.group}
+	}
+	return out
+}()
+
 // commandNames is the dispatch table's keys in a stable order, and their
 // summaries, for the root page's COMMANDS section.
 func commandNames() (names, descs []string) {
@@ -199,7 +230,7 @@ func cliMain(args []string, stdout, stderr io.Writer) int {
 func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// `-h`, `--help` and `-help` before anything is a request for the top-level
 	// help. They are answered here, before the root flags are split, because
-	// splitRootArgs would treat them as root flags.
+	// options.SplitRootArgs would treat them as root flags.
 	if len(args) > 0 {
 		switch args[0] {
 		case "-h", "--help", "-help":
@@ -210,7 +241,7 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 				// group's).
 				cmd, ok := commands[args[1]]
 				if !ok {
-					return usageError(stderr, args[1], "no such command")
+					return options.UsageError(stderr, args[1], "no such command")
 				}
 				if cmd.group {
 					return cliMainWithStdin(append([]string{args[1]}, args[2:]...), stdin, stdout, stderr)
@@ -226,12 +257,12 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	// Split the ROOT's flags from the command. Only -config belongs to the root;
 	// everything else belongs to the command that uses it, which is what keeps
 	// `aiboxd version -h` from printing the daemon's twenty flags.
-	rootArgs, rest := splitRootArgs(args)
+	rootArgs, rest := options.SplitRootArgs(args)
 
 	// No command at all is a usage error: it used to run the demo, and that now
 	// has a name.
 	if len(rest) == 0 {
-		return usageError(stderr, "", "")
+		return options.UsageError(stderr, "", "")
 	}
 	if rest[0] == "help" {
 		if len(rest) > 1 {
@@ -243,7 +274,7 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 				fmt.Fprint(stdout, cmd.usage())
 				return exitOK
 			}
-			return usageError(stderr, rest[1], "no such command")
+			return options.UsageError(stderr, rest[1], "no such command")
 		}
 		fmt.Fprint(stdout, usageText())
 		return exitOK
@@ -252,7 +283,7 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	name := rest[0]
 	cmd, ok := commands[name]
 	if !ok {
-		return usageError(stderr, name, "")
+		return options.UsageError(stderr, name, "")
 	}
 
 	// `<cmd> -h` is a request, so it goes to stdout and exits 0. Everything else
@@ -281,7 +312,7 @@ func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	// protects is TestVersionIgnoresAConfigFile's: a broken config file must not
 	// be able to stop a bug report.
 	if name == "version" {
-		return cmd.run(dropConfigFlag(rest[1:]), stdout, stderr)
+		return cmd.run(options.DropConfigFlag(rest[1:]), stdout, stderr)
 	}
 	argv := append(rootArgs, rest[1:]...)
 	// The stdin-reading commands own the process's stdin; every other one has

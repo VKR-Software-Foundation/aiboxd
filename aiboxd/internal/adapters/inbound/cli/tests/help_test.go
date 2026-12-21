@@ -1,6 +1,7 @@
-package cli
+package tests
 
 import (
+	rootcli "aiboxd/internal/adapters/inbound/cli"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"flag"
 	"strings"
@@ -22,7 +23,7 @@ const maxOptionDescription = 60
 // prints it.
 func renderedHelp(t *testing.T) string {
 	t.Helper()
-	return renderRootHelp(newRootFlagSet(), newRunFlagSet(t))
+	return rootcli.RenderRootHelp(newRootFlagSet(), newRunFlagSet(t))
 }
 
 // TestEveryCommandPageHasExitStatus pins that a command's EXIT STATUS block is
@@ -44,9 +45,9 @@ func TestEveryCommandPageHasExitStatus(t *testing.T) {
 	// Only the pages that RENDER the block. `help -h` is a short USAGE page with
 	// no EXIT STATUS options.Section at all, which is a different statement from a page
 	// that prints the header and then nothing.
-	for cmd := range commands {
-		if !commands[cmd].group && cmd != "help" {
-			pages[cmd+" -h"] = commands[cmd].usage()
+	for cmd := range rootcli.Commands {
+		if !rootcli.Commands[cmd].Group && cmd != "help" {
+			pages[cmd+" -h"] = rootcli.Commands[cmd].Usage()
 		}
 	}
 	for what, page := range pages {
@@ -177,41 +178,13 @@ func TestRunHelpIsOnlyItsOwnOptions(t *testing.T) {
 func TestRootHelpNamesEveryCommand(t *testing.T) {
 	got := renderedHelp(t)
 	cmds := sectionBody(t, got, "COMMANDS")
-	for name := range commands {
+	for name := range rootcli.Commands {
 		if !strings.Contains(cmds, " "+name+" ") {
 			t.Errorf("the COMMANDS options.Section does not name %q:\n%s", name, cmds)
 		}
 	}
 	if !strings.Contains(cmds, " help ") {
 		t.Errorf("the COMMANDS options.Section does not name the help pseudo-command:\n%s", cmds)
-	}
-}
-
-// TestStatusQuietPrintsNothingAndKeepsTheExitCode is the --quiet contract: the
-// exit code is the whole answer, and stdout is empty so a script can use it
-// without parsing.
-//
-// MUTATION: print the report anyway → red on the stdout assertion. Return 0
-// unconditionally → red, because a requested listener that is not accepting must
-// still fail.
-func TestStatusQuietPrintsNothingAndKeepsTheExitCode(t *testing.T) {
-	// A healthy configuration: the fake backend with no listener has nothing to
-	// own, so it exits 0.
-	code, stdout, _ := cli(t, nil, "status", "--quiet", "-backend=fake")
-	if stdout != "" {
-		t.Errorf("status --quiet printed to stdout: %q", stdout)
-	}
-	if code != options.ExitOK {
-		t.Errorf("status --quiet on a healthy configuration exited %d, want 0", code)
-	}
-
-	// An unhealthy one: -http asks for a listener, so one must be accepting.
-	code, stdout, _ = cli(t, nil, "status", "--quiet", "-backend=fake", "-http=127.0.0.1:1")
-	if stdout != "" {
-		t.Errorf("status --quiet printed to stdout on a failing check: %q", stdout)
-	}
-	if code == options.ExitOK {
-		t.Error("status --quiet exited 0 while a requested listener was not accepting")
 	}
 }
 

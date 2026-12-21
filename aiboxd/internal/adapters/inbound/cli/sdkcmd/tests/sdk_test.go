@@ -1,4 +1,4 @@
-package sdkcmd
+package tests
 
 import (
 	"bytes"
@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/cli/sdkcmd"
 )
 
 // This file pins `aiboxd sdk latest`, the reporting half of the dependency pin.
@@ -72,7 +74,7 @@ func sdkRegistry(t *testing.T, latest string) *httptest.Server {
 func sdkRun(t *testing.T, dir, url string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	code = LatestCmd([]string{"-dir", dir, "-registry", url}, &out, &errb)
+	code = sdkcmd.LatestCmd([]string{"-dir", dir, "-registry", url}, &out, &errb)
 	return code, out.String(), errb.String()
 }
 
@@ -159,7 +161,7 @@ func TestSDKLatestMissingLockfileEntry(t *testing.T) {
 // stands; chdir-ing into conformance/ instead would pass against a search that
 // only looked up.
 func TestSDKLatestFindsTheRepoWithoutDir(t *testing.T) {
-	repo, err := FindRepoRoot()
+	repo, err := sdkcmd.FindRepoRoot()
 	if err != nil {
 		t.Skipf("not inside the repository: %v", err)
 	}
@@ -182,7 +184,7 @@ func TestSDKLatestFindsTheRepoWithoutDir(t *testing.T) {
 	t.Cleanup(func() { os.Chdir(prev) })
 
 	var out, errb bytes.Buffer
-	code := LatestCmd([]string{"-registry", srv.URL}, &out, &errb)
+	code := sdkcmd.LatestCmd([]string{"-registry", srv.URL}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0 with the tree found by search\n%s", code, errb.String())
 	}
@@ -207,25 +209,25 @@ func TestSDKLatestFindsTheRepoWithoutDir(t *testing.T) {
 // MUTATION: put the caret back -> red on the prefix check. Pin package.json at
 // one version and leave the lockfile at another -> red on the equality check.
 func TestConformanceDependencyIsAnExactPin(t *testing.T) {
-	repo, err := FindRepoRoot()
+	repo, err := sdkcmd.FindRepoRoot()
 	if err != nil {
 		t.Skipf("not inside the repository: %v", err)
 	}
 	dir := filepath.Join(repo, "conformance")
-	declared, ok := sdkRange(filepath.Join(dir, "package.json"))
+	declared, ok := sdkcmd.SDKRange(filepath.Join(dir, "package.json"))
 	if !ok {
-		t.Skipf("conformance/package.json has no %s entry", sdkPackageName)
+		t.Skipf("conformance/package.json has no %s entry", sdkcmd.SDKPackageName)
 	}
 	for _, op := range []string{"^", "~", ">", "<", "*", "x", "||", " "} {
 		if strings.Contains(declared, op) {
 			t.Errorf("conformance/package.json pins %s to %q, which is a RANGE (it carries "+
 				"%q); the conformance results are only reproducible against one exact version",
-				sdkPackageName, declared, op)
+				sdkcmd.SDKPackageName, declared, op)
 		}
 	}
-	resolved, ok := sdkResolved(filepath.Join(dir, "package-lock.json"))
+	resolved, ok := sdkcmd.SDKResolved(filepath.Join(dir, "package-lock.json"))
 	if !ok {
-		t.Skipf("conformance/package-lock.json has no %s entry", sdkPackageName)
+		t.Skipf("conformance/package-lock.json has no %s entry", sdkcmd.SDKPackageName)
 	}
 	if resolved != declared {
 		t.Errorf("package.json pins %q but package-lock.json resolves %q: two checkouts "+

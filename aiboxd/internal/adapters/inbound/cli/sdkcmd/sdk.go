@@ -35,9 +35,9 @@ const (
 	// dist-tags, which is all this command needs.
 	sdkRegistryURL = "https://registry.npmjs.org/@vercel%2Fsandbox"
 
-	// sdkPackageName is the dependency key, in one constant so the JSON paths
+	// SDKPackageName is the dependency key, in one constant so the JSON paths
 	// below and the error text cannot name different packages.
-	sdkPackageName = "@vercel/sandbox"
+	SDKPackageName = "@vercel/sandbox"
 
 	// sdkRegistryTimeout bounds the one request. Without it a blackholed proxy
 	// hangs the command forever, which is indistinguishable from a broken build.
@@ -103,10 +103,10 @@ func LatestCmd(args []string, stdout, stderr io.Writer) int {
 	pkgPath := filepath.Join(root, "package.json")
 	lockPath := filepath.Join(root, "package-lock.json")
 
-	rangeSpec, rangeOK := sdkRange(pkgPath)
+	rangeSpec, rangeOK := SDKRange(pkgPath)
 	fmt.Fprintf(stdout, "range   %s\n", orPlaceholder(rangeOK, rangeSpec, "(not declared in package.json)"))
 
-	resolved, resolvedOK := sdkResolved(lockPath)
+	resolved, resolvedOK := SDKResolved(lockPath)
 	fmt.Fprintf(stdout, "locked  %s\n", orPlaceholder(resolvedOK, resolved, "(not in package-lock.json)"))
 
 	latest, err := fetchSDKLatest(*registry)
@@ -120,7 +120,7 @@ func LatestCmd(args []string, stdout, stderr io.Writer) int {
 
 	switch {
 	case !resolvedOK:
-		fmt.Fprintln(stdout, "VERDICT: cannot compare - package-lock.json has no "+sdkPackageName+" entry; run npm install")
+		fmt.Fprintln(stdout, "VERDICT: cannot compare - package-lock.json has no "+SDKPackageName+" entry; run npm install")
 	case resolved == latest:
 		fmt.Fprintf(stdout, "VERDICT: up to date - the lockfile is on %s, the current latest\n", latest)
 	default:
@@ -138,10 +138,10 @@ func orPlaceholder(ok bool, value, placeholder string) string {
 	return value
 }
 
-// sdkRange reads the pin's RANGE from package.json. A missing file or a missing
+// SDKRange reads the pin's RANGE from package.json. A missing file or a missing
 // dependency is (false, "") rather than an error: the caller says so on the line
 // the reader is already looking at.
-func sdkRange(path string) (string, bool) {
+func SDKRange(path string) (string, bool) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", false
@@ -150,13 +150,13 @@ func sdkRange(path string) (string, bool) {
 	if err := json.Unmarshal(b, &pkg); err != nil {
 		return "", false
 	}
-	v, ok := pkg.Dependencies[sdkPackageName]
+	v, ok := pkg.Dependencies[SDKPackageName]
 	return v, ok && v != ""
 }
 
-// sdkResolved reads the RESOLVED version from package-lock.json — the version
+// SDKResolved reads the RESOLVED version from package-lock.json — the version
 // npm ci actually installs, not the range.
-func sdkResolved(path string) (string, bool) {
+func SDKResolved(path string) (string, bool) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", false
@@ -165,7 +165,7 @@ func sdkResolved(path string) (string, bool) {
 	if err := json.Unmarshal(b, &lock); err != nil {
 		return "", false
 	}
-	entry, ok := lock.Packages["node_modules/"+sdkPackageName]
+	entry, ok := lock.Packages["node_modules/"+SDKPackageName]
 	return entry.Version, ok && entry.Version != ""
 }
 

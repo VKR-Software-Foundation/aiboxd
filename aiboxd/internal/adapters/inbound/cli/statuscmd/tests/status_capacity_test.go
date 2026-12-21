@@ -1,9 +1,11 @@
-package statuscmd
+package tests
 
 import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/cli/statuscmd"
 )
 
 // runStatus renders `status` with the given argv into a buffer, returning the text
@@ -12,7 +14,7 @@ import (
 func runStatus(t *testing.T, argv ...string) (string, int) {
 	t.Helper()
 	var buf bytes.Buffer
-	code := Run(argv, &buf, &buf)
+	code := statuscmd.Run(argv, &buf, &buf)
 	return buf.String(), code
 }
 
