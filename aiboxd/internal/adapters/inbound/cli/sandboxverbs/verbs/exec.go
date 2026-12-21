@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 
-	"aiboxd/internal/adapters/inbound/cli/sandboxverbs/flags"
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs/invoke"
 	cmdp "aiboxd/internal/domain/command"
 )
@@ -17,9 +16,9 @@ import (
 //
 // The split lives here because it is exec's own seam: the separator rule, the
 // "which token is the name" rule and the exit-code passthrough are one contract,
-// and the top-level `exec` verb uses splitExecArgsWithFlags/lastPositionalWith
-// with its own flag set. Keeping them beside the verb that motivated them keeps
-// that contract in one place.
+// and the top-level `exec` verb uses splitExecArgsWithFlags with its own flag
+// set. Keeping them beside the verb that motivated them keeps that contract in
+// one place.
 
 // RunExec runs one command in a sandbox and passes the guest's exit code
 // through unchanged.
@@ -28,7 +27,11 @@ func RunExec(ctx context.Context, inv *invoke.Invocation) (int, error) {
 		return options.ExitUsage, options.UsageErr(errors.New("aiboxd sandbox exec NAME -- CMD [ARG...]"))
 	}
 	name, argv := inv.Args[0], inv.Args[1:]
-	stream, err := cmdp.NewRunCommand(*inv.CmdDeps, inv.Repo).RunCommand(ctx, name, commandFrom(argv))
+	cmd, err := commandFrom(argv)
+	if err != nil {
+		return options.ExitUsage, options.UsageErr(err)
+	}
+	stream, err := cmdp.NewRunCommand(*inv.CmdDeps, inv.Repo).RunCommand(ctx, name, cmd)
 	if err != nil {
 		// A Start-time error: the command never ran, so there is no exit code to
 		// pass through. This is the one path that is the CLI's own failure.
@@ -55,10 +58,19 @@ func RunExec(ctx context.Context, inv *invoke.Invocation) (int, error) {
 	go writeChunks(inv.Stdout, stream.Stdout(), writeErrs)
 	go writeChunks(inv.Stderr, stream.Stderr(), writeErrs)
 
+	var writeErr error
 	for range 2 {
-		if err := <-writeErrs; err != nil {
-			return options.ExitFail, err
+		if err := <-writeErrs; err != nil && writeErr == nil {
+			writeErr = err
+			// Stop the stream's readers so the other writer's channel closes and
+			// both writers plus Wait can finish before this returns.
+			_ = stream.Close()
 		}
+	}
+	if writeErr != nil {
+		// Drain Wait: Close makes it return, so no goroutine outlives the verb.
+		<-waited
+		return options.ExitFail, writeErr
 	}
 
 	w := <-waited
@@ -93,31 +105,11 @@ func writeChunks(w io.Writer, chunks <-chan []byte, done chan<- error) {
 	done <- nil
 }
 
-// wantsHelp reports whether argv asks for a page: -h or -help, in any spelling.
-//
-// It is read BEFORE the flags are parsed, in one place only (splitExecArgs), and
-// only to decide whether the `--` separator is required. The policy that a page is
-// answered only after the other flags are parsed is kept by invoke.New,
-// which parses them regardless of this answer.
-func wantsHelp(args []string) bool {
-	for _, a := range args {
-		switch a {
-		case "-h", "--h", "-help", "--help":
-			return true
-		}
+// commandFrom is the guest command for an argv. It refuses an empty argv rather
+// than indexing argv[0] on the caller's assumption.
+func commandFrom(argv []string) (cmdp.Command, error) {
+	if len(argv) == 0 {
+		return cmdp.Command{}, errors.New("aiboxd sandbox exec NAME -- CMD [ARG...]")
 	}
-	return false
-}
-
-// lastPositional reports which token of a head would be the flag package's one
-// remaining argument, and returns the head WITHOUT it, ready for parsing, using
-// the sandbox GROUP's flags.
-func lastPositional(head []string) (name string, rest []string, err error) {
-	fs, _ := flags.GroupFlagSet()
-	return options.LastPositionalWith(fs, head)
-}
-
-// commandFrom is the guest command for an argv.
-func commandFrom(argv []string) cmdp.Command {
-	return cmdp.Command{Path: argv[0], Args: argv[1:]}
+	return cmdp.Command{Path: argv[0], Args: argv[1:]}, nil
 }

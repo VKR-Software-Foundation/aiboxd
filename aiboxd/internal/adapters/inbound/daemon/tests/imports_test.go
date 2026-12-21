@@ -13,8 +13,9 @@ package tests
 //     imports the module's fake; module-wide decoupling from fake is deferred
 //     (wiring/cli still import it);
 //  3. the wire tests live in this directory, not beside the production files;
-//  4. the white-box remainder stays capped in number, counted RECURSIVELY so a
-//     subpackage cannot reintroduce one-file-per-source by being a new directory.
+//  4. the white-box remainder stays capped in number across every registered
+//     production directory (one level per directory, not recursive), so a
+//     subpackage cannot reintroduce one-file-per-source as a new directory.
 
 import (
 	"go/parser"
@@ -39,8 +40,10 @@ const daemonDir = ".."
 //
 //   - the ROOT may import its own subpackages (it is the composition seam) and
 //     the use cases it wires;
-//   - httpx is the floor: it imports NO aiboxd package at all, so the envelope
-//     and the decoder cannot drag the adapter's wiring into anything;
+//   - httpx is the floor: it imports only the two domain sentinel packages
+//     (domain/sandbox and domain/snapshot, used by status.go) and no adapter
+//     package, so the envelope and decoder cannot drag the adapter's wiring into
+//     anything;
 //   - dto may import only the aggregate whose lifecycle it translates;
 //   - views may import the aggregate, the image-reference validator and the
 //     error envelope it raises — but not the root, and not the handlers;
@@ -57,8 +60,8 @@ var allowedImports = map[string]map[string]bool{
 		"aiboxd/internal/adapters/inbound/daemon/httpx":    true,
 		"aiboxd/internal/adapters/inbound/daemon/views":    true,
 	},
-	// httpx maps the app sentinels onto their codes, so it names those packages
-	// and nothing else: it imports no adapter package at all.
+	// httpx maps the domain sentinels onto their codes, so it names those two
+	// domain packages and nothing else: it imports no adapter package at all.
 	"httpx": {
 		"aiboxd/internal/domain/sandbox":  true,
 		"aiboxd/internal/domain/snapshot": true,
@@ -161,8 +164,9 @@ func TestDaemonImportsOnlyItsAllowedSlices(t *testing.T) {
 			t.Fatalf("registered directory %q does not exist: %v", rel, err)
 		}
 		got := productionImports(t, dir)
-		// Non-vacuity per directory: httpx genuinely imports no aiboxd package,
-		// so an empty list is CORRECT there and a broken scanner elsewhere.
+		// Non-vacuity per directory: httpx is exempted because its only internal
+		// imports are the two domain sentinel packages; a scanner that returned
+		// nothing for httpx is not caught by this loop (Wave 3 guard tightening).
 		if rel != "httpx" && len(got) == 0 {
 			t.Errorf("%s: no internal imports found; the scanner is broken for this directory and would pass vacuously", dir)
 		}
@@ -262,9 +266,10 @@ func TestWireTestsAreInTheTestsDirectory(t *testing.T) {
 // TestDaemonWhiteBoxFileCountIsCapped is a defensive assertion on the white-box
 // remainder. Growth back into the one-file-per-source layout is prevented by
 // TestWireTestsAreInTheTestsDirectory's single-file allow rule (only export_test.go
-// at the adapter root), which makes this recursive cap effectively vacuous today.
+// at the adapter root), which makes this cap effectively vacuous today.
 //
-// The count is RECURSIVE and spans every production directory, because the
+// The count spans every registered production directory, one level each (it is
+// NOT recursive: os.ReadDir does not descend into subdirectories), because the
 // split created new directories: capping only the root would let a subpackage
 // grow a white-box suite of its own without bound.
 func TestDaemonWhiteBoxFileCountIsCapped(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 // authority — none of which is in scope.
 //
 // There is no insecure default and no "auth disabled" switch. The composition
-// root refuses to start without a token (cmd/aiboxd/backend.go), and Authorize
+// root refuses to start without a token (daemonrun/serve.go), and Authorize
 // refuses every request when the configured token is empty. Those are the same
 // rule at two layers: a deployment cannot end up unauthenticated by forgetting,
 // only by not running.

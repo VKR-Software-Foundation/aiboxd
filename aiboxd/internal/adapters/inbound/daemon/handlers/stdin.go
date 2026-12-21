@@ -19,7 +19,7 @@ import (
 // # The ordering, and why each step is where it is
 //
 //  1. WRITER WIRED? An unset writer is a typed 501, the same guard the fs routes
-//     use (handlers_fs.go:85-87). It comes FIRST: in that configuration the route
+//     use (fs.go). It comes FIRST: in that configuration the route
 //     is not served at all, and the fake backend must report exactly that.
 //  2. SESSION RESOLVES, and is RUNNING. commandLookup is sessionForServing — the
 //     strict parse, the epoch check and the state table — so a stopped sandbox is
@@ -93,7 +93,7 @@ func (s *Deps) handleCommandStdin(w http.ResponseWriter, r *http.Request, p http
 	// at all.
 	if plan.Send || plan.Close {
 		// The handle comes from the sandbox's ref through the registry, exactly as
-		// fs/write does (handlers_fs.go:140): the record carries the ref, the
+		// fs/write does (fs.go): the record carries the ref, the
 		// registry resolves it, and no handler holds a second mapping.
 		sb, err := s.Repo.Get(sandboxID)
 		if err != nil {

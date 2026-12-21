@@ -8,6 +8,8 @@ import (
 )
 
 // status is what a request to this route answers when no handler is attached.
+// It is used by the root package's white-box test (export_test.go,
+// TestKnownUnsupportedRouteIs501) to pin the 501 answer for an unbound row.
 func (rt route) status() int {
 	if rt.handler == nil {
 		return http.StatusNotImplemented
@@ -41,13 +43,13 @@ func (rt route) segments() []string { return strings.Split(strings.Trim(rt.patte
 //     GET /v2/sandboxes/{name} takes `projectId` (capture.jsonl:25 vs :23).
 //   - Query keys are NOT registered here: the SDK appends teamId to every
 //     request and projectId/project to the two list/get ones, so rejecting
-//     unknown query keys would reject the real client. They are validated per
-//     handler in S3.
+//     unknown query keys would reject the real client. They are read per
+//     handler.
 //
 // Two routes are GET-reachable in the SDK beyond the captured ten: the command
 // log/finish endpoints the SDK falls back to when a stream is truncated
-// (api-client.js:278-290). They are registered because the SDK requests them,
-// and marked unsupported because S3 owns streaming.
+// (api-client.js:278-290). They are registered and served by the command
+// handlers (handlers/command.go, handlers/command_get.go).
 func routes() []route {
 	return []route{
 		// POST /v3/sandboxes — create (capture.jsonl:1).

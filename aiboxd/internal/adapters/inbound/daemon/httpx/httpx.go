@@ -8,7 +8,8 @@
 // seam; the handler subpackage owns what a route does. Both need the envelope
 // and the decoder, and neither may import the other's or the root's package
 // (tests/imports_test.go enforces the closed allow-lists). This package is the
-// floor they share: it imports no aiboxd package at all.
+// floor they share: it imports only the domain sentinel packages
+// (domain/sandbox and domain/snapshot) and no adapter package.
 //
 // # What a handler is
 //
@@ -21,7 +22,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go/ast"
 	"io"
 	"net/http"
 )
@@ -36,20 +36,6 @@ type HandlerFunc func(w http.ResponseWriter, r *http.Request, p Params) error
 // absent from the map, so a handler that needs {name} can tell the difference
 // between "" and not-this-route.
 type Params map[string]string
-
-// Name returns the function's name and whether it is a method (and so whether
-// its declaration has a receiver to omit when the body is scanned).
-//
-// It exists for the constant-time credential audit in the root package's
-// white-box tests: that audit locates a named function's body in a source
-// directory and walks it, and both halves of that (find the declaration, skip
-// the receiver) are properties of the signature being scanned.
-func Name(fn *ast.FuncDecl) (string, bool) {
-	if fn == nil || fn.Name == nil {
-		return "", false
-	}
-	return fn.Name.Name, fn.Recv != nil
-}
 
 // APIError is the one error body this API emits.
 //

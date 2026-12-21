@@ -182,7 +182,7 @@ func WithCredentialHint(err error, tokenPath string) error {
 // every session route is addressed with.
 //
 // The session id is not the sandbox's name: the routes take `sessions/{sessionID}`
-// (handlers_command.go, handlers_fs_read_mkdir.go), and the id is minted per
+// (command.go, fs_read_mkdir.go), and the id is minted per
 // sandbox. A sandbox with no current session has nothing to address, and the two
 // failures are told apart so an operator gets the file to look at (the credential
 // hint) or the fact to act on (no session).

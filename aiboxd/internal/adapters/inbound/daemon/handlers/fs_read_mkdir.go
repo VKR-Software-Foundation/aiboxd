@@ -47,7 +47,7 @@ import (
 // shared dir, so not usable from a container) and the exec/process calls. Both
 // routes are therefore served through the exec path, which is the mechanism a
 // live run already proved: `sh -c 'cat <path>'` returned a file's exact bytes.
-// fs/write joins them rather than using CopyFile (handlers_fs.go). Adding a
+// fs/write joins them rather than using CopyFile (fs.go). Adding a
 // second port method to express one exec would put the command construction in an
 // adapter and leave the containment and resolution rules here anyway.
 

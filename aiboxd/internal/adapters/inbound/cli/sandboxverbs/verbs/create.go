@@ -71,10 +71,10 @@ func RunCreateWith(_ context.Context, inv *invoke.Invocation, cmd sandbox.Create
 // The two settings that are not create's own flags are read from the RESOLVED
 // options, and resolved HERE from the values the chain left: -gid-policy and -dns
 // are group settings, and a create that ignored them would launch a guest whose
-// uid policy and resolvers differ from what the operator wrote. Reading them from
-// the chain's own fields — rather than from a copy deps.Open happens to have
-// stored — keeps that true however the backend was wired, including in a test that
-// supplies its own Deps.
+// uid policy and resolvers differ from what the operator wrote. deps.Open
+// resolves the same two settings for backend construction, but sandbox.Deps has
+// no fields for them, so the command re-derives them from the parsed options;
+// that also keeps the command correct in a test that supplies its own Deps.
 func sandboxCreateCommand(opts *options.Options, c *options.SandboxCreateOptions) (sandbox.CreateCommand, error) {
 	policy, err := opts.ResolveGIDPolicy()
 	if err != nil {

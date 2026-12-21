@@ -60,13 +60,13 @@ func HelpPage(verb string, before, after []string, stdout, stderr io.Writer) int
 // SplitArgs finds the VERB: the first token that is neither a flag nor a
 // flag's value.
 //
-// The rule is the one internal/assetscmd's splitAssetsArgs implements, and it is
-// stated in BOTH places because the two packages cannot share it: assetscmd must
-// not import cmd/aiboxd, so sharing would drag this command's internals into a
-// library package. Each file states the rule, and a test on either side pins it
-// (`TestSandboxGroupFlagsAfterTheVerbTakeEffect` here,
-// `TestDirIsAcceptedOnEitherSideOfTheVerb` there). A change to one without the
-// other is the drift those two tests are for.
+// The rule is the one internal/adapters/outbound/host/assets/cli's SplitArgs
+// implements, and it is stated in BOTH places because the two packages cannot
+// share it: the assets CLI must not import this package, so sharing would drag
+// this command's internals into a library package. Each file states the rule, and
+// a test on either side pins it (`TestSandboxGroupFlagsAfterTheVerbTakeEffect`
+// here, `TestDirIsAcceptedOnEitherSideOfTheVerb` there). A change to one without
+// the other is the drift those two tests are for.
 //
 // A flag consumes the next token as its value only when written without "=" and
 // it is not a boolean, which is the flag package's own rule. This must not read

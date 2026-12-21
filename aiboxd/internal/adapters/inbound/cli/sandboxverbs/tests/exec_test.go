@@ -1,13 +1,18 @@
 package tests
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
 	svdeps "aiboxd/internal/adapters/inbound/cli/sandboxverbs/deps"
+	svinvoke "aiboxd/internal/adapters/inbound/cli/sandboxverbs/invoke"
 	svverbs "aiboxd/internal/adapters/inbound/cli/sandboxverbs/verbs"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
@@ -274,5 +279,151 @@ func TestSandboxExecRefusesAfterStop(t *testing.T) {
 	}
 	if stdout != "" {
 		t.Errorf("a refused exec wrote the guest's stdout anyway: %q", stdout)
+	}
+}
+
+// failingWriter refuses every write, simulating a closed stdout pipe.
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+// postReturnWriter records whether a write happens after RunExec has returned.
+type postReturnWriter struct {
+	returned   atomic.Bool
+	writes     atomic.Int32
+	postReturn atomic.Bool
+}
+
+func (w *postReturnWriter) Write(p []byte) (int, error) {
+	if w.returned.Load() {
+		w.postReturn.Store(true)
+	}
+	w.writes.Add(1)
+	return len(p), nil
+}
+
+// singleStreamer returns one fixed stream.
+type singleStreamer struct{ stream cmdp.ExecStream }
+
+func (s *singleStreamer) Start(context.Context, sandbox.Machine, cmdp.Command) (cmdp.ExecStream, error) {
+	return s.stream, nil
+}
+
+// coordinatedErrorStream emits one stdout chunk and holds its stderr channel
+// open until Close (or the test gate is released). It is the fixture that makes
+// a leaked writer observable: without Close the stderr producer stays parked
+// and can still write after RunExec returns.
+type coordinatedErrorStream struct {
+	stdout       chan []byte
+	stderr       chan []byte
+	gate         chan struct{}
+	closed       chan struct{}
+	producerDone chan struct{}
+	closeOnce    sync.Once
+	closeCalled  atomic.Bool
+}
+
+func newCoordinatedErrorStream() *coordinatedErrorStream {
+	s := &coordinatedErrorStream{
+		stdout:       make(chan []byte, 1),
+		stderr:       make(chan []byte),
+		gate:         make(chan struct{}),
+		closed:       make(chan struct{}),
+		producerDone: make(chan struct{}),
+	}
+	s.stdout <- []byte("out\n")
+	close(s.stdout)
+	go func() {
+		defer close(s.producerDone)
+		defer close(s.stderr)
+		select {
+		case <-s.closed:
+			return
+		case <-s.gate:
+		}
+		select {
+		case s.stderr <- []byte("late stderr\n"):
+		case <-s.closed:
+			return
+		}
+	}()
+	return s
+}
+
+func (s *coordinatedErrorStream) Stdout() <-chan []byte { return s.stdout }
+func (s *coordinatedErrorStream) Stderr() <-chan []byte { return s.stderr }
+func (s *coordinatedErrorStream) ContainerID() string   { return "ctr-1" }
+func (s *coordinatedErrorStream) ExecID() string        { return "exec-1" }
+func (s *coordinatedErrorStream) Wait(ctx context.Context) (cmdp.ExecResult, error) {
+	select {
+	case <-s.closed:
+		return cmdp.ExecResult{}, errors.New("stream closed")
+	case <-ctx.Done():
+		return cmdp.ExecResult{}, ctx.Err()
+	}
+}
+func (s *coordinatedErrorStream) Close() error {
+	s.closeOnce.Do(func() {
+		s.closeCalled.Store(true)
+		close(s.closed)
+	})
+	return nil
+}
+
+// TestSandboxExecWriteErrorCoordinatesBothWriters: a failed stdout write must
+// not let RunExec return while the stderr writer and Wait goroutine are still
+// running. The stream's stderr channel stays open until Close, so returning
+// early leaves a writer that can still fire after the call.
+func TestSandboxExecWriteErrorCoordinatesBothWriters(t *testing.T) {
+	_, sb := seededSandbox(t)
+	stream := newCoordinatedErrorStream()
+	prevStream := svdeps.GroupStream
+	svdeps.GroupStream = func(string, *sandbox.Deps) cmdp.ExecStreamer {
+		return &singleStreamer{stream: stream}
+	}
+	t.Cleanup(func() { svdeps.GroupStream = prevStream })
+	t.Cleanup(func() { _ = stream.Close() })
+
+	inv, err := sandboxInvocationFor(t, "exec", []string{sb.ID(), "--", "/bin/true"})
+	if err != nil {
+		t.Fatalf("build invocation: %v", err)
+	}
+	writeErr := errors.New("stdout write failed")
+	inv.Stdout = failingWriter{err: writeErr}
+	errw := &postReturnWriter{}
+	inv.Stderr = errw
+
+	code, runErr := svverbs.RunExec(t.Context(), inv)
+	if code != options.ExitFail {
+		t.Fatalf("exec exited %d, want %d", code, options.ExitFail)
+	}
+	if !errors.Is(runErr, writeErr) {
+		t.Fatalf("exec error = %v, want %v", runErr, writeErr)
+	}
+
+	errw.returned.Store(true)
+	close(stream.gate)
+	select {
+	case <-stream.producerDone:
+	case <-time.After(time.Second):
+		t.Fatal("stderr producer did not finish")
+	}
+	if !stream.closeCalled.Load() {
+		t.Error("RunExec did not Close the stream after a write error: the stderr writer and Wait goroutine were left running")
+	}
+	if errw.postReturn.Load() {
+		t.Error("the stderr writer wrote after RunExec returned: both writers were not coordinated before returning")
+	}
+}
+
+// TestSandboxExecRefusesEmptyGuestArgv: commandFrom must not index argv[0] on
+// an empty argv even if a caller bypasses the dispatch guard.
+func TestSandboxExecRefusesEmptyGuestArgv(t *testing.T) {
+	code, err := svverbs.RunExec(t.Context(), &svinvoke.Invocation{Args: []string{"sb-1"}})
+	if code != options.ExitUsage {
+		t.Fatalf("RunExec with no guest command exited %d, want %d", code, options.ExitUsage)
+	}
+	if err == nil {
+		t.Fatal("RunExec with no guest command returned no error")
 	}
 }

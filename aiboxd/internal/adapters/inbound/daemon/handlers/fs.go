@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
-	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/guestfs"
 	"aiboxd/internal/domain/sandbox"
 
@@ -115,7 +114,8 @@ func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Par
 }
 
 // deliverFiles writes every non-directory entry into the container, in tar
-// order, through the same exec channel fs/read and fs/mkdir use.
+// order, through the same exec channel fs/read and fs/mkdir use
+// (fs_read_mkdir.go).
 //
 // Directory entries are honoured by the `mkdir -p` in each file's first command,
 // which is what makes an archive with no directory entries extract.
@@ -211,7 +211,3 @@ func fsWriteError(err error, sessionID string) error {
 // struct with no fields marshals to "{}" and, unlike `map[string]any{}`, cannot
 // acquire a field later without a visible edit.
 type emptyResponse struct{}
-
-// unused keeps the command import honest while the fs routes share
-// execInGuestContext.
-var _ = command.Command{}

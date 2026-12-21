@@ -14,7 +14,7 @@ import (
 // The sandbox-level handlers: create, get and list. They are thin on purpose —
 // decode, translate, delegate to the use case, render — and every failure leaves
 // through the error the dispatcher renders, so there is one envelope and one
-// status mapping (errors.go:statusForCode).
+// status mapping (httpx/status.go:StatusForCode).
 //
 // What they own that the use case cannot: the mapping from wire names to domain
 // ids, the session view (views.go), and the refusal of the
@@ -75,7 +75,7 @@ type createRequest struct {
 	// is, because refusing loudly at the call that asks for it beats silently
 	// ignoring a source and booting the image the request did not name. It is a
 	// pointer so "a source was sent" is distinguishable from "none was", which
-	// handlers_sandbox.go:handleCreate needs to apply the image/source rules.
+	// sandbox_create.go:handleCreate needs to apply the image/source rules.
 	Source *createSource `json:"source"`
 	// Resources is accepted and IGNORED. The SDK sends it whenever a caller
 	// passed resources (api-client.js:178); this backend sizes every sandbox
@@ -152,12 +152,12 @@ func sessionDTO(sb *sandbox.Sandbox, v views.View) dto.SessionDTO {
 
 // --- session-scoped handlers -----------------------------------------------
 //
-// The stdin, fs and logs routes are registered but unbound: they belong to a
-// later increment and the dispatcher answers them with the one 501 path
-// (router.go:ServeHTTP). Nothing here duplicates that envelope.
+// The stdin, fs and logs routes are bound to handlers that answer them; an
+// unbound route (for example when its use case is not wired) answers with the
+// one 501 path (router.go:ServeHTTP). Nothing here duplicates that envelope.
 //
-// The command route (handlers_command.go) and the stop route (handleStop below)
-// ARE served. Nothing here guesses at the session resolution those routes need:
+// The command route (command.go) and the stop route (handleStop below) ARE
+// served. Nothing here guesses at the session resolution those routes need:
 // sandboxIDFor + repo.Get is the same named-404 resolution both use, and
 // TestNoHandlerEmitsGoneOrResumeCodes holds every route — served or not — to the
 // no-410 / no-resume-code rule.

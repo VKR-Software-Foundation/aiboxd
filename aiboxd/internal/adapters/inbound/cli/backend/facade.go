@@ -57,13 +57,9 @@ type NetNSReconciler = sweep.NetNSReconciler
 // needs.
 type SweepRecorder = sweep.SweepRecorder
 
-// StartupSweep takes the chroot-base lock and, on the real backend, sweeps
-// orphaned jails.
-func StartupSweep(ctx context.Context, backend, chrootBase string, sweeper OrphanSweeper, netns NetNSReconciler) error {
-	return sweep.StartupSweep(ctx, backend, chrootBase, sweeper, netns)
-}
-
-// StartupSweepLogged is StartupSweep with the log sink as a parameter.
+// StartupSweepLogged takes the chroot-base lock and, on the real backend,
+// sweeps orphaned jails and reconciles netns handles, returning the held lock
+// file for the process lifetime.
 func StartupSweepLogged(ctx context.Context, backend, chrootBase string, sweeper OrphanSweeper, log func(string, ...any), netns NetNSReconciler) (*os.File, error) {
 	return sweep.StartupSweepLogged(ctx, backend, chrootBase, sweeper, log, netns)
 }

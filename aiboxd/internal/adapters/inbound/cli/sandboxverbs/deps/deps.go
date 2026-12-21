@@ -103,9 +103,9 @@ var ResolvConfPath = func() string { return options.ResolvConfPathVar }
 // resolve.
 //
 // It is reached once per invocation. The resolved policy and resolver list are
-// STORED on the invocation, so the create verb's command is built from them
-// rather than deriving them a second time (where the second error could only be
-// discarded).
+// passed to backend.Open to construct the adapters; they are NOT stored on
+// sandbox.Deps, so the create verb re-derives them from the same parsed options
+// in sandboxCreateCommand.
 func Open(opts *options.Options) (*sandbox.Deps, error) {
 	if opts.Backend() == options.BackendReal {
 		if err := opts.RealAssets(); err != nil {

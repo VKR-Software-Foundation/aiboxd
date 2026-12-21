@@ -41,7 +41,7 @@ func (s *Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Para
 		return httpx.Errorf(httpx.CodeBadRequest, "image is required")
 	}
 
-	// S4: managed names become configured references, everything else passes
+	// Managed names become configured references, everything else passes
 	// through, and a configured target is never trusted past ParseImageRef.
 	image, err := s.Images.Resolve(req.Image)
 	if err != nil {

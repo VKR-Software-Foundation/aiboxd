@@ -49,10 +49,10 @@ type NetNSReconciler interface {
 	ReconcileNetNS(context.Context, func(string, ...any)) (removed, kept int, err error)
 }
 
-// startupSweep takes the chroot-base lock and, on the real backend, sweeps
-// orphaned jails. It is called BEFORE net.Listen, mirroring the auth refusal
-// (main.go:367-371): a daemon that cannot own its jail base must not be
-// reachable.
+// StartupSweepLogged takes the chroot-base lock and, on the real backend, sweeps
+// orphaned jails and reconciles netns handles. It is called BEFORE net.Listen,
+// mirroring the auth refusal (daemonrun/serve.go): a daemon that cannot own its
+// jail base must not be reachable.
 //
 // It returns the lock's open file so the caller keeps the descriptor for the
 // process lifetime. Closing it releases the flock, which is why the caller must
@@ -61,13 +61,9 @@ type NetNSReconciler interface {
 // An error from an UNPROVEN lock is fatal. A sweep failure is not: it is logged
 // and the returned error is nil, because a jail the sweep could not tidy must not
 // stop the control plane from serving.
-func StartupSweep(ctx context.Context, backend, chrootBase string, sweeper OrphanSweeper, netns NetNSReconciler) error {
-	_, err := StartupSweepLogged(ctx, backend, chrootBase, sweeper, func(string, ...any) {}, netns)
-	return err
-}
-
-// startupSweepLogged is startupSweep with the log sink as a parameter, so a test
-// can assert the sweep's summary and error lines without capturing stdout.
+//
+// The log sink is a parameter so a test can assert the sweep's summary and error
+// lines without capturing stdout.
 //
 // The order is the contract:
 //
