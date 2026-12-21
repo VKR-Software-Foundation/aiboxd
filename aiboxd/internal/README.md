@@ -32,7 +32,7 @@ aiboxd/internal/
 |---|---|---|---|
 | Domain | `domain/{command,guestfs,sandbox,snapshot}` | Rules, aggregates, ports and use cases | stdlib, `shared/{kernel,image}`, and `domain/sandbox` (command/snapshot only), per-slice allow-lists |
 | Inbound adapter | `adapters/inbound/{cli,daemon}` | Drive the domain from the command line or HTTP | `cli`: own subpackages, outbound facades, `shared/{config,kernel}`, domain slices, `composition/wiring`, inbound `daemon`. `daemon`: domain slices, `shared/{image,kernel}` as needed, own subpackages (`dto`, `httpx`, `views`, `handlers`); never wiring, outbound, fake, or testkit |
-| Outbound adapter | `adapters/outbound/{artifacts,client,host,network,runtime/*}` | Implement domain ports against the host, VM, guest, disk and network | domain model/ports, `shared/*`, its own subpackages; `client` is stdlib-only |
+| Outbound adapter | `adapters/outbound/{artifacts,client,fake,host,network,runtime/*}` | Implement domain ports against the host, VM, guest, disk and network; `fake` is the in-memory backend | domain model/ports, `shared/*`, its own subpackages; `client` is stdlib-only |
 | Shared value | `shared/{config,image,kernel}` | Leaf value objects every slice needs | stdlib; `image` may also import `shared/kernel` |
 | Composition | `composition/wiring` | The one place that maps ports to concrete adapters | stdlib, outbound adapters (`artifacts`, `host`, `network`, `runtime/{firecracker,kata}`), domain (`command`, `sandbox`, `snapshot`), `shared/kernel`, inbound `daemon`, `adapters/outbound/fake` |
 | Test-only fixtures | `*/testkit/` (`adapters/outbound/{artifacts,network}/testkit`) | Test doubles for tests | never imported by production files (repo-wide guard) |
@@ -76,6 +76,10 @@ aiboxd/internal/
 - The repo-wide layout guard is
   `internal/tools/layout/tests/layout_test.go` (thin slice roots, no root test
   files, banned generic basenames, no subpackage importing its slice root).
+  Its `TestLayoutGuardInspectedSlices` / `production files do not import testkit`
+  subtest enforces that testkit is test-only. The root-test and banned-name
+  legacy exemption lists are empty; the daemon slice-root thin-root legacy
+  exemption remains pending a future production split.
 - `CONSTRAINTS.md` records the gates and their measured baselines; `make test` runs
   them in CI.
 - Generated bindings (`*.pb.go`) are exempt from the hand-written dependency rule;
@@ -85,4 +89,5 @@ aiboxd/internal/
   `domain/guestfs`, `adapters/outbound/client`,
   `adapters/outbound/runtime/kata/protocols{,/grpc}`,
   `adapters/outbound/fake`, `adapters/outbound/{network,artifacts}/testkit`,
-  and `tools/resumespike`.
+  and `tools/resumespike`. The daemon slice root (`adapters/inbound/daemon`)
+  remains a closed legacy thin-root exemption pending a future production split.

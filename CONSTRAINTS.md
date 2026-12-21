@@ -122,7 +122,8 @@ The layout rule the restructure is built on:
   test-only `testkit/` trees, and the closed production leaf list in
   `layout_test.go` — which includes `internal/adapters/outbound/fake`, the
   in-memory backend at 9 files/~1283 lines — are exempt from the line cap and
-  thin-root rule).
+  thin-root rule). The daemon slice root (`internal/adapters/inbound/daemon`)
+  remains a closed legacy thin-root exemption pending a future production split.
 - Banned generic bucket basenames under `internal/`: `support.go`,
   `support_shared.go`, `*_support.go`, `*_shared.go`, `helpers.go`,
   `*_helpers.go`, `common.go`, `util.go`, `*_util.go`, `shared.go`, `misc.go`,
@@ -142,15 +143,18 @@ the slice roots.
   both find nothing.
 - The `tests` packages pass.
 
-**CI job:** gated by `make test` (`go test ./...`). The structural half is
-asserted by `aiboxd/internal/tools/layout/tests/layout_test.go` — repo-wide
-checks `TestSliceRootsStayThin`, `TestNoRootTestFiles`,
-`TestNoGenericBucketFileNames`, `TestNoSubpackageImportsItsSliceRoot` and the
+**CI job:** gated by `make test` (`go test ./...`) and an explicit
+`layout guard (repo-wide)` step (`.gitea/workflows/ci.yml:65-66`). The
+structural half is asserted by
+`aiboxd/internal/tools/layout/tests/layout_test.go` — repo-wide checks
+`TestSliceRootsStayThin`, `TestNoRootTestFiles`, `TestNoGenericBucketFileNames`,
+`TestNoSubpackageImportsItsSliceRoot` and the
 `production files do not import testkit` subtest of
 `TestLayoutGuardInspectedSlices` — plus each slice's `tests/imports_test.go`
-guard. The repo-wide guard's legacy exemption lists are closed and shrink per
-wave; `*.pb.go` and test-only `testkit/` trees are exempt. The fake moved from
-the old `testkit/` tree to `internal/adapters/outbound/fake`.
+guard. The root-test and banned-name legacy exemption lists are empty and must
+stay empty; the daemon slice-root thin-root legacy exemption remains pending a
+future production split. `*.pb.go` and test-only `testkit/` trees are exempt.
+The fake moved from the old `testkit/` tree to `internal/adapters/outbound/fake`.
 
 ```
 ls aiboxd/internal/shared/kernel/*_test.go aiboxd/internal/shared/image/*_test.go
@@ -217,5 +221,5 @@ raise here.
 | conformance | `make conformance` | yes |
 | fmt | `make fmt` | yes |
 | import boundaries | `go vet ./...` + architecture tests | `go vet`: **no**; architecture tests: yes (inside `make test`) |
-| test layout | `go test ./...` layout guard (`aiboxd/internal/tools/layout/tests/layout_test.go`) + per-slice `tests/imports_test.go` guards | yes |
+| test layout | `go test ./...` layout guard (`aiboxd/internal/tools/layout/tests/layout_test.go`) + per-slice `tests/imports_test.go` guards + explicit `layout guard (repo-wide)` step | yes |
 | coverage | `go test ./... -cover` | **no** |

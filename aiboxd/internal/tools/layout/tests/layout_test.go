@@ -51,21 +51,23 @@ var thinRootLeafExemptions = map[string]bool{
 	"internal/tools/resumespike":                             true,
 }
 
-// Closed LEGACY exemption list: slice roots that still exceed the thin-root
-// cap and are known Wave B/C targets in 05-repo-wide-audit.md and
-// 07-priority-waves.md. This list is closed and must only shrink per wave.
+// Closed LEGACY exemption list: the one remaining slice root
+// (internal/adapters/inbound/daemon) still exceeds the thin-root cap and is
+// pending a future production split. Root-test and banned-name legacy lists
+// were emptied in Wave C; this is the only remaining legacy exemption. The
+// list is closed and must only shrink.
 var thinRootLegacyExemptions = map[string]bool{
 	"internal/adapters/inbound/daemon": true,
 }
 
 // Closed LEGACY exemption list: production directories that still contain
-// root *_test.go files. Emptied in Wave C1b (07-priority-waves.md); the list
-// is closed and must only shrink (it stays empty).
+// root *_test.go files. Emptied in Wave C1b (07-priority-waves.md) and must
+// stay empty; the stale-entry check below still enforces non-vacuity.
 var legacyRootTestDirs = map[string]bool{}
 
-// Closed LEGACY exemption list: files that exist at this HEAD with banned
-// generic basenames (R2) and are scheduled for Wave C (07-priority-waves.md).
-// This list is closed and must only shrink per wave.
+// Closed LEGACY exemption list: files with banned generic basenames (R2).
+// Emptied in Wave C2 (07-priority-waves.md) and must stay empty; the
+// stale-entry check below still enforces non-vacuity.
 var legacyBannedNames = map[string]bool{}
 
 // Closed content-named exceptions: files documented as content-named and
