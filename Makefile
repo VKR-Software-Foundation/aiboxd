@@ -10,10 +10,14 @@ SHELL := /usr/bin/bash
 
 GO      ?= go
 NODE    ?= node
+NPM     ?= npm
 GOFMT   ?= gofmt
 UNSHARE ?= unshare
 AIBOXD_DIR := aiboxd
 CONFORMANCE_DIR := conformance
+# Minimum Node version: the engines.node floor of @vercel/sandbox 5.4.0
+# (conformance/node_modules/@vercel/sandbox/package.json). Checked at runtime.
+NODE_MIN := 22.19.0
 
 # The release version reported by `aiboxd version`. It is injected into
 # cli.Version at link time, so every build of cmd/aiboxd must pass LDFLAGS.
@@ -24,14 +28,14 @@ LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)
 # and the driver both read this one value, so a conflict cannot silently pass.
 pick-port = $(shell $(NODE) -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
 
-.PHONY: help conformance conformance-guest conformance-fs test test-demo check-protos race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall
+.PHONY: help conformance conformance-deps conformance-guest conformance-fs test test-demo check-protos race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall
 
 help: ## List the targets.
 	@printf '%-19s %s\n' \
 	  'help'          'List the targets.' \
-	  'conformance'   'Run the real @vercel/sandbox SDK against the real aiboxd binary.' \
-	  'conformance-guest' 'Prove a REAL guest answered (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real).' \
-	  'conformance-fs' 'Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real).' \
+	  'conformance'   'Run the real @vercel/sandbox SDK against the real aiboxd binary (auto-installs Node deps if missing).' \
+	  'conformance-guest' 'Prove a REAL guest answered (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real; auto-installs Node deps if missing).' \
+	  'conformance-fs' 'Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real; auto-installs Node deps if missing).' \
 	  'agent-demo'    'Run the LLM tool loop against a REAL aiboxd (AIBOXD_URL, AIBOXD_AUTH_TOKEN, OPENAI_API_KEY, OPENAI_MODEL; SCENARIO=lorem|uname).' \
 	  'multi-api'     'Run the fetch/write/read harness against a REAL aiboxd (add NO_MODEL=1 for tools-only; OPENAI_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL, PROBE_URL).' \
 	  'stdin-probe'   'Measure the stdin route against a REAL aiboxd (AIBOXD_URL, AIBOXD_AUTH_TOKEN).' \
@@ -51,9 +55,42 @@ help: ## List the targets.
 	  'install'       'Install the binary, unit, config example and assets (PREFIX=/usr/local, DESTDIR=, ASSETS_PREFIX=/usr/share/aiboxd/assets).' \
 	  'uninstall'     'Remove exactly the files `install` wrote (same PREFIX/DESTDIR/ASSETS_PREFIX); never a directory tree.'
 
+# Shared prerequisite for every target that imports @vercel/sandbox. It checks
+# Node >= NODE_MIN and, only when @vercel/sandbox does not resolve from
+# conformance/, installs conformance/node_modules with `npm ci`. When deps are
+# already installed it is silent, offline and never invokes npm. It never
+# builds or starts a server.
+conformance-deps:
+	@set -e; \
+	if ! command -v $(NODE) >/dev/null 2>&1; then \
+	  echo "FAILED: '$(NODE)' not found; conformance requires Node >=$(NODE_MIN) (see conformance/README.md)" >&2; \
+	  exit 1; \
+	fi; \
+	if ! $(NODE) -e 'const [a,b]=process.versions.node.split(".").map(Number); const [x,y]=process.argv[1].split(".").map(Number); process.exit(a>x||(a===x&&b>=y)?0:1)' $(NODE_MIN); then \
+	  echo "FAILED: conformance requires Node >=$(NODE_MIN), found $$($(NODE) --version) (see conformance/README.md)" >&2; \
+	  exit 1; \
+	fi; \
+	if ! ( cd $(CONFORMANCE_DIR) && $(NODE) --input-type=module -e 'import("@vercel/sandbox").catch(()=>process.exit(1))' ); then \
+	  if ! command -v $(NPM) >/dev/null 2>&1; then \
+	    echo "FAILED: '$(NPM)' not found; it is needed to install $(CONFORMANCE_DIR)/node_modules (see conformance/README.md)" >&2; \
+	    exit 1; \
+	  fi; \
+	  echo "installing $(CONFORMANCE_DIR) dependencies (npm ci)"; \
+	  if ! ( cd $(CONFORMANCE_DIR) && $(NPM) ci --no-audit --no-fund ); then \
+	    echo "FAILED: npm ci in $(CONFORMANCE_DIR) failed; check network/registry access, then run 'cd $(CONFORMANCE_DIR) && npm ci' manually (see conformance/README.md)" >&2; \
+	    exit 1; \
+	  fi; \
+	fi
+
 # Build to a temp path, start it on an ephemeral 127.0.0.1 port, poll until
 # GET /v2/sandboxes answers, run the live driver, and kill the server on every
 # exit path. Exit status is the driver's.
+#
+# Self-bootstrapping: the conformance-deps prerequisite checks Node >=
+# $(NODE_MIN) and runs `npm ci --no-audit --no-fund` in conformance/ only if
+# @vercel/sandbox does not resolve there. With deps present the run is offline.
+# The readiness probe uses $(NODE) (no curl), and the loop uses bash brace
+# expansion (no seq); the recipe needs bash plus coreutils mktemp/sleep/rm.
 #
 # The poll is bounded by a COUNT, not a deadline (150 iterations), and each
 # iteration waits 0.1s between probes. So the bound is "no more than ~15s",
@@ -92,7 +129,7 @@ dns_servers = 192.0.2.53
 # be orphaned again: ext-auth-token.test.mjs exercises the auth edge cases the
 # live driver does not, and it was previously reachable only by typing npm
 # test by hand. The same glob is run, so the gate cannot silently narrow.
-conformance: ## Run the real SDK against aiboxd end to end.
+conformance: conformance-deps ## Run the real SDK against aiboxd end to end.
 	@set -euo pipefail; \
 	token="conformance-local-token-not-a-secret"; \
 	tmpdir=$$(mktemp -d "$${TMPDIR:-/tmp}/aiboxd-conf.XXXXXX"); \
@@ -122,18 +159,17 @@ conformance: ## Run the real SDK against aiboxd end to end.
 	AIBOXD_AUTH_TOKEN="$$token" "$$bin" -config "$$cfg" run & \
 	srv_pid=$$!; \
 	ready=0; \
-	for _ in $$(seq 1 150); do \
+	for _ in {1..150}; do \
 	  if ! kill -0 "$$srv_pid" 2>/dev/null; then \
 	    echo "FAILED: aiboxd exited before it served (see log below)" >&2; \
 	    dumplog; exit 1; \
 	  fi; \
-	  code=$$(curl -s -o /dev/null -w '%{http_code}' \
-	    -H "Authorization: Bearer $$token" "$$url/v2/sandboxes" 2>/dev/null || true); \
+	  code=$$($(NODE) -e 'const h=require("node:http"); const r=h.get(process.argv[1],{headers:{Authorization:"Bearer "+process.argv[2]}},s=>{process.stdout.write(String(s.statusCode));s.resume()}); r.on("error",()=>{}); r.setTimeout(1000,()=>r.destroy()) /* Authorization: Bearer <token> */' "$$url/v2/sandboxes" "$$token" 2>/dev/null || true); \
 	  if [ "$$code" = "200" ]; then ready=1; break; fi; \
 	  sleep 0.1; \
 	done; \
 	if [ "$$ready" != "1" ]; then \
-	  echo "FAILED: aiboxd did not answer GET /v2/sandboxes within 15s" >&2; \
+	  echo "FAILED: aiboxd did not answer GET /v2/sandboxes within 15s (150 probes)" >&2; \
 	  dumplog; exit 1; \
 	fi; \
 	echo "aiboxd ready (pid $$srv_pid)"; \
@@ -154,7 +190,9 @@ conformance: ## Run the real SDK against aiboxd end to end.
 # It does not start or build a server: the operator runs `aiboxd
 # -config <path> run` (privileged, with assets) and points AIBOXD_URL at it, the
 # same contract as agent-demo. There is no self-contained variant to provide,
-# and no fake backend can satisfy it.
+# and no fake backend can satisfy it. The shared conformance-deps preflight is
+# invoked only AFTER the AIBOXD_URL/AIBOXD_AUTH_TOKEN checks, so a missing env
+# fails fast before any Node/npm check or npm ci; it never starts a daemon.
 #
 # AIBOXD_AUTH_TOKEN is FORWARDED, never defaulted: the daemon already has a
 # token and this target cannot know it, so inventing one here would present a
@@ -169,12 +207,14 @@ conformance-guest: ## Prove a REAL guest answered (needs AIBOXD_URL and -backend
 	  echo "FAILED: set AIBOXD_AUTH_TOKEN to the token that aiboxd was started with" >&2; \
 	  exit 1; \
 	}
+	+@$(MAKE) --no-print-directory conformance-deps
 	cd $(CONFORMANCE_DIR) && AIBOXD_AUTH_TOKEN="$$AIBOXD_AUTH_TOKEN" $(NODE) guest.mjs
 
 # The filesystem-route gate: Sandbox.fs.writeFile, fs.readFile and fs.mkdir on
 # a REAL guest, with every result checked by a guest runCommand. Like
 # conformance-guest it needs AIBOXD_URL pointing at aiboxd -backend=real, and
-# AIBOXD_AUTH_TOKEN is forwarded, never defaulted.
+# AIBOXD_AUTH_TOKEN is forwarded, never defaulted. Like conformance-guest it
+# runs the conformance-deps preflight only after both env checks pass.
 conformance-fs: ## Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real).
 	@test -n "$$AIBOXD_URL" || { \
 	  echo "FAILED: set AIBOXD_URL to an aiboxd running -backend=real" >&2; \
@@ -184,6 +224,7 @@ conformance-fs: ## Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs A
 	  echo "FAILED: set AIBOXD_AUTH_TOKEN to the token that aiboxd was started with" >&2; \
 	  exit 1; \
 	}
+	+@$(MAKE) --no-print-directory conformance-deps
 	cd $(CONFORMANCE_DIR) && AIBOXD_AUTH_TOKEN="$$AIBOXD_AUTH_TOKEN" $(NODE) fs-write.mjs
 
 # ---------------------------------------------------------------------------
@@ -194,7 +235,8 @@ conformance-fs: ## Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs A
 # is conformance/package.json itself — and the lockfile must agree with it:
 # `npm ci` in conformance/ installs exactly what
 # conformance/package-lock.json resolved, and `make conformance` therefore runs
-# the version both files name. "Am I on the latest?" is still a question about
+# the version both files name (its conformance-deps prerequisite runs `npm ci`
+# when deps are missing). "Am I on the latest?" is still a question about
 # two different things — the DECLARED pin (what we ask for) and the LOCK (what we
 # actually install) — so this target prints both, plus
 # the registry's current `dist-tags.latest`, and says which case it is.
@@ -216,8 +258,9 @@ conformance-fs: ## Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs A
 # one $(NODE) invocation prints the whole report, so the three sources cannot
 # be observed at different moments.
 #
-# This is the ONLY target that touches the network, and only when invoked:
-# `conformance` and `test` stay offline.
+# This target touches the network only when invoked. `test` never does.
+# `conformance` (and its guest/fs siblings) stay offline once
+# conformance/node_modules is installed; only a missing-deps run calls `npm ci`.
 # The pin's reporting half lives in the binary (`aiboxd sdk latest`), so this
 # target is a wrapper: an operator with aiboxd and no node gets the same answer.
 # It reads conformance/package.json (the exact pin), package-lock.json (what npm ci

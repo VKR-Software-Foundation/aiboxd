@@ -572,7 +572,7 @@ await step("snapshot: capture, get, list, create-from, delete (410 snapshot_not_
   console.log(`     Snapshot.list: ${listed.length} snapshot(s), ${snap.snapshotId} included`);
 
   // 8f. CREATE FROM SNAPSHOT. No image is sent (the snapshot's own image is used,
-  // handlers_sandbox.go createFromSnapshot), and the new sandbox boots from the
+  // handlers/sandbox_create.go createFromSnapshot), and the new sandbox boots from the
   // captured disk.
   snapshotChildName = uniqueName("conf-snap-child");
   const child = await Sandbox.create({

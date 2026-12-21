@@ -266,7 +266,10 @@ func TestConformanceTargetPassesTheTokenToBothSides(t *testing.T) {
 		t.Errorf("the conformance target sets AIBOXD_AUTH_TOKEN= %d time(s); it must reach "+
 			"BOTH the daemon and live.mjs, or one side rejects every request", n)
 	}
-	if !strings.Contains(target, "Authorization: Bearer") {
+	// The header may be spelled with or without a space after the colon (the
+	// curl form "Authorization: Bearer" or the node form Authorization:"Bearer ");
+	// both must carry the Authorization header and the Bearer scheme.
+	if !strings.Contains(target, "Authorization") || !strings.Contains(target, "Bearer") {
 		t.Error("the readiness probe does not send Authorization: Bearer; with auth enforced it " +
 			"would read the 401 as \"not ready\" and time out")
 	}

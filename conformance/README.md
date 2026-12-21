@@ -5,20 +5,46 @@ against a local stub server and captures exactly what it sends and requires
 back. Produces golden fixtures for a self-hosted Go backend.
 
 The recorder, driver and fixture proofs are Node-only: no Go, no VM, no
-netns/TAP, no sudo. The two real-guest gates (`guest.mjs`, `fs-write.mjs`) are
-also Node-only but need a live `aiboxd -backend=real` daemon and its token —
-they do not start or build a server.
+netns/TAP, no sudo. `make conformance` additionally needs Go because it builds
+the `aiboxd` binary itself (still no VM, root or netns/TAP). The two real-guest
+gates (`guest.mjs`, `fs-write.mjs`) are also Node-only but need a live
+`aiboxd -backend=real` daemon and its token — they do not start or build a
+server.
 
 ## Requirements
 
-- Node `>=22.19.0` (verified on v26.5.0)
-- npm with public-registry access (verified: 11.17.0)
+- Node `>=22.19.0` — the `engines.node` floor of `@vercel/sandbox@5.4.0`
+  (verified on v26.5.0). The conformance Make targets check this and fail with
+  a clear message below the minimum.
+- npm (verified: 11.17.0) with public-registry access — needed **only** when
+  `conformance/node_modules` is missing (first run) or `@vercel/sandbox` does
+  not resolve. With `node_modules` installed, the conformance targets run
+  offline and npm is never invoked.
+- Go toolchain (verified: go1.27.5) for `make conformance` only; it builds
+  `aiboxd` from source (`aiboxd/go.mod` declares `go 1.27.5`).
+- Bash plus coreutils `mktemp` and `sleep` for the Make targets
+  (`SHELL := /usr/bin/bash`); `curl` is not required.
 
 ## Install
 
+`make conformance`, `make conformance-guest` and `make conformance-fs` share
+a `conformance-deps` preflight. It checks Node `>=22.19.0`, checks that
+`@vercel/sandbox` resolves from `conformance/`, and if not runs
+`npm ci --no-audit --no-fund` there automatically (after checking that `npm`
+exists). A missing `npm` or a failed `npm ci` exits with a clear message; if
+the registry is unreachable, run the manual command below once network is
+available. When dependencies are already installed the preflight is silent and
+makes no network call. `conformance-guest` and `conformance-fs` run it only
+after their `AIBOXD_URL`/`AIBOXD_AUTH_TOKEN` presence checks pass, so a missing
+env fails immediately with no Node/npm work.
+
+To install manually (or to prepare an offline tree):
+
 ```sh
-npm ci          # uses the committed package-lock.json, pins 5.4.0
+cd conformance && npm ci --no-audit --no-fund
 ```
+
+It uses the committed `package-lock.json`, which pins `5.4.0`.
 
 `@vercel/sandbox` is pinned to exactly `5.4.0`. API drift is a named risk;
 do not bump without re-recording `capture.jsonl`.
@@ -32,11 +58,17 @@ node zod-demands.mjs   # staged minimal bodies, proves required fields -> zod-de
 ```
 
 All three exit 0 on the committed fixtures. `driver.mjs` uses port 3999
-(override with `RECORDER_PORT`).
+(override with `RECORDER_PORT`); `negatives.mjs` and `zod-demands.mjs` use
+ephemeral in-process servers.
 
-`make conformance` (from the repo root) is the end-to-end gate: it builds the
-real `aiboxd` binary, starts it on a fresh ephemeral port with the fake backend,
-and runs `live.mjs` against it. It proves the real SDK and the HTTP surface agree,
+`make conformance` (from the repo root) is the one-command end-to-end gate. It
+preflights Node, auto-installs `conformance/node_modules` via `npm ci` only if
+dependencies are missing, builds the real `aiboxd` binary (needs Go), starts it
+on a fresh ephemeral `127.0.0.1` port with the fake backend and a throwaway
+auth token, waits for `GET /v2/sandboxes`, then runs the unit suite
+(`node --test *.test.mjs`, i.e. `npm test`) and `live.mjs` against it. It needs
+no VM, root, netns/TAP or pre-running daemon; once `node_modules` is installed
+it runs offline. It proves the real SDK and the HTTP surface agree,
 **including the stop/resume round-trip** — after `stop` a plain `Sandbox.get`
 reports `stopped`, `runCommand` on the same handle resumes via the SDK's
 `withResume` (410 `sandbox_stopped` → `GET ?resume=true` → retry once), the
@@ -56,7 +88,17 @@ the snapshot still runs with its `currentSnapshotId` cleared. The full
 status/code matrix is in `FINDINGS.md` §8.1.1.
 
 The two real-guest gates are run from the repo root and need a live
-`aiboxd -backend=real` daemon plus `AIBOXD_URL` and `AIBOXD_AUTH_TOKEN`:
+`aiboxd -backend=real` daemon (neither target starts or builds one) plus:
+
+- `AIBOXD_URL` — base URL of the running daemon, e.g. `http://127.0.0.1:<port>`
+- `AIBOXD_AUTH_TOKEN` — the token that daemon was started with; forwarded
+  verbatim, never defaulted
+- optional `AIBOXD_COMMAND_TIMEOUT_MS` — per-command wait budget (default
+  `60000` in `guest.mjs` and `fs-write.mjs`)
+
+After the `AIBOXD_URL` and `AIBOXD_AUTH_TOKEN` checks pass, both targets run
+the shared `conformance-deps` preflight (Node version check; `npm ci` only if
+deps are missing), so missing env fails before any network install:
 
 ```sh
 make conformance-guest   # guest identity + stop/resume round-trip (see below)
