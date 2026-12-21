@@ -45,7 +45,7 @@ descend into another module.
 **Command:** `make race` → `cd aiboxd && CGO_ENABLED=1 go test -count=1 -race ./...`
 **Expected:** exit 0.
 **Baseline:** exit 0 (P0, `/tmp/opencode/baseline/race.txt`).
-**CI job:** **not gated in CI.** The target exists (`Makefile:331-332`) and needs
+**CI job:** **not gated in CI.** The target exists (`Makefile:379-380`) and needs
 CGO plus a race runtime, which the runner image is not guaranteed to provide.
 Treat it as a required manual gate before a release; it is not optional by
 intent, only unverified automatically.

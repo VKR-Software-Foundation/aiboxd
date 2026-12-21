@@ -399,8 +399,8 @@ NIC, and the symptom is a carrier timeout, not a permission error
 
 `make conformance` cannot prove guest identity from its assertions. The suite's
 two command assertions are `echo hello` → `hello\n`
-(`conformance/live.mjs:123-135`) and `sh -c "exit 7"` → `exitCode 7`
-(`:138-149`), which are exactly what the fake's script answers
+(`conformance/live.mjs:198-210`) and `sh -c "exit 7"` → `exitCode 7`
+(`:213-224`), which are exactly what the fake's script answers
 (`internal/composition/wiring/wiring.go:223-230`,
 `internal/adapters/outbound/fake/stream.go`), because one suite had to pass
 against both; `make conformance` on the default backend prints the same OK lines
@@ -412,7 +412,7 @@ backend cannot fall back
 `internal/composition/wiring/wiring.go:202-210`), and the 4.7 s boot against
 24 ms. **Guest identity is proved by a separate suite, and it is the primary
 evidence.** `conformance/guest.mjs` runs via `make conformance-guest`
-(`Makefile:142-151`): it requires `AIBOXD_URL`, never starts or builds a server,
+(`Makefile:201-211`): it requires `AIBOXD_URL`, never starts or builds a server,
 and so can only be pointed at a `-backend=real` daemon. It needs no model and no
 provider key, which makes it deterministic and re-runnable — a gate, not an
 anecdote.
@@ -645,11 +645,11 @@ tested (`:353-355`).
 The user-namespace requirement is real, and `go test ./...` alone does not
 cover it: the artifact tests need to `chown` to arbitrary uids to preserve layer
 ownership, so outside a user namespace they **skip** rather than fail
-(`internal/adapters/outbound/artifacts/tests/support_test.go:109-123`, which
+(`internal/adapters/outbound/artifacts/tests/support_test.go:355-369`, which
 tells you to run `unshare -r go test ./...`). A green `go test ./...` on a host
 without that privilege is therefore a subset, not the whole suite. `make test`
-(`Makefile:210-211`) is plain `go test ./...`; `make test-userns`
-(`Makefile:251-256`) is the wrapper that runs it inside `unshare -r`, and it
+(`Makefile:275-276`) is plain `go test ./...`; `make test-userns`
+(`Makefile:390-395`) is the wrapper that runs it inside `unshare -r`, and it
 fails rather than silently skipping when `unshare` is missing.
 
 The hand-rolled alternative was **considered and not taken**, and the reason is

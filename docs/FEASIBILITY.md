@@ -43,19 +43,19 @@ and exec through `kata-agent`. §16.9 is the measured record; each row says how 
 number was obtained.
 
 **The wire contract is proven against the vendor's own client.** `make conformance`
-(`Makefile:77-123`) builds the daemon, starts it, and drives the real, unmodified
+(`Makefile:132-180`) builds the daemon, starts it, and drives the real, unmodified
 `@vercel/sandbox@5.4.0` against it. Eight steps are attempted, each asserted by
 the SDK's own zod validators rather than by a transcribed schema: create, get,
 list, a streamed command with stdout and exit 0, a non-zero exit surfaced as a
 number rather than a thrown error, stop, the stop/resume contract, and the
-snapshot round-trip (`conformance/live.mjs:162-725`). The two later steps are the
+snapshot round-trip (`conformance/live.mjs:162-723`). The two later steps are the
 interesting ones. After `stop`, a session route on a stopped-with-preserved
 sandbox answers `410` with `error.code: "sandbox_stopped"` — the SDK's resume
 signal, which `withResume` answers with `GET ?resume=true` and retries once —
 so the handle resumes as a fresh VM rather than throwing; a stale session id is
 the same `410` signal. The snapshot step captures, reads back, creates from, and
 deletes a snapshot, asserting that the deleted id is `410 snapshot_not_found`
-while the captured sandbox stays resumable (`live.mjs:227-720`). It is worth
+while the captured sandbox stays resumable (`live.mjs:227-723`). It is worth
 stating because compatibility usually breaks on negative paths. §17.11 makes the
 converse point: because the suite drives the vendor's unmodified client with that
 client's own validators as the oracle, every release the incumbent ships is a
@@ -91,8 +91,8 @@ guest port 1024`), so the real path was demonstrably live.
 
 **The caveat belongs beside the result, not after it.** The suite cannot, by
 itself, tell a real guest from the doubles. Its two command assertions are
-`echo hello` → `hello\n` (`conformance/live.mjs:123-135`) and `sh -c "exit 7"` →
-`exitCode 7` (`:138-149`), which are exactly the fake's scripted outputs
+`echo hello` → `hello\n` (`conformance/live.mjs:198-210`) and `sh -c "exit 7"` →
+`exitCode 7` (`:213-224`), which are exactly the fake's scripted outputs
 (`aiboxd/internal/composition/wiring/wiring.go:223-230`, `internal/adapters/outbound/fake/stream.go`) — because one
 suite had to pass against both. Running `make conformance` on the doubles here
 prints the same OK lines for the steps it had then, `got … want …` text
@@ -102,7 +102,7 @@ against 24 ms, a backend that cannot fall back (`aiboxd/internal/adapters/inboun
 streaming port that under `real` is the guest agent rather than the script
 (`aiboxd/internal/adapters/inbound/cli/backend/wiring_deps.go:56-63`, `aiboxd/internal/composition/wiring/wiring.go:99-115`; `selectStream` at `aiboxd/internal/composition/wiring/wiring.go:202-210`) — so the command
 answers did not come from the script. That gap is why a second suite exists:
-`conformance/guest.mjs`, run by `make conformance-guest` (`Makefile:142-151`),
+`conformance/guest.mjs`, run by `make conformance-guest` (`Makefile:201-211`),
 which requires `AIBOXD_URL` and never starts or builds a server — so it can
 only be pointed at a `-backend=real` daemon.
 
@@ -395,7 +395,7 @@ The four corrections, and what each is now:
 |---|---|---|
 | **C1** — runtime name `io.containerd.kata.v2` | moot — containerd is out of the lifecycle path, so there is no shim and no runtime class to name | §15 |
 | **C2** — implement `HarnessV1NetworkSandboxSession` | moot as a correction — the daemon serves the vendor's HTTP contract, and that contract, not the AI SDK interface, is what is proven | §15, `conformance/live.mjs` |
-| **C3** — `@vercel/sandbox ^3.9.0` has no `baseUrl` | resolved upstream — v5.4.0 ships `baseUrl` and `VERCEL_SANDBOX_API_URL`, and the seam was exercised against a local server | §17.4, `conformance/README.md:116` |
+| **C3** — `@vercel/sandbox ^3.9.0` has no `baseUrl` | resolved upstream — v5.4.0 ships `baseUrl` and `VERCEL_SANDBOX_API_URL`, and the seam was exercised against a local server | §17.4, `conformance/README.md:158` |
 | **C4** — pause/resume is not a containerd primitive | stands, and is now scope rather than a correction — resume is not an operation the backend has, and memory snapshots are out of scope | §4 (C4), §15 |
 
 ## 3. Architecture overview
@@ -1266,7 +1266,7 @@ image's resolved `User`, see `aiboxd/README.md` "A command runs as the image's
 `internal/domain/sandbox/tests/deps_test.go:74`), **18** modules actually compiled into the binary
 (`go list -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' ./...`, deduped, unchanged
 under `-test`), and **232** modules in the build list (`go list -m all`, no
-duplicates). **215 of the 232 are never imported**: they are the requirement set of
+duplicates). **214 of the 232 are never imported**: they are the requirement set of
 `containerd/v2` and `go-containerregistry` — `cgroups/v3`, `go-cni`, `cri-api`,
 `k8s.io/*`, `otel`, `opa`, `bbolt`, `runc` — and no unimported module is a separate
 direct choice. The number that governs the binary, CVE triage of linked code and
@@ -1700,7 +1700,7 @@ Stated in order:
      public, a buyer's alternative to a licensed self-host is to take the free
      implementation and maintain it, so the licence price is anchored to the cost
      of maintaining a fork, not to the cost of building from scratch. That anchor
-     exists because the code is public. `make conformance` (`Makefile:77-123`) pushes
+     exists because the code is public. `make conformance` (`Makefile:132-180`) pushes
      it down: it lets a fork re-verify the compatibility claim without the author.
    - **Publication is irreversible.** Forks, vendored copies, published archives
      and mirrors outlive the canonical repository. Archiving removes the project —
@@ -1784,7 +1784,7 @@ is what follows.
    friction. The SDK has already done the persuading; the substitute is not
    asking the buyer to accept a new interface, only a new address.
 3. **The inversion: the incumbent's client is the substitute's regression suite.**
-   `make conformance` (`Makefile:77-123`) drives the unmodified SDK against this
+   `make conformance` (`Makefile:132-180`) drives the unmodified SDK against this
    implementation, and the SDK's own zod validators are the oracle (§2, §16.10:
    the schema is never transcribed, only checked). Every release the incumbent
    ships is therefore a compatibility test the substitute did not write and

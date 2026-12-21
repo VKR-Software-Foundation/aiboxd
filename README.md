@@ -242,8 +242,9 @@ generated config example lists them commented. `install` is idempotent and fails
 loudly before writing anything if any of the five assets is absent, but it only
 `Lstat`-checks presence — it does not hash-verify them. Run `make assets-verify`
 (or `aiboxd assets verify`) first to refuse stale or corrupted assets.
-`make uninstall` removes exactly the eight files `install` wrote and keeps an
-existing `config.toml`, the state directory and the log. Each file `install`
+`make uninstall` removes the eight installed files (the binary, unit, config
+example and five assets) and keeps an existing `config.toml`, the state
+directory and the log. Each file `install`
 writes goes through a temp file in the destination directory, `fsync`, rename,
 then a destination-directory `fsync`; a symlink is replaced atomically the same
 way (the directory `fsync` ignores `EINVAL`/`ENOTSUP`).

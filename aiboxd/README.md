@@ -656,7 +656,7 @@ different things. All three here are measured on this tree with `go 1.27.5`:
 | Modules actually compiled into the binary | **18** | `go list -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' ./...`, deduped; unchanged under `-test` |
 | Modules in the build list | **232** | `go list -m all`; 232 unique paths, no duplicates |
 
-**215 of the 232 are never imported.** They are not choices made here — they are
+**214 of the 232 are never imported.** They are not choices made here — they are
 the requirement set of `containerd/v2` and `go-containerregistry`, which declare
 `cgroups/v3`, `go-cni`, `cri-api`, `k8s.io/*`, `otel`, `opa`, `bbolt`, `runc` and
 the rest whether or not a single package is used. No unimported module is a
