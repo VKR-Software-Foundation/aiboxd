@@ -38,12 +38,28 @@ import (
 //
 // # Locking
 //
-// stdinMu is a SEPARATE mutex from recMu, and that is not a style choice. The
+// Two locks, one order: stdinOpMu -> stdinMu.
+//
+// stdinOpMu (on the record) serializes an ENTIRE stdin request for one command:
+// plan, the guest WriteStdin/CloseStdin RPCs, and the ledger commit/poison/
+// mark-closed. Without it two concurrent requests could both plan the same
+// suffix from the same accepted total (duplicating bytes at the guest) or both
+// send CloseStdin (not idempotent at the guest). A second request waits on
+// stdinOpMu and then re-plans against the updated ledger, so an exact resend is
+// a no-op. It is per record, so other commands' stdin is unaffected.
+//
+// stdinMu guards the ledger and guest keys themselves and is a LEAF lock: it is
+// taken only inside a stdinOpMu operation and never held across a guest call.
+// It is a SEPARATE mutex from recMu, and that is not a style choice. The
 // registry's eviction path takes recMu while holding the registry's mu
 // (registry.go: evictLocked -> rec.Snapshot), so the existing order is
 // g.mu -> recMu. A stdin path that took recMu and then needed g.mu would invert
-// it and deadlock. Taking stdinMu instead keeps the ledger off both chains: the
-// route locks it alone, never while holding recMu, and never while holding g.mu.
+// it and deadlock. Taking stdinMu instead keeps the ledger off both chains.
+//
+// stdinOpMu is likewise never taken while holding g.mu: eviction does not touch
+// it (it takes only g.mu -> recMu), so eviction never waits on guest I/O, and
+// the route releases stdinOpMu before its post-guest StdinHeld check takes
+// g.mu alone.
 
 // The ledger's two client-facing refusals.
 //
@@ -228,9 +244,30 @@ func (r *CommandRecord) PoisonStdin() {
 	r.ledger.markPoisoned()
 }
 
+// WithStdinOp runs fn while holding the record's per-command stdin operation
+// lock, releasing it before returning.
+//
+// The lock spans the whole request — plan, the guest WriteStdin/CloseStdin
+// calls, and the ledger commit/poison/mark-closed — so a second request for the
+// same command waits and then re-plans against the updated ledger instead of
+// duplicating bytes or issuing a second CloseStdin. A different command's stdin
+// is unaffected: the lock is per record.
+//
+// It takes no other lock itself. Inside fn, PlanStdin/CommitStdin/PoisonStdin/
+// MarkStdinClosed/StdinExecID take stdinMu, which stays a leaf: the order is
+// stdinOpMu -> stdinMu. Callers must not call StdinHeld (which takes g.mu)
+// inside fn; the handler performs that identity check after this returns, so
+// eviction's g.mu -> recMu order is never inverted and eviction never waits on
+// guest I/O.
+func (r *CommandRecord) WithStdinOp(fn func() error) error {
+	r.stdinOpMu.Lock()
+	defer r.stdinOpMu.Unlock()
+	return fn()
+}
+
 // PlanStdin decides one request against the record's ledger, under stdinMu, and
-// releases the lock before returning: the caller must not hold a record lock
-// while it talks to the guest.
+// releases the lock before returning. The caller holds stdinOpMu (WithStdinOp)
+// across the whole request; stdinMu is never held across a guest call.
 func (r *CommandRecord) PlanStdin(offset *int, data []byte, close bool) StdinPlan {
 	r.stdinMu.Lock()
 	defer r.stdinMu.Unlock()

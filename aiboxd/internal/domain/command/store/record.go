@@ -86,13 +86,28 @@ type CommandRecord struct {
 	// g.mu -> recMu. A stdin path that took recMu and then reached for g.mu —
 	// which it must, to re-check for eviction after a guest call — would invert
 	// that order and deadlock against a concurrent eviction. With its own lock,
-	// the stdin path can hold nothing but stdinMu, drop it, and then take g.mu
-	// alone (the funnel in ledger.go spells this out).
+	// the stdin path never takes recMu: stdinMu is a leaf inside the per-command
+	// operation lock, dropped before g.mu is taken alone for the identity check
+	// (the funnel in ledger.go spells this out).
 	//
 	// The split also keeps the two hot paths off each other: a slow log replay
-	// holding recMu cannot stall a stdin write, and a guest call made while the
-	// route holds no lock at all is what the route's lock discipline requires.
-	stdinMu sync.Mutex
+	// holding recMu cannot stall a stdin write, and stdinMu stays a LEAF lock:
+	// it is taken only inside the per-command stdin operation below and is
+	// never held across a guest call.
+	//
+	// stdinOpMu serializes an ENTIRE stdin request for this command — plan, the
+	// guest WriteStdin/CloseStdin calls, and the ledger commit/poison/mark-
+	// closed — so two concurrent requests cannot both plan the same suffix from
+	// the same accepted total, and CloseStdin (not idempotent at the guest) is
+	// issued at most once. The lock order is stdinOpMu -> stdinMu.
+	//
+	// It is never acquired while holding g.mu: the registry's eviction path
+	// (registry.go evictLocked) runs under g.mu and takes only recMu through
+	// Snapshot, so eviction never waits on a guest call. The route releases
+	// stdinOpMu before its post-guest StdinHeld identity check, which takes
+	// g.mu alone.
+	stdinOpMu sync.Mutex
+	stdinMu   sync.Mutex
 	// execID and ledger are written ONCE by BindStdin, before any writer can
 	// exist (the command is recorded, then bound, then answered), and read
 	// under stdinMu afterwards.

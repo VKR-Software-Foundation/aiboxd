@@ -32,16 +32,24 @@ import (
 //  4. RECORD FOUND. An unknown command is 404 command_not_found: the client's
 //     command object is still meaningful, and the SDK must not read it as "the
 //     pipe closed".
-//  5. PLAN under stdinMu and no other lock. plan() is pure (store/ledger.go),
-//     so a refusal here has changed nothing.
-//  6. WRITE and/or CLOSE holding NO lock: the guest call is the slow part, and a
-//     lock held across it is a lock the registry's eviction path waits on.
-//  7. COMMIT what the guest actually took, under stdinMu; poison on a short
-//     write or a channel failure.
-//  8. RE-CHECK IDENTITY under g.mu ALONE, with no record lock held. That is why
-//     the ledger has its own mutex: eviction is g.mu -> recMu
-//     (store/registry.go:225-244), so holding recMu here and reaching for g.mu
-//     would invert it.
+//  5. PLAN under the record's per-command stdin operation lock (WithStdinOp)
+//     and stdinMu, a leaf. plan() is pure (store/ledger.go), so a refusal here
+//     has changed nothing. The operation lock is what serializes a whole
+//     request per command: a second concurrent request waits here, then
+//     re-plans against the updated ledger — an exact resend becomes a no-op,
+//     and CloseStdin (not idempotent at the guest) is sent at most once.
+//  6. WRITE and/or CLOSE still holding ONLY the per-command operation lock:
+//     the guest call is the slow part, and neither g.mu nor stdinMu is held
+//     across it. The lock is per record, so other commands' stdin and the
+//     registry's eviction path do not wait on this guest I/O — eviction takes
+//     g.mu -> recMu only (store/registry.go:225-244) and never touches the
+//     operation lock.
+//  7. COMMIT what the guest actually took, under stdinMu, still inside the
+//     operation lock; poison on a short write or a channel failure.
+//  8. RE-CHECK IDENTITY under g.mu ALONE, after the operation lock is released
+//     and with no record lock held. That is why the ledger has its own mutex:
+//     eviction is g.mu -> recMu, and releasing the operation lock before
+//     taking g.mu keeps the lock orders from composing into a cycle.
 //  9. ANSWER CommandStdinResponse{command, bytesWritten}, the latter being the
 //     running total (command.js:317) and never optional (command.js:357).
 //
@@ -83,15 +91,25 @@ func (s *Deps) handleCommandStdin(w http.ResponseWriter, r *http.Request, p http
 	}
 	closeRequested := req.Close != nil && *req.Close
 
-	plan := rec.PlanStdin(req.Offset, data, closeRequested)
-	if plan.Err != nil {
-		return stdinError(plan.Err)
-	}
+	// One stdin request — plan, guest RPCs, commit — is serialized per command
+	// under the record's operation lock. A second concurrent request waits and
+	// then re-plans against the updated ledger: an exact resend becomes a
+	// no-op, and CloseStdin is sent at most once. The lock is released before
+	// the identity check below, which takes g.mu; eviction never takes this
+	// lock, so it never waits on guest I/O.
+	if err := rec.WithStdinOp(func() error {
+		plan := rec.PlanStdin(req.Offset, data, closeRequested)
+		if plan.Err != nil {
+			return stdinError(plan.Err)
+		}
 
-	// A plan with nothing to send and nothing to close is the probe, or a resend
-	// that is entirely already accepted: answer the total, touch the guest not
-	// at all.
-	if plan.Send || plan.Close {
+		// A plan with nothing to send and nothing to close is the probe, or a
+		// resend that is entirely already accepted: answer the total, touch the
+		// guest not at all.
+		if !plan.Send && !plan.Close {
+			return nil
+		}
+
 		// The handle comes from the sandbox's ref through the registry, exactly as
 		// fs/write does (fs.go): the record carries the ref, the
 		// registry resolves it, and no handler holds a second mapping.
@@ -134,11 +152,15 @@ func (s *Deps) handleCommandStdin(w http.ResponseWriter, r *http.Request, p http
 				rec.MarkStdinClosed()
 			}
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 
-	// Identity, after the guest call and with no record lock held. A record
-	// evicted mid-write gets no answer it can act on: the bytes reached the
-	// guest, but there is no command this server can still describe.
+	// Identity, after the guest call, with the operation lock released and no
+	// record lock held. A record evicted mid-write gets no answer it can act
+	// on: the bytes reached the guest, but there is no command this server can
+	// still describe.
 	if !s.Commands.StdinHeld(rec) {
 		return httpx.Errorf(httpx.CodeCommandStdinUnavailable,
 			"session %q: command %q was evicted while its stdin was being written", sessionID, s.recordDTO(rec).ID)
