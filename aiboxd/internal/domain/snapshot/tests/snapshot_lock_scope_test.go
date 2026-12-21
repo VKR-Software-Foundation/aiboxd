@@ -11,11 +11,13 @@ import (
 	"aiboxd/internal/domain/snapshot"
 )
 
-// The snapshot lock protects what a DELETE can invalidate: the record, and the
-// disk COPY a create makes from it. It must not be held through Attach, Boot and
-// Provision — that is the long half of a create, and holding it there parks every
-// delete of the source snapshot behind a full boot for no protection at all (after
-// Restore the create's disk is its own).
+// The snapshot lock protects what a DELETE can invalidate: the record, the disk
+// COPY a create makes from it, and the sandbox's recorded reference to it. It is
+// held for the whole create-from-snapshot path, through Attach, Boot and the
+// final Put, so a concurrent delete either runs before the create (which then
+// refuses) or after it (so clearReferences sees the stored sandbox and clears
+// its reference). A create parked in Boot therefore parks a delete of its source
+// snapshot.
 
 // readySource creates a Ready sandbox and captures it, returning the snapshot id
 // and the repo both use cases share.
@@ -32,10 +34,11 @@ func readySource(t *testing.T, h *harness, repo *sandbox.Repo) string {
 	return res.Snapshot.ID
 }
 
-// TestSnapshotDeleteRunsWhileACreateIsBooting: the create is parked inside Boot.
-// The delete of its SOURCE snapshot must complete — the copy it needed already
-// exists — and the create must then finish.
-func TestSnapshotDeleteRunsWhileACreateIsBooting(t *testing.T) {
+// TestSnapshotDeleteWaitsForCreateThroughBoot: the create is parked inside Boot
+// while still holding the source snapshot's lock. The delete of that snapshot
+// must WAIT for the whole create — including storage of the new sandbox — so
+// clearReferences sees the sandbox and clears the reference the create recorded.
+func TestSnapshotDeleteWaitsForCreateThroughBoot(t *testing.T) {
 	h := newHarness()
 	repo := sandbox.NewRepo()
 	srcID := readySource(t, h, repo)
@@ -77,16 +80,19 @@ func TestSnapshotDeleteRunsWhileACreateIsBooting(t *testing.T) {
 
 	select {
 	case err := <-deleteDone:
-		if err != nil {
-			t.Fatalf("DeleteSnapshot while a create was booting: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("DeleteSnapshot was parked for the whole create boot: the snapshot lock outlived Restore (locks=%d)", h.locks.Held())
+		close(releaseBoot)
+		<-createDone
+		t.Fatalf("DeleteSnapshot completed (%v) while a create from it was still booting: "+
+			"clearReferences can miss a sandbox that is not stored yet", err)
+	case <-time.After(150 * time.Millisecond):
 	}
 
 	close(releaseBoot)
 	if err := <-createDone; err != nil {
 		t.Fatalf("the booting create failed: %v", err)
+	}
+	if err := <-deleteDone; err != nil {
+		t.Fatalf("the waiting delete failed: %v", err)
 	}
 	sb, err := repo.Get("sb-bootparked")
 	if err != nil {
@@ -97,9 +103,9 @@ func TestSnapshotDeleteRunsWhileACreateIsBooting(t *testing.T) {
 	}
 }
 
-// TestSnapshotDeleteBeforeRestoreStillRefuses: releasing the lock before Boot must
-// not open the window it was there for. A delete that wins the race before the
-// create reaches Restore still refuses the create.
+// TestSnapshotDeleteBeforeRestoreStillRefuses: holding the snapshot lock through
+// the whole create does not open the window the lock was there for. A delete that
+// wins the race before the create reaches Restore still refuses the create.
 func TestSnapshotDeleteBeforeRestoreStillRefuses(t *testing.T) {
 	h := newHarness()
 	repo := sandbox.NewRepo()

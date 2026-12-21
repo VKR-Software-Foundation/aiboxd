@@ -63,10 +63,10 @@ func (s *snapshotSource) Resolve(snapshotID string) (sandbox.SnapshotRef, error)
 
 // Restore reflinks the snapshot's rootfs to the new sandbox's writable.
 //
-// It runs under the SNAPSHOT lock (taken by the create use case for the whole
-// resolve-and-restore window), which is what makes it safe against a concurrent
-// DeleteSnapshot: either the copy finishes and the delete then sees a reference it
-// must clear, or the delete wins and Resolve already refused.
+// It runs under the SNAPSHOT lock, which the create use case holds for the whole
+// create through the final Put. That is what makes it safe against a concurrent
+// DeleteSnapshot: either the create finishes and stores its reference (the
+// delete then sees and clears it), or the delete wins and Resolve already refused.
 func (s *snapshotSource) Restore(snapshotID, sandboxID string) (string, error) {
 	// The context is background here on purpose, and it is the one place in this
 	// package where that is right: the use case runs Restore inside the create's

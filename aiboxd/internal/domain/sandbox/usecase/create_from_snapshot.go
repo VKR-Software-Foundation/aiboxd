@@ -16,7 +16,10 @@ import (
 // materialise the snapshot's image (for the boot paths and the image config),
 // restore the disk, attach, boot, re-provision the guest (a fresh VM has none of
 // the snapshot's runtime state), record the source.
-func (c *CreateSandbox) createFrom(ctx context.Context, sb *model.Sandbox, snap ports.SnapshotRef, cmd CreateCommand, s *seed, releaseSnapshot func()) error {
+//
+// The caller holds the source snapshot lock for the whole call, through the Put
+// that stores the new sandbox.
+func (c *CreateSandbox) createFrom(ctx context.Context, sb *model.Sandbox, snap ports.SnapshotRef, cmd CreateCommand, s *seed) error {
 	if err := requireResolver(cmd.DNS); err != nil {
 		return err
 	}
@@ -44,13 +47,10 @@ func (c *CreateSandbox) createFrom(ctx context.Context, sb *model.Sandbox, snap 
 	}
 	art.WritablePath = path
 
-	// THE SNAPSHOT LOCK ENDS HERE. The disk was copied by Restore; Attach, Boot
-	// and Provision run WITHOUT the lock, so a delete of the source is never
-	// parked behind a boot. The REFERENCE is recorded after the boot, under the
-	// sandbox lock, which is the same lock a delete's reference clearing takes.
-	if releaseSnapshot != nil {
-		releaseSnapshot()
-	}
+	// The source snapshot lock is STILL HELD here: the caller releases it only
+	// after the new sandbox is stored. Attach, Boot and Provision run under it so
+	// a concurrent delete cannot scan references and miss a sandbox that is not
+	// stored yet, which would leave a dangling currentSnapshotId.
 
 	att, err := c.deps.Network.Attach(ctx, sb.ID())
 	if err != nil {

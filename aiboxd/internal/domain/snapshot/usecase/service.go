@@ -46,11 +46,11 @@ func validateExpiration(ms int64) error {
 //
 // CreateSandbox's FROM-SNAPSHOT path takes the snapshot lock too, and takes it
 // BEFORE the new sandbox's lock, so it obeys the same order: it resolves the
-// record, restores the disk and records the reference under the snapshot lock,
-// and only then holds both. Taking them the other way (sandbox first, snapshot
-// second) would deadlock against a delete that is clearing this sandbox's
-// reference. An image-only create takes no snapshot lock at all: it names no
-// snapshot to be deleted.
+// record, restores the disk, records the reference and stores the sandbox while
+// still holding the snapshot lock, releasing it only after the Put. Taking them
+// the other way (sandbox first, snapshot second) would deadlock against a delete
+// that is clearing this sandbox's reference. An image-only create takes no
+// snapshot lock at all: it names no snapshot to be deleted.
 //
 // The consequence is the invariant this table enforces: a delete and a
 // create-from-the-same-snapshot are SERIALIZED. Either the create restores a disk

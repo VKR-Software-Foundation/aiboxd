@@ -45,17 +45,19 @@ func (c *CreateSandbox) CreateSandbox(ctx context.Context, cmd CreateCommand) (*
 	// resolved. A delete takes this same key and then the sandbox locks to clear
 	// references, so this is the same order and the two cannot invert.
 	//
-	// The hold covers ONLY what a delete can invalidate: the record and the disk
-	// COPY (Restore). It is RELEASED inside createFrom, immediately after the
-	// copy, before Attach and the boot. The reference is attested later, under
-	// the SANDBOX lock.
+	// The hold covers EVERYTHING a delete can invalidate: the record, the disk
+	// COPY (Restore) and the sandbox's recorded reference to it. It is held until
+	// after the sandbox is stored below, so a delete waiting on this lock runs
+	// after the Put and clearReferences sees the new sandbox. Releasing it any
+	// earlier would let a delete scan and miss a sandbox whose reference is
+	// recorded and stored afterwards, leaving a dangling currentSnapshotId.
 	releaseSnapshot, err := c.lockSourceSnapshot(ctx, cmd)
 	if err != nil {
 		return nil, err
 	}
 	if releaseSnapshot != nil {
-		// A release is idempotent, so this covers every early return without
-		// needing a second one. createFrom releases it as soon as the copy exists.
+		// A release is idempotent, so this defer covers every return path —
+		// success after the Put and every failure — exactly once.
 		defer releaseSnapshot()
 	}
 
@@ -104,7 +106,7 @@ func (c *CreateSandbox) CreateSandbox(ctx context.Context, cmd CreateCommand) (*
 	var s seed
 	var provErr error
 	if source.ID != "" {
-		provErr = c.createFrom(ctx, sb, source, cmd, &s, releaseSnapshot)
+		provErr = c.createFrom(ctx, sb, source, cmd, &s)
 	} else {
 		provErr = c.provision(ctx, sb, cmd.GIDPolicy, cmd.DNS, &s)
 	}
