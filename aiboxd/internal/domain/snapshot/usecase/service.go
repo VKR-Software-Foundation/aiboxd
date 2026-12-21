@@ -42,7 +42,7 @@ func validateExpiration(ms int64) error {
 // DeleteSnapshot holds the snapshot lock for the whole delete and then takes each
 // referencing sandbox's lock to clear the reference. SnapshotSession takes only
 // the sandbox lock and touches the registry (which has its own mutex and takes no
-// app lock).
+// sandbox lock).
 //
 // CreateSandbox's FROM-SNAPSHOT path takes the snapshot lock too, and takes it
 // BEFORE the new sandbox's lock, so it obeys the same order: it resolves the
@@ -115,15 +115,10 @@ func (u *SnapshotService) ListSnapshots(_ context.Context) ([]model.Snapshot, er
 }
 
 // settleFailed moves the sandbox to Failed and joins every reason — the ONE rule,
-// in settle.go, shared with the stop path — including ErrSandboxFailed, so the
-// HTTP layer can render the failure as "exists, not bootable, clean it up by
-// stopping it" rather than a server bug.
+// in sandbox.SettleFailed (internal/domain/sandbox/usecase/errors.go), shared
+// with the stop path — including ErrSandboxFailed, so the HTTP layer can render
+// the failure as "exists, not bootable, clean it up by stopping it" rather than
+// a server bug.
 func (u *SnapshotService) settleFailed(sb *sandbox.Sandbox, errs []error) (*sandbox.Sandbox, error) {
 	return sandbox.SettleFailed(sb, errs)
 }
-
-// LiveSnapshotIDs is the keep set of a sweep: the created snapshots' ids.
-//
-// It is a function over the registry rather than a method on the service so the
-// sweep wiring (cmd/aiboxd) can name the same question without holding a service,
-// and so the answer cannot drift from the list route: both read Live().

@@ -1,8 +1,8 @@
-// Package resumespike is a tool slice:
-// it is the standalone gate that proves a preserved writable disk survives resume.
+// Package resumespike is a tool slice: it is the resume spike, a standalone gate
+// that proves a stopped sandbox's preserved writable disk survives a fresh-VM
+// resume.
+//
 // It may depend on domain slices, outbound adapter facades and composition wiring; the rule is enforced by internal/tools/resumespike/tests/imports_test.go.
-// Package resumespike is the resume spike: a standalone gate that proves a
-// stopped sandbox's preserved writable disk survives a fresh-VM resume.
 //
 // THE QUESTION. @vercel/sandbox 5.4.0 stop preserves the sandbox's writable
 // rootfs and resume boots a FRESH Firecracker VM from a reflink of it. The guest

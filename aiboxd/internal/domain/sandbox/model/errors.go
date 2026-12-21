@@ -29,6 +29,6 @@ var (
 	//
 	// It lives here, next to the other request-value refusals, so the HTTP
 	// adapter can map it without importing the use cases' package: the adapter's
-	// imports are app, domain, ports and nothing else.
+	// imports are the domain slices and its own subpackages.
 	ErrInvalidExpiration = errors.New("invalid snapshot expiration")
 )

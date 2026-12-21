@@ -8,8 +8,8 @@ import (
 )
 
 // TestLocksHeldCountTracksLiveEntries pins the diagnostic the leak checks in
-// OTHER packages read (app's cancelled-create test asserts the table is empty
-// afterwards).
+// OTHER packages read (the cancelled-create test in compensation_context_test.go
+// asserts the table is empty afterwards).
 //
 // The count is the number of ids with a live or waiting holder. Its contract has
 // exactly two edges and both are asserted here, because a count that only ever

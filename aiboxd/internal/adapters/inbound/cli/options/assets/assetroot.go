@@ -40,14 +40,6 @@ var (
 	tokenPath     string
 )
 
-// SetTestAssetRoots points both roots a test may not write to at a test's own
-// tree, and returns the func that puts them back.
-func SetTestAssetRoots(assetsDir, tokenFile string) (restore func()) {
-	prevAssets, prevToken := testAssetsDir, tokenPath
-	testAssetsDir, tokenPath = assetsDir, tokenFile
-	return func() { testAssetsDir, tokenPath = prevAssets, prevToken }
-}
-
 // DefaultAssetsDir is the asset root when no flag and no config file supplies one.
 func DefaultAssetsDir() string { return defaultAssetsDir() }
 

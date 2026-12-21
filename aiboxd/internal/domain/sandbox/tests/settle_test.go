@@ -11,7 +11,7 @@ import (
 // in ONE critical section. A caller that made two calls (Advance, then a setter)
 // left a window in which a reader saw the new state with the previous boot's —
 // or previous stop's — bookkeeping. These tests pin the atomic forms directly;
-// the app tests that drove the split calls are the regression they exist for.
+// the split-call tests they replace are the regression they exist for.
 
 // resumeReady walks a sandbox to the state a resume leaves it in just before the
 // finish: Stopped, preserved, carrying the snapshot bookkeeping a stop records.

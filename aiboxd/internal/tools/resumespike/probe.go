@@ -124,7 +124,7 @@ func (s *State) RunProbe(ctx context.Context, o *Options, store ArtifactStore, m
 	}
 
 	// FLUSH BEFORE THE KILL. Runtime.Stop is a SIGKILL of the VMM
-	// (firecracker/stop.go), so anything still in the guest page cache never
+	// (firecracker/process/stop.go), so anything still in the guest page cache never
 	// reaches artifact.ext4 — ext4 commits dirty pages on a ~5s timer, and the
 	// first real run lost exactly this way: the second VM booted, re-provisioned
 	// promptly, and `cat /resume-spike-marker` answered "No such file". The
@@ -147,7 +147,7 @@ func (s *State) RunProbe(ctx context.Context, o *Options, store ArtifactStore, m
 
 	// THE DISK MUST STILL BE THERE. Stop renames nothing and Discard has not run,
 	// so the file the second VM is about to boot from is the same inode the
-	// guest just synced (firecracker/boot.go hard-links artifact.ext4 into the
+	// guest just synced (firecracker/boot/boot.go hard-links artifact.ext4 into the
 	// jail rather than copying it). If it is missing, the resume would fail for
 	// a reason that has nothing to do with the guest, so say so plainly instead
 	// of booting into it.
@@ -262,7 +262,7 @@ const syncTimeout = 5 * time.Second
 //
 // # Why this is not optional
 //
-// Runtime.Stop SIGKILLs the VMM (firecracker/stop.go). A SIGKILL'd guest never
+// Runtime.Stop SIGKILLs the VMM (firecracker/process/stop.go). A SIGKILL'd guest never
 // gets to run its own shutdown, so dirty pages in its page cache are lost: ext4
 // commits on a timer (~5s by default, `commit=`), and a write made a moment
 // before the kill simply never reaches artifact.ext4. The first real run of this

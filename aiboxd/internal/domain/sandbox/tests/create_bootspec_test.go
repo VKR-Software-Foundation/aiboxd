@@ -14,7 +14,7 @@ import (
 // because the defect these tests pin is entirely about which one goes where.
 //
 // fake.ArtifactStore cannot show it: it returns a kernel, a rootfs and a
-// writable from Materialize, so the app's shape is exercised against a store
+// writable from Materialize, so the create use case's shape is exercised against a store
 // that supplies what the real one refuses to (a per-sandbox writable, minted in
 // the cached per-ref call). The real store has to mint it in a separate call,
 // and that call did not exist — so this store has to model the split, not the
@@ -98,7 +98,7 @@ func newBootSpecHarness() (*support, *bootSpecStore) {
 // validated at startup (-kernel, -rootfs) and must reach the VMM.
 //
 // Before this, the store reported KernelPath: "" on purpose (an OCI image has no
-// kernel blob) and the app copied that empty string into sandbox.BootSpec, so the first
+// kernel blob) and the create use case copied that empty string into sandbox.BootSpec, so the first
 // create after a successful registry pull died with
 // "firecracker: invalid boot spec: no kernel path" — validation in
 // boot_config.go that the startup side had already promised would pass.
@@ -132,7 +132,7 @@ func TestBootSpecCarriesTheKernelAndTheGuestRootFS(t *testing.T) {
 // that pins it.
 //
 // vda is the kata guest rootfs (p1.erofs from -rootfs) and vdb is the ext4
-// packed from the OCI image (run.sh:404-417). The app used to put the IMAGE on
+// packed from the OCI image (run.sh:404-417). The create use case used to put the IMAGE on
 // vda and leave vdb empty, so the guest would have been asked to boot the
 // container's filesystem: no kernel modules, no init, no systemd.
 //

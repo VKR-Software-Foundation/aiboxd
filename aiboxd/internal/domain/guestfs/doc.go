@@ -1,9 +1,9 @@
-// Package guestfs is a domain slice:
-// it owns the filesystem rules the fs/* routes serve.
+// Package guestfs is a domain slice: it owns the filesystem rules the fs/*
+// routes serve — the gzip'd tar decode and its size bounds, the path-escape
+// refusals, the exec commands that install a file inside a container, and the
+// read/mkdir orchestration.
+//
 // It may depend only on the standard library; the rule is enforced by internal/domain/guestfs/tests/imports_test.go.
-// Package guestfs owns the filesystem rules the fs/* routes serve: the gzip'd tar
-// decode and its size bounds, the path-escape refusals, the exec commands that
-// install a file inside a container, and the read/mkdir orchestration.
 //
 // # Why the rules are not in the HTTP adapter
 //

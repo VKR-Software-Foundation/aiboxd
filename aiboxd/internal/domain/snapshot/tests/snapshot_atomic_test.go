@@ -221,7 +221,7 @@ func TestDeleteSnapshotClearsTheSnapshotStopReason(t *testing.T) {
 // is the defect (the no-op left it served).
 //
 // The address is deliberately KEPT: `sandbox stop -json` renders its record from
-// the attachment (cmd/aiboxd/sandbox.go:recordOf), and drop-without-replacement
+// the attachment (sandboxverbs/render.RecordOf), and drop-without-replacement
 // would make a sandbox that DOES resume report no address at all. Resume replaces
 // the whole attachment on its next Attach, so the address is the only part that is
 // still true for a stopped, resumable sandbox.

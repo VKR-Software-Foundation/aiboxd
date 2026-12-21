@@ -135,7 +135,7 @@ func (u *StopSandbox) stop(ctx context.Context, sandboxID string, epoch int) (*m
 }
 
 // settleFailed marks the sandbox Failed and joins every reason. The rule lives in
-// settle.go.
+// usecase/errors.go.
 func (u *StopSandbox) settleFailed(sb *model.Sandbox, errs []error) (*model.Sandbox, error) {
 	return SettleFailed(sb, errs)
 }

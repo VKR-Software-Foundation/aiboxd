@@ -76,14 +76,11 @@ var seamFileFuncs = map[string]bool{
 	"NewVMIDsFor":  true,
 }
 
-// deadSeamFuncs lists exported test seams that no test calls. SetTestAssetRoots
-// is declared in options/methods.go with zero callers repo-wide; deleting it is
-// a production change outside this guard's scope, so it is recorded here and
-// reported as a defect. It is still checked for production callers, for
-// presence, and for the absence of test callers so the exemption cannot rot.
-var deadSeamFuncs = map[string]bool{
-	"SetTestAssetRoots": true,
-}
+// deadSeamFuncs lists exported test seams that no test calls. It is empty:
+// every exported test seam declared in the options package has a _test.go
+// caller. The map remains so a dead seam must be recorded explicitly (and is
+// still checked for presence) rather than silently dropped from the surface.
+var deadSeamFuncs = map[string]bool{}
 
 func isSeamName(name string) bool { return seamMethods[name] || seamFuncs[name] }
 

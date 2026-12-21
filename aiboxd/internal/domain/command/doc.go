@@ -1,9 +1,8 @@
-// Package command is a domain slice:
-// it owns executing one process in an already-ready sandbox.
+// Package command is a domain slice: it owns EXECUTING one process in an
+// already-ready sandbox — the buffered verb (ExecProcess), the streaming verb
+// (RunCommand) and the value types and ports they exchange with the guest.
+//
 // It may depend on the standard library, shared/kernel, the sandbox aggregate and its own layers; the rule is enforced by internal/domain/command/tests/imports_test.go.
-// Package command owns EXECUTING one process in an already-ready sandbox: the
-// buffered verb (ExecProcess), the streaming verb (RunCommand) and the value
-// types and ports they exchange with the guest.
 //
 // The slice is split behind this facade: ports/ holds Command, ExecResult, the
 // ExecAgent/ExecStreamer/StdinWriter interfaces and Deps; store/ holds the

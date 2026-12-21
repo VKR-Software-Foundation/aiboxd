@@ -78,10 +78,6 @@ func InstalledAssetsDir() string { return assets.InstalledAssetsDir() }
 func DefaultAssetsDir() string   { return assets.DefaultAssetsDir() }
 func DefaultTokenPath() string   { return assets.DefaultTokenPath() }
 
-func SetTestAssetRoots(assetsDir, tokenFile string) (restore func()) {
-	return assets.SetTestAssetRoots(assetsDir, tokenFile)
-}
-
 func SetTestAssetsDir(root string) (restore func()) { return assets.SetTestAssetsDir(root) }
 func SetTestTokenPath(path string) (restore func()) { return assets.SetTestTokenPath(path) }
 

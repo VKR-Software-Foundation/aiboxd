@@ -1,9 +1,8 @@
-// Package snapshot is a domain slice:
-// it owns the explicit snapshot bounded context.
+// Package snapshot is a domain slice: it owns the EXPLICIT snapshot bounded
+// context — a sandbox's preserved disk copied out under its own id, listed,
+// read, deleted on request, and restored as the writable of a new sandbox.
+//
 // It may depend on the standard library, shared/kernel and the sandbox lifecycle; the rule is enforced by internal/domain/snapshot/tests/imports_test.go.
-// Package snapshot owns the EXPLICIT snapshot bounded context: a sandbox's
-// preserved disk copied out under its own id, listed, read, deleted on request,
-// and restored as the writable of a new sandbox.
 //
 // The slice is split behind this facade: model/ holds the record and its value
 // types, ports/ holds SnapshotStore and Deps, store/ holds SnapshotRegistry, and

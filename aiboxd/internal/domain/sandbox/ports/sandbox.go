@@ -54,12 +54,14 @@ type SandboxRepository interface {
 	IDs() []string
 }
 
-// SnapshotSource is the create-from-snapshot seam: what an app-side resolver can
-// do for a create that names a source snapshot.
+// SnapshotSource is the create-from-snapshot seam: what a snapshot-side resolver
+// can do for a create that names a source snapshot.
 //
-// It is declared HERE, not in app, because the use case needs the verbs and app
-// supplies the implementation: the dependency points app -> sandbox, never back.
-// A create that names no source never calls any of them.
+// It is declared HERE, not in the snapshot slice, because the create use case
+// needs the verbs and that slice supplies the implementation (see
+// internal/domain/snapshot/usecase/snapshot_source.go): the dependency points
+// snapshot -> sandbox, never back. A create that names no source never calls any
+// of them.
 type SnapshotSource interface {
 	// Resolve returns the source the caller locked, or an error.
 	Resolve(snapshotID string) (SnapshotRef, error)

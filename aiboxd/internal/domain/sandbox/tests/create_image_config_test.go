@@ -67,7 +67,7 @@ var _ sandbox.ArtifactStore = (*imageConfigStore)(nil)
 // Agent.Provision with a sandbox.GuestSpec carrying no ImageConfig, so -gid-policy was
 // parsed, validated and then passed nowhere.
 //
-// It asserts on the sandbox.GuestSpec the app actually handed the agent, with a
+// It asserts on the sandbox.GuestSpec the create use case actually handed the agent, with a
 // non-zero config, so an empty struct (a dropped hop) cannot pass.
 func TestCreateThreadsTheImageConfigIntoTheGuestSpec(t *testing.T) {
 	ref, err := image.ParseImageRef("registry.test/team/app:1")

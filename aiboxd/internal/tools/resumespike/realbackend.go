@@ -15,11 +15,11 @@ import (
 // runReal), so the uid/gid pair, the TAP owner and the jailer budget cannot drift
 // from the daemon's.
 //
-// What the spike cannot share is the daemon's TOML loader: package main of
-// cmd/aiboxd is not importable, so -config is refused rather than accepted and
-// ignored, and every value it would carry is a flag here. The one host fact the
-// daemon derives and the spike deliberately does not is -dns: it is required,
-// because deriving it from resolv.conf would silently repeat the
+// What the spike cannot share is the daemon's TOML loader: the spike's import
+// allow-list excludes internal/shared/config, so -config is refused rather than
+// accepted and ignored, and every value it would carry is a flag here. The one
+// host fact the daemon derives and the spike deliberately does not is -dns: it
+// is required, because deriving it from resolv.conf would silently repeat the
 // systemd-resolved-stub defect the daemon refuses.
 
 // realMode is mode over the real adapters.

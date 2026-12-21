@@ -29,10 +29,10 @@ var errUsage = errors.New("usage")
 // Parse reads the spike's argv into Options.
 //
 // THE FLAG SET IS CLOSED. There is no -config here and the loader refuses it by
-// name (configRefusal): the daemon's TOML subset lives in package main of
-// cmd/aiboxd and is not importable, so accepting a settings file would mean
-// accepting it and ignoring it. Every value it would carry is a flag below, and
-// a refusal that names -cache-dir points at the one an operator usually wants.
+// name (configRefusal): the spike's import allow-list excludes
+// internal/shared/config, so accepting a settings file would mean accepting it
+// and ignoring it. Every value it would carry is a flag below, and a refusal
+// that names -cache-dir points at the one an operator usually wants.
 func Parse(args []string) (Options, error) {
 	o := Options{}
 	fs, wasConfig := newFlagSet(&o)
