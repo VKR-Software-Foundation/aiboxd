@@ -31,11 +31,12 @@ import (
 //	# a comment to end of line
 //	key = "string"                  (basic string, \" \\ \n \t escapes)
 //	key = 256                       (decimal integer, optional sign)
+//	key = true                      (boolean; parsed so an unknown key is blamed by name)
 //	key = ["a", "b"]                (array of strings, one line)
 //	[table]                         (one level: [log], and no nesting)
 //
 // Not supported, and therefore an error rather than a silent skip: multi-line
-// arrays, inline tables, dotted keys, datetimes, booleans, literal strings.
+// arrays, inline tables, dotted keys, datetimes, literal strings.
 
 // Error is a config file's failure, with the position that makes it fixable. It
 // NEVER carries the file's content: the file holds the token, and an error is

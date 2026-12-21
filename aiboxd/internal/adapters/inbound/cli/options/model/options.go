@@ -50,7 +50,7 @@ func GIDPolicyEnvName() string { return GIDPolicyEnv }
 var ErrUsage = config.UsageError
 
 // UsageErr wraps err so ExitFor reports it as a usage failure.
-func UsageErr(err error) error { return fmt.Errorf("%w: %v", ErrUsage, err) }
+func UsageErr(err error) error { return fmt.Errorf("%w: %w", ErrUsage, err) }
 
 // Source is where a resolved value came from.
 type Source = config.Source

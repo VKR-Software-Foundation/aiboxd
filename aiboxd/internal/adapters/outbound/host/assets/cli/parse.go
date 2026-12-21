@@ -12,6 +12,11 @@ import (
 // is the flag package's own rule, so `-dir X fetch` does not read X as the verb.
 func SplitArgs(args []string) (verb string, before, after []string) {
 	fs := groupFlagSet()
+	for _, v := range verbs {
+		if v.flags != nil {
+			v.flags(fs)
+		}
+	}
 	bools := map[string]bool{"h": true, "help": true}
 	for i := 0; i < len(args); i++ {
 		a := args[i]

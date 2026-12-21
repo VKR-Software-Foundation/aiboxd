@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 	"aiboxd/internal/adapters/outbound/host/install"
 )
 
@@ -119,6 +120,57 @@ func TestInstallRefusesBeforeWritingWhenAssetsAreMissing(t *testing.T) {
 	// Nothing was written: the bin dir does not exist.
 	if _, err := os.Stat(filepath.Join(dest, "usr", "local", "bin")); err == nil {
 		t.Errorf("install wrote %s/usr/local/bin despite refusing", dest)
+	}
+}
+
+// TestInstallRefusesBeforeWritingWhenKernelLinkDangles: a dangling kernel
+// symlink passes Lstat, so the old preflight let the install copy the binary,
+// unit and config before discovering it. The link must be resolved BEFORE the
+// first write.
+//
+// MUTATION: check only Lstat in preflight -> red, because the bin dir exists.
+func TestInstallRefusesBeforeWritingWhenKernelLinkDangles(t *testing.T) {
+	assets := seedInstallAssets(t)
+	link := filepath.Join(assets, "kata/root/opt/kata/share/kata-containers/vmlinux.container")
+	if err := os.Remove(link); err != nil {
+		t.Fatalf("remove seeded link: %v", err)
+	}
+	if err := os.Symlink("vmlinux-does-not-exist", link); err != nil {
+		t.Fatalf("seed dangling link: %v", err)
+	}
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	code := install.Run(opts, &out, &errb)
+	if code == 0 {
+		t.Fatalf("install succeeded with a dangling kernel link\n%s", out.String())
+	}
+	if !strings.Contains(errb.String(), "MISSING") && !strings.Contains(errb.String(), "dangling") {
+		t.Errorf("the failure does not name the dangling kernel link:\n%s", errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(dest, "usr", "local", "bin")); err == nil {
+		t.Errorf("install wrote %s/usr/local/bin despite the dangling kernel link", dest)
+	}
+}
+
+// TestInstallAssetsAgreeWithTheFetchPlan: install.Assets and fetch.Plan are two
+// views of the same five outputs; they must not drift apart.
+func TestInstallAssetsAgreeWithTheFetchPlan(t *testing.T) {
+	plan := fetch.Plan("")
+	if len(install.Assets) != len(plan) {
+		t.Fatalf("install.Assets has %d entries, fetch.Plan has %d", len(install.Assets), len(plan))
+	}
+	for i, a := range plan {
+		want := filepath.ToSlash(a.Path)
+		if install.Assets[i] != want {
+			t.Errorf("install.Assets[%d] = %q, fetch.Plan path = %q", i, install.Assets[i], want)
+		}
 	}
 }
 
@@ -286,5 +338,26 @@ func TestUninstallRemovesExactlyWhatInstallWrote(t *testing.T) {
 	// The asset root itself survives.
 	if _, err := os.Stat(filepath.Join(dest, "usr/share/aiboxd/assets")); err != nil {
 		t.Errorf("uninstall removed the asset root directory: %v", err)
+	}
+}
+
+// TestUninstallDoesNotClaimHardcodedKeptPaths: the kept-state line must name the
+// config path derived from the options and must not assert /var/lib/aiboxd or
+// /var/log/aiboxd.log when the options do not imply them.
+func TestUninstallDoesNotClaimHardcodedKeptPaths(t *testing.T) {
+	opts := install.DefaultOpts()
+	opts.DestDir = t.TempDir()
+	opts.ConfigDir = "/srv/aiboxd-conf"
+
+	var out, errb bytes.Buffer
+	if code := install.Uninstall(opts, &out, &errb); code != 0 {
+		t.Fatalf("uninstall exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	msg := out.String()
+	if !strings.Contains(msg, "/srv/aiboxd-conf/config.toml") {
+		t.Errorf("uninstall does not name the derived config path:\n%s", msg)
+	}
+	if strings.Contains(msg, "/var/lib/aiboxd") || strings.Contains(msg, "/var/log/aiboxd.log") {
+		t.Errorf("uninstall claims hardcoded kept paths the options do not imply:\n%s", msg)
 	}
 }

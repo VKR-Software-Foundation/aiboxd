@@ -131,6 +131,44 @@ func TestValueTextIsWhatAFlagWouldBeGiven(t *testing.T) {
 	}
 }
 
+// ParseDecimal is exported and called directly, so an empty string must be an
+// error rather than a panic on raw[0].
+func TestParseDecimalRejectsEmptyInsteadOfPanicking(t *testing.T) {
+	if _, err := config.ParseDecimal(""); err == nil {
+		t.Fatal("ParseDecimal(\"\") returned no error")
+	}
+}
+
+// The accepted range is the signed 32-bit range: 2147483648 used to slip past the
+// 1<<31 bound and was returned as a positive int64.
+func TestParseDecimalIsLimitedToTheSigned32BitRange(t *testing.T) {
+	for in, want := range map[string]int64{
+		"0":           0,
+		"42":          42,
+		"+42":         42,
+		"-1":          -1,
+		"2147483647":  2147483647,
+		"-2147483648": -2147483648,
+	} {
+		got, err := config.ParseDecimal(in)
+		if err != nil {
+			t.Errorf("ParseDecimal(%q): %v", in, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("ParseDecimal(%q) = %d, want %d", in, got, want)
+		}
+	}
+	for _, in := range []string{"2147483648", "-2147483649", "99999999999"} {
+		if got, err := config.ParseDecimal(in); err == nil {
+			t.Errorf("ParseDecimal(%q) = %d, want an out-of-range error", in, got)
+		}
+	}
+	if v, err := config.ParseValue("2147483648"); err == nil {
+		t.Errorf("ParseValue accepted the out-of-range integer as %+v", v)
+	}
+}
+
 func TestValidateLogFileRequiresAbsoluteOnlyWhenSet(t *testing.T) {
 	if err := config.ValidateLogFile(""); err != nil {
 		t.Errorf("an empty log path is stderr and must be fine: %v", err)

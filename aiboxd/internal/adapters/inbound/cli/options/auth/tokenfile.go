@@ -104,9 +104,11 @@ func PersistSuppliedToken(o *model.Options, tok string) error {
 	if _, err := os.Lstat(path); err == nil {
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil
+		return fmt.Errorf("inspect the token file %s: %w", path, err)
 	}
-	_ = writeTokenFile(path, []byte(tok))
+	if err := writeTokenFile(path, []byte(tok)); err != nil {
+		return fmt.Errorf("persist the supplied token to %s: %w", path, err)
+	}
 	return nil
 }
 

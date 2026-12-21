@@ -108,8 +108,12 @@ func ParseBasicString(raw string) (string, string, error) {
 	return "", "", errors.New("unterminated string")
 }
 
-// ParseDecimal reads a base-10 integer with an optional sign.
+// ParseDecimal reads a base-10 integer in the signed 32-bit range, with an
+// optional sign.
 func ParseDecimal(raw string) (int64, error) {
+	if raw == "" {
+		return 0, errors.New("not a decimal integer")
+	}
 	var n int64
 	var sign int64 = 1
 	i := 0
@@ -122,12 +126,16 @@ func ParseDecimal(raw string) (int64, error) {
 	if i == len(raw) {
 		return 0, errors.New("sign with no digits")
 	}
+	limit := int64(1<<31 - 1)
+	if sign < 0 {
+		limit = 1 << 31
+	}
 	for ; i < len(raw); i++ {
 		if raw[i] < '0' || raw[i] > '9' {
 			return 0, errors.New("not a decimal integer")
 		}
 		n = n*10 + int64(raw[i]-'0')
-		if n > 1<<31 {
+		if n > limit {
 			return 0, errors.New("integer out of range")
 		}
 	}

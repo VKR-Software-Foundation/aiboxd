@@ -51,9 +51,6 @@ func SetTestAssetRoots(assetsDir, tokenFile string) (restore func()) {
 // DefaultAssetsDir is the asset root when no flag and no config file supplies one.
 func DefaultAssetsDir() string { return defaultAssetsDir() }
 
-// TestAssetsDir resolves the asset root as a test's seam left it.
-func TestAssetsDir() string { return defaultAssetsDir() }
-
 // SetTestAssetsDir points the default asset root at a test's own tree, and
 // returns the func that puts it back.
 func SetTestAssetsDir(root string) (restore func()) {

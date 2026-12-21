@@ -33,7 +33,7 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 			return ExitFail
 		}
 	}
-	fmt.Fprintf(stdout, "kept on purpose: /var/lib/aiboxd (token, jail), /var/log/aiboxd.log, %s\n",
+	fmt.Fprintf(stdout, "kept on purpose: the daemon's state directory (token, jail), its log file, and %s\n",
 		filepath.Join(opts.ConfigDir, "config.toml"))
 	return ExitOK
 }

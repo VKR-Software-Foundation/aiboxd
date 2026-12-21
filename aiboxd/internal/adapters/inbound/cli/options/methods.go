@@ -76,7 +76,6 @@ func (o *Options) AssetsRootForReport() string {
 func AssetsDirFlagName() string  { return assets.AssetsDirFlagName() }
 func InstalledAssetsDir() string { return assets.InstalledAssetsDir() }
 func DefaultAssetsDir() string   { return assets.DefaultAssetsDir() }
-func TestAssetsDir() string      { return assets.TestAssetsDir() }
 func DefaultTokenPath() string   { return assets.DefaultTokenPath() }
 
 func SetTestAssetRoots(assetsDir, tokenFile string) (restore func()) {

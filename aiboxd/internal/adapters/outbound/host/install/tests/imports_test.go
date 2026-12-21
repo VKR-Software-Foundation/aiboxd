@@ -19,8 +19,8 @@ import (
 //
 // `aiboxd install` is the ONE command that writes outside a staged tree, and its
 // whole promise is that a failed install leaves nothing behind. That promise is
-// only testable because every write goes through installFS — a fake filesystem a
-// test can make fail at any of the seven steps. A write that bypasses the seam
+// only testable because every write goes through FS — a fake filesystem a
+// test can make fail at any of the steps. A write that bypasses the seam
 // (os.WriteFile, os.Rename straight to the destination) is a write no test can
 // observe, so this reads the package's own non-test source and refuses the calls
 // that would route around it.
@@ -64,6 +64,7 @@ var forbiddenInstallCalls = map[string]string{
 	"os.Create":    "write through FS.CreateTemp so a test can fail it",
 	"os.OpenFile":  "write through FS.CreateTemp so a test can fail it",
 	"os.MkdirTemp": "use FS.CreateTemp in the destination directory",
+	"os.MkdirAll":  "call FS.MkdirAll so a test can fail directory creation",
 	"os.Rename":    "call FS.Rename",
 	"os.Symlink":   "call FS.Symlink",
 	"os.RemoveAll": "uninstall removes exactly what install wrote, one path at a time",
@@ -212,6 +213,13 @@ func installGuardSelfTests(t *testing.T) {
 		_, _, errs := guardInstallFS(m)
 		if len(errs) == 0 || !strings.Contains(errs[0], "install.go: os.WriteFile") {
 			t.Fatalf("errs=%v, want an install.go os.WriteFile violation", errs)
+		}
+	})
+	t.Run("os.MkdirAll is disallowed", func(t *testing.T) {
+		m := fstest.MapFS{"install.go": {Data: []byte("package install\nimport \"os\"\nfunc f() { _ = os.MkdirAll(\"x\", 0o755) }\n")}}
+		_, _, errs := guardInstallFS(m)
+		if len(errs) == 0 || !strings.Contains(errs[0], "install.go: os.MkdirAll") {
+			t.Fatalf("errs=%v, want an install.go os.MkdirAll violation", errs)
 		}
 	})
 	t.Run("only exact fs.go is skipped", func(t *testing.T) {

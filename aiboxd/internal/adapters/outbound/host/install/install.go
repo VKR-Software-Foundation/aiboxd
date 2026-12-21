@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
 // This file is `aiboxd install` and `aiboxd uninstall`: what `make install` used
@@ -43,12 +45,15 @@ const (
 // It is the same set Makefile's INSTALL_ASSETS names, and
 // TestInstallTargetPathsAgreeWithTheUnit reads the Makefile to keep the two in
 // step. Kept as a var so a test can iterate it rather than restate it.
-var Assets = []string{
-	"firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64",
-	"firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64",
-	"kata/root/opt/kata/share/kata-containers/vmlinux-6.18.62-211",
-	"kata/root/opt/kata/share/kata-containers/vmlinux.container",
-	"kata/p1.erofs",
+var Assets = planAssets()
+
+func planAssets() []string {
+	plan := fetch.Plan("")
+	out := make([]string, 0, len(plan))
+	for _, a := range plan {
+		out = append(out, filepath.ToSlash(a.Path))
+	}
+	return out
 }
 
 // kernelLink is the one entry in Assets that is a SYMLINK, and its target inside
@@ -56,8 +61,8 @@ var Assets = []string{
 // -kernel default points at the link, and a second copy of the kernel would
 // silently shadow the pinned one.
 const (
-	kernelLinkRel    = "kata/root/opt/kata/share/kata-containers/vmlinux.container"
-	kernelLinkTarget = "vmlinux-6.18.62-211"
+	kernelLinkRel    = "kata/root/" + fetch.KataMembersDir + fetch.KataKernelLink
+	kernelLinkTarget = fetch.KataKernelName
 )
 
 // InstalledAssetsDir is the default asset prefix: where an install puts the five
@@ -118,6 +123,13 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		if _, err := os.Lstat(p); err != nil {
 			fmt.Fprintf(stderr, "MISSING: %s\n", p)
 			missing = true
+			continue
+		}
+		if rel == kernelLinkRel {
+			if _, err := os.Stat(p); err != nil {
+				fmt.Fprintf(stderr, "MISSING: %s (dangling kernel symlink: %v)\n", p, err)
+				missing = true
+			}
 		}
 	}
 	if missing {
@@ -223,7 +235,7 @@ func file(opts *Opts, src, dst string, mode os.FileMode, stderr io.Writer) int {
 // fails at a chosen step.
 func Content(opts *Opts, dst, body string, mode os.FileMode, stderr io.Writer) int {
 	full := opts.Under(dst)
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+	if err := mkdirAll(filepath.Dir(full), 0o755); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: mkdir %s: %v\n", filepath.Dir(full), err)
 		return ExitFail
 	}
@@ -275,11 +287,21 @@ func Content(opts *Opts, dst, body string, mode os.FileMode, stderr io.Writer) i
 func Symlink(opts *Opts, linkPath, target string) error {
 	full := opts.Under(linkPath)
 	dir := filepath.Dir(full)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := mkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, "."+filepath.Base(full)+".link")
-	FS.Remove(tmp)
+	f, err := FS.CreateTemp(dir, "."+filepath.Base(full)+".link-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if err := FS.CloseFile(f); err != nil {
+		FS.Remove(tmp)
+		return err
+	}
+	if err := FS.Remove(tmp); err != nil {
+		return err
+	}
 	if err := FS.Symlink(target, tmp); err != nil {
 		return err
 	}

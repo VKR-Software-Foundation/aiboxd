@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -172,6 +173,80 @@ func TestInstallSymlinkIsAtomicAcrossReinstall(t *testing.T) {
 	}
 	if !sawDirSync {
 		t.Errorf("installSymlink did not sync the directory after the rename: %v", got)
+	}
+}
+
+// TestInstallSymlinkUsesAUniqueTempName: the temp link must not reuse the fixed
+// `.<base>.link` path, because an unrelated entry there (or a concurrent install)
+// would make the replacement fail or clobber it.
+//
+// MUTATION: fixed temp name -> red, because the non-empty directory at that name
+// blocks the symlink.
+func TestInstallSymlinkUsesAUniqueTempName(t *testing.T) {
+	installRecorder(t)
+	dest := t.TempDir()
+	opts := durabilityOptions(t.TempDir(), dest)
+
+	linkPath := "/usr/share/aiboxd/assets/kata/root/opt/kata/share/kata-containers/vmlinux.container"
+	full := opts.Under(linkPath)
+	dir := filepath.Dir(full)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	fixed := filepath.Join(dir, ".vmlinux.container.link")
+	if err := os.MkdirAll(filepath.Join(fixed, "keep"), 0o755); err != nil {
+		t.Fatalf("seed colliding entry: %v", err)
+	}
+
+	if err := install.Symlink(opts, linkPath, "vmlinux-6.18.62-211"); err != nil {
+		t.Fatalf("Symlink failed with an unrelated entry at the old fixed temp name: %v", err)
+	}
+	if target, err := os.Readlink(full); err != nil || target != "vmlinux-6.18.62-211" {
+		t.Errorf("symlink target = %q, %v; want vmlinux-6.18.62-211", target, err)
+	}
+	if _, err := os.Stat(filepath.Join(fixed, "keep")); err != nil {
+		t.Errorf("Symlink removed an unrelated path at the old fixed temp name: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".vmlinux.container.link-") {
+			t.Errorf("Symlink left its temp link behind: %s", e.Name())
+		}
+	}
+}
+
+// TestInstallRoutesMkdirThroughTheSeam: a failed MkdirAll must be injectable, so
+// neither Content nor Symlink may call os.MkdirAll directly.
+//
+// MUTATION: call os.MkdirAll in production -> red, because the injected failure
+// is ignored and the write succeeds.
+func TestInstallRoutesMkdirThroughTheSeam(t *testing.T) {
+	prev := install.FS
+	install.FS = install.FSFuncs{
+		CreateTemp: os.CreateTemp,
+		SyncFile:   func(f *os.File) error { return f.Sync() },
+		CloseFile:  func(f *os.File) error { return f.Close() },
+		Rename:     os.Rename,
+		SyncDir:    install.SyncDirReal,
+		Symlink:    os.Symlink,
+		Remove:     os.Remove,
+		MkdirAll: func(path string, perm os.FileMode) error {
+			return errTestInjected
+		},
+	}
+	t.Cleanup(func() { install.FS = prev })
+
+	dest := t.TempDir()
+	opts := durabilityOptions(t.TempDir(), dest)
+	var errb bytes.Buffer
+	if code := install.Content(opts, "/etc/aiboxd/config.toml.example", "x\n", 0o644, &errb); code == 0 {
+		t.Fatal("Content succeeded with a failing MkdirAll seam")
+	}
+	if err := install.Symlink(opts, "/usr/local/bin/aiboxd", "target"); err == nil {
+		t.Fatal("Symlink succeeded with a failing MkdirAll seam")
 	}
 }
 

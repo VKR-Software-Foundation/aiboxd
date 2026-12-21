@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"aiboxd/internal/adapters/inbound/cli/options/assets"
 	"aiboxd/internal/adapters/inbound/cli/options/model"
@@ -19,6 +20,11 @@ func writeTokenFile(path string, tok []byte) error {
 		return fmt.Errorf("create the token directory %s: %w. It holds the daemon's bearer "+
 			"token and must be root-owned; run this as root, or set the unit's "+
 			"StateDirectory=", dir, err)
+	}
+	if err := os.Chmod(dir, tokenDirMode); err != nil {
+		return fmt.Errorf("set the token directory %s to %04o: %w. It holds the daemon's bearer "+
+			"token and must be root-owned; run this as root, or set the unit's "+
+			"StateDirectory=", dir, tokenDirMode, err)
 	}
 
 	tmp, err := os.CreateTemp(dir, ".token-*")
@@ -44,6 +50,21 @@ func writeTokenFile(path string, tok []byte) error {
 		return fmt.Errorf("close %s: %w", tmpName, err)
 	}
 	if err := os.Link(tmpName, path); err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+// syncDir makes the new token file's directory entry durable. Filesystems that
+// do not support fsync on a directory report EINVAL or ENOTSUP; the entry is
+// still there, so those are not failures.
+func syncDir(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := f.Sync(); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {
 		return err
 	}
 	return nil

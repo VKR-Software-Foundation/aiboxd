@@ -95,12 +95,24 @@ func ConfigKeys() map[string]bool {
 }
 
 // ConfigTables is the closed set of tables a config file may carry.
-func ConfigTables() map[string]map[string]bool { return configTables }
+func ConfigTables() map[string]map[string]bool { return copyConfigTables() }
+
+func copyConfigTables() map[string]map[string]bool {
+	out := make(map[string]map[string]bool, len(configTables))
+	for table, keys := range configTables {
+		cp := make(map[string]bool, len(keys))
+		for k := range keys {
+			cp[k] = true
+		}
+		out[table] = cp
+	}
+	return out
+}
 
 func configSchema() sharedconfig.Schema {
 	s := sharedconfig.Schema{
 		Keys:   make(map[string]sharedconfig.Binding, len(configKeys)),
-		Tables: configTables,
+		Tables: copyConfigTables(),
 	}
 	for key := range configKeys {
 		s.Keys[key] = sharedconfig.Binding{Key: key, Rule: deliverFileValue}

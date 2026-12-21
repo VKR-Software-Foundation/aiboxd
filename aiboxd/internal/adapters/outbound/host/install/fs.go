@@ -27,6 +27,7 @@ type FSFuncs struct {
 	SyncDir    func(path string) error
 	Symlink    func(target, linkPath string) error
 	Remove     func(path string) error
+	MkdirAll   func(path string, perm os.FileMode) error
 }
 
 // FS is the seam an install commits through.
@@ -38,6 +39,16 @@ var FS = FSFuncs{
 	SyncDir:    SyncDirReal,
 	Symlink:    os.Symlink,
 	Remove:     os.Remove,
+	MkdirAll:   os.MkdirAll,
+}
+
+// mkdirAll routes directory creation through the seam, falling back to
+// os.MkdirAll for a test seam that only sets the fields it cares about.
+func mkdirAll(path string, perm os.FileMode) error {
+	if FS.MkdirAll != nil {
+		return FS.MkdirAll(path, perm)
+	}
+	return os.MkdirAll(path, perm)
 }
 
 // SyncDirReal fsyncs a DIRECTORY, which is what makes a rename durable: the new
