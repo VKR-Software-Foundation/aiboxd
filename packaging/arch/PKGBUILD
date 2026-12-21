@@ -3,11 +3,13 @@
 # run. See packaging/README.md for the asset pins and runtime dependencies.
 
 pkgname=aiboxd
-pkgver=0.0.0
+# Must match cli.Version's fallback in
+# aiboxd/internal/adapters/inbound/cli/version.go; bump both together.
+pkgver=0.1.0
 pkgrel=1
 pkgdesc="Self-hosted control plane for AI agent sandboxes on Firecracker/Kata"
 arch=('x86_64')
-url="https://example.invalid/aiboxd"
+url="https://git.vkr.software/Valikmeister/aiboxd"
 license=('AGPL-3.0-only')
 depends=('iproute2' 'iptables' 'nftables' 'procps-ng' 'coreutils' 'e2fsprogs>=1.43.3' 'systemd')
 makedepends=('go')
@@ -16,7 +18,7 @@ sha256sums=('SKIP')
 
 build() {
   cd "$srcdir/$pkgname-$pkgver"
-  (cd aiboxd && go build -ldflags "-s -w" -o "$srcdir/aiboxd-bin" ./cmd/aiboxd)
+  (cd aiboxd && go build -ldflags "-s -w -X aiboxd/internal/adapters/inbound/cli.Version=$pkgver" -o "$srcdir/aiboxd-bin" ./cmd/aiboxd)
 
   # Assets are fetched at BUILD time, never in a post-install hook. The build
   # needs network unless $srcdir/assets is pre-seeded from the pinned archives

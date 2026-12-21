@@ -247,7 +247,7 @@ func TestTheTrimmedTokenIsNotAContradiction(t *testing.T) {
 		src := string(readFileTest(t, path))
 		if strings.Contains(src, "AIBOXD_AUTH_TOKEN?.trim()") {
 			t.Errorf("%s trims %s but the daemon compares it verbatim (aiboxd "+
-				"cmd/aiboxd/backend.go resolveAuthToken): a padded token would pass the "+
+				"options/auth/auth.go ResolveAuthToken): a padded token would pass the "+
 				"usage check and then 401 every request", path, consumerTokenEnv)
 		}
 	}

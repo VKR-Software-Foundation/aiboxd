@@ -2,11 +2,15 @@
 # Wave 5B packaging scaffold. Template only: not tested against a real
 # dpkg-buildpackage run. See packaging/README.md.
 
+# Must match cli.Version's fallback in
+# aiboxd/internal/adapters/inbound/cli/version.go; bump both together.
+VERSION ?= 0.1.0
+
 %:
 	dh $@
 
 override_dh_auto_build:
-	cd aiboxd && go build -o aiboxd ./cmd/aiboxd
+	cd aiboxd && go build -ldflags "-X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)" -o aiboxd ./cmd/aiboxd
 	# Fetch at package-build time, never in postinst. Needs network unless
 	# assets are pre-seeded from the pins in packaging/assets.sha256.
 	cd aiboxd && ./aiboxd assets fetch -dir $(CURDIR)/assets

@@ -168,7 +168,7 @@ func TestHTTPCreateUsesTheGIDPolicy(t *testing.T) {
 
 	if got := oneSpec(t, agent); got != kernel.GIDFromUID {
 		t.Fatalf("the HTTP create path produced GuestSpec.GIDPolicy = %v, want %v. "+
-			"handlers_sandbox.go builds its own sandbox.CreateCommand, so the flag stays inert for "+
+			"handlers/sandbox_create.go builds its own sandbox.CreateCommand, so the flag stays inert for "+
 			"every SDK-created sandbox unless the server carries the policy", got, kernel.GIDFromUID)
 	}
 }

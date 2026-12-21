@@ -115,7 +115,7 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 		for _, line := range installRecipeLines(mk) {
 			if strings.Contains(line, forbidden) {
 				t.Errorf("the install recipe names %q: %s\n"+
-					"the archives and the extracted tree are INPUTS to cmd/assets, "+
+					"the archives and the extracted tree are INPUTS to aiboxd assets, "+
 					"not assets the daemon reads", forbidden, strings.TrimSpace(line))
 			}
 		}
@@ -185,12 +185,12 @@ func TestInstallAssetsAreTheDaemonsDefaults(t *testing.T) {
 	} {
 		if !strings.Contains(vars, want) {
 			t.Errorf("INSTALL_ASSETS does not name %q, one of the five outputs of "+
-				"cmd/assets' assetPlan; the daemon resolves it under -assets-dir and "+
+				"aiboxd assets' fetch.Plan; the daemon resolves it under -assets-dir and "+
 				"would report it missing at startup", want)
 		}
 	}
 	if strings.Contains(vars, "kata-static-") || strings.Contains(vars, "rootfs-extracted") {
-		t.Errorf("INSTALL_ASSETS names an INPUT of cmd/assets (%q); the archives and "+
+		t.Errorf("INSTALL_ASSETS names an INPUT of aiboxd assets (%q); the archives and "+
 			"the extracted tree are not read by the daemon", vars)
 	}
 }

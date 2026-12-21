@@ -1,10 +1,10 @@
 Source: aiboxd
 Section: admin
 Priority: optional
-Maintainer: VKR Foundation LLC <maintainers@example.invalid>
+Maintainer: VKR Foundation LLC
 Build-Depends: debhelper-compat (= 13), golang-go
 Standards-Version: 4.6.2
-Homepage: https://example.invalid/aiboxd
+Homepage: https://git.vkr.software/Valikmeister/aiboxd
 
 Package: aiboxd
 Architecture: amd64

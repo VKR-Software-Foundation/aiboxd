@@ -4,6 +4,13 @@ Packaging scaffolding for Wave 5B. These are **templates**, not a tested
 package build: verify them against the target distribution's tooling before
 shipping a package.
 
+Both templates name `VKR Foundation LLC` as maintainer without contact
+details; the distro maintainer must fill in the required contact fields (for
+example an email address) before shipping a package. Both inject
+`aiboxd/internal/adapters/inbound/cli.Version` through `-ldflags` with a
+default of `0.1.0`, matching `cli.Version`'s fallback; bump the packaging
+version and `cli.Version` together.
+
 ## Supported architecture
 
 The pinned VM assets support **amd64 / x86_64 only**. The Firecracker release

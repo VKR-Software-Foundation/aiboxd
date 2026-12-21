@@ -39,13 +39,13 @@ func New() *Checker { return &Checker{} }
 // It deliberately does NOT compare readlink /proc/<pid>/root against an
 // expected path, and does not assert the uid or the mount-namespace inode. The
 // string form is mount-namespace dependent — one failing demo run printed "/"
-// for a correctly chrooted child (run.sh:631-636, README constraint 2) — and uid
+// for a correctly chrooted child (run.sh:718-723, README constraint 2) — and uid
 // and ns identity need privileged or cgo-dependent interfaces that would make
 // this a root-only check again. Nothing here is faked: what is checked is
 // checked, and what is not implemented is not claimed.
 //
 // hostTree is the tree the caller wants proven unreachable through the jail —
-// the demo asserts its own repository tree is not (run.sh:646). Only the caller
+// the demo asserts its own repository tree is not (run.sh:732-737). Only the caller
 // knows which tree that is for its deployment, so an empty hostTree skips that
 // property.
 //

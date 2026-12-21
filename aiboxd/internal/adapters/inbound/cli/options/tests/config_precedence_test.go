@@ -481,7 +481,7 @@ func TestNetNSDirIsNotOneOfTheFourAssets(t *testing.T) {
 		"-cache-dir="+cache,
 		"-netns-dir="+filepath.Join(dir, "never-created"))
 	if err := o.RealAssets(); err != nil {
-		t.Fatalf("realAssets refused a host whose only gap is a netns dir that does not exist "+
+		t.Fatalf("RealAssets refused a host whose only gap is a netns dir that does not exist "+
 			"yet: %v. That directory is created on first use, by us or by `ip netns`", err)
 	}
 }
