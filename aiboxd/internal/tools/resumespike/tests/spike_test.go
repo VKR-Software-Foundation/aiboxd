@@ -1,4 +1,4 @@
-package resumespike
+package tests
 
 import (
 	"bytes"
@@ -8,7 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/tools/resumespike"
 )
+
+// mode aliases the production seam so the wrapper modes below embed it with the
+// same short name the in-package tests used.
+type mode = resumespike.Mode
 
 // TestFakeStoreSweepKeepsPreservedSandboxes is the guard for the one entry in the
 // store surface that can destroy data. A preserved disk lives at
@@ -16,9 +22,9 @@ import (
 // is in liveSnapshots must survive the sweep. Dropping liveSnapshots from the
 // keep set would delete every preserved sandbox on the next daemon start.
 func TestFakeStoreSweepKeepsPreservedSandboxes(t *testing.T) {
-	s := newFakeStore()
+	s := resumespike.NewFakeStore()
 	for _, id := range []string{"live", "preserved", "orphan"} {
-		if _, err := s.Writable(context.Background(), Artifact{}, id); err != nil {
+		if _, err := s.Writable(context.Background(), resumespike.Artifact{}, id); err != nil {
 			t.Fatalf("Writable(%q): %v", id, err)
 		}
 	}
@@ -29,13 +35,13 @@ func TestFakeStoreSweepKeepsPreservedSandboxes(t *testing.T) {
 	if removed != 1 {
 		t.Errorf("removed = %d, want 1 (only the orphan)", removed)
 	}
-	if _, err := os.Stat(s.dir + "/sandboxes/preserved/artifact.ext4"); err != nil {
+	if _, err := os.Stat(s.Dir() + "/sandboxes/preserved/artifact.ext4"); err != nil {
 		t.Errorf("the preserved sandbox was swept: %v", err)
 	}
-	if _, err := os.Stat(s.dir + "/sandboxes/live/artifact.ext4"); err != nil {
+	if _, err := os.Stat(s.Dir() + "/sandboxes/live/artifact.ext4"); err != nil {
 		t.Errorf("the live sandbox was swept: %v", err)
 	}
-	if _, err := os.Stat(s.dir + "/sandboxes/orphan"); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.Dir() + "/sandboxes/orphan"); !os.IsNotExist(err) {
 		t.Errorf("the orphan survived the sweep: %v", err)
 	}
 }
@@ -44,24 +50,24 @@ func TestFakeStoreSweepKeepsPreservedSandboxes(t *testing.T) {
 // DiscardWritable is the RESUME-failure cleanup and must remove only
 // artifact.ext4, never the snapshot the next attempt resumes from.
 func TestFakeStoreDiscardWritableLeavesTheSnapshot(t *testing.T) {
-	s := newFakeStore()
+	s := resumespike.NewFakeStore()
 	ctx := context.Background()
-	if _, err := s.Writable(ctx, Artifact{}, "sb"); err != nil {
+	if _, err := s.Writable(ctx, resumespike.Artifact{}, "sb"); err != nil {
 		t.Fatalf("Writable: %v", err)
 	}
 	if _, err := s.Preserve(ctx, "sb"); err != nil {
 		t.Fatalf("Preserve: %v", err)
 	}
-	if _, err := s.Reopen(ctx, Artifact{}, "sb"); err != nil {
+	if _, err := s.Reopen(ctx, resumespike.Artifact{}, "sb"); err != nil {
 		t.Fatalf("Reopen: %v", err)
 	}
 	if err := s.DiscardWritable(ctx, "sb"); err != nil {
 		t.Fatalf("DiscardWritable: %v", err)
 	}
-	if _, err := os.Stat(s.dir + "/sandboxes/sb/artifact.ext4"); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.Dir() + "/sandboxes/sb/artifact.ext4"); !os.IsNotExist(err) {
 		t.Errorf("artifact.ext4 survived DiscardWritable: %v", err)
 	}
-	if _, err := os.Stat(s.dir + "/sandboxes/sb/snapshot.ext4"); err != nil {
+	if _, err := os.Stat(s.Dir() + "/sandboxes/sb/snapshot.ext4"); err != nil {
 		t.Errorf("DiscardWritable removed the snapshot: %v", err)
 	}
 	// A second call is success, as the port requires.
@@ -74,12 +80,12 @@ func TestFakeStoreDiscardWritableLeavesTheSnapshot(t *testing.T) {
 // failed flush is an ERROR and not a silent "clean", so a caller cannot mistake
 // a dirty disk for a preserved one.
 func TestFakeGuestSyncReportsFailure(t *testing.T) {
-	g := newFakeGuest()
-	if err := g.Sync(context.Background(), &fakeMachine{ref: 1}); err != nil {
+	g := resumespike.NewFakeGuest()
+	if err := g.Sync(context.Background(), resumespike.NewFakeMachine(1)); err != nil {
 		t.Errorf("Sync with no fault = %v, want nil", err)
 	}
-	g.syncErr = errStubBoot
-	if err := g.Sync(context.Background(), &fakeMachine{ref: 1}); err == nil {
+	g.SetSyncErr(errStubBoot)
+	if err := g.Sync(context.Background(), resumespike.NewFakeMachine(1)); err == nil {
 		t.Error("Sync with syncErr set = nil, want the error")
 	}
 }
@@ -87,15 +93,15 @@ func TestFakeGuestSyncReportsFailure(t *testing.T) {
 // TestFakeGuestResumeRecordsSeparately keeps the two verbs distinguishable, so a
 // resume path that calls Resume can be told apart from one that calls Provision.
 func TestFakeGuestResumeRecordsSeparately(t *testing.T) {
-	g := newFakeGuest()
-	m := &fakeMachine{ref: 7}
-	if err := g.Resume(context.Background(), m, GuestSpec{SandboxID: "sb"}); err != nil {
+	g := resumespike.NewFakeGuest()
+	m := resumespike.NewFakeMachine(7)
+	if err := g.Resume(context.Background(), m, resumespike.GuestSpec{SandboxID: "sb"}); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
-	if len(g.resumeRefs) != 1 || g.resumeRefs[0] != 7 {
-		t.Errorf("resumeRefs = %v, want [7]", g.resumeRefs)
+	if refs := g.ResumeRefs(); len(refs) != 1 || refs[0] != 7 {
+		t.Errorf("resumeRefs = %v, want [7]", refs)
 	}
-	if got := len(g.provisionRefs()); got != 0 {
+	if got := len(g.ProvisionRefs()); got != 0 {
 		t.Errorf("Resume recorded %d Provision calls, want 0", got)
 	}
 }
@@ -104,11 +110,11 @@ func TestFakeGuestResumeRecordsSeparately(t *testing.T) {
 // an operator runs it, must exit 0 and print the one stable PASS line.
 func TestFakeBackendProvesTheFlow(t *testing.T) {
 	var out, errb bytes.Buffer
-	if code := Run(context.Background(), nil, &out, &errb); code != 0 {
+	if code := resumespike.Run(context.Background(), nil, &out, &errb); code != 0 {
 		t.Fatalf("run exit %d, want 0\nstdout:\n%s\nstderr:\n%s", code, out.String(), errb.String())
 	}
-	if got := lastLine(out.String()); got != passLine {
-		t.Errorf("result line = %q, want %q\nfull:\n%s", got, passLine, out.String())
+	if got := lastLine(out.String()); got != resumespike.PassLine {
+		t.Errorf("result line = %q, want %q\nfull:\n%s", got, resumespike.PassLine, out.String())
 	}
 }
 
@@ -116,21 +122,21 @@ func TestFakeBackendProvesTheFlow(t *testing.T) {
 // observed without KVM: the disk must still exist when the second VM boots, and
 // Discard must run exactly once, in cleanup, after both boot cycles.
 func TestWritableIsKeptAcrossResume(t *testing.T) {
-	o, err := Parse(nil)
+	o, err := resumespike.Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	store := newFakeStore()
-	guest := newFakeGuest()
-	mode := newFakeMode(guest, store)
+	store := resumespike.NewFakeStore()
+	guest := resumespike.NewFakeGuest()
+	mode := resumespike.NewFakeMode(guest, store)
 
-	var s state
+	var s resumespike.State
 	var out bytes.Buffer
-	if err := s.runProbe(context.Background(), &o, store, mode, &out); err != nil {
+	if err := s.RunProbe(context.Background(), &o, store, mode, &out); err != nil {
 		t.Fatalf("runProbe: %v\n%s", err, out.String())
 	}
 
-	if got := len(store.discarded()); got != 1 {
+	if got := len(store.Discarded()); got != 1 {
 		t.Fatalf("Discard calls = %d, want exactly 1 (cleanup only)", got)
 	}
 	// The stop must precede the second boot, and the guest must have flushed
@@ -138,43 +144,43 @@ func TestWritableIsKeptAcrossResume(t *testing.T) {
 	// one ledger, so this is a single ordered sequence and not two timelines
 	// asserted independently, which could not observe the ordering at all.
 	want := "attach,boot,marker-write,sync,stop,attach,boot,stop"
-	if got := strings.Join(mode.events, ","); got != want {
+	if got := strings.Join(mode.Events(), ","); got != want {
 		t.Errorf("event order = %s\n              want %s", got, want)
 	}
-	if s.syncOut != "ok" || s.syncErr != nil {
-		t.Errorf("sync = %q err=%v, want ok", s.syncOut, s.syncErr)
+	if s.SyncOut != "ok" || s.SyncErr != nil {
+		t.Errorf("sync = %q err=%v, want ok", s.SyncOut, s.SyncErr)
 	}
-	if !strings.Contains(s.writablePath, "/sandboxes/") {
-		t.Errorf("writable path = %q, want a per-sandbox artifact", s.writablePath)
+	if !strings.Contains(s.WritablePath, "/sandboxes/") {
+		t.Errorf("writable path = %q, want a per-sandbox artifact", s.WritablePath)
 	}
 	// Two Provisions on two DIFFERENT machines: the resume is a second guest
 	// boot cycle, which is the premise the probe rests on.
-	refs := guest.provisionRefs()
+	refs := guest.ProvisionRefs()
 	if len(refs) != 2 || refs[0] == refs[1] {
 		t.Errorf("provision refs = %v, want two distinct machines", refs)
 	}
-	if s.markerFirst == "" || s.markerSecond != s.markerFirst {
-		t.Errorf("marker before=%q after=%q", s.markerFirst, s.markerSecond)
+	if s.MarkerFirst == "" || s.MarkerSecond != s.MarkerFirst {
+		t.Errorf("marker before=%q after=%q", s.MarkerFirst, s.MarkerSecond)
 	}
-	if s.bootIDFirst == s.bootIDSecond {
-		t.Errorf("boot id did not change: %q", s.bootIDFirst)
+	if s.BootIDFirst == s.BootIDSecond {
+		t.Errorf("boot id did not change: %q", s.BootIDFirst)
 	}
 }
 
 // TestProbeFailsWhenTheMarkerIsLost proves the assertion is load-bearing: a guest
 // that does not keep the file must make the probe fail, not PASS.
 func TestProbeFailsWhenTheMarkerIsLost(t *testing.T) {
-	o, err := Parse(nil)
+	o, err := resumespike.Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	store := newFakeStore()
-	guest := newFakeGuest()
-	mode := &forgettingMode{mode: newFakeMode(guest, store), guest: guest}
+	store := resumespike.NewFakeStore()
+	guest := resumespike.NewFakeGuest()
+	mode := &forgettingMode{mode: resumespike.NewFakeMode(guest, store), guest: guest}
 
-	var s state
+	var s resumespike.State
 	var out bytes.Buffer
-	if err := s.runProbe(context.Background(), &o, store, mode, &out); err == nil {
+	if err := s.RunProbe(context.Background(), &o, store, mode, &out); err == nil {
 		t.Fatalf("runProbe reported success with a lost marker\n%s", out.String())
 	}
 }
@@ -182,17 +188,17 @@ func TestProbeFailsWhenTheMarkerIsLost(t *testing.T) {
 // TestProbeFailsWhenTheBootIDIsUnchanged proves the fresh-VM claim is checked: a
 // mode that reports the same boot id on both boots must fail.
 func TestProbeFailsWhenTheBootIDIsUnchanged(t *testing.T) {
-	o, err := Parse(nil)
+	o, err := resumespike.Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	store := newFakeStore()
-	guest := newFakeGuest()
-	mode := &staleBootMode{mode: newFakeMode(guest, store), guest: guest}
+	store := resumespike.NewFakeStore()
+	guest := resumespike.NewFakeGuest()
+	mode := &staleBootMode{mode: resumespike.NewFakeMode(guest, store), guest: guest}
 
-	var s state
+	var s resumespike.State
 	var out bytes.Buffer
-	if err := s.runProbe(context.Background(), &o, store, mode, &out); err == nil {
+	if err := s.RunProbe(context.Background(), &o, store, mode, &out); err == nil {
 		t.Fatalf("runProbe reported success with an unchanged boot id\n%s", out.String())
 	}
 }
@@ -201,20 +207,20 @@ func TestProbeFailsWhenTheBootIDIsUnchanged(t *testing.T) {
 // that dies during the first boot cycle must still discard the writable, so a
 // half-run leaves no disk behind.
 func TestCleanupDiscardsOnFailure(t *testing.T) {
-	o, err := Parse(nil)
+	o, err := resumespike.Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	store := newFakeStore()
-	guest := newFakeGuest()
-	mode := &failingStartMode{mode: newFakeMode(guest, store), guest: guest}
+	store := resumespike.NewFakeStore()
+	guest := resumespike.NewFakeGuest()
+	mode := &failingStartMode{mode: resumespike.NewFakeMode(guest, store), guest: guest}
 
-	var s state
+	var s resumespike.State
 	var out bytes.Buffer
-	if err := s.runProbe(context.Background(), &o, store, mode, &out); err == nil {
+	if err := s.RunProbe(context.Background(), &o, store, mode, &out); err == nil {
 		t.Fatalf("runProbe reported success although the boot failed")
 	}
-	if got := len(store.discarded()); got != 1 {
+	if got := len(store.Discarded()); got != 1 {
 		t.Errorf("Discard calls after a failed boot = %d, want 1", got)
 	}
 }
@@ -225,41 +231,41 @@ func TestCleanupDiscardsOnFailure(t *testing.T) {
 // that was intact. The probe must LIST the directory, and the fake must answer
 // the listing non-empty.
 func TestTheRootfsProbeListsRatherThanReads(t *testing.T) {
-	g := newFakeGuest()
-	m := &fakeMachine{ref: 1}
+	g := resumespike.NewFakeGuest()
+	m := resumespike.NewFakeMachine(1)
 
 	// The old form must fail, and specifically as the real guest failed. If the
 	// fake ever answers this again, the fake has stopped modelling the guest and
 	// the guard below becomes vacuous.
-	if res, err := g.Exec(context.Background(), m, Command{Path: "/bin/cat", Args: []string{containerRootfsProbe}}); err != nil || res.ExitCode == 0 {
+	if res, err := g.Exec(context.Background(), m, resumespike.Command{Path: "/bin/cat", Args: []string{resumespike.ContainerRootfsProbe}}); err != nil || res.ExitCode == 0 {
 		t.Fatalf("cat %s in the fake = (%v, %v), want a non-zero exit as a real cat gives",
-			containerRootfsProbe, res.ExitCode, err)
+			resumespike.ContainerRootfsProbe, res.ExitCode, err)
 	}
 
-	res, err := g.Exec(context.Background(), m, Command{Path: "/bin/sh", Args: []string{"-c", containerRootfsListScript}})
+	res, err := g.Exec(context.Background(), m, resumespike.Command{Path: "/bin/sh", Args: []string{"-c", resumespike.ContainerRootfsListScript}})
 	if err != nil {
-		t.Fatalf("list %s: %v", containerRootfsProbe, err)
+		t.Fatalf("list %s: %v", resumespike.ContainerRootfsProbe, err)
 	}
 	if res.ExitCode != 0 || strings.TrimSpace(string(res.Stdout)) == "" {
 		t.Fatalf("list %s = exit %d, stdout %q; want 0 and output",
-			containerRootfsProbe, res.ExitCode, res.Stdout)
+			resumespike.ContainerRootfsProbe, res.ExitCode, res.Stdout)
 	}
 }
 
 // TestProbeFailsWhenTheRootfsIsEmpty keeps the non-empty check load-bearing: a
 // listing that answers nothing is a wiped rootfs, however it was produced.
 func TestProbeFailsWhenTheRootfsIsEmpty(t *testing.T) {
-	o, err := Parse(nil)
+	o, err := resumespike.Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	store := newFakeStore()
-	guest := newFakeGuest()
-	mode := &emptyListingMode{mode: newFakeMode(guest, store)}
+	store := resumespike.NewFakeStore()
+	guest := resumespike.NewFakeGuest()
+	mode := &emptyListingMode{mode: resumespike.NewFakeMode(guest, store)}
 
-	var s state
+	var s resumespike.State
 	var out bytes.Buffer
-	if err := s.runProbe(context.Background(), &o, store, mode, &out); err == nil {
+	if err := s.RunProbe(context.Background(), &o, store, mode, &out); err == nil {
 		t.Fatalf("runProbe reported success with an empty rootfs listing\n%s", out.String())
 	}
 }
@@ -268,11 +274,11 @@ func TestProbeFailsWhenTheRootfsIsEmpty(t *testing.T) {
 // container whose rootfs the second Provision replaced would produce.
 type emptyListingMode struct{ mode }
 
-func (m *emptyListingMode) exec(ctx context.Context, machine Machine, cmd Command) (ExecResult, error) {
-	if cmd.Path == "/bin/sh" && len(cmd.Args) == 2 && cmd.Args[1] == containerRootfsListScript {
-		return ExecResult{ExitCode: 0}, nil
+func (m *emptyListingMode) Exec(ctx context.Context, machine resumespike.Machine, cmd resumespike.Command) (resumespike.ExecResult, error) {
+	if cmd.Path == "/bin/sh" && len(cmd.Args) == 2 && cmd.Args[1] == resumespike.ContainerRootfsListScript {
+		return resumespike.ExecResult{ExitCode: 0}, nil
 	}
-	return m.mode.exec(ctx, machine, cmd)
+	return m.mode.Exec(ctx, machine, cmd)
 }
 
 func TestUsageErrorsExit2(t *testing.T) {
@@ -283,28 +289,28 @@ func TestUsageErrorsExit2(t *testing.T) {
 		{"stray"},
 	} {
 		var out, errb bytes.Buffer
-		if code := Run(context.Background(), args, &out, &errb); code != 2 {
+		if code := resumespike.Run(context.Background(), args, &out, &errb); code != 2 {
 			t.Errorf("run(%v) = %d, want 2\nstderr: %s", args, code, errb.String())
 		}
 	}
 }
 
 func TestFlagsDefaultToTheDaemonShape(t *testing.T) {
-	o, err := Parse([]string{"-cache-dir", "/tmp/x"})
+	o, err := resumespike.Parse([]string{"-cache-dir", "/tmp/x"})
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if o.image != "alpine:3.20" {
-		t.Errorf("image default = %q, want alpine:3.20", o.image)
+	if o.Image() != "alpine:3.20" {
+		t.Errorf("image default = %q, want alpine:3.20", o.Image())
 	}
-	if o.backend != backendFake {
-		t.Errorf("backend default = %q, want %q", o.backend, backendFake)
+	if o.Backend() != resumespike.BackendFake {
+		t.Errorf("backend default = %q, want %q", o.Backend(), resumespike.BackendFake)
 	}
-	if o.cacheDir != "/tmp/x" {
-		t.Errorf("cacheDir = %q", o.cacheDir)
+	if o.CacheDir() != "/tmp/x" {
+		t.Errorf("cacheDir = %q", o.CacheDir())
 	}
-	if o.testID != defaultTestID {
-		t.Errorf("test id default = %q, want %q", o.testID, defaultTestID)
+	if o.TestID() != resumespike.DefaultTestID {
+		t.Errorf("test id default = %q, want %q", o.TestID(), resumespike.DefaultTestID)
 	}
 }
 
@@ -317,11 +323,11 @@ func TestFlagsDefaultToTheDaemonShape(t *testing.T) {
 // because it returns a value and no error. Ignore the error in runProbe -> red on
 // the probe case, which then reaches a guest.
 func TestRandHexFailsRatherThanInventingAConstant(t *testing.T) {
-	orig := spikeRandRead
-	t.Cleanup(func() { spikeRandRead = orig })
-	spikeRandRead = func([]byte) (int, error) { return 0, errors.New("no entropy") }
+	orig := resumespike.SpikeRandRead
+	t.Cleanup(func() { resumespike.SpikeRandRead = orig })
+	resumespike.SpikeRandRead = func([]byte) (int, error) { return 0, errors.New("no entropy") }
 
-	got, err := randHex(8)
+	got, err := resumespike.RandHex(8)
 	if err == nil {
 		t.Fatalf("randHex returned %q and no error from a failing RNG", got)
 	}
@@ -334,20 +340,20 @@ func TestRandHexFailsRatherThanInventingAConstant(t *testing.T) {
 
 	// The probe refuses BEFORE it touches the store: the marker is minted
 	// up-front for exactly this reason.
-	o, err := Parse(nil)
+	o, err := resumespike.Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	store := newFakeStore()
-	mode := newFakeMode(newFakeGuest(), store)
-	var s state
+	store := resumespike.NewFakeStore()
+	mode := resumespike.NewFakeMode(resumespike.NewFakeGuest(), store)
+	var s resumespike.State
 	var out bytes.Buffer
-	err = s.runProbe(context.Background(), &o, store, mode, &out)
+	err = s.RunProbe(context.Background(), &o, store, mode, &out)
 	if err == nil || !strings.Contains(err.Error(), "marker") {
 		t.Fatalf("runProbe with a failing RNG returned %v, want an error naming the marker\n%s",
 			err, out.String())
 	}
-	if got := store.materialized(); got != 0 {
+	if got := store.Materialized(); got != 0 {
 		t.Errorf("the store was used (%d Materialize calls) before the marker existed", got)
 	}
 }
@@ -355,11 +361,11 @@ func TestRandHexFailsRatherThanInventingAConstant(t *testing.T) {
 // TestRandHexIsUnique guards the normal path: two mints differ, so the constant
 // has no way back.
 func TestRandHexIsUnique(t *testing.T) {
-	a, err := randHex(8)
+	a, err := resumespike.RandHex(8)
 	if err != nil {
 		t.Fatalf("randHex: %v", err)
 	}
-	b, err := randHex(8)
+	b, err := resumespike.RandHex(8)
 	if err != nil {
 		t.Fatalf("randHex: %v", err)
 	}
@@ -384,7 +390,7 @@ func TestConfigIsRefusedNotIgnored(t *testing.T) {
 		{"-config=" + path, "-cache-dir", "/tmp/x"},
 	} {
 		var out, errb bytes.Buffer
-		code := Run(context.Background(), args, &out, &errb)
+		code := resumespike.Run(context.Background(), args, &out, &errb)
 		if code != 2 {
 			t.Fatalf("resume-spike %v exited %d, want 2\nstdout %s\nstderr %s",
 				args, code, out.String(), errb.String())
@@ -398,14 +404,14 @@ func TestConfigIsRefusedNotIgnored(t *testing.T) {
 			t.Errorf("a refused command line printed to stdout: %q", out.String())
 		}
 	}
-	if _, ok := flagKeys()["config"]; ok {
+	if _, ok := resumespike.FlagKeys()["config"]; ok {
 		t.Error("-config is still a registered flag, so it can only be accepted and ignored")
 	}
 }
 
 func TestTestIDIsHonoured(t *testing.T) {
 	var out, errb bytes.Buffer
-	if code := Run(context.Background(), []string{"-test-id", "resume-spike-fixed"}, &out, &errb); code != 0 {
+	if code := resumespike.Run(context.Background(), []string{"-test-id", "resume-spike-fixed"}, &out, &errb); code != 0 {
 		t.Fatalf("run exit %d\n%s", code, errb.String())
 	}
 	if !strings.Contains(out.String(), "sandboxes/resume-spike-fixed/artifact.ext4") {
@@ -424,36 +430,36 @@ func TestSandboxIDBudget(t *testing.T) {
 		"resume-spike-" + strings.Repeat("x", 19): true,
 	}
 	for id, want := range cases {
-		if got := sandboxIDValid(id); got != want {
+		if got := resumespike.SandboxIDValid(id); got != want {
 			t.Errorf("sandboxIDValid(%q) = %v, want %v", id, got, want)
 		}
 	}
 }
 
 func TestCheckRejectsEachBrokenClaim(t *testing.T) {
-	good := state{
-		markerFirst: "abc", markerSecond: "abc",
-		bootIDFirst: "b1", bootIDSecond: "b2",
-		execOut: "ok\n", rootfsOut: "passwd", resolvSecond: "nameserver 1.1.1.1",
-		syncOut: "ok",
+	good := resumespike.State{
+		MarkerFirst: "abc", MarkerSecond: "abc",
+		BootIDFirst: "b1", BootIDSecond: "b2",
+		ExecOut: "ok\n", RootfsOut: "passwd", ResolvSecond: "nameserver 1.1.1.1",
+		SyncOut: "ok",
 	}
-	if err := good.check(); err != nil {
+	if err := good.Check(); err != nil {
 		t.Fatalf("the good state failed: %v", err)
 	}
-	for name, mutate := range map[string]func(*state){
-		"marker changed": func(s *state) { s.markerSecond = "zzz" },
-		"marker missing": func(s *state) { s.markerFirst = "" },
-		"boot id same":   func(s *state) { s.bootIDSecond = s.bootIDFirst },
-		"boot id empty":  func(s *state) { s.bootIDFirst = "" },
-		"exec broken":    func(s *state) { s.execOut = "no" },
-		"rootfs wiped":   func(s *state) { s.rootfsOut = "" },
-		"resolv empty":   func(s *state) { s.resolvSecond = "" },
-		"sync failed":    func(s *state) { s.syncErr = errStubBoot },
-		"sync absent":    func(s *state) { s.syncOut = "" },
+	for name, mutate := range map[string]func(*resumespike.State){
+		"marker changed": func(s *resumespike.State) { s.MarkerSecond = "zzz" },
+		"marker missing": func(s *resumespike.State) { s.MarkerFirst = "" },
+		"boot id same":   func(s *resumespike.State) { s.BootIDSecond = s.BootIDFirst },
+		"boot id empty":  func(s *resumespike.State) { s.BootIDFirst = "" },
+		"exec broken":    func(s *resumespike.State) { s.ExecOut = "no" },
+		"rootfs wiped":   func(s *resumespike.State) { s.RootfsOut = "" },
+		"resolv empty":   func(s *resumespike.State) { s.ResolvSecond = "" },
+		"sync failed":    func(s *resumespike.State) { s.SyncErr = errStubBoot },
+		"sync absent":    func(s *resumespike.State) { s.SyncOut = "" },
 	} {
 		s := good
 		mutate(&s)
-		if err := s.check(); err == nil {
+		if err := s.Check(); err == nil {
 			t.Errorf("%s: check() returned nil, want an error", name)
 		}
 	}
@@ -464,18 +470,18 @@ func TestCheckRejectsEachBrokenClaim(t *testing.T) {
 // resume: the evidence would otherwise accuse the disk of a defect the flush
 // caused.
 func TestProbeFailsWhenTheSyncFails(t *testing.T) {
-	o, err := Parse(nil)
+	o, err := resumespike.Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	store := newFakeStore()
-	guest := newFakeGuest()
-	inner := newFakeMode(guest, store)
+	store := resumespike.NewFakeStore()
+	guest := resumespike.NewFakeGuest()
+	inner := resumespike.NewFakeMode(guest, store)
 	mode := &failingSyncMode{mode: inner}
 
-	var s state
+	var s resumespike.State
 	var out bytes.Buffer
-	err = s.runProbe(context.Background(), &o, store, mode, &out)
+	err = s.RunProbe(context.Background(), &o, store, mode, &out)
 	if err == nil {
 		t.Fatalf("runProbe reported success although the flush failed\n%s", out.String())
 	}
@@ -483,19 +489,19 @@ func TestProbeFailsWhenTheSyncFails(t *testing.T) {
 		t.Errorf("error = %q, want it to name the sync", err)
 	}
 	// The VM was still stopped: a failed flush must not leave a VMM running.
-	if !strings.Contains(strings.Join(inner.events, ","), "stop") {
-		t.Errorf("no stop after a failed sync; events = %v", inner.events)
+	if !strings.Contains(strings.Join(inner.Events(), ","), "stop") {
+		t.Errorf("no stop after a failed sync; events = %v", inner.Events())
 	}
 }
 
 // TestSyncFailureIsReportedOnTheFailLine proves the operator can tell "the guest
 // would not flush" from "the disk lost it" without reading the source.
 func TestSyncFailureIsReportedOnTheFailLine(t *testing.T) {
-	s := state{syncErr: errStubBoot}
-	if got := s.syncOutDesc(); !strings.HasPrefix(got, "failed") {
+	s := resumespike.State{SyncErr: errStubBoot}
+	if got := s.SyncOutDesc(); !strings.HasPrefix(got, "failed") {
 		t.Errorf("syncOutDesc() = %q, want it to start with failed", got)
 	}
-	if got := (&state{}).syncOutDesc(); got != "not-attempted" {
+	if got := (&resumespike.State{}).SyncOutDesc(); got != "not-attempted" {
 		t.Errorf("zero syncOutDesc() = %q, want not-attempted", got)
 	}
 }
@@ -504,17 +510,17 @@ func TestSyncFailureIsReportedOnTheFailLine(t *testing.T) {
 // missing or empty file must be refused with a message about the DISK, not
 // inferred later from a missing marker.
 func TestRequirePreservedDisk(t *testing.T) {
-	if err := requirePreservedDisk(""); err == nil {
+	if err := resumespike.RequirePreservedDisk(""); err == nil {
 		t.Error("empty path: want an error")
 	}
-	if err := requirePreservedDisk(t.TempDir() + "/nope.ext4"); err == nil {
+	if err := resumespike.RequirePreservedDisk(t.TempDir() + "/nope.ext4"); err == nil {
 		t.Error("missing file: want an error")
 	}
 	empty := t.TempDir() + "/empty.ext4"
 	if err := writeEmpty(empty); err != nil {
 		t.Fatalf("writeEmpty: %v", err)
 	}
-	if err := requirePreservedDisk(empty); err == nil {
+	if err := resumespike.RequirePreservedDisk(empty); err == nil {
 		t.Error("zero-size file: want an error")
 	}
 	ok := t.TempDir() + "/artifact.ext4"
@@ -524,7 +530,7 @@ func TestRequirePreservedDisk(t *testing.T) {
 	if err := appendBytes(ok, "image"); err != nil {
 		t.Fatalf("appendBytes: %v", err)
 	}
-	if err := requirePreservedDisk(ok); err != nil {
+	if err := resumespike.RequirePreservedDisk(ok); err != nil {
 		t.Errorf("a non-empty disk was refused: %v", err)
 	}
 }
@@ -533,7 +539,7 @@ func TestRequirePreservedDisk(t *testing.T) {
 // when nothing else is asserted about it.
 func TestTheReportPrintsTheSync(t *testing.T) {
 	var out bytes.Buffer
-	(&state{syncOut: "ok"}).report(&out)
+	(&resumespike.State{SyncOut: "ok"}).Report(&out)
 	if !strings.Contains(out.String(), "observed sync=ok") {
 		t.Errorf("report does not print the sync:\n%s", out.String())
 	}
@@ -542,11 +548,11 @@ func TestTheReportPrintsTheSync(t *testing.T) {
 // failingSyncMode answers /bin/sync with a non-zero exit.
 type failingSyncMode struct{ mode }
 
-func (m *failingSyncMode) exec(ctx context.Context, machine Machine, cmd Command) (ExecResult, error) {
+func (m *failingSyncMode) Exec(ctx context.Context, machine resumespike.Machine, cmd resumespike.Command) (resumespike.ExecResult, error) {
 	if cmd.Path == "/bin/sync" {
-		return ExecResult{ExitCode: 1, Stderr: []byte("sync: I/O error")}, nil
+		return resumespike.ExecResult{ExitCode: 1, Stderr: []byte("sync: I/O error")}, nil
 	}
-	return m.mode.exec(ctx, machine, cmd)
+	return m.mode.Exec(ctx, machine, cmd)
 }
 
 // forgettingMode loses the marker file, which is a resume that did NOT keep the
@@ -555,46 +561,40 @@ func (m *failingSyncMode) exec(ctx context.Context, machine Machine, cmd Command
 // out.
 type forgettingMode struct {
 	mode
-	guest *fakeGuest
+	guest *resumespike.FakeGuest
 }
 
-func (m *forgettingMode) start(ctx context.Context, id string, att Attachment, art Artifact, dns []string, policy UserGroupPolicy) (Machine, Attachment, error) {
-	m.guest.mu.Lock()
-	delete(m.guest.files, spikeMarkerPath)
-	m.guest.mu.Unlock()
-	return m.mode.start(ctx, id, att, art, dns, policy)
+func (m *forgettingMode) Start(ctx context.Context, id string, att resumespike.Attachment, art resumespike.Artifact, dns []string, policy resumespike.UserGroupPolicy) (resumespike.Machine, resumespike.Attachment, error) {
+	m.guest.ForgetMarker()
+	return m.mode.Start(ctx, id, att, art, dns, policy)
 }
 
 // staleBootMode reports the SAME boot id for every machine, i.e. a second VM
 // that is not actually fresh.
 type staleBootMode struct {
 	mode
-	guest *fakeGuest
+	guest *resumespike.FakeGuest
 }
 
-func (m *staleBootMode) exec(ctx context.Context, machine Machine, cmd Command) (ExecResult, error) {
+func (m *staleBootMode) Exec(ctx context.Context, machine resumespike.Machine, cmd resumespike.Command) (resumespike.ExecResult, error) {
 	if cmd.Path == "/bin/cat" && len(cmd.Args) == 1 && cmd.Args[0] == "/proc/sys/kernel/random/boot_id" {
-		return ExecResult{ExitCode: 0, Stdout: []byte("boot-fixed\n")}, nil
+		return resumespike.ExecResult{ExitCode: 0, Stdout: []byte("boot-fixed\n")}, nil
 	}
-	return m.mode.exec(ctx, machine, cmd)
+	return m.mode.Exec(ctx, machine, cmd)
 }
 
 // failingStartMode fails the first boot, so the failure path's cleanup is what is
 // under test.
 type failingStartMode struct {
 	mode
-	guest *fakeGuest
+	guest *resumespike.FakeGuest
 }
 
-func (m *failingStartMode) start(context.Context, string, Attachment, Artifact, []string, UserGroupPolicy) (Machine, Attachment, error) {
-	return nil, Attachment{}, errStubBoot
+func (m *failingStartMode) Start(context.Context, string, resumespike.Attachment, resumespike.Artifact, []string, resumespike.UserGroupPolicy) (resumespike.Machine, resumespike.Attachment, error) {
+	return nil, resumespike.Attachment{}, errStubBoot
 }
 
-var errStubBoot = stubErr("stub: boot refused")
-
-type stubErr string
-
-func (e stubErr) Error() string { return string(e) }
+var errStubBoot = errors.New("stub: boot refused")
 
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")

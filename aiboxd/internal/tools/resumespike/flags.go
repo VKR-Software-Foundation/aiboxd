@@ -48,7 +48,7 @@ func Parse(args []string) (Options, error) {
 func newFlagSet(o *Options) (*flag.FlagSet, func([]string, error) bool) {
 	fs := flag.NewFlagSet("resume-spike", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&o.backend, "backend", backendFake, "adapter set: fake (no KVM) or real (root)")
+	fs.StringVar(&o.backend, "backend", BackendFake, "adapter set: fake (no KVM) or real (root)")
 	fs.StringVar(&o.assetsDir, "assets-dir", "", "root the default asset paths hang off")
 	fs.StringVar(&o.jailer, "jailer", "", "jailer binary")
 	fs.StringVar(&o.firecracker, "firecracker", "", "firecracker binary")
@@ -66,7 +66,7 @@ func newFlagSet(o *Options) (*flag.FlagSet, func([]string, error) bool) {
 	fs.StringVar(&o.image, "image", "alpine:3.20", "image reference to launch")
 	fs.IntVar(&o.memory, "memory", 0, "guest memory in MiB; 0 uses the default")
 	fs.IntVar(&o.vcpus, "vcpus", 0, "guest vCPU count; 0 uses the default")
-	fs.StringVar(&o.testID, "test-id", defaultTestID, "sandbox id the spike uses")
+	fs.StringVar(&o.testID, "test-id", DefaultTestID, "sandbox id the spike uses")
 	fs.UintVar(&o.vmmUID, "vmm-uid", 1000, "uid the jailed VMM and the TAP owner run as")
 	fs.UintVar(&o.vmmGID, "vmm-gid", 1000, "gid the jailed VMM runs as")
 	return fs, func(args []string, err error) bool {
@@ -96,9 +96,9 @@ func configRefusal() string {
 		" directly (the value a daemon config holds is usually -cache-dir)"
 }
 
-// flagKeys is the registered flag set, for tests: it is the list the refusal
+// FlagKeys is the registered flag set, for tests: it is the list the refusal
 // above names, so a test can prove the two agree and that -config is absent.
-func flagKeys() map[string]struct{} {
+func FlagKeys() map[string]struct{} {
 	fs, _ := newFlagSet(&Options{})
 	out := map[string]struct{}{}
 	fs.VisitAll(func(f *flag.Flag) { out[f.Name] = struct{}{} })
@@ -118,11 +118,11 @@ func flagKeysInOrder() []string {
 // created on the host.
 func (o *Options) validate() error {
 	switch o.backend {
-	case backendFake, backendReal:
+	case BackendFake, backendReal:
 	default:
-		return fmt.Errorf("%w: -backend=%q is not %q or %q", errUsage, o.backend, backendFake, backendReal)
+		return fmt.Errorf("%w: -backend=%q is not %q or %q", errUsage, o.backend, BackendFake, backendReal)
 	}
-	if !sandboxIDValid(o.testID) {
+	if !SandboxIDValid(o.testID) {
 		return fmt.Errorf("%w: -test-id=%q must be 1-%d characters of [A-Za-z0-9.-] "+
 			"(no underscore: the jailer refuses one)", errUsage, o.testID, maxSandboxIDLen)
 	}
@@ -165,14 +165,26 @@ func orDefault(v, def int) int {
 	return v
 }
 
-// sandboxIDValid mirrors sandbox.validateID's alphabet (through the sandbox
+// SandboxIDValid mirrors sandbox.validateID's alphabet (through the sandbox
 // package, which is its only authority) and adds the spike's name-length budget.
-func sandboxIDValid(id string) bool {
+func SandboxIDValid(id string) bool {
 	if id == "" || len(id) > maxSandboxIDLen || strings.TrimSpace(id) != id {
 		return false
 	}
 	return sandbox.ValidateSandboxID(id) == nil
 }
+
+// Image is the -image value Parse read.
+func (o Options) Image() string { return o.image }
+
+// Backend is the -backend value Parse read.
+func (o Options) Backend() string { return o.backend }
+
+// CacheDir is the -cache-dir value Parse read.
+func (o Options) CacheDir() string { return o.cacheDir }
+
+// TestID is the -test-id value Parse read.
+func (o Options) TestID() string { return o.testID }
 
 // The value objects and policies runProbe threads through. They are aliases
 // rather than wrappers so a reader can see they are the production types, not

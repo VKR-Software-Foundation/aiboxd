@@ -61,11 +61,9 @@ var thinRootLegacyExemptions = map[string]bool{
 // in Wave B/C (07-priority-waves.md); the list is closed and must only shrink.
 // domain/command is NOT listed: it carries no root test files.
 var legacyRootTestDirs = map[string]bool{
-	"internal/adapters/outbound/client":                      true,
 	"internal/adapters/inbound/daemon":                       true,
 	"internal/adapters/inbound/daemon/httpx":                 true,
 	"internal/adapters/inbound/daemon/views":                 true,
-	"internal/shared/config":                                 true,
 	"internal/adapters/outbound/artifacts/disk":              true,
 	"internal/adapters/outbound/artifacts/ingest":            true,
 	"internal/adapters/outbound/artifacts/registry":          true,
@@ -76,7 +74,6 @@ var legacyRootTestDirs = map[string]bool{
 	"internal/adapters/outbound/runtime/firecracker/sweep":   true,
 	"internal/adapters/outbound/runtime/kata/transport":      true,
 	"internal/composition/wiring":                            true,
-	"internal/tools/resumespike":                             true,
 }
 
 // Closed LEGACY exemption list: files that exist at this HEAD with banned

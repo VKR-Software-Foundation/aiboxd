@@ -17,7 +17,7 @@ import (
 // meaningful if there was a file, and a test that asserts on a recorded string
 // would pass for a store that never created one. It is NOT internal/testkit/fake's
 // ArtifactStore, whose Writable returns a fabricated path with no file behind it.
-type fakeStore struct {
+type FakeStore struct {
 	dir string
 
 	mu       sync.Mutex
@@ -27,17 +27,20 @@ type fakeStore struct {
 	materials int
 }
 
-func newFakeStore() *fakeStore {
+func NewFakeStore() *FakeStore {
 	dir, err := os.MkdirTemp("", "resume-spike-")
 	if err != nil {
 		// A fake backend that cannot write a temp dir cannot demonstrate the
 		// one thing it demonstrates, so this is fatal rather than tolerated.
 		panic("resume-spike: temp dir: " + err.Error())
 	}
-	return &fakeStore{dir: dir}
+	return &FakeStore{dir: dir}
 }
 
-func (s *fakeStore) Materialize(_ context.Context, ref image.ImageRef) (Artifact, error) {
+// Dir returns the temporary directory the store writes into.
+func (s *FakeStore) Dir() string { return s.dir }
+
+func (s *FakeStore) Materialize(_ context.Context, ref image.ImageRef) (Artifact, error) {
 	s.mu.Lock()
 	s.materials++
 	s.mu.Unlock()
@@ -49,7 +52,7 @@ func (s *fakeStore) Materialize(_ context.Context, ref image.ImageRef) (Artifact
 	return Artifact{Ref: ref, ImagePath: img, KernelPath: "fake-kernel", RootFSPath: "fake-rootfs"}, nil
 }
 
-func (s *fakeStore) Writable(_ context.Context, art Artifact, id string) (Artifact, error) {
+func (s *FakeStore) Writable(_ context.Context, art Artifact, id string) (Artifact, error) {
 	dir := s.dir + "/sandboxes/" + id
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Artifact{}, err
@@ -61,21 +64,21 @@ func (s *fakeStore) Writable(_ context.Context, art Artifact, id string) (Artifa
 	return art, nil
 }
 
-func (s *fakeStore) Discard(_ context.Context, id string) error {
+func (s *FakeStore) Discard(_ context.Context, id string) error {
 	s.mu.Lock()
 	s.discards = append(s.discards, id)
 	s.mu.Unlock()
 	return os.RemoveAll(s.dir + "/sandboxes/" + id)
 }
 
-func (s *fakeStore) Release(context.Context, image.ImageRef) error { return nil }
+func (s *FakeStore) Release(context.Context, image.ImageRef) error { return nil }
 
 // Preserve renames artifact.ext4 to snapshot.ext4 in the sandbox directory, the
 // same rename the real store performs. The spike never calls it (it stops
 // WITHOUT preserving, deliberately, so the writable can be read back), but the
 // method is here because the port requires it and because a double that panics on
 // a legitimate call would be a trap for the next reader.
-func (s *fakeStore) Preserve(_ context.Context, id string) (int64, error) {
+func (s *FakeStore) Preserve(_ context.Context, id string) (int64, error) {
 	dir := s.dir + "/sandboxes/" + id
 	from, to := dir+"/artifact.ext4", dir+"/snapshot.ext4"
 	fi, err := os.Stat(from)
@@ -94,7 +97,7 @@ func (s *fakeStore) Preserve(_ context.Context, id string) (int64, error) {
 // few bytes and the spike asserts on path and content, not on clone sharing.
 //
 // Like the real one it does NOT consume the snapshot.
-func (s *fakeStore) Reopen(_ context.Context, art Artifact, id string) (Artifact, error) {
+func (s *FakeStore) Reopen(_ context.Context, art Artifact, id string) (Artifact, error) {
 	dir := s.dir + "/sandboxes/" + id
 	data, err := os.ReadFile(dir + "/snapshot.ext4")
 	if err != nil {
@@ -114,7 +117,7 @@ func (s *fakeStore) Reopen(_ context.Context, art Artifact, id string) (Artifact
 // another name: Discard removes the whole sandbox directory, which on a preserved
 // sandbox holds the snapshot the next resume depends on. A missing writable is
 // success.
-func (s *fakeStore) DiscardWritable(_ context.Context, id string) error {
+func (s *FakeStore) DiscardWritable(_ context.Context, id string) error {
 	err := os.Remove(s.dir + "/sandboxes/" + id + "/artifact.ext4")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -129,7 +132,7 @@ func (s *fakeStore) DiscardWritable(_ context.Context, id string) error {
 // sandboxes/<id>/snapshot.ext4, so a sandbox that is no longer LIVE but still has
 // a SNAPSHOT must be kept. The union is the point — dropping liveSnapshots from
 // the keep set would delete every preserved sandbox on a restart.
-func (s *fakeStore) SweepTransient(_ context.Context, liveSandboxes, liveSnapshots []string) (int, error) {
+func (s *FakeStore) SweepTransient(_ context.Context, liveSandboxes, liveSnapshots []string) (int, error) {
 	keep := map[string]bool{}
 	for _, id := range liveSandboxes {
 		keep[id] = true
@@ -157,18 +160,18 @@ func (s *fakeStore) SweepTransient(_ context.Context, liveSandboxes, liveSnapsho
 	return removed, nil
 }
 
-// discarded returns a copy of the ids Discard was called for.
-func (s *fakeStore) discarded() []string {
+// Discarded returns a copy of the ids Discard was called for.
+func (s *FakeStore) Discarded() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.discards...)
 }
 
-// materialized returns how many times Materialize was called.
-func (s *fakeStore) materialized() int {
+// Materialized returns how many times Materialize was called.
+func (s *FakeStore) Materialized() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.materials
 }
 
-var _ ArtifactStore = (*fakeStore)(nil)
+var _ ArtifactStore = (*FakeStore)(nil)

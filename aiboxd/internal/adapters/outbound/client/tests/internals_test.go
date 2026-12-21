@@ -1,11 +1,11 @@
-package client
+package tests
 
-// Behaviour that needs an unexported identifier: the two seams the poll loop and
-// the request timeout are driven through.
+// Behaviour that drives the poll loop and the request timeout through the
+// client's exported test seams.
 //
-// Everything else about this package is checked from internal/adapters/outbound/client/tests,
-// against the wire. The three tests here are the exception because they are
-// ABOUT the seam rather than about the wire:
+// Everything else about this package is checked against the wire. The tests
+// here are the exception because they are ABOUT the seams rather than about the
+// wire:
 //
 //   - TestStartDetachedIsBoundedByTheClientTimeout shortens the request timeout
 //     so a stalled server is proven to be bounded in 50ms instead of 2 minutes.
@@ -13,11 +13,11 @@ package client
 //     TestExecFailsFastOnAnErrorRecordInTheStream shorten the poll interval so
 //     the retry loop completes inside the test.
 //
-// The cap is two files (this one and harness_test.go) — internal/adapters/outbound/client/tests/
-// imports_test.go enforces it — and this is the only one, because the seams are
-// the only unexported surface the wire tests genuinely cannot reach.
+// The seams are client.SetTimeout and client.SetPollInterval; this file is the
+// only caller.
 
 import (
+	"aiboxd/internal/adapters/outbound/client"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -31,24 +31,6 @@ import (
 	"testing"
 	"time"
 )
-
-// setTimeout shortens the per-request timeout, so a test can prove a stalled
-// daemon is bounded without waiting out the production default.
-func (c *Client) setTimeout(d time.Duration) { c.timeout = d }
-
-// setPollInterval shortens the wait between finish-marker polls, so the retry
-// loop finishes inside a test.
-func (c *Client) setPollInterval(d time.Duration) { c.interval = d }
-
-// newClient starts a server and returns a client pointed at it, the same shape
-// internal/adapters/outbound/client/tests' helper has. It is duplicated rather than shared because
-// an external test package cannot import an in-package test file.
-func newClient(t *testing.T, h http.HandlerFunc) *Client {
-	t.Helper()
-	srv := httptest.NewServer(h)
-	t.Cleanup(srv.Close)
-	return New(srv.URL, "test-token", srv.Client())
-}
 
 // This file pins Exec, which is the one method with a PROTOCOL rather than a
 // single request: POST with wait:true opens the NDJSON stream
@@ -344,7 +326,7 @@ func TestExecPollsTheFinishMarkerInsteadOfReadingATruncatedStream(t *testing.T) 
 	})
 
 	var stdout bytes.Buffer
-	c.setPollInterval(time.Millisecond)
+	c.SetPollInterval(time.Millisecond)
 	code, err := c.Exec(context.Background(), "sess_sb-7", []string{"/bin/sh"}, &stdout, io.Discard)
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -424,7 +406,7 @@ func TestExecFailsFastOnAnErrorRecordInTheStream(t *testing.T) {
 	})
 
 	var stdout bytes.Buffer
-	c.interval = time.Millisecond
+	c.SetPollInterval(time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -440,7 +422,7 @@ func TestExecFailsFastOnAnErrorRecordInTheStream(t *testing.T) {
 	if code != -1 {
 		t.Errorf("Exec returned code %d with an error, want -1", code)
 	}
-	var apiErr *Error
+	var apiErr *client.Error
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("Exec error = %v (%T), want a *Error carrying the daemon's code and message: "+
 			"the stream record was not read as the failure it declares", err, err)
@@ -486,7 +468,7 @@ func TestExecReportsTheSDKErrorRecordEvenWithoutOutput(t *testing.T) {
 	if err == nil || code != -1 {
 		t.Fatalf("Exec returned (%d, %v), want (-1, an error)", code, err)
 	}
-	var apiErr *Error
+	var apiErr *client.Error
 	if !errors.As(err, &apiErr) || apiErr.Code != "internal_error" {
 		t.Fatalf("error = %v, want *Error with code internal_error", err)
 	}
@@ -520,8 +502,8 @@ func TestStartDetachedIsBoundedByTheClientTimeout(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c := New(srv.URL, "test-token", srv.Client())
-	c.setTimeout(50 * time.Millisecond)
+	c := client.New(srv.URL, "test-token", srv.Client())
+	c.SetTimeout(50 * time.Millisecond)
 
 	start := time.Now()
 	done := make(chan error, 1)
@@ -677,7 +659,7 @@ func TestStartDetachedSurfacesTheDaemonCode(t *testing.T) {
 	if cmd.ID != "" {
 		t.Errorf("a refused StartDetached returned a command id %q", cmd.ID)
 	}
-	var apiErr *Error
+	var apiErr *client.Error
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("the error is %T (%v), not a *daemonclient.Error", err, err)
 	}

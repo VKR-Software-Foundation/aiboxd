@@ -17,7 +17,7 @@ import (
 // It is not internal/testkit/fake.Agent, which answers one canned result and models no
 // filesystem at all: the claim this spike makes is that files outlive the VM, so
 // the double has to have files.
-type fakeGuest struct {
+type FakeGuest struct {
 	mu         sync.Mutex
 	files      map[string]string
 	refs       []uint64
@@ -36,22 +36,22 @@ type fakeGuest struct {
 	ledger *[]string
 }
 
-func newFakeGuest() *fakeGuest {
-	return &fakeGuest{files: map[string]string{}, refToBoot: map[uint64]int{}}
+func NewFakeGuest() *FakeGuest {
+	return &FakeGuest{files: map[string]string{}, refToBoot: map[uint64]int{}}
 }
 
 // boot registers a new VM boot cycle and returns the id the guest will report
 // for it. It is called by the fake mode on every start.
-func (g *fakeGuest) boot(ref uint64) {
+func (g *FakeGuest) boot(ref uint64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.boots++
 	g.refToBoot[ref] = g.boots
 }
 
-func (g *fakeGuest) WaitReady(context.Context, Machine) error { return nil }
+func (g *FakeGuest) WaitReady(context.Context, Machine) error { return nil }
 
-func (g *fakeGuest) Provision(_ context.Context, m Machine, _ GuestSpec) error {
+func (g *FakeGuest) Provision(_ context.Context, m Machine, _ GuestSpec) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.refs = append(g.refs, refOf(m))
@@ -65,7 +65,7 @@ func (g *fakeGuest) Provision(_ context.Context, m Machine, _ GuestSpec) error {
 // the spike itself calls Provision for both boot cycles (it is proving that
 // re-running the create sequence works), so this stays empty unless a caller
 // switches to it.
-func (g *fakeGuest) Resume(_ context.Context, m Machine, _ GuestSpec) error {
+func (g *FakeGuest) Resume(_ context.Context, m Machine, _ GuestSpec) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.resumeRefs = append(g.resumeRefs, refOf(m))
@@ -80,7 +80,7 @@ func (g *fakeGuest) Resume(_ context.Context, m Machine, _ GuestSpec) error {
 // failure is switchable so the error path stays testable, and the success path
 // records `guest-sync` on the shared ledger so a test can still see WHERE in the
 // sequence it happened.
-func (g *fakeGuest) Sync(_ context.Context, _ Machine) error {
+func (g *FakeGuest) Sync(_ context.Context, _ Machine) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.syncErr != nil {
@@ -92,7 +92,7 @@ func (g *fakeGuest) Sync(_ context.Context, _ Machine) error {
 	return nil
 }
 
-func (g *fakeGuest) Exec(_ context.Context, m Machine, cmd Command) (ExecResult, error) {
+func (g *FakeGuest) Exec(_ context.Context, m Machine, cmd Command) (ExecResult, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.execs = append(g.execs, cmd)
@@ -120,7 +120,7 @@ func (g *fakeGuest) Exec(_ context.Context, m Machine, cmd Command) (ExecResult,
 			return ExecResult{ExitCode: 0, Stdout: []byte(fmt.Sprintf("boot-%d\n", g.refToBoot[refOf(m)]))}, nil
 		case "/etc/resolv.conf":
 			return ExecResult{ExitCode: 0, Stdout: []byte(testResolvConf)}, nil
-		case containerRootfsProbe:
+		case ContainerRootfsProbe:
 			// The fake answers as a REAL cat does on a directory, because that is
 			// how this probe first failed on a live guest. Returning a file's
 			// contents here is what let `cat /etc` look healthy in the fake while
@@ -144,7 +144,7 @@ func (g *fakeGuest) Exec(_ context.Context, m Machine, cmd Command) (ExecResult,
 // shell is the tiny guest shell the probe's scripts need: the marker write, the
 // marker read, and the container-rootfs listing. Anything else is a 127, so a
 // probe that changes its script fails here rather than passing vacuously.
-func (g *fakeGuest) shell(src string) (ExecResult, error) {
+func (g *FakeGuest) shell(src string) (ExecResult, error) {
 	if write, isWrite := strings.CutPrefix(src, "printf %s "); isWrite {
 		if len(write) < 2 || write[0] != '\'' {
 			return ExecResult{ExitCode: 2, Stderr: []byte("bad quoting")}, nil
@@ -170,7 +170,7 @@ func (g *fakeGuest) shell(src string) (ExecResult, error) {
 			return ExecResult{ExitCode: 1, Stderr: []byte("cat: no such file")}, nil
 		}
 		return ExecResult{ExitCode: 0, Stdout: []byte(v)}, nil
-	case containerRootfsListScript:
+	case ContainerRootfsListScript:
 		// A real `ls -1 /etc` on a directory that exists always answers, at
 		// minimum, "." and "..".
 		return ExecResult{ExitCode: 0, Stdout: []byte(".\n..\nhostname\nhosts\npasswd\n")}, nil
@@ -180,9 +180,30 @@ func (g *fakeGuest) shell(src string) (ExecResult, error) {
 	return ExecResult{ExitCode: 127, Stderr: []byte("unrecognised script: " + src)}, nil
 }
 
-// provisionRefs returns the machine refs Provision ran on, in order.
-func (g *fakeGuest) provisionRefs() []uint64 {
+// ProvisionRefs returns the machine refs Provision ran on, in order.
+func (g *FakeGuest) ProvisionRefs() []uint64 {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]uint64(nil), g.refs...)
+}
+
+// ResumeRefs returns the machine refs Resume ran on, in order.
+func (g *FakeGuest) ResumeRefs() []uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]uint64(nil), g.resumeRefs...)
+}
+
+// SetSyncErr makes Sync report err; nil clears the fault.
+func (g *FakeGuest) SetSyncErr(err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.syncErr = err
+}
+
+// ForgetMarker removes the marker file from the guest filesystem.
+func (g *FakeGuest) ForgetMarker() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.files, spikeMarkerPath)
 }

@@ -23,54 +23,60 @@ import (
 // fakeMode is mode over the fake guest and an in-memory VMM counter. It records
 // the event order so a test can assert the stop happened BEFORE the second boot
 // and the discard happened LAST.
-type fakeMode struct {
-	guest    *fakeGuest
-	store    *fakeStore
+type FakeMode struct {
+	guest    *FakeGuest
+	store    *FakeStore
 	nextID   uint64
-	refs     map[uint64]*fakeMachine
+	refs     map[uint64]*FakeMachine
 	writable string
 
 	events []string
 }
 
-// fakeMachine is one booted VM. The second boot gets a NEW one with a new ref,
+// FakeMachine is one booted VM. The second boot gets a NEW one with a new ref,
 // which is what makes the boot id change.
-type fakeMachine struct {
+type FakeMachine struct {
 	ref  uint64
 	att  Attachment
 	spec sandbox.BootSpec
 }
 
-func (m *fakeMachine) Ref() sandbox.MachineRef { return sandbox.MachineRef(m.ref) }
+// NewFakeMachine returns a fake machine with the given ref.
+func NewFakeMachine(ref uint64) *FakeMachine { return &FakeMachine{ref: ref} }
 
-func (m *fakeMachine) ConsoleLogs() []string { return m.spec.ConsoleLogPaths }
+func (m *FakeMachine) Ref() sandbox.MachineRef { return sandbox.MachineRef(m.ref) }
 
-func (m *fakeMachine) VsockPath() string { return "" }
+func (m *FakeMachine) ConsoleLogs() []string { return m.spec.ConsoleLogPaths }
 
-func (m *fakeMachine) GuestNetwork() Attachment { return m.spec.Network }
+func (m *FakeMachine) VsockPath() string { return "" }
+
+func (m *FakeMachine) GuestNetwork() Attachment { return m.spec.Network }
 
 // refOf is the numeric identity behind a Machine handle. The fake keys its maps
 // by it, and the fake guest answers a boot id from it.
 func refOf(m Machine) uint64 {
-	if fm, ok := m.(*fakeMachine); ok {
+	if fm, ok := m.(*FakeMachine); ok {
 		return fm.ref
 	}
 	return uint64(m.Ref())
 }
 
-func newFakeMode(guest *fakeGuest, store *fakeStore) *fakeMode {
-	m := &fakeMode{guest: guest, store: store, nextID: 9100, refs: map[uint64]*fakeMachine{}}
+func NewFakeMode(guest *FakeGuest, store *FakeStore) *FakeMode {
+	m := &FakeMode{guest: guest, store: store, nextID: 9100, refs: map[uint64]*FakeMachine{}}
 	// One ledger for the whole run: the guest appends to it too, so a test can
 	// read attach/boot/marker-write/sync/stop as a single ordered sequence.
 	guest.ledger = &m.events
 	return m
 }
 
-// setWritable records the disk both boot cycles must boot from. A path that
-// changed between them would make the "kept the disk" claim vacuous.
-func (f *fakeMode) setWritable(path string) { f.writable = path }
+// Events returns a copy of the shared event ledger.
+func (f *FakeMode) Events() []string { return append([]string(nil), f.events...) }
 
-func (f *fakeMode) attach(_ context.Context, id string) (Attachment, error) {
+// SetWritable records the disk both boot cycles must boot from. A path that
+// changed between them would make the "kept the disk" claim vacuous.
+func (f *FakeMode) SetWritable(path string) { f.writable = path }
+
+func (f *FakeMode) Attach(_ context.Context, id string) (Attachment, error) {
 	f.events = append(f.events, "attach")
 	att, err := sandbox.NewAttachment(sandbox.AttachmentSpec{
 		NetworkID: "netns-" + id,
@@ -85,14 +91,14 @@ func (f *fakeMode) attach(_ context.Context, id string) (Attachment, error) {
 	return att, nil
 }
 
-// start is the create order: Boot → Carrier → Egress → WaitReady → Provision,
+// Start is the create order: Boot → Carrier → Egress → WaitReady → Provision,
 // the same sequence internal/domain/sandbox/usecase/create.go's provision runs.
-func (f *fakeMode) start(ctx context.Context, id string, att Attachment, art Artifact, dns []string,
+func (f *FakeMode) Start(ctx context.Context, id string, att Attachment, art Artifact, dns []string,
 	policy UserGroupPolicy) (Machine, Attachment, error) {
 	if f.writable == "" {
 		return nil, att, errors.New("fakeMode: setWritable was not called")
 	}
-	m := &fakeMachine{ref: f.nextID, att: att, spec: sandbox.BootSpec{
+	m := &FakeMachine{ref: f.nextID, att: att, spec: sandbox.BootSpec{
 		SandboxID: id, KernelPath: art.KernelPath, RootFSPath: art.RootFSPath,
 		WritablePath:    f.writable,
 		Network:         att,
@@ -116,9 +122,9 @@ func (f *fakeMode) start(ctx context.Context, id string, att Attachment, art Art
 	return m, att, nil
 }
 
-// stop records the teardown. A nil machine (a start that failed before Boot) is
+// Stop records the teardown. A nil machine (a start that failed before Boot) is
 // still a detach, so the namespace does not leak.
-func (f *fakeMode) stop(_ context.Context, m Machine, _ Attachment) error {
+func (f *FakeMode) Stop(_ context.Context, m Machine, _ Attachment) error {
 	if m == nil {
 		f.events = append(f.events, "detach")
 		return nil
@@ -127,8 +133,8 @@ func (f *fakeMode) stop(_ context.Context, m Machine, _ Attachment) error {
 	return nil
 }
 
-func (f *fakeMode) exec(ctx context.Context, m Machine, cmd Command) (ExecResult, error) {
+func (f *FakeMode) Exec(ctx context.Context, m Machine, cmd Command) (ExecResult, error) {
 	return f.guest.Exec(ctx, m, cmd)
 }
 
-var _ mode = (*fakeMode)(nil)
+var _ Mode = (*FakeMode)(nil)

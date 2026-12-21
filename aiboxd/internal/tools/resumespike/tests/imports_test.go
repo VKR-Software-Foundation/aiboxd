@@ -72,7 +72,11 @@ func guardResumeSpikeTree(fsys fs.FS) (checked, imports int, errs []string) {
 			seenDirs[name] = true
 			continue
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			errs = append(errs, name+": test file in a production directory; move it to tests/ as package tests")
 			continue
 		}
 		files = append(files, name)
@@ -205,6 +209,14 @@ func resumeSpikeGuardSelfTests(t *testing.T) {
 		_, _, errs := guardResumeSpikeTree(m)
 		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "exceeds") {
 			t.Fatalf("errs=%v, want line-cap report", errs)
+		}
+	})
+	t.Run("root test file fails", func(t *testing.T) {
+		m := minimalResumeSpikeTree()
+		m["spike_test.go"] = &fstest.MapFile{Data: []byte("package resumespike\n")}
+		_, _, errs := guardResumeSpikeTree(m)
+		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "move it to tests/") {
+			t.Fatalf("errs=%v, want root test report", errs)
 		}
 	})
 }

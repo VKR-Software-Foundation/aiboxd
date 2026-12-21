@@ -59,8 +59,8 @@ const DefaultTimeout = 2 * time.Minute
 
 // Client speaks to one daemon.
 //
-// The fields are settable only through New, plus the two documented seams used
-// by the poll loop, so a caller cannot half-configure one.
+// The fields are settable through New, plus the two documented test seams
+// SetTimeout and SetPollInterval, so a caller cannot half-configure one.
 type Client struct {
 	base     string
 	token    string
@@ -69,9 +69,6 @@ type Client struct {
 	interval time.Duration
 }
 
-// pollInterval is the OPTION-pattern field below; it is unexported and set by
-// tests in the same package.
-//
 // pollTimeout bounds how long Exec waits for the exit code after the POST's
 // stream has ended without one. A command that cannot finish within it is an
 // ERROR, never a fake 0.
@@ -96,6 +93,15 @@ func New(base, token string, hc *http.Client) *Client {
 		interval: 100 * time.Millisecond,
 	}
 }
+
+// SetTimeout shortens the per-request timeout. It is exported as the client's
+// named test seam: the tests in internal/adapters/outbound/client/tests prove a
+// stalled daemon is bounded without waiting out the production default.
+func (c *Client) SetTimeout(d time.Duration) { c.timeout = d }
+
+// SetPollInterval shortens the wait between finish-marker polls. It is exported
+// as the client's named test seam so the retry loop completes inside a test.
+func (c *Client) SetPollInterval(d time.Duration) { c.interval = d }
 
 // normalizeBase turns what an operator types into a URL prefix with no trailing
 // slash. An empty base is returned as "" so the caller can report it as missing

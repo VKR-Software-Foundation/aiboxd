@@ -1,4 +1,4 @@
-package config
+package tests
 
 import (
 	"flag"
@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/shared/config"
 )
 
 // These tests pin the PRECEDENCE and the source tracking, which is the one thing
@@ -15,20 +17,20 @@ import (
 // with a default, one SourceValue, one Carried list.
 type testChain struct {
 	plain   string
-	tracked SourceValue
+	tracked config.SourceValue
 	listed  *testList
 	after   error
 }
 
 type testList struct {
 	raw    []string
-	source Source
+	source config.Source
 }
 
-func (l *testList) String() string   { return strings.Join(l.raw, ",") }
-func (l *testList) Get() any         { return l.raw }
-func (l *testList) Carried(s Source) { l.source = s }
-func (l *testList) CarriedList(v []string, s Source) {
+func (l *testList) String() string          { return strings.Join(l.raw, ",") }
+func (l *testList) Get() any                { return l.raw }
+func (l *testList) Carried(s config.Source) { l.source = s }
+func (l *testList) CarriedList(v []string, s config.Source) {
 	l.raw = append([]string(nil), v...)
 	l.source = s
 }
@@ -37,36 +39,36 @@ func (l *testList) CarriedList(v []string, s Source) {
 // and the file each supply the WHOLE list, so a flag after either discards it
 // rather than appending to it. A second flag at the same rung appends.
 func (l *testList) Set(s string) error {
-	if l.source < SourceFlag {
+	if l.source < config.SourceFlag {
 		l.raw = nil
 	}
 	l.raw = append(l.raw, s)
-	l.source = SourceFlag
+	l.source = config.SourceFlag
 	return nil
 }
 
-func newTestChain() (*testChain, Sources) {
+func newTestChain() (*testChain, config.Sources) {
 	c := &testChain{listed: &testList{}}
-	s := Sources{
-		Schema: Schema{
-			Keys: map[string]Binding{
-				"backend": {Key: "backend", Kind: SettingString},
-				"auth":    {Key: "auth", Kind: SettingString},
-				"dns":     {Key: "dns", Kind: SettingArray},
+	s := config.Sources{
+		Schema: config.Schema{
+			Keys: map[string]config.Binding{
+				"backend": {Key: "backend", Kind: config.SettingString},
+				"auth":    {Key: "auth", Kind: config.SettingString},
+				"dns":     {Key: "dns", Kind: config.SettingArray},
 			},
-			Tables: map[string]map[string]bool{LogTable: {LogFileKey: true}},
+			Tables: map[string]map[string]bool{config.LogTable: {config.LogFileKey: true}},
 		},
 		Flags: func(fs *flag.FlagSet) {
 			fs.StringVar(&c.plain, "backend", "fake", "")
 			fs.Var(&c.tracked, "auth", "")
 			fs.Var(c.listed, "dns", "")
 		},
-		Environment: func(fs *flag.FlagSet, env EnvLookup) {
+		Environment: func(fs *flag.FlagSet, env config.EnvLookup) {
 			if v, ok := env("AIBOXD_AUTH"); ok && strings.TrimSpace(v) != "" {
-				c.tracked.SetFrom(v, SourceEnv)
+				c.tracked.SetFrom(v, config.SourceEnv)
 			}
 			if v, ok := env("AIBOXD_DNS"); ok && strings.TrimSpace(v) != "" {
-				c.listed.CarriedList([]string{v}, SourceEnv)
+				c.listed.CarriedList([]string{v}, config.SourceEnv)
 			}
 		},
 		EnvFlags: map[string]string{"auth": "AIBOXD_AUTH", "dns": "AIBOXD_DNS"},
@@ -74,7 +76,7 @@ func newTestChain() (*testChain, Sources) {
 	return c, s
 }
 
-func envOf(m map[string]string) EnvLookup {
+func envOf(m map[string]string) config.EnvLookup {
 	return func(name string) (string, bool) {
 		if m == nil {
 			return "", false
@@ -109,7 +111,7 @@ func TestFlagBeatsEnvironmentBeatsFileBeatsDefault(t *testing.T) {
 		if c.plain != "config" {
 			t.Errorf("backend = %q, want the file's config", c.plain)
 		}
-		if c.tracked.From != SourceConfig {
+		if c.tracked.From != config.SourceConfig {
 			t.Errorf("auth source = %v, want SourceConfig", c.tracked.From)
 		}
 	})
@@ -121,7 +123,7 @@ func TestFlagBeatsEnvironmentBeatsFileBeatsDefault(t *testing.T) {
 		if _, err := s.Resolve(); err != nil {
 			t.Fatalf("Resolve: %v", err)
 		}
-		if c.tracked.Value != "from-env" || c.tracked.From != SourceEnv {
+		if c.tracked.Value != "from-env" || c.tracked.From != config.SourceEnv {
 			t.Errorf("auth = %q from %v, want from-env from SourceEnv", c.tracked.Value, c.tracked.From)
 		}
 		if got := c.listed.raw; len(got) != 1 || got[0] != "198.51.100.7" {
@@ -140,7 +142,7 @@ func TestFlagBeatsEnvironmentBeatsFileBeatsDefault(t *testing.T) {
 		if c.plain != "flag" {
 			t.Errorf("backend = %q, want the flag's flag", c.plain)
 		}
-		if c.tracked.Value != "from-flag" || c.tracked.From != SourceFlag {
+		if c.tracked.Value != "from-flag" || c.tracked.From != config.SourceFlag {
 			t.Errorf("auth = %q from %v, want from-flag from SourceFlag", c.tracked.Value, c.tracked.From)
 		}
 		if got := c.listed.raw; len(got) != 1 || got[0] != "203.0.113.4" {
@@ -159,7 +161,7 @@ func TestBlankEnvironmentDoesNotOverrideTheFile(t *testing.T) {
 	if _, err := s.Resolve(); err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if c.tracked.Value != "from-file" || c.tracked.From != SourceConfig {
+	if c.tracked.Value != "from-file" || c.tracked.From != config.SourceConfig {
 		t.Errorf("auth = %q from %v, want the file's value", c.tracked.Value, c.tracked.From)
 	}
 }
@@ -215,24 +217,24 @@ func TestWrongKindIsRefusedWithTheLine(t *testing.T) {
 func TestRootHasNoEnvironmentFallback(t *testing.T) {
 	_, s := newTestChain()
 	s.RootArgs = nil
-	s.Env = envOf(map[string]string{RootEnv: "/some/other.toml"})
+	s.Env = envOf(map[string]string{config.RootEnv: "/some/other.toml"})
 	root, err := s.Resolve()
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
 	if root.Path != "" {
-		t.Errorf("root path = %q; %s supplied the config path and must never be consulted", root.Path, RootEnv)
+		t.Errorf("root path = %q; %s supplied the config path and must never be consulted", root.Path, config.RootEnv)
 	}
 }
 
 func TestParseRootFlagRejectsAnythingButConfig(t *testing.T) {
-	if _, err := ParseRootFlag([]string{"-nope"}); err == nil {
+	if _, err := config.ParseRootFlag([]string{"-nope"}); err == nil {
 		t.Error("ParseRootFlag accepted an unknown root flag")
 	}
-	if _, err := ParseRootFlag([]string{"stray"}); err == nil {
+	if _, err := config.ParseRootFlag([]string{"stray"}); err == nil {
 		t.Error("ParseRootFlag accepted a stray argument")
 	}
-	root, err := ParseRootFlag([]string{"-config", "/x.toml"})
+	root, err := config.ParseRootFlag([]string{"-config", "/x.toml"})
 	if err != nil || root.Path != "/x.toml" {
 		t.Errorf("ParseRootFlag = %+v, %v", root, err)
 	}
@@ -302,7 +304,7 @@ func TestEnvUnlessSetHidesOnlySetFlags(t *testing.T) {
 	if err := fs.Parse([]string{"-auth=x"}); err != nil {
 		t.Fatal(err)
 	}
-	env := EnvUnlessSet(fs, envOf(map[string]string{"AIBOXD_AUTH": "from-env"}), map[string]string{"auth": "AIBOXD_AUTH"})
+	env := config.EnvUnlessSet(fs, envOf(map[string]string{"AIBOXD_AUTH": "from-env"}), map[string]string{"auth": "AIBOXD_AUTH"})
 	if v, ok := env("AIBOXD_AUTH"); ok {
 		t.Errorf("AIBOXD_AUTH = %q, ok=%v; its flag was SET, so it must not be visible", v, ok)
 	}

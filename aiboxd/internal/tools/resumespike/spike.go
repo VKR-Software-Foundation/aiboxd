@@ -44,13 +44,13 @@ import (
 )
 
 const (
-	backendFake = "fake"
+	BackendFake = "fake"
 	backendReal = "real"
 
-	// defaultTestID is the id the spike runs as. It is fixed rather than minted
+	// DefaultTestID is the id the spike runs as. It is fixed rather than minted
 	// so a leftover disk is findable at <cache-dir>/sandboxes/<id>/artifact.ext4.
 	// The operator should override it on a host shared with the daemon.
-	defaultTestID = "resume-spike"
+	DefaultTestID = "resume-spike"
 
 	// spikeMarkerPath is the marker, INSIDE the container. The container is
 	// chrooted to its own rootfs, so this path cannot reach the host or the
@@ -64,14 +64,14 @@ const (
 	// with "Is a directory" on a healthy rootfs, so the check itself was the
 	// defect and blamed the resume. `ls -1` on a directory always prints at least
 	// "." and ".." in busybox, so non-empty output is a real signal.
-	containerRootfsProbe = "/etc"
+	ContainerRootfsProbe = "/etc"
 
 	// containerRootfsListScript lists the probe directory. It is `sh -c` with
 	// `ls` rather than an `/bin/ls` path because busybox's applet resolves through
 	// $PATH, and an image that symlinks ls into /usr/bin would break a hardcoded
 	// path. -1 keeps one entry per line so the output is trivially non-empty and
 	// the report line stays readable.
-	containerRootfsListScript = "ls -1 " + containerRootfsProbe
+	ContainerRootfsListScript = "ls -1 " + ContainerRootfsProbe
 
 	// passLine is the single success line: the checks in one stable shape so a
 	// script can match it exactly. It is unchanged by the pre-stop flush: sync
@@ -79,7 +79,7 @@ const (
 	// flush would be a false accusation), not a fourth claim. The flush is
 	// still printed on its own `observed sync=` line, and a failed flush fails
 	// the run.
-	passLine = "PASS marker-persisted boot-id-changed exec-ok"
+	PassLine = "PASS marker-persisted boot-id-changed exec-ok"
 
 	// maxSandboxIDLen keeps the derived netns/TAP names inside IFNAMSIZ
 	// (network.fitName). A longer id is refused rather than silently truncated
@@ -138,22 +138,22 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	var s state
+	var s State
 	switch o.backend {
-	case backendFake:
-		store, guest := newFakeStore(), newFakeGuest()
-		err = s.runProbe(ctx, &o, store, newFakeMode(guest, store), stdout)
+	case BackendFake:
+		store, guest := NewFakeStore(), NewFakeGuest()
+		err = s.RunProbe(ctx, &o, store, NewFakeMode(guest, store), stdout)
 	case backendReal:
 		err = runReal(ctx, &o, &s, stdout)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "FAIL: %v\n", err)
-		if s.writablePath != "" {
-			fmt.Fprintf(stdout, "observed writable=%s\n", s.writablePath)
+		if s.WritablePath != "" {
+			fmt.Fprintf(stdout, "observed writable=%s\n", s.WritablePath)
 		}
 		return 1
 	}
-	s.report(stdout)
+	s.Report(stdout)
 	return 0
 }
 
@@ -164,7 +164,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // one adapter to gain a field the other misses, and the failure is silent (a TAP
 // owned by a uid the VMM does not run as boots a guest with no NIC, which reads
 // as a kernel bug).
-func runReal(ctx context.Context, o *Options, s *state, w io.Writer) error {
+func runReal(ctx context.Context, o *Options, s *State, w io.Writer) error {
 	policy, err := o.policy()
 	if err != nil {
 		return err
@@ -199,7 +199,7 @@ func runReal(ctx context.Context, o *Options, s *state, w io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(w, "observed backend=real assets-dir=%s test-id=%s\n", o.assetsDir, o.testID)
-	return s.runProbe(ctx, o, adapters.Store, mode, w)
+	return s.RunProbe(ctx, o, adapters.Store, mode, w)
 }
 
 // policy resolves -gid-policy.

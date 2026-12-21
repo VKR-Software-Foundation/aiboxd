@@ -1,19 +1,21 @@
-package config
+package tests
 
 import (
 	"strings"
 	"testing"
+
+	"aiboxd/internal/shared/config"
 )
 
-// These tests pin the SUBSET the config file supports, in the package that owns
-// it. Before the split they lived in package main and ran only through
+// These tests pin the SUBSET the config file supports, against the package that
+// owns it. Before the split they lived in package main and ran only through
 // resolveConfig, so the parser and the chain were tested by the same assertion and
 // a parser that accepted a bad line could be masked by a chain that rejected it
 // later. This is the parser alone.
 
-func parse(t *testing.T, body string) (*Doc, error) {
+func parse(t *testing.T, body string) (*config.Doc, error) {
 	t.Helper()
-	return Parse("test.toml", strings.NewReader(body))
+	return config.Parse("test.toml", strings.NewReader(body))
 }
 
 func TestParseAcceptsTheDocumentedSubset(t *testing.T) {
@@ -42,8 +44,8 @@ file = "/var/log/aiboxd.log"
 	if want := "a\tb\nc\"d\\e"; doc.Top["escaped"].Str != want {
 		t.Errorf("escaped = %q, want %q", doc.Top["escaped"].Str, want)
 	}
-	if doc.Tables[LogTable][LogFileKey].Str != "/var/log/aiboxd.log" {
-		t.Errorf("log.file = %q", doc.Tables[LogTable][LogFileKey].Str)
+	if doc.Tables[config.LogTable][config.LogFileKey].Str != "/var/log/aiboxd.log" {
+		t.Errorf("log.file = %q", doc.Tables[config.LogTable][config.LogFileKey].Str)
 	}
 }
 
@@ -95,7 +97,7 @@ func TestParseAcceptsBooleansSoAnUnknownKeyIsBlamed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if v := doc.Top["watch"]; v.Kind != KindBool || !v.Bool {
+	if v := doc.Top["watch"]; v.Kind != config.KindBool || !v.Bool {
 		t.Errorf("watch = %+v, want a bool true", v)
 	}
 }
@@ -114,13 +116,13 @@ func TestParseErrorsNameTheFileAndTheLine(t *testing.T) {
 
 func TestValueTextIsWhatAFlagWouldBeGiven(t *testing.T) {
 	cases := []struct {
-		v    Value
+		v    config.Value
 		want string
 	}{
-		{Value{Kind: KindString, Str: "s"}, "s"},
-		{Value{Kind: KindInt, Int: -3}, "-3"},
-		{Value{Kind: KindArray, Array: []string{"a", "b"}}, "a,b"},
-		{Value{Kind: KindBool, Bool: true}, "true"},
+		{config.Value{Kind: config.KindString, Str: "s"}, "s"},
+		{config.Value{Kind: config.KindInt, Int: -3}, "-3"},
+		{config.Value{Kind: config.KindArray, Array: []string{"a", "b"}}, "a,b"},
+		{config.Value{Kind: config.KindBool, Bool: true}, "true"},
 	}
 	for _, c := range cases {
 		if got := c.v.Text(); got != c.want {
@@ -130,13 +132,13 @@ func TestValueTextIsWhatAFlagWouldBeGiven(t *testing.T) {
 }
 
 func TestValidateLogFileRequiresAbsoluteOnlyWhenSet(t *testing.T) {
-	if err := ValidateLogFile(""); err != nil {
+	if err := config.ValidateLogFile(""); err != nil {
 		t.Errorf("an empty log path is stderr and must be fine: %v", err)
 	}
-	if err := ValidateLogFile("relative.log"); err == nil {
+	if err := config.ValidateLogFile("relative.log"); err == nil {
 		t.Error("a relative log path must be refused: it moves with the working directory")
 	}
-	if err := ValidateLogFile("/var/log/aiboxd.log"); err != nil {
+	if err := config.ValidateLogFile("/var/log/aiboxd.log"); err != nil {
 		t.Errorf("an absolute log path must be accepted: %v", err)
 	}
 }

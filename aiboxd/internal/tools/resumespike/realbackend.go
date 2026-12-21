@@ -52,11 +52,11 @@ func newRealMode(o *Options, adapters wiring.Adapters) (*realMode, error) {
 	return &realMode{adapters: adapters, image: ref, memory: mem, vcpus: vcpus}, nil
 }
 
-// setWritable records the disk both boot cycles must boot from. A path that
+// SetWritable records the disk both boot cycles must boot from. A path that
 // changed between them would make the "kept the disk" claim vacuous.
-func (r *realMode) setWritable(path string) { r.writable = path }
+func (r *realMode) SetWritable(path string) { r.writable = path }
 
-func (r *realMode) attach(ctx context.Context, id string) (Attachment, error) {
+func (r *realMode) Attach(ctx context.Context, id string) (Attachment, error) {
 	return r.adapters.Network.Attach(ctx, id)
 }
 
@@ -66,7 +66,7 @@ func (r *realMode) attach(ctx context.Context, id string) (Attachment, error) {
 // It returns the attachment Egress produced (it adds HostPeer and HostPeerIP),
 // which the caller must keep for Detach: an attachment without the peer leaks
 // the veth and the NAT rule for the life of the host.
-func (r *realMode) start(ctx context.Context, id string, att Attachment, art Artifact, dns []string,
+func (r *realMode) Start(ctx context.Context, id string, att Attachment, art Artifact, dns []string,
 	policy UserGroupPolicy) (Machine, Attachment, error) {
 	if r.writable == "" {
 		return nil, att, errors.New("the writable path is unset: runProbe must mint it before start")
@@ -112,7 +112,7 @@ func (r *realMode) start(ctx context.Context, id string, att Attachment, art Art
 	return m, eg, nil
 }
 
-func (r *realMode) stop(ctx context.Context, m Machine, att Attachment) error {
+func (r *realMode) Stop(ctx context.Context, m Machine, att Attachment) error {
 	stopErr := r.adapters.Runtime.Stop(ctx, m)
 	// Detach whatever Stop did: a netns and TAP must not outlive a VMM that
 	// refused to die.
@@ -120,7 +120,7 @@ func (r *realMode) stop(ctx context.Context, m Machine, att Attachment) error {
 	return errors.Join(stopErr, detachErr)
 }
 
-func (r *realMode) exec(ctx context.Context, m Machine, cmd Command) (ExecResult, error) {
+func (r *realMode) Exec(ctx context.Context, m Machine, cmd Command) (ExecResult, error) {
 	return r.adapters.Agent.Exec(ctx, m, cmd)
 }
 
@@ -138,4 +138,4 @@ func (r *realMode) diagnose(m Machine) string {
 	return ""
 }
 
-var _ mode = (*realMode)(nil)
+var _ Mode = (*realMode)(nil)

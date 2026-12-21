@@ -39,24 +39,24 @@ type (
 // Everything ELSE — the writable mint, the stop that keeps the disk, the
 // assertions — is the shared runProbe body, so the fake path proves the same loop
 // the root run will execute.
-type mode interface {
-	// setWritable tells the mode which per-sandbox disk to boot with. It is
+type Mode interface {
+	// SetWritable tells the mode which per-sandbox disk to boot with. It is
 	// called once, before the first start, so both boot cycles use the SAME file.
-	setWritable(path string)
-	// attach joins the network for id.
-	attach(ctx context.Context, id string) (Attachment, error)
-	// start boots and provisions a VM on the attachment. art carries the boot
+	SetWritable(path string)
+	// Attach joins the network for id.
+	Attach(ctx context.Context, id string) (Attachment, error)
+	// Start boots and provisions a VM on the attachment. art carries the boot
 	// paths, which the real backend takes from the store.
-	start(ctx context.Context, id string, att Attachment, art Artifact, dns []string, policy UserGroupPolicy) (Machine, Attachment, error)
-	// stop terminates the VM and tears the network down; it does NOT discard the
+	Start(ctx context.Context, id string, att Attachment, art Artifact, dns []string, policy UserGroupPolicy) (Machine, Attachment, error)
+	// Stop terminates the VM and tears the network down; it does NOT discard the
 	// writable.
-	stop(ctx context.Context, m Machine, att Attachment) error
-	// exec runs one command in the sandbox's container.
-	exec(ctx context.Context, m Machine, cmd Command) (ExecResult, error)
+	Stop(ctx context.Context, m Machine, att Attachment) error
+	// Exec runs one command in the sandbox's container.
+	Exec(ctx context.Context, m Machine, cmd Command) (ExecResult, error)
 }
 
-// runProbe is the flow both backends share.
-func (s *state) runProbe(ctx context.Context, o *Options, store ArtifactStore, m mode, w io.Writer) (err error) {
+// RunProbe is the flow both backends share.
+func (s *State) RunProbe(ctx context.Context, o *Options, store ArtifactStore, m Mode, w io.Writer) (err error) {
 	ref, err := image.ParseImageRef(o.image)
 	if err != nil {
 		return fmt.Errorf("parse -image: %w", err)
@@ -84,7 +84,7 @@ func (s *state) runProbe(ctx context.Context, o *Options, store ArtifactStore, m
 	// THE MARKER IS MINTED BEFORE THE HOST IS TOUCHED. A failing RNG has to
 	// refuse here, while nothing exists to clean up; minting it after the
 	// materialise would leave a disk behind for an error no assertion caused.
-	marker, err := randHex(8)
+	marker, err := RandHex(8)
 	if err != nil {
 		return fmt.Errorf("mint the marker: %w", err)
 	}
@@ -114,21 +114,21 @@ func (s *state) runProbe(ctx context.Context, o *Options, store ArtifactStore, m
 	if err != nil {
 		return fmt.Errorf("writable for %q: %w", o.testID, err)
 	}
-	s.writablePath = art.WritablePath
-	m.setWritable(art.WritablePath)
+	s.WritablePath = art.WritablePath
+	m.SetWritable(art.WritablePath)
 	fmt.Fprintf(w, "observed writable=%s\n", art.WritablePath)
 
 	// LIFETIME 1: an ordinary create.
 	if err = s.bootVM(ctx, m, o.testID, dns, policy, art, &machine, &live); err != nil {
 		return fmt.Errorf("lifetime 1: %w", err)
 	}
-	if s.markerFirst, err = writeAndRead(ctx, m, machine, marker); err != nil {
+	if s.MarkerFirst, err = writeAndRead(ctx, m, machine, marker); err != nil {
 		return fmt.Errorf("lifetime 1 marker: %w", err)
 	}
-	if s.bootIDFirst, err = readOne(ctx, m, machine, "/bin/cat", "/proc/sys/kernel/random/boot_id"); err != nil {
+	if s.BootIDFirst, err = readOne(ctx, m, machine, "/bin/cat", "/proc/sys/kernel/random/boot_id"); err != nil {
 		return fmt.Errorf("lifetime 1 boot id: %w", err)
 	}
-	if s.resolvFirst, err = readOne(ctx, m, machine, "/bin/cat", "/etc/resolv.conf"); err != nil {
+	if s.ResolvFirst, err = readOne(ctx, m, machine, "/bin/cat", "/etc/resolv.conf"); err != nil {
 		return fmt.Errorf("lifetime 1 resolv.conf: %w", err)
 	}
 
@@ -142,14 +142,14 @@ func (s *state) runProbe(ctx context.Context, o *Options, store ArtifactStore, m
 	// The probe REQUIRES exit 0 here, unlike the production stop, which logs and
 	// proceeds: a spike whose evidence can be "we synced, maybe" is not
 	// evidence.
-	if s.syncOut, s.syncErr = syncGuestFilesystem(ctx, m, machine, syncTimeout); s.syncErr != nil {
-		return fmt.Errorf("lifetime 1 sync (before stop): %w", s.syncErr)
+	if s.SyncOut, s.SyncErr = syncGuestFilesystem(ctx, m, machine, syncTimeout); s.SyncErr != nil {
+		return fmt.Errorf("lifetime 1 sync (before stop): %w", s.SyncErr)
 	}
 
 	// THE STOP HALF: the VMM dies and the wire is torn down, and the writable
 	// STAYS. There is deliberately NO Discard here; that omission is the whole
 	// point.
-	if err = m.stop(ctx, machine, *live); err != nil {
+	if err = m.Stop(ctx, machine, *live); err != nil {
 		return fmt.Errorf("stop lifetime 1: %w", err)
 	}
 	machine, live = nil, nil
@@ -160,7 +160,7 @@ func (s *state) runProbe(ctx context.Context, o *Options, store ArtifactStore, m
 	// jail rather than copying it). If it is missing, the resume would fail for
 	// a reason that has nothing to do with the guest, so say so plainly instead
 	// of booting into it.
-	if err = requirePreservedDisk(s.writablePath); err != nil {
+	if err = RequirePreservedDisk(s.WritablePath); err != nil {
 		return fmt.Errorf("after stop lifetime 1: %w", err)
 	}
 
@@ -169,37 +169,37 @@ func (s *state) runProbe(ctx context.Context, o *Options, store ArtifactStore, m
 	if err = s.bootVM(ctx, m, o.testID, dns, policy, art, &machine, &live); err != nil {
 		return fmt.Errorf("lifetime 2 (resume): %w", err)
 	}
-	if s.markerSecond, err = readOne(ctx, m, machine, "/bin/sh", "-c", "cat "+spikeMarkerPath); err != nil {
+	if s.MarkerSecond, err = readOne(ctx, m, machine, "/bin/sh", "-c", "cat "+spikeMarkerPath); err != nil {
 		return fmt.Errorf("lifetime 2 marker read: %w", err)
 	}
-	if s.bootIDSecond, err = readOne(ctx, m, machine, "/bin/cat", "/proc/sys/kernel/random/boot_id"); err != nil {
+	if s.BootIDSecond, err = readOne(ctx, m, machine, "/bin/cat", "/proc/sys/kernel/random/boot_id"); err != nil {
 		return fmt.Errorf("lifetime 2 boot id: %w", err)
 	}
-	if s.execOut, err = readOne(ctx, m, machine, "/bin/sh", "-c", "echo ok"); err != nil {
+	if s.ExecOut, err = readOne(ctx, m, machine, "/bin/sh", "-c", "echo ok"); err != nil {
 		return fmt.Errorf("lifetime 2 exec: %w", err)
 	}
-	if s.rootfsOut, err = readOne(ctx, m, machine, "/bin/sh", "-c", containerRootfsListScript); err != nil {
+	if s.RootfsOut, err = readOne(ctx, m, machine, "/bin/sh", "-c", ContainerRootfsListScript); err != nil {
 		return fmt.Errorf("lifetime 2 container rootfs: %w", err)
 	}
-	if s.resolvSecond, err = readOne(ctx, m, machine, "/bin/cat", "/etc/resolv.conf"); err != nil {
+	if s.ResolvSecond, err = readOne(ctx, m, machine, "/bin/cat", "/etc/resolv.conf"); err != nil {
 		return fmt.Errorf("lifetime 2 resolv.conf: %w", err)
 	}
-	return s.check()
+	return s.Check()
 }
 
 // bootVM attaches, boots and provisions one VM — the create half, used for BOTH
 // boots so the resume cannot skip a step the create performs.
-func (s *state) bootVM(ctx context.Context, m mode, id string, dns []string,
+func (s *State) bootVM(ctx context.Context, m Mode, id string, dns []string,
 	policy UserGroupPolicy, art Artifact, machine *Machine, live **Attachment) error {
-	att, err := m.attach(ctx, id)
+	att, err := m.Attach(ctx, id)
 	if err != nil {
 		return fmt.Errorf("attach network: %w", err)
 	}
-	got, used, err := m.start(ctx, id, att, art, dns, policy)
+	got, used, err := m.Start(ctx, id, att, art, dns, policy)
 	if err != nil {
 		// The VM did not come up; the namespace it was given must not outlive
 		// it.
-		_ = m.stop(context.WithoutCancel(ctx), nil, used)
+		_ = m.Stop(context.WithoutCancel(ctx), nil, used)
 		return err
 	}
 	*machine = got
@@ -208,7 +208,7 @@ func (s *state) bootVM(ctx context.Context, m mode, id string, dns []string,
 }
 
 // cleanup tears the probe down: the VM, its network, and finally the disk.
-func (s *state) cleanup(ctx context.Context, store ArtifactStore, m mode,
+func (s *State) cleanup(ctx context.Context, store ArtifactStore, m Mode,
 	id string, machine *Machine, live **Attachment) error {
 	var errs []error
 	if (*machine != nil) || (*live != nil) {
@@ -216,7 +216,7 @@ func (s *state) cleanup(ctx context.Context, store ArtifactStore, m mode,
 		if *live != nil {
 			att = **live
 		}
-		if err := m.stop(ctx, *machine, att); err != nil {
+		if err := m.Stop(ctx, *machine, att); err != nil {
 			errs = append(errs, fmt.Errorf("stop: %w", err))
 		}
 	}
@@ -239,9 +239,9 @@ func (s *state) cleanup(ctx context.Context, store ArtifactStore, m mode,
 // backends; and embedding the value in the argv rather than a shell variable
 // keeps the marker's exact bytes out of the guest's process environment, where a
 // second `sh` would not see them.
-func writeAndRead(ctx context.Context, m mode, machine Machine, value string) (string, error) {
+func writeAndRead(ctx context.Context, m Mode, machine Machine, value string) (string, error) {
 	script := "printf %s " + guestfs.ShellQuote(value) + " > " + spikeMarkerPath
-	if res, err := m.exec(ctx, machine, Command{Path: "/bin/sh", Args: []string{"-c", script}}); err != nil {
+	if res, err := m.Exec(ctx, machine, Command{Path: "/bin/sh", Args: []string{"-c", script}}); err != nil {
 		return "", fmt.Errorf("write: %w", err)
 	} else if res.ExitCode != 0 {
 		return "", fmt.Errorf("write exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
@@ -250,8 +250,8 @@ func writeAndRead(ctx context.Context, m mode, machine Machine, value string) (s
 }
 
 // readOne runs one command and returns its stdout, refusing a non-zero exit.
-func readOne(ctx context.Context, m mode, machine Machine, path string, args ...string) (string, error) {
-	res, err := m.exec(ctx, machine, Command{Path: path, Args: args})
+func readOne(ctx context.Context, m Mode, machine Machine, path string, args ...string) (string, error) {
+	res, err := m.Exec(ctx, machine, Command{Path: path, Args: args})
 	if err != nil {
 		return "", err
 	}
@@ -290,10 +290,10 @@ const syncTimeout = 5 * time.Second
 // The command is /bin/sync because sync(1) is present in every image this daemon
 // can boot (it is in busybox and coreutils alike), takes no arguments, and
 // returns only once the kernel's own writeback has completed.
-func syncGuestFilesystem(ctx context.Context, m mode, machine Machine, timeout time.Duration) (string, error) {
+func syncGuestFilesystem(ctx context.Context, m Mode, machine Machine, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	res, err := m.exec(ctx, machine, Command{Path: "/bin/sync"})
+	res, err := m.Exec(ctx, machine, Command{Path: "/bin/sync"})
 	if err != nil {
 		return "", fmt.Errorf("exec /bin/sync: %w", err)
 	}
@@ -312,7 +312,7 @@ func syncGuestFilesystem(ctx context.Context, m mode, machine Machine, timeout t
 // different bugs with different owners. It does not try to verify contents — the
 // marker read after the second boot is the content check, and duplicating it here
 // would mean re-implementing ext4 parsing in a spike.
-func requirePreservedDisk(path string) error {
+func RequirePreservedDisk(path string) error {
 	if path == "" {
 		return errors.New("no writable path was recorded: the disk cannot be checked")
 	}
@@ -329,18 +329,18 @@ func requirePreservedDisk(path string) error {
 // spikeRandRead is crypto/rand.Read, replaceable so a test can drive the
 // degraded-RNG path. It is a variable for the same reason the seam is: the real
 // source is the binary's, and a test must be able to make it fail.
-var spikeRandRead = crand.Read
+var SpikeRandRead = crand.Read
 
-// randHex returns n random bytes as hex.
+// RandHex returns n random bytes as hex.
 //
 // A FAILING RNG IS AN ERROR, never a substitute value. The marker's job is to be
 // unique; a constant would make every spike write the same bytes, so a resume
 // could "preserve" a marker a stale disk already held and the proof would be
 // vacuous. The caller mints the marker BEFORE it touches a guest, so a refusal
 // here costs nothing.
-func randHex(n int) (string, error) {
+func RandHex(n int) (string, error) {
 	b := make([]byte, n)
-	if _, err := spikeRandRead(b); err != nil {
+	if _, err := SpikeRandRead(b); err != nil {
 		return "", fmt.Errorf("random marker (%d bytes): %w", n, err)
 	}
 	return hex.EncodeToString(b), nil

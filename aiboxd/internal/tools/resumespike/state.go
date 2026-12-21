@@ -9,73 +9,73 @@ import (
 
 // state carries what the probe observed across the two VM boot cycles, so the
 // measurement is reportable even when an assertion fails.
-type state struct {
-	writablePath string
-	markerFirst  string
-	markerSecond string
-	bootIDFirst  string
-	bootIDSecond string
-	execOut      string
-	rootfsOut    string
-	resolvFirst  string
-	resolvSecond string
-	// syncOut is "ok" or "failed", the guest's answer to the pre-stop flush;
-	// syncErr carries the diagnostic so a failure is reported as a failure and
+type State struct {
+	WritablePath string
+	MarkerFirst  string
+	MarkerSecond string
+	BootIDFirst  string
+	BootIDSecond string
+	ExecOut      string
+	RootfsOut    string
+	ResolvFirst  string
+	ResolvSecond string
+	// SyncOut is "ok" or "failed", the guest's answer to the pre-stop flush;
+	// SyncErr carries the diagnostic so a failure is reported as a failure and
 	// not as a missing-word.
-	syncOut string
-	syncErr error
+	SyncOut string
+	SyncErr error
 }
 
-// report prints what was measured, then the stable PASS line.
-func (s *state) report(w io.Writer) {
-	fmt.Fprintf(w, "observed marker-before=%q marker-after=%q\n", s.markerFirst, s.markerSecond)
-	fmt.Fprintf(w, "observed boot-id-before=%q boot-id-after=%q\n", s.bootIDFirst, s.bootIDSecond)
-	fmt.Fprintf(w, "observed sync=%s\n", s.syncOutDesc())
+// Report prints what was measured, then the stable PASS line.
+func (s *State) Report(w io.Writer) {
+	fmt.Fprintf(w, "observed marker-before=%q marker-after=%q\n", s.MarkerFirst, s.MarkerSecond)
+	fmt.Fprintf(w, "observed boot-id-before=%q boot-id-after=%q\n", s.BootIDFirst, s.BootIDSecond)
+	fmt.Fprintf(w, "observed sync=%s\n", s.SyncOutDesc())
 	fmt.Fprintf(w, "observed exec=%q container-rootfs=%q\n",
-		strings.TrimSpace(s.execOut), firstLine(s.rootfsOut))
+		strings.TrimSpace(s.ExecOut), firstLine(s.RootfsOut))
 	fmt.Fprintf(w, "observed resolv-conf-before=%q resolv-conf-after=%q\n",
-		firstLine(s.resolvFirst), firstLine(s.resolvSecond))
-	fmt.Fprintln(w, passLine)
+		firstLine(s.ResolvFirst), firstLine(s.ResolvSecond))
+	fmt.Fprintln(w, PassLine)
 }
 
-// syncOutDesc renders the guest flush for the report. The error is carried on a
+// SyncOutDesc renders the guest flush for the report. The error is carried on a
 // FAIL line so an operator who sees an empty marker can tell "the guest would
 // not flush" from "the disk lost it anyway".
-func (s *state) syncOutDesc() string {
+func (s *State) SyncOutDesc() string {
 	switch {
-	case s.syncErr != nil:
-		return "failed (" + s.syncErr.Error() + ")"
-	case s.syncOut == "":
+	case s.SyncErr != nil:
+		return "failed (" + s.SyncErr.Error() + ")"
+	case s.SyncOut == "":
 		return "not-attempted"
 	default:
-		return s.syncOut
+		return s.SyncOut
 	}
 }
 
-// check turns the measurements into the PASS/FAIL decision. It is one function
+// Check turns the measurements into the PASS/FAIL decision. It is one function
 // so the claims are readable together and a test can drive each failure without
 // a VM.
-func (s *state) check() error {
+func (s *State) Check() error {
 	switch {
-	case strings.TrimSpace(s.markerFirst) != "" && s.markerSecond != s.markerFirst:
-		return fmt.Errorf("marker did not survive resume: %q then %q", s.markerFirst, s.markerSecond)
-	case strings.TrimSpace(s.markerFirst) == "":
+	case strings.TrimSpace(s.MarkerFirst) != "" && s.MarkerSecond != s.MarkerFirst:
+		return fmt.Errorf("marker did not survive resume: %q then %q", s.MarkerFirst, s.MarkerSecond)
+	case strings.TrimSpace(s.MarkerFirst) == "":
 		return errors.New("the marker was not written in lifetime 1")
-	case s.syncErr != nil:
+	case s.SyncErr != nil:
 		// The data was never flushed, so a lost marker from here on proves
 		// nothing about the disk. Say that instead of blaming the resume.
-		return fmt.Errorf("the guest filesystem was not flushed before stop: %w", s.syncErr)
-	case s.syncOut != "ok":
-		return fmt.Errorf("the guest filesystem flush did not report ok (%s)", s.syncOutDesc())
-	case s.bootIDFirst == "":
+		return fmt.Errorf("the guest filesystem was not flushed before stop: %w", s.SyncErr)
+	case s.SyncOut != "ok":
+		return fmt.Errorf("the guest filesystem flush did not report ok (%s)", s.SyncOutDesc())
+	case s.BootIDFirst == "":
 		return errors.New("boot id was empty in lifetime 1")
-	case s.bootIDFirst == s.bootIDSecond:
-		return fmt.Errorf("boot id did not change (%q): the second VM is not fresh", s.bootIDFirst)
-	case strings.TrimSpace(s.execOut) != "ok":
-		return fmt.Errorf("exec in lifetime 2 answered %q, want ok", s.execOut)
-	case strings.TrimSpace(s.rootfsOut) == "":
+	case s.BootIDFirst == s.BootIDSecond:
+		return fmt.Errorf("boot id did not change (%q): the second VM is not fresh", s.BootIDFirst)
+	case strings.TrimSpace(s.ExecOut) != "ok":
+		return fmt.Errorf("exec in lifetime 2 answered %q, want ok", s.ExecOut)
+	case strings.TrimSpace(s.RootfsOut) == "":
 		return errors.New("the container rootfs is empty in lifetime 2")
-	case strings.TrimSpace(s.resolvSecond) == "":
+	case strings.TrimSpace(s.ResolvSecond) == "":
 		return errors.New("the container's resolv.conf is empty in lifetime 2")
 	}
 	return nil
