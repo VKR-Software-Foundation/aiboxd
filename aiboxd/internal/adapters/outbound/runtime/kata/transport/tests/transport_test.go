@@ -1,4 +1,4 @@
-package transport
+package tests
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"github.com/containerd/ttrpc"
 
 	agentgrpc "aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc"
+	"aiboxd/internal/adapters/outbound/runtime/kata/transport"
 )
 
 // fakeHealth is a real ttrpc service registered on a real ttrpc.Server. The
@@ -75,7 +76,7 @@ func TestCallRoundTripsGeneratedMessages(t *testing.T) {
 		},
 	})
 
-	c, err := New(udsPath)
+	c, err := transport.New(udsPath)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -109,7 +110,7 @@ func TestCallReturnsErrorOnNonOKStatus(t *testing.T) {
 		},
 	})
 
-	c, err := New(udsPath)
+	c, err := transport.New(udsPath)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -148,7 +149,7 @@ func TestCallHonoursContextDeadline(t *testing.T) {
 		},
 	})
 
-	c, err := New(udsPath)
+	c, err := transport.New(udsPath)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -181,7 +182,7 @@ func TestCallHonoursContextDeadline(t *testing.T) {
 func TestCallRejectsUnknownMethod(t *testing.T) {
 	udsPath := startServer(t, &fakeHealth{})
 
-	c, err := New(udsPath)
+	c, err := transport.New(udsPath)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -208,7 +209,7 @@ func TestCallRejectsUnknownMethod(t *testing.T) {
 // misconfiguration into a confusing mid-operation error.
 func TestTransportRequiresAnExistingSocket(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "absent.sock")
-	c, err := New(missing)
+	c, err := transport.New(missing)
 	if err == nil {
 		if c != nil {
 			_ = c.Close()
@@ -218,8 +219,8 @@ func TestTransportRequiresAnExistingSocket(t *testing.T) {
 	if c != nil {
 		t.Fatal("New returned a client alongside an error")
 	}
-	if !errors.Is(err, ErrDial) {
-		t.Fatalf("err = %v, want it to wrap ErrDial", err)
+	if !errors.Is(err, transport.ErrDial) {
+		t.Fatalf("err = %v, want it to wrap transport.ErrDial", err)
 	}
 	if !strings.Contains(err.Error(), missing) {
 		t.Fatalf("err = %v, want it to name the path", err)

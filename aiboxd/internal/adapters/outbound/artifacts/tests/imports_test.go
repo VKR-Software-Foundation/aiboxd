@@ -23,6 +23,33 @@ const artifactsRoot = ".."
 // test packages get their own guard below.
 var prodDirs = []string{"", "layout", "runner", "registry", "ingest", "disk", "snapshots"}
 
+// testDirs are the test-only directories in this slice, relative to the slice
+// root. Each holds package tests and no production code.
+var testDirs = []string{"tests", "disk/tests", "registry/tests", "ingest/tests"}
+
+// testAllowed is the CLOSED allow-list for the subpackage black-box test
+// packages: they may reach only their slice's exported surface, the shared test
+// harness and the standard library.
+var testAllowed = map[string]map[string]bool{
+	"disk/tests": set(
+		"context", "errors", "os", "path/filepath", "sync", "testing",
+		"aiboxd/internal/adapters/outbound/artifacts/disk",
+		"aiboxd/internal/adapters/outbound/artifacts/runner",
+		"aiboxd/internal/adapters/outbound/artifacts/testkit",
+	),
+	"registry/tests": set(
+		"testing",
+		"aiboxd/internal/adapters/outbound/artifacts/registry",
+		"aiboxd/internal/shared/image",
+	),
+	"ingest/tests": set(
+		"context", "os", "path/filepath", "testing",
+		"aiboxd/internal/adapters/outbound/artifacts/ingest",
+		"aiboxd/internal/adapters/outbound/artifacts/runner",
+		"aiboxd/internal/adapters/outbound/artifacts/testkit",
+	),
+}
+
 // guard is one directory's CLOSED allow-list: every import it may have, and
 // nothing else. A new import nobody considered fails the test.
 type guard struct {
@@ -213,6 +240,64 @@ func TestArtifactsImportsOnlyItsAllowedSiblings(t *testing.T) {
 			}
 		})
 	}
+	for _, dir := range []string{"disk/tests", "registry/tests", "ingest/tests"} {
+		t.Run("tests="+dir, func(t *testing.T) {
+			g, ok := testAllowed[dir]
+			if !ok {
+				t.Fatalf("no allow-list for test directory %q: the guard would pass vacuously", dir)
+			}
+			seen := testImportsOf(t, dir)
+			if len(seen) == 0 {
+				t.Fatalf("found no test imports in %s: the walk is looking in the wrong "+
+					"directory, so it would pass vacuously", dir)
+			}
+			paths := make([]string, 0, len(seen))
+			for path := range seen {
+				paths = append(paths, path)
+			}
+			sort.Strings(paths)
+			for _, path := range paths {
+				if forbidden[path] {
+					t.Errorf("forbidden import %q in %v", path, seen[path])
+					continue
+				}
+				if !g[path] {
+					t.Errorf("%s imports %q in %v, which is not in its closed allow-list",
+						dir, path, seen[path])
+				}
+			}
+		})
+	}
+}
+
+// testImportsOf returns every import path in dir's _test.go files, with the
+// files that carry it.
+func testImportsOf(t *testing.T, dir string) map[string][]string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(artifactsRoot, dir))
+	if err != nil {
+		t.Fatalf("read test dir %s: %v", filepath.Join(artifactsRoot, dir), err)
+	}
+	fset := token.NewFileSet()
+	seen := map[string][]string{}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(artifactsRoot, dir, name), nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for _, imp := range f.Imports {
+			path, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				t.Fatalf("%s: unquote %s: %v", name, imp.Path.Value, err)
+			}
+			seen[path] = append(seen[path], name)
+		}
+	}
+	return seen
 }
 
 // importsOf returns every import path in dir's non-test .go files, with the
@@ -328,13 +413,45 @@ func TestEveryProductionDirIsGuarded(t *testing.T) {
 		}
 	}
 
-	// No test file may live in the slice root: tests belong under tests/ as
-	// package tests. Subpackage root tests are scheduled for a later wave, so
-	// only the slice root is checked here.
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
-			t.Errorf("%s/%s is a test file in the artifacts root; move it to tests/ as "+
-				"package tests", artifactsRoot, e.Name())
+	// No test file may live in a production directory: tests belong under
+	// tests/ as package tests.
+	testScanned := 0
+	for _, dir := range prodDirs {
+		full := filepath.Join(artifactsRoot, dir)
+		dirEntries, err := os.ReadDir(full)
+		if err != nil {
+			t.Fatalf("read package dir %s: %v", full, err)
+		}
+		for _, e := range dirEntries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+				continue
+			}
+			testScanned++
+			if strings.HasSuffix(e.Name(), "_test.go") {
+				t.Errorf("%s/%s is a test file in production directory %s; move it to tests/ as "+
+					"package tests", dirName(dir), e.Name(), dirName(dir))
+			}
+		}
+	}
+	if testScanned == 0 {
+		t.Fatal("scanned no production Go file, so the test placement rule was never checked")
+	}
+
+	// Every test directory must exist and hold at least one test file.
+	for _, rel := range testDirs {
+		entries, err := os.ReadDir(filepath.Join(artifactsRoot, rel))
+		if err != nil {
+			t.Errorf("expected test directory %q missing: %v", rel, err)
+			continue
+		}
+		testFiles := 0
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
+				testFiles++
+			}
+		}
+		if testFiles == 0 {
+			t.Errorf("%s holds no *_test.go files: the test directory is vacuous", rel)
 		}
 	}
 

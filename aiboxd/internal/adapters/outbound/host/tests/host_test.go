@@ -1,9 +1,11 @@
-package host
+package tests
 
 import (
 	"errors"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/host"
 )
 
 // TestRequiredMultipliesByPerVM is the whole arithmetic of the fd prerequisite: one
@@ -22,7 +24,7 @@ func TestRequiredMultipliesByPerVM(t *testing.T) {
 		{capacity: 1, perVM: 1, want: 1},
 		{capacity: 100, perVM: 64, want: 6400},
 	} {
-		if got := Required(tc.capacity, tc.perVM); got != tc.want {
+		if got := host.Required(tc.capacity, tc.perVM); got != tc.want {
 			t.Errorf("Required(%d, %d) = %d, want %d", tc.capacity, tc.perVM, got, tc.want)
 		}
 	}
@@ -36,7 +38,7 @@ func TestRequiredMultipliesByPerVM(t *testing.T) {
 // uncapped daemon.
 func TestRequiredIsZeroWhenUnconfigured(t *testing.T) {
 	for _, perVM := range []uint64{0, 1, 3, 1000} {
-		if got := Required(0, perVM); got != 0 {
+		if got := host.Required(0, perVM); got != 0 {
 			t.Errorf("Required(0, %d) = %d, want 0: nothing is sized when no limit is set",
 				perVM, got)
 		}
@@ -54,41 +56,41 @@ func TestRequiredIsZeroWhenUnconfigured(t *testing.T) {
 func TestBindingNamesWhichConstraintBindsFirst(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		in   BindingInput
-		want Binding
+		in   host.BindingInput
+		want host.Binding
 	}{
 		{
 			name: "RAM binds",
-			in:   BindingInput{MemoryMiBAvailable: 1024, MemoryMiBPerVM: 256, NoFileHard: 1000000, NoFilePerVM: 3, ARPEntries: 1000000},
-			want: Binding{Constraint: ConstraintMemory, Capacity: 4},
+			in:   host.BindingInput{MemoryMiBAvailable: 1024, MemoryMiBPerVM: 256, NoFileHard: 1000000, NoFilePerVM: 3, ARPEntries: 1000000},
+			want: host.Binding{Constraint: host.ConstraintMemory, Capacity: 4},
 		},
 		{
 			name: "fds bind",
-			in:   BindingInput{MemoryMiBAvailable: 100000, MemoryMiBPerVM: 256, NoFileHard: 300, NoFilePerVM: 3, ARPEntries: 1000000},
-			want: Binding{Constraint: ConstraintNoFile, Capacity: 100},
+			in:   host.BindingInput{MemoryMiBAvailable: 100000, MemoryMiBPerVM: 256, NoFileHard: 300, NoFilePerVM: 3, ARPEntries: 1000000},
+			want: host.Binding{Constraint: host.ConstraintNoFile, Capacity: 100},
 		},
 		{
 			name: "ARP binds",
-			in:   BindingInput{MemoryMiBAvailable: 100000, MemoryMiBPerVM: 256, NoFileHard: 1000000, NoFilePerVM: 3, ARPEntries: 306},
-			want: Binding{Constraint: ConstraintARP, Capacity: 102},
+			in:   host.BindingInput{MemoryMiBAvailable: 100000, MemoryMiBPerVM: 256, NoFileHard: 1000000, NoFilePerVM: 3, ARPEntries: 306},
+			want: host.Binding{Constraint: host.ConstraintARP, Capacity: 102},
 		},
 		{
 			name: "all zero per-VM is unknown",
-			in:   BindingInput{},
-			want: Binding{Constraint: ConstraintUnknown},
+			in:   host.BindingInput{},
+			want: host.Binding{Constraint: host.ConstraintUnknown},
 		},
 		{
 			name: "no memory fact is unknown",
-			in:   BindingInput{MemoryMiBAvailable: 0, MemoryMiBPerVM: 256, NoFileHard: 900, NoFilePerVM: 3, ARPEntries: 900},
-			want: Binding{Constraint: ConstraintUnknown},
+			in:   host.BindingInput{MemoryMiBAvailable: 0, MemoryMiBPerVM: 256, NoFileHard: 900, NoFilePerVM: 3, ARPEntries: 900},
+			want: host.Binding{Constraint: host.ConstraintUnknown},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Binds(tc.in)
+			got := host.Binds(tc.in)
 			if got.Constraint != tc.want.Constraint {
 				t.Errorf("Binds().Constraint = %v, want %v", got.Constraint, tc.want.Constraint)
 			}
-			if tc.want.Constraint != ConstraintUnknown && got.Capacity != tc.want.Capacity {
+			if tc.want.Constraint != host.ConstraintUnknown && got.Capacity != tc.want.Capacity {
 				t.Errorf("Binds().Capacity = %d, want %d", got.Capacity, tc.want.Capacity)
 			}
 		})
@@ -100,23 +102,23 @@ func TestBindingNamesWhichConstraintBindsFirst(t *testing.T) {
 // This states it directly.
 func TestBindingIsTheMinimumNotTheFirst(t *testing.T) {
 	// RAM allows 10, fds allow 2, ARP allows 1000: fds must win.
-	got := Binds(BindingInput{
+	got := host.Binds(host.BindingInput{
 		MemoryMiBAvailable: 2560, MemoryMiBPerVM: 256,
 		NoFileHard: 6, NoFilePerVM: 3,
 		ARPEntries: 3000,
 	})
-	if got.Constraint != ConstraintNoFile || got.Capacity != 2 {
+	if got.Constraint != host.ConstraintNoFile || got.Capacity != 2 {
 		t.Fatalf("Binds = %+v, want {NoFile 2}: the binding constraint is the smallest capacity", got)
 	}
 }
 
 // TestConstraintStringsAreStable: status prints these, so the wording is a contract.
 func TestConstraintStringsAreStable(t *testing.T) {
-	for c, want := range map[Constraint]string{
-		ConstraintMemory:  "memory",
-		ConstraintNoFile:  "file descriptors",
-		ConstraintARP:     "neighbour table",
-		ConstraintUnknown: "unknown",
+	for c, want := range map[host.Constraint]string{
+		host.ConstraintMemory:  "memory",
+		host.ConstraintNoFile:  "file descriptors",
+		host.ConstraintARP:     "neighbour table",
+		host.ConstraintUnknown: "unknown",
 	} {
 		if got := c.String(); got != want {
 			t.Errorf("Constraint(%d).String() = %q, want %q", int(c), got, want)
@@ -132,13 +134,13 @@ type stubHost struct {
 	hard      uint64
 	err       error
 	memMiB    uint64
-	thresh    Thresholds
+	thresh    host.Thresholds
 	threshErr error
 	called    []string
 }
 
-func (s *stubHost) host() Host {
-	return Host{
+func (s *stubHost) host() host.Host {
+	return host.Host{
 		NoFileHard: func() (uint64, error) {
 			s.called = append(s.called, "NoFileHard")
 			return s.hard, s.err
@@ -147,7 +149,7 @@ func (s *stubHost) host() Host {
 			s.called = append(s.called, "MemAvailableMiB")
 			return s.memMiB, nil
 		},
-		NeighbourThresholds: func() (Thresholds, error) {
+		NeighbourThresholds: func() (host.Thresholds, error) {
 			s.called = append(s.called, "NeighbourThresholds")
 			return s.thresh, s.threshErr
 		},
@@ -161,16 +163,16 @@ func (s *stubHost) host() Host {
 // MUTATION: Required drops the *perVM term -> the requirement collapses to `capacity`
 // (8), the stub's 20 now suffices, and this case goes GREEN: the test reds.
 func TestPreflightRefusesWhenTheHardLimitIsBelowRequired(t *testing.T) {
-	s := &stubHost{hard: 20, memMiB: 1 << 20, thresh: Thresholds{1, 2, 3}}
-	cfg := Config{Capacity: 8, PerSandboxFds: 3, MemoryMiBPerVM: 256}
+	s := &stubHost{hard: 20, memMiB: 1 << 20, thresh: host.Thresholds{First: 1, Second: 2, Third: 3}}
+	cfg := host.Config{Capacity: 8, PerSandboxFds: 3, MemoryMiBPerVM: 256}
 
-	advisories, err := Check(s.host(), cfg)
+	advisories, err := host.Check(s.host(), cfg)
 	if err == nil {
 		t.Fatalf("Check accepted hard=20 for 8 sandboxes at 3 fds each (needs 24); advisories=%v",
 			advisories)
 	}
-	if !errors.Is(err, ErrInsufficientFds) {
-		t.Errorf("err = %v, not ErrInsufficientFds", err)
+	if !errors.Is(err, host.ErrInsufficientFds) {
+		t.Errorf("err = %v, not host.ErrInsufficientFds", err)
 	}
 	for _, want := range []string{"LimitNOFILE", "24", "20", "ulimit -Hn"} {
 		if !strings.Contains(err.Error(), want) {
@@ -185,8 +187,8 @@ func TestPreflightRefusesWhenTheHardLimitIsBelowRequired(t *testing.T) {
 //
 // MUTATION: `<` becomes `<=` in the refusal -> red here.
 func TestPreflightIsSatisfiedAtExactlyRequired(t *testing.T) {
-	s := &stubHost{hard: 24, memMiB: 1 << 20, thresh: Thresholds{1, 2, 3}}
-	if _, err := Check(s.host(), Config{Capacity: 8, PerSandboxFds: 3, MemoryMiBPerVM: 256}); err != nil {
+	s := &stubHost{hard: 24, memMiB: 1 << 20, thresh: host.Thresholds{First: 1, Second: 2, Third: 3}}
+	if _, err := host.Check(s.host(), host.Config{Capacity: 8, PerSandboxFds: 3, MemoryMiBPerVM: 256}); err != nil {
 		t.Fatalf("hard=24 for a requirement of 24 refused: %v", err)
 	}
 }
@@ -198,13 +200,13 @@ func TestPreflightIsSatisfiedAtExactlyRequired(t *testing.T) {
 // MUTATION: treat 0 as a capacity -> red, the tiny-stub case refuses.
 func TestPreflightNeverRefusesWhenUncapped(t *testing.T) {
 	for _, hard := range []uint64{0, 1, 5} {
-		s := &stubHost{hard: hard, memMiB: 1024, thresh: Thresholds{1, 2, 3}}
-		advisories, err := Check(s.host(), Config{Capacity: 0, PerSandboxFds: 3, MemoryMiBPerVM: 256})
+		s := &stubHost{hard: hard, memMiB: 1024, thresh: host.Thresholds{First: 1, Second: 2, Third: 3}}
+		advisories, err := host.Check(s.host(), host.Config{Capacity: 0, PerSandboxFds: 3, MemoryMiBPerVM: 256})
 		if err != nil {
 			t.Fatalf("uncapped preflight refused on hard=%d: %v", hard, err)
 		}
 		for _, a := range advisories {
-			if a.Kind == AdvisoryFds {
+			if a.Kind == host.AdvisoryFds {
 				t.Errorf("uncapped preflight emitted an fd requirement: %+v", a)
 			}
 		}
@@ -217,14 +219,14 @@ func TestPreflightNeverRefusesWhenUncapped(t *testing.T) {
 //
 // MUTATION: turn the ARP advisory into an error -> red here ("starts regardless").
 func TestPreflightAdvisoriesNeverRefuse(t *testing.T) {
-	s := &stubHost{hard: 100000, memMiB: 1 << 20, thresh: Thresholds{1, 2, 3}}
-	advisories, err := Check(s.host(), Config{Capacity: 100, PerSandboxFds: 3, MemoryMiBPerVM: 256})
+	s := &stubHost{hard: 100000, memMiB: 1 << 20, thresh: host.Thresholds{First: 1, Second: 2, Third: 3}}
+	advisories, err := host.Check(s.host(), host.Config{Capacity: 100, PerSandboxFds: 3, MemoryMiBPerVM: 256})
 	if err != nil {
 		t.Fatalf("a neighbour-table shortfall refused startup: %v", err)
 	}
-	var arp *Advisory
+	var arp *host.Advisory
 	for i := range advisories {
-		if advisories[i].Kind == AdvisoryARP {
+		if advisories[i].Kind == host.AdvisoryARP {
 			arp = &advisories[i]
 		}
 	}
@@ -252,8 +254,8 @@ func TestPreflightAdvisoriesNeverRefuse(t *testing.T) {
 // MUTATION: ignore the read error and continue with 0 -> red, either it refuses for
 // the wrong reason or it passes silently.
 func TestPreflightReportsAMissingPrerequisiteRead(t *testing.T) {
-	s := &stubHost{err: errors.New("getrlimit: operation not permitted"), thresh: Thresholds{1, 2, 3}}
-	_, err := Check(s.host(), Config{Capacity: 4, PerSandboxFds: 3, MemoryMiBPerVM: 256})
+	s := &stubHost{err: errors.New("getrlimit: operation not permitted"), thresh: host.Thresholds{First: 1, Second: 2, Third: 3}}
+	_, err := host.Check(s.host(), host.Config{Capacity: 4, PerSandboxFds: 3, MemoryMiBPerVM: 256})
 	if err == nil {
 		t.Fatal("Check ignored an unreadable hard limit and claimed the prerequisite was met")
 	}
@@ -266,14 +268,14 @@ func TestPreflightReportsAMissingPrerequisiteRead(t *testing.T) {
 // available memory cannot hold is a warning naming the numbers, never a refusal —
 // the number is a snapshot and the guest's real footprint is workload-dependent.
 func TestPreflightAdvisoryOnShortMemory(t *testing.T) {
-	s := &stubHost{hard: 100000, memMiB: 512, thresh: Thresholds{1, 2, 3}}
-	advisories, err := Check(s.host(), Config{Capacity: 100, PerSandboxFds: 3, MemoryMiBPerVM: 256})
+	s := &stubHost{hard: 100000, memMiB: 512, thresh: host.Thresholds{First: 1, Second: 2, Third: 3}}
+	advisories, err := host.Check(s.host(), host.Config{Capacity: 100, PerSandboxFds: 3, MemoryMiBPerVM: 256})
 	if err != nil {
 		t.Fatalf("a memory shortfall refused startup: %v", err)
 	}
 	var found bool
 	for _, a := range advisories {
-		if a.Kind == AdvisoryMemory {
+		if a.Kind == host.AdvisoryMemory {
 			found = true
 			for _, want := range []string{"512", "25600"} {
 				if !strings.Contains(a.Message, want) {
@@ -294,7 +296,7 @@ func TestPreflightAdvisoryOnShortMemory(t *testing.T) {
 // MUTATION: read all three unconditionally -> red, s.called is non-empty.
 func TestCheckTouchesNoHostWhenUncapped(t *testing.T) {
 	s := &stubHost{}
-	if _, err := Check(s.host(), Config{Capacity: 0}); err != nil {
+	if _, err := host.Check(s.host(), host.Config{Capacity: 0}); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
 	if len(s.called) != 0 {

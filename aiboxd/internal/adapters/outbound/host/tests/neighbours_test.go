@@ -1,9 +1,11 @@
-package host
+package tests
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/host"
 )
 
 // writeThresh writes a gc_thresh file under root, creating parents.
@@ -13,7 +15,7 @@ func writeThresh(t *testing.T, root string, n int, content string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, threshName(n)), []byte(content+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, host.ThreshName(n)), []byte(content+"\n"), 0o644); err != nil {
 		t.Fatalf("write gc_thresh%d: %v", n, err)
 	}
 }
@@ -30,11 +32,11 @@ func TestNeighbourThresholdsReadsTheThreeFilesFromTheInjectedRoot(t *testing.T) 
 	writeThresh(t, root, 2, "2002")
 	writeThresh(t, root, 3, "3003")
 
-	got, err := NeighbourThresholds(root)
+	got, err := host.NeighbourThresholds(root)
 	if err != nil {
 		t.Fatalf("NeighbourThresholds: %v", err)
 	}
-	want := Thresholds{First: 1001, Second: 2002, Third: 3003}
+	want := host.Thresholds{First: 1001, Second: 2002, Third: 3003}
 	if got != want {
 		t.Errorf("NeighbourThresholds = %+v, want %+v", got, want)
 	}
@@ -45,7 +47,7 @@ func TestNeighbourThresholdsReadsTheThreeFilesFromTheInjectedRoot(t *testing.T) 
 // presented as a measurement.
 func TestNeighbourThresholdsReportsAMissingFile(t *testing.T) {
 	root := t.TempDir() // nothing written at all
-	_, err := NeighbourThresholds(root)
+	_, err := host.NeighbourThresholds(root)
 	if err == nil {
 		t.Fatal("NeighbourThresholds accepted a root with no gc_thresh files")
 	}
@@ -58,7 +60,7 @@ func TestNeighbourThresholdsRejectsGarbage(t *testing.T) {
 	writeThresh(t, root, 1, "not-a-number")
 	writeThresh(t, root, 2, "2002")
 	writeThresh(t, root, 3, "3003")
-	if _, err := NeighbourThresholds(root); err == nil {
+	if _, err := host.NeighbourThresholds(root); err == nil {
 		t.Fatal("NeighbourThresholds accepted a non-numeric gc_thresh1")
 	}
 }
@@ -77,7 +79,7 @@ func TestNeighbourAdvisoryIsNeverWritten(t *testing.T) {
 	writeThresh(t, root, 2, "2")
 	writeThresh(t, root, 3, "3")
 
-	thresh, err := NeighbourThresholds(root)
+	thresh, err := host.NeighbourThresholds(root)
 	if err != nil {
 		t.Fatalf("NeighbourThresholds: %v", err)
 	}
@@ -86,7 +88,7 @@ func TestNeighbourAdvisoryIsNeverWritten(t *testing.T) {
 	// The reader is the only thing that touches these paths, and it is read-only by
 	// signature (no root is retained). Assert the contents are byte-identical.
 	for n, want := range map[int]string{1: "1\n", 2: "2\n", 3: "3\n"} {
-		path := filepath.Join(root, "proc", "sys", "net", "ipv4", "neigh", "default", threshName(n))
+		path := filepath.Join(root, "proc", "sys", "net", "ipv4", "neigh", "default", host.ThreshName(n))
 		got, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("read back: %v", err)
@@ -103,9 +105,9 @@ func TestNeighbourAdvisoryIsNeverWritten(t *testing.T) {
 // advice that cannot be taken.
 func TestRecommendedThresholdsAreOrdered(t *testing.T) {
 	for _, capacity := range []uint64{1, 8, 100, 1000} {
-		r := Recommends(capacity, EstimatedARPEntriesPerSandbox)
+		r := host.Recommends(capacity, host.EstimatedARPEntriesPerSandbox)
 		if !(r.First < r.Second && r.Second < r.Third) {
-			t.Errorf("Recommends(%d) = %+v, not strictly increasing", capacity, r)
+			t.Errorf("host.Recommends(%d) = %+v, not strictly increasing", capacity, r)
 		}
 	}
 }

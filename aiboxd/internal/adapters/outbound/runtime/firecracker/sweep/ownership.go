@@ -46,20 +46,20 @@ import (
 // probe 1 is exercised by its failure on a foreign pid and probes 2 and 3 by
 // their own pure functions.
 var (
-	// errProbeJailConfig is probe 1: the jail config is not visible through the
+	// ErrProbeJailConfig is probe 1: the jail config is not visible through the
 	// process's root, so it is not chrooted into a jail of this layout.
-	errProbeJailConfig = errors.New("firecracker: cannot prove jail ownership: no fc.json visible through /proc/<pid>/root")
+	ErrProbeJailConfig = errors.New("firecracker: cannot prove jail ownership: no fc.json visible through /proc/<pid>/root")
 
 	// errProbeExecFile is probe 2: the process is not running the jail's own
 	// copy of the exec file.
 	errProbeExecFile = errors.New("firecracker: cannot prove jail ownership: /proc/<pid>/exe is not the jail copy of the exec file")
 
-	// errProbeConsole is probe 3: the jail has no serial console, so this
+	// ErrProbeConsole is probe 3: the jail has no serial console, so this
 	// adapter's launch did not create it.
-	errProbeConsole = errors.New("firecracker: cannot prove jail ownership: no serial.log visible through /proc/<pid>/root")
+	ErrProbeConsole = errors.New("firecracker: cannot prove jail ownership: no serial.log visible through /proc/<pid>/root")
 )
 
-// procFS is the filesystem /proc is mounted on.
+// ProcFS is the filesystem /proc is mounted on.
 //
 // It is a var only so a test can point the proof at a fixture tree: probes 2 and
 // 3 can only be reached by a process whose /proc/<pid>/root really contains
@@ -67,9 +67,9 @@ var (
 // seam the test could only exercise the probe HELPERS, and a mutation that
 // deleted a probe's CALL from the sequence would stay green — which is exactly
 // the safety property being tested. Production never writes it.
-var procFS = "/proc"
+var ProcFS = "/proc"
 
-// proveOwnsJail reports whether pid is a VMM this adapter booted into jailRoot,
+// ProveOwnsJail reports whether pid is a VMM this adapter booted into jailRoot,
 // for the adapter configured with execBase.
 //
 // It never signals and never mutates: it only reads /proc. A nil return is the
@@ -78,16 +78,16 @@ var procFS = "/proc"
 // jailRoot is accepted for the error messages and to keep the call sites
 // self-describing; the probes read through <proc>/<pid>/root, which is the only
 // reachability that is namespace-independent.
-func proveOwnsJail(pid int, jailRoot, execBase string) error {
+func ProveOwnsJail(pid int, jailRoot, execBase string) error {
 	if pid <= 0 {
-		return fmt.Errorf("%w: pid %d is not a process", errProbeJailConfig, pid)
+		return fmt.Errorf("%w: pid %d is not a process", ErrProbeJailConfig, pid)
 	}
-	procDir := filepath.Join(procFS, strconv.Itoa(pid))
+	procDir := filepath.Join(ProcFS, strconv.Itoa(pid))
 	procRoot := filepath.Join(procDir, "root")
 
 	// 1. It is chrooted into a jail of this layout.
 	if _, err := os.Stat(filepath.Join(procRoot, "fc.json")); err != nil {
-		return fmt.Errorf("%w: (jail root %s) %s/fc.json: %v", errProbeJailConfig, jailRoot, procRoot, err)
+		return fmt.Errorf("%w: (jail root %s) %s/fc.json: %v", ErrProbeJailConfig, jailRoot, procRoot, err)
 	}
 
 	// 2. It runs the jail's own copy of this adapter's exec file.
@@ -124,7 +124,7 @@ func checkJailExec(exe, execBase string) error {
 // too, which is what lets the test assert the probe without chrooting anything.
 func probeJailFiles(root, name string) error {
 	if _, err := os.Stat(filepath.Join(root, name)); err != nil {
-		return fmt.Errorf("%w: %s/%s: %v", errProbeConsole, root, name, err)
+		return fmt.Errorf("%w: %s/%s: %v", ErrProbeConsole, root, name, err)
 	}
 	return nil
 }

@@ -66,7 +66,11 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 	checked, imports := 0, 0
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if e.IsDir() || !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			t.Errorf("root test file %s must live under tests/ as package tests", name)
 			continue
 		}
 		checked++
@@ -91,6 +95,60 @@ func TestWiringImportsOnlyAdapterPackages(t *testing.T) {
 	}
 	if imports == 0 {
 		t.Fatal("checked no imports at all: every file was empty of them, so the guard proves nothing")
+	}
+
+	// The black-box test package is closed too: it may reach the wiring root,
+	// the fakes, the domain slices the wiring composes, and the standard
+	// library, and nothing else.
+	testAllowed := map[string]bool{
+		"context":       true,
+		"go/parser":     true,
+		"go/token":      true,
+		"os":            true,
+		"path/filepath": true,
+		"runtime":       true,
+		"strconv":       true,
+		"strings":       true,
+		"testing":       true,
+
+		"aiboxd/internal/adapters/outbound/fake": true,
+		"aiboxd/internal/composition/wiring":     true,
+		"aiboxd/internal/domain/command":         true,
+		"aiboxd/internal/domain/sandbox":         true,
+		"aiboxd/internal/shared/kernel":          true,
+	}
+	testDir := filepath.Join(dir, "tests")
+	testEntries, err := os.ReadDir(testDir)
+	if err != nil {
+		t.Fatalf("read tests dir %s: %v", testDir, err)
+	}
+	testFiles, testImports := 0, 0
+	for _, e := range testEntries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		testFiles++
+		f, err := parser.ParseFile(fset, filepath.Join(testDir, name), nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parse tests/%s: %v", name, err)
+		}
+		for _, spec := range f.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				t.Fatalf("tests/%s: bad import path %s: %v", name, spec.Path.Value, err)
+			}
+			testImports++
+			if !testAllowed[path] {
+				t.Errorf("tests/%s imports %q, which is not on the tests package allow-list", name, path)
+			}
+		}
+	}
+	if testFiles == 0 {
+		t.Fatal("tests/ holds no *_test.go files: the test package guard would pass vacuously")
+	}
+	if testImports == 0 {
+		t.Fatal("tests/ checked no imports at all: the guard proves nothing")
 	}
 }
 

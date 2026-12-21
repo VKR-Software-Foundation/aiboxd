@@ -19,7 +19,7 @@ import (
 )
 
 // The suite below is deliberately built the same way as
-// transport/vsock_test.go: a unix listener that speaks Firecracker's
+// transport/tests/vsock_test.go: a unix listener that speaks Firecracker's
 // CONNECT/OK handshake, then hands THE SAME connection to a genuine
 // ttrpc.Server serving a stub AgentService. Nothing in the adapter's path is
 // faked — handshake, ttrpc framing, protobuf encoding, adapter logic and the

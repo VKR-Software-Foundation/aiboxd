@@ -1,7 +1,8 @@
-package sweep
+package tests
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/sweep"
 	"context"
 	"fmt"
 	"os"
@@ -15,11 +16,11 @@ import (
 // executor only needs cfg.ChrootBase and cfg.ExecPath (its basename is the one
 // level the sweep scans). No VM is ever started, and no test in this file calls
 // Boot.
-func sweepRuntime(t *testing.T) (*Sweeper, string, string) {
+func sweepRuntime(t *testing.T) (*sweep.Sweeper, string, string) {
 	t.Helper()
 	base := t.TempDir()
 	const execBase = "firecracker-v1.17.0-x86_64"
-	r := New(config.Config{
+	r := sweep.New(config.Config{
 		ExecPath:   "/opt/firecracker/" + execBase,
 		ChrootBase: base,
 	})
@@ -99,7 +100,7 @@ func TestSweepOrphansRemovesStaleJailDirs(t *testing.T) {
 // os.Getpid() is the live pid: it is alive, it is not a zombie, and it is not a
 // jailed VMM, so every proof probe fails on it.
 //
-// Mutation that reddens it: skipping decideSweep and killing whatever the pid
+// Mutation that reddens it: skipping DecideSweep and killing whatever the pid
 // file names. This test process would SIGKILL itself, so the failure is
 // unmissable; a mutation that merely SIGTERMs would leave kept==0 and the dir
 // gone, which is also asserted.
@@ -146,7 +147,7 @@ func TestSweepOrphansKeepsAndLogsAJailWhosePidItCannotProve(t *testing.T) {
 // fresh host fail to start its control plane.
 func TestSweepOrphansMissingChrootBaseIsNotAnError(t *testing.T) {
 	base := t.TempDir()
-	r := New(config.Config{
+	r := sweep.New(config.Config{
 		ExecPath:   "/opt/firecracker/firecracker-v1.17.0-x86_64",
 		ChrootBase: base, // <base>/<exec-base> deliberately absent
 	})

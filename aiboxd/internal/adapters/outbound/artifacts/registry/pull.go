@@ -55,7 +55,7 @@ func NewSource() *Source {
 // The order is the manifest's order (demo/cmd/ingest/main.go:260 iterates
 // rc.Layers() as returned); it is never sorted.
 func (s *Source) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfig, []LayerBlob, error) {
-	tag, err := newTag(ref)
+	tag, err := NewTag(ref)
 	if err != nil {
 		return image.ImageConfig{}, nil, fmt.Errorf("parse reference: %w", err)
 	}
@@ -98,7 +98,7 @@ func (s *Source) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfi
 	return cfg, blobs, nil
 }
 
-// newTag resolves ref into the name.Reference Pull hands to remote.Image and is
+// NewTag resolves ref into the name.Reference Pull hands to remote.Image and is
 // split out of Pull so the resolution is assertable without a network round
 // trip.
 //
@@ -123,7 +123,7 @@ func (s *Source) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfi
 // An explicitly given "docker.io" host is rewritten to "index.docker.io" by
 // NewRegistry before the namespace check (pkg/name/registry.go:134-138), so
 // "docker.io/alpine:3.20" resolves the same way as "alpine:3.20".
-func newTag(ref image.ImageRef) (name.Reference, error) {
+func NewTag(ref image.ImageRef) (name.Reference, error) {
 	if ref.HasDigest() {
 		return name.NewDigest(ref.String())
 	}

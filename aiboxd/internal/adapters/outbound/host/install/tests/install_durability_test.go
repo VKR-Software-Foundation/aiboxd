@@ -1,4 +1,4 @@
-package install
+package tests
 
 import (
 	"bytes"
@@ -7,21 +7,23 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/host/install"
 )
 
 // errTestInjected is the failure a seam returns to prove the failure path.
 var errTestInjected = errors.New("injected failure")
 
-// installOptions returns the options an install uses for a staging DESTDIR,
+// durabilityOptions returns the options an install uses for a staging DESTDIR,
 // pointed at a seeded asset tree. Minimal local copy for this white-box test.
-func installOptions(assetsDir, destdir string) *Opts {
-	opts := DefaultOpts()
+func durabilityOptions(assetsDir, destdir string) *install.Opts {
+	opts := install.DefaultOpts()
 	opts.AssetsDir = assetsDir
 	opts.DestDir = destdir
 	return opts
 }
 
-// This file pins the DURABILITY half of `aiboxd install`: installContent's doc
+// This file pins the DURABILITY half of `aiboxd install`: Content's doc
 // says the destination is written, fsync'd and renamed, so a power loss after a
 // successful install cannot leave a half-written unit or config behind. The
 // assertion is made on the SYSCALLS, through the fsim seam, because a unit test
@@ -52,8 +54,8 @@ func (r *fsyncRecorder) events() []string {
 func installRecorder(t *testing.T) *fsyncRecorder {
 	t.Helper()
 	rec := &fsyncRecorder{}
-	prev := FS
-	FS = FSFuncs{
+	prev := install.FS
+	install.FS = install.FSFuncs{
 		CreateTemp: func(dir, pattern string) (*os.File, error) {
 			rec.record("create:" + pattern)
 			return os.CreateTemp(dir, pattern)
@@ -72,12 +74,12 @@ func installRecorder(t *testing.T) *fsyncRecorder {
 		},
 		SyncDir: func(path string) error {
 			rec.record("sync-dir")
-			return syncDirReal(path)
+			return install.SyncDirReal(path)
 		},
 		Symlink: os.Symlink,
 		Remove:  os.Remove,
 	}
-	t.Cleanup(func() { FS = prev })
+	t.Cleanup(func() { install.FS = prev })
 	return rec
 }
 
@@ -93,11 +95,11 @@ func installRecorder(t *testing.T) *fsyncRecorder {
 func TestInstallContentSyncsBeforeTheRename(t *testing.T) {
 	rec := installRecorder(t)
 	dest := t.TempDir()
-	opts := installOptions(t.TempDir(), dest)
+	opts := durabilityOptions(t.TempDir(), dest)
 
 	var errb bytes.Buffer
-	if code := Content(opts, "/etc/aiboxd/config.toml.example", "body\n", 0o644, &errb); code != 0 {
-		t.Fatalf("installContent exited %d: %s", code, errb.String())
+	if code := install.Content(opts, "/etc/aiboxd/config.toml.example", "body\n", 0o644, &errb); code != 0 {
+		t.Fatalf("Content exited %d: %s", code, errb.String())
 	}
 
 	got := rec.events()
@@ -111,7 +113,7 @@ func TestInstallContentSyncsBeforeTheRename(t *testing.T) {
 		}
 	}
 
-	full := opts.under("/etc/aiboxd/config.toml.example")
+	full := opts.Under("/etc/aiboxd/config.toml.example")
 	body, err := os.ReadFile(full)
 	if err != nil {
 		t.Fatalf("read installed file: %v", err)
@@ -133,9 +135,9 @@ func TestInstallContentSyncsBeforeTheRename(t *testing.T) {
 func TestInstallSymlinkIsAtomicAcrossReinstall(t *testing.T) {
 	rec := installRecorder(t)
 	dest := t.TempDir()
-	opts := installOptions(t.TempDir(), dest)
+	opts := durabilityOptions(t.TempDir(), dest)
 
-	full := opts.under("/usr/local/bin/aiboxd")
+	full := opts.Under("/usr/local/bin/aiboxd")
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
@@ -143,7 +145,7 @@ func TestInstallSymlinkIsAtomicAcrossReinstall(t *testing.T) {
 		t.Fatalf("seed old file: %v", err)
 	}
 
-	if err := Symlink(opts, "/usr/local/bin/aiboxd", "/usr/local/lib/aiboxd/aiboxd"); err != nil {
+	if err := install.Symlink(opts, "/usr/local/bin/aiboxd", "/usr/local/lib/aiboxd/aiboxd"); err != nil {
 		t.Fatalf("installSymlink: %v", err)
 	}
 	target, err := os.Readlink(full)
@@ -176,25 +178,25 @@ func TestInstallSymlinkIsAtomicAcrossReinstall(t *testing.T) {
 // TestInstallLeavesNoTempFileOnFailure: a failed write must not leave the temp
 // name behind, because the next install would look like it succeeded.
 func TestInstallLeavesNoTempFileOnFailure(t *testing.T) {
-	prev := FS
-	FS = FSFuncs{
+	prev := install.FS
+	install.FS = install.FSFuncs{
 		CreateTemp: os.CreateTemp,
 		SyncFile: func(f *os.File) error {
 			return errTestInjected
 		},
 		CloseFile: func(f *os.File) error { return f.Close() },
 		Rename:    os.Rename,
-		SyncDir:   syncDirReal,
+		SyncDir:   install.SyncDirReal,
 		Symlink:   os.Symlink,
 		Remove:    os.Remove,
 	}
-	t.Cleanup(func() { FS = prev })
+	t.Cleanup(func() { install.FS = prev })
 
 	dest := t.TempDir()
-	opts := installOptions(t.TempDir(), dest)
+	opts := durabilityOptions(t.TempDir(), dest)
 	var errb bytes.Buffer
-	if code := Content(opts, "/etc/aiboxd/config.toml.example", "x\n", 0o644, &errb); code == 0 {
-		t.Fatal("installContent succeeded with a failing fsync")
+	if code := install.Content(opts, "/etc/aiboxd/config.toml.example", "x\n", 0o644, &errb); code == 0 {
+		t.Fatal("Content succeeded with a failing fsync")
 	}
 	entries, err := os.ReadDir(filepath.Join(dest, "etc/aiboxd"))
 	if err != nil {

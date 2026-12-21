@@ -1,10 +1,11 @@
-package wiring
+package tests
 
 import (
 	"context"
 	"testing"
 
 	"aiboxd/internal/adapters/outbound/fake"
+	"aiboxd/internal/composition/wiring"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/kernel"
@@ -12,9 +13,9 @@ import (
 
 // fakeAdapters is the fake backend's port set, built here rather than borrowed
 // from the command surface: this package must be testable on its own.
-func fakeAdapters() Adapters {
+func fakeAdapters() wiring.Adapters {
 	rec := fake.NewRecorder()
-	return Adapters{
+	return wiring.Adapters{
 		Runtime:   fake.NewRuntime(rec),
 		Network:   fake.NewNetwork(rec),
 		Store:     fake.NewArtifactStore(rec),
@@ -38,11 +39,11 @@ func fakeAdapters() Adapters {
 func TestRunSharesOneHandleAndLockTableAcrossTheSlices(t *testing.T) {
 	a := fakeAdapters()
 	repo := sandbox.NewRepo()
-	shared := NewSharedState(repo, 0)
+	shared := wiring.NewSharedState(repo, 0)
 
-	deps := Deps(a, shared)
-	cmdDeps := CommandDeps(a, "fake", shared)
-	snapDeps := SnapshotDeps(a, "fake", shared)
+	deps := wiring.Deps(a, shared)
+	cmdDeps := wiring.CommandDeps(a, "fake", shared)
+	snapDeps := wiring.SnapshotDeps(a, "fake", shared)
 
 	if deps.Machines != cmdDeps.Machines || deps.Machines != snapDeps.Machines {
 		t.Fatal("the slices were wired with different Machines tables: a create's handle would be " +
@@ -100,7 +101,7 @@ func TestRunSharesOneHandleAndLockTableAcrossTheSlices(t *testing.T) {
 	}
 
 	t.Run("production ids are random and valid", func(t *testing.T) {
-		g := NewRandomIDs()
+		g := wiring.NewRandomIDs()
 		id := g.NewID()
 		id2 := g.NewID()
 		if err := sandbox.ValidateSandboxID(id); err != nil {
@@ -121,17 +122,17 @@ func TestRunSharesOneHandleAndLockTableAcrossTheSlices(t *testing.T) {
 		}
 
 		repo := sandbox.NewRepo()
-		shared := NewSharedState(repo, 0)
+		shared := wiring.NewSharedState(repo, 0)
 		a := fakeAdapters()
-		a.IDs = NewRandomIDs()
-		d := Deps(a, shared)
+		a.IDs = wiring.NewRandomIDs()
+		d := wiring.Deps(a, shared)
 		if d.IDs == nil {
 			t.Fatal("Deps dropped the adapter set's ID generator")
 		}
 		if _, isFake := d.IDs.(*fake.IDs); isFake {
 			t.Fatal("Deps used the fake IDs despite Adapters.IDs being set")
 		}
-		fallback := Deps(fakeAdapters(), NewSharedState(repo, 0))
+		fallback := wiring.Deps(fakeAdapters(), wiring.NewSharedState(repo, 0))
 		if _, isFake := fallback.IDs.(*fake.IDs); !isFake {
 			t.Fatal("Deps did not fall back to fake.NewIDs() when Adapters.IDs is nil")
 		}
@@ -143,12 +144,12 @@ func TestRunSharesOneHandleAndLockTableAcrossTheSlices(t *testing.T) {
 // for a command that never ran on a VM.
 func TestSelectStreamNeverServesTheFakeUnderTheRealBackend(t *testing.T) {
 	real := fake.NewStreamer(fake.NewRecorder())
-	if got := SelectStream(BackendReal, nil, real); got != cmdp.ExecStreamer(real) {
-		t.Fatalf("SelectStream(%q) returned the fake, not the real agent: a real VM's command "+
-			"would report the script", BackendReal)
+	if got := wiring.SelectStream(wiring.BackendReal, nil, real); got != cmdp.ExecStreamer(real) {
+		t.Fatalf("wiring.SelectStream(%q) returned the fake, not the real agent: a real VM's command "+
+			"would report the script", wiring.BackendReal)
 	}
 	rec := fake.NewRecorder()
-	if got := SelectStream("fake", rec, nil); got == nil {
-		t.Fatal("SelectStream(fake) returned nil: the fake backend would have no streamer")
+	if got := wiring.SelectStream("fake", rec, nil); got == nil {
+		t.Fatal("wiring.SelectStream(fake) returned nil: the fake backend would have no streamer")
 	}
 }

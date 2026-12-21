@@ -8,7 +8,7 @@ import (
 	"os"
 )
 
-// procProbes is sweepProbes over the real /proc and the real pid file.
+// procProbes is SweepProbes over the real /proc and the real pid file.
 //
 // It carries the adapter's exec basename because the proof needs it (probe 2)
 // and because a probe interface that reached for package state would make two
@@ -19,14 +19,14 @@ type procProbes struct {
 }
 
 // ReadPidFile returns the pid the jailer wrote. A missing file is
-// errPidFileAbsent; a file that exists but is not a pid keeps
+// ErrPidFileAbsent; a file that exists but is not a pid keeps
 // config.ErrPidFileMissing from config.ParsePid, so the two litter classes stay
 // distinguishable.
 func (procProbes) ReadPidFile(path string) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return 0, errPidFileAbsent
+			return 0, ErrPidFileAbsent
 		}
 		return 0, fmt.Errorf("read pid file %s: %w", path, err)
 	}
@@ -48,10 +48,10 @@ func (procProbes) Zombie(pid int) bool { return proc.IsZombie(pid) }
 // ProveOwns is the ownership proof, with the exec basename this probe was built
 // with.
 func (p procProbes) ProveOwns(pid int, jailRoot string) error {
-	return proveOwnsJail(pid, jailRoot, p.execBase)
+	return ProveOwnsJail(pid, jailRoot, p.execBase)
 }
 
-var _ sweepProbes = procProbes{}
+var _ SweepProbes = procProbes{}
 
 // killSingle SIGKILLs one pid and maps "already gone" to success, exactly as
 // proc.Kill does. It is a SINGLE pid, never a process group: the ref is the

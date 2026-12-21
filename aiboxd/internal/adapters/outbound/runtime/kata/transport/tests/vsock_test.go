@@ -1,4 +1,4 @@
-package transport
+package tests
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/containerd/ttrpc"
 
 	agentgrpc "aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc"
+	"aiboxd/internal/adapters/outbound/runtime/kata/transport"
 )
 
 // The muxer protocol below is transcribed from the proven demo, not from
@@ -256,7 +257,7 @@ func TestNewVsockSendsConnectWithTheGuestPort(t *testing.T) {
 		}()
 	})
 
-	c, err := NewVsock(context.Background(), udsPath, testGuestPort)
+	c, err := transport.NewVsock(context.Background(), udsPath, testGuestPort)
 	if err != nil {
 		t.Fatalf("NewVsock: %v", err)
 	}
@@ -286,7 +287,7 @@ func TestNewVsockAcceptsARepliedHostPortThatDiffersFromTheGuestPort(t *testing.T
 	// Reply with a port far from the guest port, exactly as the demo observed.
 	mux.rawReply = func(string) string { return "OK 5300000\n" }
 
-	c, err := NewVsock(context.Background(), udsPath, testGuestPort)
+	c, err := transport.NewVsock(context.Background(), udsPath, testGuestPort)
 	if err != nil {
 		t.Fatalf("NewVsock rejected a differing host port: %v", err)
 	}
@@ -308,7 +309,7 @@ func TestNewVsockRejectsANonOKReply(t *testing.T) {
 	udsPath, mux := startMuxer(t, nil)
 	mux.rawReply = func(string) string { return "ERR nope\n" }
 
-	c, err := NewVsock(context.Background(), udsPath, testGuestPort)
+	c, err := transport.NewVsock(context.Background(), udsPath, testGuestPort)
 	if err == nil {
 		if c != nil {
 			_ = c.Close()
@@ -318,8 +319,8 @@ func TestNewVsockRejectsANonOKReply(t *testing.T) {
 	if c != nil {
 		t.Fatal("NewVsock returned a client alongside an error")
 	}
-	if !errors.Is(err, ErrHandshake) {
-		t.Fatalf("err = %v, want it to wrap ErrHandshake", err)
+	if !errors.Is(err, transport.ErrHandshake) {
+		t.Fatalf("err = %v, want it to wrap transport.ErrHandshake", err)
 	}
 	if !strings.Contains(err.Error(), "ERR nope") {
 		t.Fatalf("err = %v, want it to quote the reply so the operator can see it", err)
@@ -340,14 +341,14 @@ func TestNewVsockRejectsAMalformedReply(t *testing.T) {
 		{name: "non-numeric", reply: "OK abc\n", why: "port is not a number"},
 		{name: "two fields after OK", reply: "OK 1 2\n", why: "reply is not exactly two fields"},
 		{name: "empty line", reply: "\n", why: "no reply content at all"},
-		{name: "over the cap", reply: "OK " + strings.Repeat("1", maxHandshakeLineBytes) + "\n", why: "an unbounded line would let a peer grow the read forever"},
+		{name: "over the cap", reply: "OK " + strings.Repeat("1", transport.MaxHandshakeLineBytes) + "\n", why: "an unbounded line would let a peer grow the read forever"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			udsPath, mux := startMuxer(t, nil)
 			mux.rawReply = func(string) string { return tc.reply }
 
-			c, err := NewVsock(context.Background(), udsPath, testGuestPort)
+			c, err := transport.NewVsock(context.Background(), udsPath, testGuestPort)
 			if err == nil {
 				if c != nil {
 					_ = c.Close()
@@ -357,8 +358,8 @@ func TestNewVsockRejectsAMalformedReply(t *testing.T) {
 			if c != nil {
 				t.Fatalf("NewVsock returned a client alongside an error for %q", tc.reply)
 			}
-			if !errors.Is(err, ErrHandshake) {
-				t.Fatalf("err = %v, want it to wrap ErrHandshake (%s)", err, tc.why)
+			if !errors.Is(err, transport.ErrHandshake) {
+				t.Fatalf("err = %v, want it to wrap transport.ErrHandshake (%s)", err, tc.why)
 			}
 		})
 	}
@@ -379,7 +380,7 @@ func TestNewVsockErrorsWhenTheMuxerNeverReplies(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	c, err := NewVsock(ctx, udsPath, testGuestPort)
+	c, err := transport.NewVsock(ctx, udsPath, testGuestPort)
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -430,7 +431,7 @@ func TestHandshakeReturnsTheContextErrorWhenTheContextExpires(t *testing.T) {
 		}()
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
-		_, _, err := handshake(ctx, client, testGuestPort)
+		_, _, err := transport.Handshake(ctx, client, testGuestPort)
 		cancel()
 
 		if err == nil {
@@ -439,8 +440,8 @@ func TestHandshakeReturnsTheContextErrorWhenTheContextExpires(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("rep %d: err = %v, want it to wrap context.DeadlineExceeded; a caller cannot distinguish an expired bound from a broken muxer", i, err)
 		}
-		if !errors.Is(err, ErrHandshake) {
-			t.Fatalf("rep %d: err = %v, want it to wrap ErrHandshake too", i, err)
+		if !errors.Is(err, transport.ErrHandshake) {
+			t.Fatalf("rep %d: err = %v, want it to wrap transport.ErrHandshake too", i, err)
 		}
 	}
 }
@@ -457,9 +458,9 @@ func TestHandshakeWithNoContextDeadlineStillTimesOut(t *testing.T) {
 	// Shrink the production budget so the test exercises the real branch at a
 	// test-scale duration. Restored afterwards for the rest of the package.
 	const budget = 150 * time.Millisecond
-	orig := handshakeTimeout
-	handshakeTimeout = budget
-	t.Cleanup(func() { handshakeTimeout = orig })
+	orig := transport.HandshakeTimeout
+	transport.HandshakeTimeout = budget
+	t.Cleanup(func() { transport.HandshakeTimeout = orig })
 
 	client, server := net.Pipe()
 	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
@@ -476,7 +477,7 @@ func TestHandshakeWithNoContextDeadlineStillTimesOut(t *testing.T) {
 	done := make(chan result, 1)
 	start := time.Now()
 	go func() {
-		_, _, err := handshake(context.Background(), client, testGuestPort)
+		_, _, err := transport.Handshake(context.Background(), client, testGuestPort)
 		done <- result{err: err, elapsed: time.Since(start)}
 	}()
 
@@ -485,8 +486,8 @@ func TestHandshakeWithNoContextDeadlineStillTimesOut(t *testing.T) {
 		if r.err == nil {
 			t.Fatal("handshake on a silent peer with no context deadline succeeded")
 		}
-		if !errors.Is(r.err, ErrHandshake) {
-			t.Fatalf("err = %v, want it to wrap ErrHandshake", r.err)
+		if !errors.Is(r.err, transport.ErrHandshake) {
+			t.Fatalf("err = %v, want it to wrap transport.ErrHandshake", r.err)
 		}
 		// The budget, not the peer, ended this: a handshake that returned
 		// early means the read failed for some other reason and the test is
@@ -499,7 +500,7 @@ func TestHandshakeWithNoContextDeadlineStillTimesOut(t *testing.T) {
 		if errors.Is(r.err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v; an unbounded handshake must not invent a DeadlineExceeded the caller never asked for", r.err)
 		}
-		if !isTimeout(r.err) {
+		if !transport.IsTimeout(r.err) {
 			t.Fatalf("err = %v, want a timeout so the operator can see the muxer never answered", r.err)
 		}
 	case <-time.After(budget + 5*time.Second):
@@ -518,7 +519,7 @@ func TestHandshakeCtxErrLeavesUnrelatedErrorsAlone(t *testing.T) {
 	t.Run("non-timeout error before the deadline", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 		defer cancel()
-		if got, want := handshakeCtxErr(ctx, boom), boom; got.Error() != want.Error() {
+		if got, want := transport.HandshakeCtxErr(ctx, boom), boom; got.Error() != want.Error() {
 			t.Fatalf("handshakeCtxErr = %v, want the original %v", got, want)
 		}
 	})
@@ -529,7 +530,7 @@ func TestHandshakeCtxErrLeavesUnrelatedErrorsAlone(t *testing.T) {
 		// A timeout that is not the context's: a short socket deadline of its
 		// own would look like this.
 		someTimeout := &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded}
-		got := handshakeCtxErr(ctx, someTimeout)
+		got := transport.HandshakeCtxErr(ctx, someTimeout)
 		if errors.Is(got, context.DeadlineExceeded) {
 			t.Fatalf("handshakeCtxErr = %v; a timeout well before the caller's deadline is not the caller's deadline", got)
 		}
@@ -540,7 +541,7 @@ func TestHandshakeCtxErrLeavesUnrelatedErrorsAlone(t *testing.T) {
 
 	t.Run("no deadline at all", func(t *testing.T) {
 		someTimeout := &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded}
-		got := handshakeCtxErr(context.Background(), someTimeout)
+		got := transport.HandshakeCtxErr(context.Background(), someTimeout)
 		if errors.Is(got, context.DeadlineExceeded) {
 			t.Fatalf("handshakeCtxErr = %v; an unbounded context has no deadline to report", got)
 		}
@@ -554,7 +555,7 @@ func TestHandshakeCtxErrLeavesUnrelatedErrorsAlone(t *testing.T) {
 		// deadline-instant check rather than the ctx.Err() branch above it.
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 		defer cancel()
-		got := handshakeCtxErr(ctx, io.EOF)
+		got := transport.HandshakeCtxErr(ctx, io.EOF)
 		if errors.Is(got, context.DeadlineExceeded) {
 			t.Fatalf("handshakeCtxErr = %v; EOF was relabelled as a deadline", got)
 		}
@@ -580,7 +581,7 @@ func TestNewVsockCallSucceedsThroughTheHandshake(t *testing.T) {
 		})
 	})
 
-	c, err := NewVsock(context.Background(), udsPath, testGuestPort)
+	c, err := transport.NewVsock(context.Background(), udsPath, testGuestPort)
 	if err != nil {
 		t.Fatalf("NewVsock: %v", err)
 	}
@@ -610,7 +611,7 @@ func TestNewVsockCallSucceedsThroughTheHandshake(t *testing.T) {
 // sandbox is being wired, not mid-operation.
 func TestNewVsockRequiresAnExistingSocket(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "absent.sock")
-	c, err := NewVsock(context.Background(), missing, testGuestPort)
+	c, err := transport.NewVsock(context.Background(), missing, testGuestPort)
 	if err == nil {
 		if c != nil {
 			_ = c.Close()
@@ -620,8 +621,8 @@ func TestNewVsockRequiresAnExistingSocket(t *testing.T) {
 	if c != nil {
 		t.Fatal("NewVsock returned a client alongside an error")
 	}
-	if !errors.Is(err, ErrDial) {
-		t.Fatalf("err = %v, want it to wrap ErrDial", err)
+	if !errors.Is(err, transport.ErrDial) {
+		t.Fatalf("err = %v, want it to wrap transport.ErrDial", err)
 	}
 	if !strings.Contains(err.Error(), missing) {
 		t.Fatalf("err = %v, want it to name the path", err)
@@ -632,7 +633,7 @@ func TestNewVsockRequiresAnExistingSocket(t *testing.T) {
 // forgot to thread the machine's path through gets a clear error rather than a
 // dial to "".
 func TestNewVsockRejectsAnEmptySocketPath(t *testing.T) {
-	c, err := NewVsock(context.Background(), "", testGuestPort)
+	c, err := transport.NewVsock(context.Background(), "", testGuestPort)
 	if err == nil {
 		if c != nil {
 			_ = c.Close()
@@ -642,7 +643,7 @@ func TestNewVsockRejectsAnEmptySocketPath(t *testing.T) {
 	if c != nil {
 		t.Fatal("NewVsock returned a client alongside an error")
 	}
-	if !errors.Is(err, ErrDial) {
-		t.Fatalf("err = %v, want it to wrap ErrDial", err)
+	if !errors.Is(err, transport.ErrDial) {
+		t.Fatalf("err = %v, want it to wrap transport.ErrDial", err)
 	}
 }

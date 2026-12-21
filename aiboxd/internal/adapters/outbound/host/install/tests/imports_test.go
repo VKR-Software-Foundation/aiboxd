@@ -38,6 +38,22 @@ func TestInstallWritesOnlyThroughItsFilesystemSeam(t *testing.T) {
 	for _, e := range checkExpectedInstallFiles(checked, skipped) {
 		t.Error(e)
 	}
+	t.Run("tests directory is closed and non-empty", func(t *testing.T) {
+		entries, err := os.ReadDir(filepath.Join(dirOf(t), "tests"))
+		if err != nil {
+			t.Fatalf("read tests dir: %v", err)
+		}
+		var files []string
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+				files = append(files, e.Name())
+			}
+		}
+		want := []string{"imports_test.go", "install_cmd_test.go", "install_durability_test.go", "jailer_nofile_test.go"}
+		if !sameStrings(files, want) {
+			t.Errorf("tests/ Go files = %v, want %v", files, want)
+		}
+	})
 	t.Run("guard self-tests", installGuardSelfTests)
 }
 
@@ -55,7 +71,10 @@ var forbiddenInstallCalls = map[string]string{
 
 var expectedInstallProd = []string{"install.go", "jailer_nofile.go", "uninstall.go"}
 var expectedInstallSkipped = []string{"fs.go"}
-var expectedInstallTestFiles = []string{"install_durability_test.go"}
+
+// expectedInstallTestFiles is empty: the durability test moved to tests/ as
+// package tests, and no test file may sit beside the production code.
+var expectedInstallTestFiles = []string{}
 var expectedInstallDirs = []string{"tests"}
 
 // guardInstallFS scans the root of fsys, returning the non-test Go files checked,
@@ -227,6 +246,16 @@ func installGuardSelfTests(t *testing.T) {
 		_, _, errs := guardInstallFS(m)
 		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "unexpected file notes.txt") {
 			t.Fatalf("errs=%v, want unexpected file report", errs)
+		}
+	})
+	t.Run("root test file fails", func(t *testing.T) {
+		m := fstest.MapFS{
+			"install.go":    {Data: []byte("package install\n")},
+			"stray_test.go": {Data: []byte("package install\n")},
+		}
+		_, _, errs := guardInstallFS(m)
+		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "unexpected file stray_test.go") {
+			t.Fatalf("errs=%v, want root test file report", errs)
 		}
 	})
 	t.Run("zero prod files fails vacuously", func(t *testing.T) {

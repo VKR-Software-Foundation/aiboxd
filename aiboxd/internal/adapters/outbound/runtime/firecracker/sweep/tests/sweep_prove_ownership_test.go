@@ -1,18 +1,20 @@
-package sweep
+package tests
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/sweep"
 )
 
-// THE CONTRACT THESE TESTS GUARD: proveOwnsJail must not report ownership for a
+// THE CONTRACT THESE TESTS GUARD: sweep.ProveOwnsJail must not report ownership for a
 // process that is not demonstrably running THIS adapter's jail copy of the VMM
 // with THIS adapter's serial console. A test of the happy path alone would stay
 // green if a probe were deleted from the SEQUENCE, and the sweep would then
 // signal a stranger's process.
 //
-// So the main test drives the WHOLE proof against a fixture /proc tree (procFS is
+// So the main test drives the WHOLE proof against a fixture /proc tree (sweep.ProcFS is
 // a var for exactly this) and asserts, one probe at a time, that removing the
 // fixture for that probe reddens it. Each subtest below is the mutation check for
 // one probe, in the same shape the production sequence uses:
@@ -21,7 +23,7 @@ import (
 //	probe 2 <pid>/exe           -> "not_the_jail_exec"
 //	probe 3 <root>/serial.log   -> "no_serial_console"
 //
-// A mutation that deletes any probe's CALL from proveOwnsJail reddens its
+// A mutation that deletes any probe's CALL from sweep.ProveOwnsJail reddens its
 // subtest: the fixture is still there, but nothing refuses.
 
 // fixtureExecBase is the exec basename the fixtures are laid out for.
@@ -35,7 +37,7 @@ const fixtureExecBase = "firecracker-v1.17.0-x86_64"
 //	<proc>/<pid>/exe -> /<execBase>  probe 2
 //	<proc>/<pid>/root/serial.log     probe 3
 //
-// procFS is pointed at the fixture for the test's lifetime and restored after, so
+// sweep.ProcFS is pointed at the fixture for the test's lifetime and restored after, so
 // no other test in the package sees it.
 func fixtureProc(t *testing.T) (pid int) {
 	t.Helper()
@@ -51,9 +53,9 @@ func fixtureProc(t *testing.T) (pid int) {
 	serialConsole(t, root)
 	exeLink(t, procDir, "/"+fixtureExecBase)
 
-	old := procFS
-	procFS = base
-	t.Cleanup(func() { procFS = old })
+	old := sweep.ProcFS
+	sweep.ProcFS = base
+	t.Cleanup(func() { sweep.ProcFS = old })
 	return pid
 }
 
@@ -68,8 +70,8 @@ func jailConfig(t *testing.T, root string) {
 // serialConsole lays out probe 3: the console this adapter creates for every boot.
 func serialConsole(t *testing.T, root string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, serialLogName), []byte("boot\n"), 0o644); err != nil {
-		t.Fatalf("write %s: %v", serialLogName, err)
+	if err := os.WriteFile(filepath.Join(root, sweep.SerialLogName), []byte("boot\n"), 0o644); err != nil {
+		t.Fatalf("write %s: %v", sweep.SerialLogName, err)
 	}
 }
 
@@ -88,8 +90,8 @@ func exeLink(t *testing.T, procDir, target string) {
 // would never prove a real jail, and the sweep would leak every orphan).
 func TestProveOwnsJailFullSequence(t *testing.T) {
 	pid := fixtureProc(t)
-	if err := proveOwnsJail(pid, "/jail/sb/root", fixtureExecBase); err != nil {
-		t.Fatalf("proveOwnsJail on a fully-satisfying fixture = %v, want nil", err)
+	if err := sweep.ProveOwnsJail(pid, "/jail/sb/root", fixtureExecBase); err != nil {
+		t.Fatalf("sweep.ProveOwnsJail on a fully-satisfying fixture = %v, want nil", err)
 	}
 }
 
@@ -111,16 +113,16 @@ func TestProveOwnsJailRejectsAForeignProcess(t *testing.T) {
 	serialConsole(t, root)
 	exeLink(t, procDir, "/"+fixtureExecBase)
 
-	old := procFS
-	procFS = base
-	t.Cleanup(func() { procFS = old })
+	old := sweep.ProcFS
+	sweep.ProcFS = base
+	t.Cleanup(func() { sweep.ProcFS = old })
 
-	err := proveOwnsJail(9999, "/jail/foreign/root", fixtureExecBase)
+	err := sweep.ProveOwnsJail(9999, "/jail/foreign/root", fixtureExecBase)
 	if err == nil {
-		t.Fatal("proveOwnsJail proved a process with no jail config through its root")
+		t.Fatal("sweep.ProveOwnsJail proved a process with no jail config through its root")
 	}
-	if !isProbe(err, errProbeJailConfig) {
-		t.Fatalf("refusal = %v, want probe 1 (%v)", err, errProbeJailConfig)
+	if !isProbe(err, sweep.ErrProbeJailConfig) {
+		t.Fatalf("refusal = %v, want probe 1 (%v)", err, sweep.ErrProbeJailConfig)
 	}
 }
 
@@ -132,16 +134,16 @@ func TestProveOwnsJailRejectsAForeignProcess(t *testing.T) {
 func TestProveOwnsJailNeedsASerialConsole(t *testing.T) {
 	pid := fixtureProc(t)
 	// Remove ONLY probe 3's fixture: 1 and 2 still pass.
-	if err := os.Remove(filepath.Join(procFS, "4321", "root", serialLogName)); err != nil {
-		t.Fatalf("remove %s: %v", serialLogName, err)
+	if err := os.Remove(filepath.Join(sweep.ProcFS, "4321", "root", sweep.SerialLogName)); err != nil {
+		t.Fatalf("remove %s: %v", sweep.SerialLogName, err)
 	}
 
-	err := proveOwnsJail(pid, "/jail/sb/root", fixtureExecBase)
+	err := sweep.ProveOwnsJail(pid, "/jail/sb/root", fixtureExecBase)
 	if err == nil {
-		t.Fatal("proveOwnsJail proved a jail with no serial console")
+		t.Fatal("sweep.ProveOwnsJail proved a jail with no serial console")
 	}
-	if !isProbe(err, errProbeConsole) {
-		t.Fatalf("refusal = %v, want probe 3 (%v)", err, errProbeConsole)
+	if !isProbe(err, sweep.ErrProbeConsole) {
+		t.Fatalf("refusal = %v, want probe 3 (%v)", err, sweep.ErrProbeConsole)
 	}
 }
 

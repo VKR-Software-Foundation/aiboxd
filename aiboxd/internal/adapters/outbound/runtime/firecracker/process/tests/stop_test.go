@@ -1,8 +1,9 @@
-package process
+package tests
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/boot"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/process"
 	"aiboxd/internal/domain/sandbox/model"
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
@@ -26,7 +27,7 @@ func fakeMachine(ref model.MachineRef, jailDir string) *boot.Machine {
 }
 
 // newTestRuntime returns a controller that is never asked to boot.
-func newTestRuntime(t *testing.T) *Controller {
+func newTestRuntime(t *testing.T) *process.Controller {
 	t.Helper()
 	cfg, err := config.New(config.Config{
 		JailerPath: "/nonexistent/jailer",
@@ -37,7 +38,7 @@ func newTestRuntime(t *testing.T) *Controller {
 	if err != nil {
 		t.Fatalf("config.New: %v", err)
 	}
-	return New(cfg)
+	return process.New(cfg)
 }
 
 // TestStopRemovesTheJailTree: a stub jailer has staged a tree and is still
@@ -134,16 +135,16 @@ func TestStopIsStillSafeForAnAlreadyExitedVM(t *testing.T) {
 //
 // A ref is not a ports.Machine, so the assignment below cannot compile if Stop
 // ever goes back to taking a MachineRef; and the method expression is typed
-// func(*Controller, context.Context, ports.Machine) error, so a signature drift
+// func(*process.Controller, context.Context, ports.Machine) error, so a signature drift
 // fails the build rather than a test. The runtime assertion adds the half a
 // compiler cannot check: that the declared interface really is the one Stop
 // implements.
 func TestStopTakesTheMachineNotTheRef(t *testing.T) {
 	// 1. The method value has Stop's exact signature. If Stop ever takes a
 	//    MachineRef again, this assignment fails to compile.
-	var stop func(*Controller, context.Context, ports.Machine) error = (*Controller).Stop
+	var stop func(*process.Controller, context.Context, ports.Machine) error = (*process.Controller).Stop
 	if stop == nil {
-		t.Fatal("(*Controller).Stop has no value")
+		t.Fatal("(*process.Controller).Stop has no value")
 	}
 
 	// 3. The negative is a static declaration, not a runtime check: this
@@ -172,8 +173,8 @@ func TestStopRejectsARefThatIsNotAPid(t *testing.T) {
 // refused instead of guessed at.
 func TestStopRejectsAForeignMachine(t *testing.T) {
 	rt := newTestRuntime(t)
-	if err := rt.Stop(context.Background(), foreignMachine{ref: 1234}); !errors.Is(err, ErrMachineNotOurs) {
-		t.Fatalf("Stop(foreign) = %v, want ErrMachineNotOurs", err)
+	if err := rt.Stop(context.Background(), foreignMachine{ref: 1234}); !errors.Is(err, process.ErrMachineNotOurs) {
+		t.Fatalf("Stop(foreign) = %v, want process.ErrMachineNotOurs", err)
 	}
 }
 

@@ -20,19 +20,19 @@ import (
 // failed" and from "the socket is unreachable" (ErrDial).
 var ErrHandshake = errors.New("kata transport: vsock handshake failed")
 
-// maxHandshakeLineBytes caps the reply line. The real reply is "OK 5300000\n",
+// MaxHandshakeLineBytes caps the reply line. The real reply is "OK 5300000\n",
 // about a dozen bytes, so the cap sits far above anything a muxer sends and far
 // below anything worth reading: a peer that never sends a newline must not be
 // able to grow this read without bound.
-const maxHandshakeLineBytes = 128
+const MaxHandshakeLineBytes = 128
 
-// handshakeTimeout bounds the whole exchange when the caller's context carries
+// HandshakeTimeout bounds the whole exchange when the caller's context carries
 // no deadline of its own.
 //
 // A var rather than a const only so the tests can shrink it: waiting out five
 // seconds per run would make the no-deadline path too slow to cover at all.
 // Nothing outside this package reads it and it is never written outside a test.
-var handshakeTimeout = 5 * time.Second
+var HandshakeTimeout = 5 * time.Second
 
 // NewVsock dials the Firecracker vsock muxer at udsPath, performs the in-band
 // handshake for guestPort, and returns a client bound to that one connection.
@@ -68,14 +68,14 @@ func NewVsock(ctx context.Context, udsPath string, guestPort uint32) (*Client, e
 
 	var dialer net.Dialer
 	if _, ok := ctx.Deadline(); !ok {
-		dialer.Timeout = handshakeTimeout
+		dialer.Timeout = HandshakeTimeout
 	}
 	conn, err := dialer.DialContext(ctx, "unix", udsPath)
 	if err != nil {
 		return nil, fmt.Errorf("%w: dial %s: %w", ErrDial, udsPath, err)
 	}
 
-	wrap, hostPort, err := handshake(ctx, conn, guestPort)
+	wrap, hostPort, err := Handshake(ctx, conn, guestPort)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -90,18 +90,18 @@ func NewVsock(ctx context.Context, udsPath string, guestPort uint32) (*Client, e
 // answering — the real refusal — from a read that failed for another reason.
 var errNoReply = errors.New("muxer closed the connection without replying")
 
-// errLineTooLong reports a reply that ran past maxHandshakeLineBytes.
+// errLineTooLong reports a reply that ran past MaxHandshakeLineBytes.
 var errLineTooLong = errors.New("handshake reply line is too long")
 
-// handshake performs the text exchange on conn. It returns a wrapper to apply
+// Handshake performs the text exchange on conn. It returns a wrapper to apply
 // to conn when the muxer sent bytes past the reply's newline (those belong to
 // the ttrpc stream and must not be swallowed), and the host-side port.
-func handshake(ctx context.Context, conn net.Conn, guestPort uint32) (func(net.Conn) net.Conn, uint32, error) {
+func Handshake(ctx context.Context, conn net.Conn, guestPort uint32) (func(net.Conn) net.Conn, uint32, error) {
 	// One deadline for the whole exchange, taken from the caller's context so a
 	// caller that already bounded the operation keeps its own bound.
 	deadline, ok := ctx.Deadline()
 	if !ok {
-		deadline = time.Now().Add(handshakeTimeout)
+		deadline = time.Now().Add(HandshakeTimeout)
 	}
 	_ = conn.SetDeadline(deadline)
 	// The deadline covers the handshake only; the caller's ctx governs the
@@ -121,21 +121,21 @@ func handshake(ctx context.Context, conn net.Conn, guestPort uint32) (func(net.C
 	}()
 
 	if _, err := fmt.Fprintf(conn, "CONNECT %d\n", guestPort); err != nil {
-		return nil, 0, handshakeCtxErr(ctx, fmt.Errorf("write CONNECT %d: %w", guestPort, err))
+		return nil, 0, HandshakeCtxErr(ctx, fmt.Errorf("write CONNECT %d: %w", guestPort, err))
 	}
 
-	r := bufio.NewReaderSize(conn, maxHandshakeLineBytes)
+	r := bufio.NewReaderSize(conn, MaxHandshakeLineBytes)
 	line, err := readLine(r)
 	if err != nil {
 		switch {
 		case errors.Is(err, errLineTooLong):
 			return nil, 0, fmt.Errorf("%w: reply for guest port %d exceeded %d bytes; the peer is not speaking the CONNECT/OK line protocol",
-				ErrHandshake, guestPort, maxHandshakeLineBytes)
+				ErrHandshake, guestPort, MaxHandshakeLineBytes)
 		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-			return nil, 0, handshakeCtxErr(ctx, fmt.Errorf("%w: %w for guest port %d",
+			return nil, 0, HandshakeCtxErr(ctx, fmt.Errorf("%w: %w for guest port %d",
 				ErrHandshake, errNoReply, guestPort))
 		default:
-			return nil, 0, handshakeCtxErr(ctx, fmt.Errorf("%w: read reply for guest port %d: %w",
+			return nil, 0, HandshakeCtxErr(ctx, fmt.Errorf("%w: read reply for guest port %d: %w",
 				ErrHandshake, guestPort, err))
 		}
 	}
@@ -163,7 +163,7 @@ func handshake(ctx context.Context, conn net.Conn, guestPort uint32) (func(net.C
 	return func(c net.Conn) net.Conn { return &readerConn{Conn: c, r: r} }, hostPort, nil
 }
 
-// handshakeCtxErr replaces a transport error with the context's own, so a
+// HandshakeCtxErr replaces a transport error with the context's own, so a
 // cancelled or expired caller sees context.Canceled/DeadlineExceeded rather
 // than the deadline-induced read failure it is a consequence of.
 //
@@ -183,12 +183,12 @@ func handshake(ctx context.Context, conn net.Conn, guestPort uint32) (func(net.C
 //
 // A cancellation is still reported from ctx.Err() above, and the ctx.Done
 // watcher that closes the conn covers a cancel with no deadline at all.
-func handshakeCtxErr(ctx context.Context, err error) error {
+func HandshakeCtxErr(ctx context.Context, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return fmt.Errorf("%w: %w", ErrHandshake, ctxErr)
 	}
 	deadline, ok := ctx.Deadline()
-	if !ok || !isTimeout(err) || time.Now().Before(deadline) {
+	if !ok || !IsTimeout(err) || time.Now().Before(deadline) {
 		return err
 	}
 	// The deadline has been crossed, so this timeout is the context's own
@@ -198,16 +198,16 @@ func handshakeCtxErr(ctx context.Context, err error) error {
 	return fmt.Errorf("%w: %w", ErrHandshake, context.DeadlineExceeded)
 }
 
-// isTimeout reports whether err is a timeout, without importing a concrete
+// IsTimeout reports whether err is a timeout, without importing a concrete
 // net.OpError shape: the deadline-induced read failure is a *net.OpError whose
 // Timeout() is true, and a peer that closed cleanly is EOF, which is not.
-func isTimeout(err error) bool {
+func IsTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
 // readLine reads one newline-terminated line, refusing to grow past
-// maxHandshakeLineBytes. The newline and a CR before it are trimmed, matching
+// MaxHandshakeLineBytes. The newline and a CR before it are trimmed, matching
 // the demo (demo/agent-probe/vsock.go:31).
 func readLine(r *bufio.Reader) (string, error) {
 	var (
@@ -226,7 +226,7 @@ func readLine(r *bufio.Reader) (string, error) {
 		if b == '\n' {
 			return strings.TrimRight(string(buf), "\r"), nil
 		}
-		if read > maxHandshakeLineBytes {
+		if read > MaxHandshakeLineBytes {
 			return "", errLineTooLong
 		}
 		buf = append(buf, b)

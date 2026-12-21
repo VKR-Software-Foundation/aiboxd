@@ -35,8 +35,8 @@ import (
 //     guest, because a builder that reached back into the implementation would
 //     make the two packages one package with a directory boundary.
 //   - transport/, protocols/ and protocols/grpc/ are unchanged.
-//   - tests/ is the only home for tests in this slice, besides transport/'s
-//     explicit exemption.
+//   - tests/ and transport/tests/ are the only homes for tests in this slice,
+//     both as package tests.
 //
 // The check is a CLOSED allow-list per directory, the only form that also fails
 // on a NEW import nobody considered. A generated file is never a place an
@@ -212,6 +212,26 @@ func TestKataImportsOnlyItsAllowedSiblings(t *testing.T) {
 		"aiboxd/internal/domain/sandbox/ports",
 	)
 
+	// transport/tests is the black-box test package for the hand-written wire
+	// code: it reaches only transport, the generated protocol types it speaks
+	// to, ttrpc, and the standard library.
+	transportTestsAllowed := stdlibList(
+		"context",
+		"errors",
+		"io",
+		"net",
+		"os",
+		"path/filepath",
+		"strings",
+		"sync",
+		"testing",
+		"time",
+	).with(
+		"github.com/containerd/ttrpc",
+		"aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc",
+		"aiboxd/internal/adapters/outbound/runtime/kata/transport",
+	)
+
 	// The generated packages are asserted STDLIB-ONLY plus the generator's own
 	// protobuf/ttrpc runtime. `reflect` and `sync` are emitted by protoc-gen-go
 	// itself (message reflection and the protoimpl init sync); they are named
@@ -283,6 +303,11 @@ func TestKataImportsOnlyItsAllowedSiblings(t *testing.T) {
 			"tests is the slice's black-box test package: it may reach only the slice's public " +
 				"surface, the domain slices and the test runtime",
 		},
+		"../transport/tests": {
+			transportTestsAllowed,
+			"transport/tests is the wire code's black-box test package: it may reach only " +
+				"transport, the generated protocol types and the test runtime",
+		},
 	}
 
 	// The adapter-shaped home is gone for good: a shim beside the new one would be
@@ -317,7 +342,7 @@ func forbiddenFor(dir string) map[string]bool {
 		"aiboxd/internal/domain/guestfs":              true,
 	}
 	switch dir {
-	case "../guest", "../transport", "../protocols", "../protocols/grpc":
+	case "../guest", "../transport", "../transport/tests", "../protocols", "../protocols/grpc":
 		f["aiboxd/internal/adapters/outbound/runtime/kata"] = true
 	case "../payload":
 		f["aiboxd/internal/adapters/outbound/runtime/kata"] = true
@@ -396,7 +421,7 @@ func (l allowList) with(paths ...string) allowList {
 // every import path the list does not name.
 func checkSubpackage(t *testing.T, dir string, allowed allowList, forbidden map[string]bool, why string) {
 	t.Helper()
-	seen, ok := importsIn(t, dir, dir == "../tests")
+	seen, ok := importsIn(t, dir, isTestDir(dir))
 	if !ok {
 		t.Errorf("%s: found no imports at all, so its allow-list would pass vacuously", dir)
 		return
@@ -418,11 +443,17 @@ func checkSubpackage(t *testing.T, dir string, allowed allowList, forbidden map[
 	}
 }
 
+// isTestDir reports whether dir is a test-only package directory: the slice's
+// tests/ or a subpackage's tests/.
+func isTestDir(dir string) bool {
+	return dir == "../tests" || strings.HasSuffix(dir, "/tests")
+}
+
 // importsIn parses the .go files of dir and returns import path → the files
-// that import it. includeTests includes _test.go files, which only ../tests
-// needs; production packages are checked without them. The bool is false when
-// nothing was found, which is the distinction between "a clean package" and
-// "the wrong directory".
+// that import it. includeTests includes _test.go files, which only the test
+// directories need; production packages are checked without them. The bool is
+// false when nothing was found, which is the distinction between "a clean
+// package" and "the wrong directory".
 func importsIn(t *testing.T, dir string, includeTests bool) (map[string][]string, bool) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -464,15 +495,17 @@ func importsIn(t *testing.T, dir string, includeTests bool) (map[string][]string
 // guard introduces, because the paths were out of scope before it was widened.
 func TestKataSubpackageWalksAreNotEmpty(t *testing.T) {
 	dirs := discoverPackages(t)
-	foundTests, foundGrpc := false, false
+	foundTests, foundGrpc, foundTransportTests := false, false, false
 	for _, dir := range dirs {
 		switch dir {
 		case "../tests":
 			foundTests = true
 		case "../protocols/grpc":
 			foundGrpc = true
+		case "../transport/tests":
+			foundTransportTests = true
 		}
-		seen, ok := importsIn(t, dir, dir == "../tests")
+		seen, ok := importsIn(t, dir, isTestDir(dir))
 		if !ok {
 			t.Errorf("no imports found under %s: the walk is looking in the wrong directory, "+
 				"so its allow-list would pass vacuously", dir)
@@ -482,11 +515,12 @@ func TestKataSubpackageWalksAreNotEmpty(t *testing.T) {
 			t.Errorf("%s yielded no import paths", dir)
 		}
 	}
-	if !foundTests || !foundGrpc {
-		t.Errorf("discovery missed ../tests (%v) or ../protocols/grpc (%v)", foundTests, foundGrpc)
+	if !foundTests || !foundGrpc || !foundTransportTests {
+		t.Errorf("discovery missed ../tests (%v), ../protocols/grpc (%v) or ../transport/tests (%v)",
+			foundTests, foundGrpc, foundTransportTests)
 	}
-	for _, dir := range []string{"../tests", "../protocols/grpc"} {
-		seen, ok := importsIn(t, dir, dir == "../tests")
+	for _, dir := range []string{"../tests", "../protocols/grpc", "../transport/tests"} {
+		seen, ok := importsIn(t, dir, isTestDir(dir))
 		if !ok || len(seen) == 0 {
 			t.Errorf("%s yielded no imports", dir)
 		}
@@ -494,13 +528,13 @@ func TestKataSubpackageWalksAreNotEmpty(t *testing.T) {
 }
 
 // TestKataHasNoInPackageTests pins the test layout: every test in this slice
-// lives in ../tests as package tests, except transport/'s explicit exemption.
-// A test placed beside the production code would see package-private details
-// and quietly re-couple the split.
+// lives in a tests/ directory as package tests. A test placed beside the
+// production code would see package-private details and quietly re-couple the
+// split.
 func TestKataHasNoInPackageTests(t *testing.T) {
 	exempt := map[string]bool{
-		"../tests":     true,
-		"../transport": true,
+		"../tests":           true,
+		"../transport/tests": true,
 	}
 	err := filepath.WalkDir("..", func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -513,8 +547,8 @@ func TestKataHasNoInPackageTests(t *testing.T) {
 			return nil
 		}
 		if strings.HasSuffix(d.Name(), "_test.go") {
-			t.Errorf("in-package test %s: tests must live in ../tests (package tests), "+
-				"except transport", path)
+			t.Errorf("in-package test %s: tests must live in a tests/ directory "+
+				"(package tests)", path)
 		}
 		return nil
 	})

@@ -1,9 +1,11 @@
-package firecracker
+package tests
 
 import (
-	"aiboxd/internal/domain/sandbox/ports"
 	"errors"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/runtime/firecracker"
+	"aiboxd/internal/domain/sandbox/ports"
 )
 
 // TestRuntimeIsTheComposedSandboxRuntime pins the one fact the split must not
@@ -15,9 +17,9 @@ import (
 // quietly stopped satisfying the port, or a New that forwarded a different
 // config than the components got.
 func TestRuntimeIsTheComposedSandboxRuntime(t *testing.T) {
-	var _ ports.Runtime = (*Runtime)(nil)
+	var _ ports.Runtime = (*firecracker.Runtime)(nil)
 
-	rt, err := New(Config{
+	rt, err := firecracker.New(firecracker.Config{
 		JailerPath: "/x/jailer",
 		ExecPath:   "/x/firecracker",
 		ChrootBase: "/var/lib/aiboxd",
@@ -34,8 +36,8 @@ func TestRuntimeIsTheComposedSandboxRuntime(t *testing.T) {
 // TestNewRejectsAnIncompleteConfig pins that the facade forwards construction
 // validation rather than deferring every failure to the first Boot.
 func TestNewRejectsAnIncompleteConfig(t *testing.T) {
-	if _, err := New(Config{}); !errors.Is(err, ErrInvalidSpec) {
-		t.Fatalf("New(zero config) = %v, want ErrInvalidSpec", err)
+	if _, err := firecracker.New(firecracker.Config{}); !errors.Is(err, firecracker.ErrInvalidSpec) {
+		t.Fatalf("New(zero config) = %v, want firecracker.ErrInvalidSpec", err)
 	}
 }
 
@@ -43,15 +45,15 @@ func TestNewRejectsAnIncompleteConfig(t *testing.T) {
 // values the components wrap, not copies: a caller matching with errors.Is on
 // the root's spelling must match an error boot returned.
 func TestSentinelsAreTheComponents(t *testing.T) {
-	if ErrPidFileMissing == nil || ErrInvalidRef == nil || ErrProcessSurvived == nil || ErrMachineNotOurs == nil {
+	if firecracker.ErrPidFileMissing == nil || firecracker.ErrInvalidRef == nil || firecracker.ErrProcessSurvived == nil || firecracker.ErrMachineNotOurs == nil {
 		t.Fatal("a re-exported sentinel is nil: the alias block lost a value")
 	}
 }
 
-// TestVMMConfigHasTheProvenVsockPath is a smoke that the facade did not drop a
+// TestConsoleLogNamesAreExposed is a smoke that the facade did not drop a
 // constant the adapter's public surface still owns.
 func TestConsoleLogNamesAreExposed(t *testing.T) {
-	names := Config{}.ConsoleLogPaths("sb-1", nil)
+	names := firecracker.Config{}.ConsoleLogPaths("sb-1", nil)
 	if len(names) != 2 {
 		t.Fatalf("ConsoleLogPaths(nil) returned %d names, want the adapter's own two", len(names))
 	}

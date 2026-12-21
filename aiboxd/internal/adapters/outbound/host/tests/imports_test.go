@@ -45,10 +45,12 @@ var hostAllowed = map[string]bool{
 
 var hostExpectedFiles = []string{"limits.go", "neighbours.go", "preflight.go"}
 var hostExpectedDirs = []string{"assets", "install", "tests"}
+var hostExpectedTestFiles = []string{"host_test.go", "imports_test.go", "neighbours_test.go"}
 
 // guardHostTree scans the root of fsys: production Go files must import only the
 // allow-list, sit under the line cap, and the expected file and subdirectory sets
-// must match exactly.
+// must match exactly. Test files belong under tests/ as package tests, never in
+// the slice root.
 func guardHostTree(fsys fs.FS) (checked, imports int, errs []string) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
@@ -67,7 +69,11 @@ func guardHostTree(fsys fs.FS) (checked, imports int, errs []string) {
 			seenDirs[name] = true
 			continue
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if strings.HasSuffix(name, "_test.go") {
+			errs = append(errs, "root test file "+name+" must live under tests/ as package tests")
+			continue
+		}
+		if !strings.HasSuffix(name, ".go") {
 			continue
 		}
 		files = append(files, name)
@@ -99,6 +105,19 @@ func guardHostTree(fsys fs.FS) (checked, imports int, errs []string) {
 	for _, dir := range hostExpectedDirs {
 		if !seenDirs[dir] {
 			errs = append(errs, "missing subdirectory "+dir)
+		}
+	}
+	if testEntries, terr := fs.ReadDir(fsys, "tests"); terr != nil {
+		errs = append(errs, "read tests/: "+terr.Error())
+	} else {
+		var testFiles []string
+		for _, e := range testEntries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
+				testFiles = append(testFiles, e.Name())
+			}
+		}
+		if !sameStrings(testFiles, hostExpectedTestFiles) {
+			errs = append(errs, "test files = "+strings.Join(testFiles, ",")+", want "+strings.Join(hostExpectedTestFiles, ","))
 		}
 	}
 	if !sameStrings(files, hostExpectedFiles) {
@@ -145,13 +164,14 @@ func countLines(b []byte) int {
 
 func minimalHostTree() fstest.MapFS {
 	return fstest.MapFS{
-		"limits.go":       {Data: []byte("package host\nimport \"fmt\"\n")},
-		"neighbours.go":   {Data: []byte("package host\nimport \"fmt\"\n")},
-		"preflight.go":    {Data: []byte("package host\nimport \"fmt\"\n")},
-		"host_test.go":    {Data: []byte("package host\n")},
-		"assets/x.go":     {Data: []byte("package assets\n")},
-		"install/x.go":    {Data: []byte("package install\n")},
-		"tests/x_test.go": {Data: []byte("package tests\n")},
+		"limits.go":                {Data: []byte("package host\nimport \"fmt\"\n")},
+		"neighbours.go":            {Data: []byte("package host\nimport \"fmt\"\n")},
+		"preflight.go":             {Data: []byte("package host\nimport \"fmt\"\n")},
+		"assets/x.go":              {Data: []byte("package assets\n")},
+		"install/x.go":             {Data: []byte("package install\n")},
+		"tests/host_test.go":       {Data: []byte("package tests\n")},
+		"tests/imports_test.go":    {Data: []byte("package tests\n")},
+		"tests/neighbours_test.go": {Data: []byte("package tests\n")},
 	}
 }
 
@@ -178,6 +198,14 @@ func hostGuardSelfTests(t *testing.T) {
 		_, _, errs := guardHostTree(m)
 		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "missing subdirectory assets") {
 			t.Fatalf("errs=%v, want missing directory report", errs)
+		}
+	})
+	t.Run("root test file fails", func(t *testing.T) {
+		m := minimalHostTree()
+		m["stray_test.go"] = &fstest.MapFile{Data: []byte("package host\n")}
+		_, _, errs := guardHostTree(m)
+		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "root test file stray_test.go") {
+			t.Fatalf("errs=%v, want root test report", errs)
 		}
 	})
 	t.Run("extra directory fails", func(t *testing.T) {

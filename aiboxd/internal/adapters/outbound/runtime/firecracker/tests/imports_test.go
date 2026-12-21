@@ -263,41 +263,59 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 	}
 
 	// The expected directory set is CLOSED, so a new subpackage cannot appear
-	// without a deliberate allow-list entry above. tests/ and boot/tests are test
-	// directories, expected but not walked as production packages.
+	// without a deliberate allow-list entry above. tests/, boot/tests,
+	// process/tests and sweep/tests are test directories, expected but not
+	// walked as production packages.
 	expectedDirs := map[string]bool{
-		"config":      true,
-		"boot":        true,
-		"sweep":       true,
-		"process":     true,
-		"jail":        true,
-		"proc":        true,
-		"tests":       true,
-		"boot/config": true,
-		"boot/stage":  true,
-		"boot/launch": true,
-		"boot/tests":  true,
+		"config":        true,
+		"boot":          true,
+		"sweep":         true,
+		"process":       true,
+		"jail":          true,
+		"proc":          true,
+		"tests":         true,
+		"boot/config":   true,
+		"boot/stage":    true,
+		"boot/launch":   true,
+		"boot/tests":    true,
+		"process/tests": true,
+		"sweep/tests":   true,
 	}
-	testDirs := map[string]bool{"tests": true, "boot/tests": true}
+	testDirs := map[string]bool{
+		"tests":         true,
+		"boot/tests":    true,
+		"process/tests": true,
+		"sweep/tests":   true,
+	}
 	seenDirs := map[string]bool{}
-	for _, parent := range []string{"..", filepath.Join("..", "boot")} {
-		entries, err := os.ReadDir(parent)
+	for _, parent := range []struct {
+		dir    string
+		prefix string
+	}{
+		{"..", ""},
+		{filepath.Join("..", "boot"), "boot/"},
+		{filepath.Join("..", "config"), "config/"},
+		{filepath.Join("..", "sweep"), "sweep/"},
+		{filepath.Join("..", "process"), "process/"},
+		{filepath.Join("..", "jail"), "jail/"},
+		{filepath.Join("..", "proc"), "proc/"},
+		{filepath.Join("..", "boot", "config"), "boot/config/"},
+		{filepath.Join("..", "boot", "stage"), "boot/stage/"},
+		{filepath.Join("..", "boot", "launch"), "boot/launch/"},
+	} {
+		entries, err := os.ReadDir(parent.dir)
 		if err != nil {
-			t.Fatalf("read %s: %v", parent, err)
-		}
-		prefix := ""
-		if parent != ".." {
-			prefix = "boot/"
+			t.Fatalf("read %s: %v", parent.dir, err)
 		}
 		for _, e := range entries {
 			if !e.IsDir() {
 				continue
 			}
-			name := prefix + e.Name()
+			name := parent.prefix + e.Name()
 			seenDirs[name] = true
 			if !expectedDirs[name] {
 				t.Errorf("unexpected directory %s under %s; add it to the expected set "+
-					"and its own closed allow-list deliberately", name, parent)
+					"and its own closed allow-list deliberately", name, parent.dir)
 			}
 		}
 	}
@@ -307,10 +325,13 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 				"that no longer exists", name)
 		}
 	}
-	if !testDirs["tests"] || !testDirs["boot/tests"] {
-		t.Fatal("test directory set lost tests or boot/tests")
+	for _, name := range []string{"tests", "boot/tests", "process/tests", "sweep/tests"} {
+		if !testDirs[name] {
+			t.Fatalf("test directory set lost %s", name)
+		}
 	}
-	for _, dir := range []string{filepath.Join("..", "tests"), filepath.Join("..", "boot", "tests")} {
+	for _, name := range []string{"tests", "boot/tests", "process/tests", "sweep/tests"} {
+		dir := filepath.Join("..", filepath.FromSlash(name))
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatalf("read %s: %v", dir, err)
@@ -347,15 +368,11 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		t.Errorf("boot root has %d production lines, want <= 600", bootRootLines)
 	}
 
-	// No test file lives in a boot production directory: all boot tests live
-	// under boot/tests.
-	bootTestScanned := 0
-	for _, dir := range []string{
-		filepath.Join("..", "boot"),
-		filepath.Join("..", "boot", "config"),
-		filepath.Join("..", "boot", "stage"),
-		filepath.Join("..", "boot", "launch"),
-	} {
+	// No test file lives in a production directory: every test in this slice
+	// lives in a tests/ directory as package tests.
+	testScanned := 0
+	for _, rel := range slice {
+		dir := filepath.Join("..", rel)
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatalf("read %s: %v", dir, err)
@@ -364,15 +381,15 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
 				continue
 			}
-			bootTestScanned++
+			testScanned++
 			if strings.HasSuffix(e.Name(), "_test.go") {
-				t.Errorf("%s/%s is a test file in a boot production directory; tests belong under boot/tests",
-					dir, e.Name())
+				t.Errorf("%s/%s is a test file in production directory %s; move it to a tests/ directory as package tests",
+					dir, e.Name(), rel)
 			}
 		}
 	}
-	if bootTestScanned == 0 {
-		t.Fatal("scanned no boot production Go file, so the test placement rule was never checked")
+	if testScanned == 0 {
+		t.Fatal("scanned no production Go file, so the test placement rule was never checked")
 	}
 
 	for _, dir := range slice {

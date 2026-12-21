@@ -1,4 +1,4 @@
-package ingest
+package tests
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/artifacts/ingest"
 	"aiboxd/internal/adapters/outbound/artifacts/runner"
 	"aiboxd/internal/adapters/outbound/artifacts/testkit"
 )
@@ -28,10 +29,10 @@ func TestPackProducesARawExt4Image(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tree, "hello.txt"), []byte("hi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out := filepath.Join(t.TempDir(), ArtifactFileName)
+	out := filepath.Join(t.TempDir(), ingest.ArtifactFileName)
 
 	var argv [][]string
-	if err := Pack(context.Background(), tree, out, func(_ context.Context, name string, args ...string) error {
+	if err := ingest.Pack(context.Background(), tree, out, func(_ context.Context, name string, args ...string) error {
 		argv = append(argv, append([]string{name}, args...))
 		return nil
 	}, 0, 0); err != nil {
@@ -48,18 +49,18 @@ func TestPackProducesARawExt4Image(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat %q: %v", out, err)
 	}
-	if info.Size() != DefaultSizeBytes {
-		t.Errorf("packed file = %d bytes, want the default start size %d", info.Size(), DefaultSizeBytes)
+	if info.Size() != ingest.DefaultSizeBytes {
+		t.Errorf("packed file = %d bytes, want the default start size %d", info.Size(), ingest.DefaultSizeBytes)
 	}
 }
 
 // TestPackGrowsOnSpaceFailure: an ENOSPC-shaped mkfs failure doubles the target
 // and retries, and stops at the cap.
 func TestPackGrowsOnSpaceFailure(t *testing.T) {
-	out := filepath.Join(t.TempDir(), ArtifactFileName)
+	out := filepath.Join(t.TempDir(), ingest.ArtifactFileName)
 	var sizes []int64
 	calls := 0
-	err := Pack(context.Background(), t.TempDir(), out, func(_ context.Context, name string, args ...string) error {
+	err := ingest.Pack(context.Background(), t.TempDir(), out, func(_ context.Context, name string, args ...string) error {
 		calls++
 		info, serr := os.Stat(args[len(args)-1])
 		if serr == nil {
@@ -84,9 +85,9 @@ func TestPackGrowsOnSpaceFailure(t *testing.T) {
 // TestPackStopsAtTheCap: a size failure that keeps happening must not double
 // forever. It returns the capped error rather than looping.
 func TestPackStopsAtTheCap(t *testing.T) {
-	out := filepath.Join(t.TempDir(), ArtifactFileName)
+	out := filepath.Join(t.TempDir(), ingest.ArtifactFileName)
 	calls := 0
-	err := Pack(context.Background(), t.TempDir(), out, func(_ context.Context, name string, args ...string) error {
+	err := ingest.Pack(context.Background(), t.TempDir(), out, func(_ context.Context, name string, args ...string) error {
 		calls++
 		return &runner.CommandError{Name: name, Stderr: "no space left on device", Err: testkit.ErrFakeExit1}
 	}, 1024, 2048)
@@ -101,9 +102,9 @@ func TestPackStopsAtTheCap(t *testing.T) {
 // TestPackRefusesANonSpaceFailure: a mkfs failure that does not look like
 // "too small" is returned as-is, not retried.
 func TestPackRefusesANonSpaceFailure(t *testing.T) {
-	out := filepath.Join(t.TempDir(), ArtifactFileName)
+	out := filepath.Join(t.TempDir(), ingest.ArtifactFileName)
 	calls := 0
-	err := Pack(context.Background(), t.TempDir(), out, func(_ context.Context, name string, args ...string) error {
+	err := ingest.Pack(context.Background(), t.TempDir(), out, func(_ context.Context, name string, args ...string) error {
 		calls++
 		return &runner.CommandError{Name: name, Stderr: "mkfs.ext4: bad blocksize", Err: testkit.ErrFakeExit1}
 	}, 1024, 1<<20)

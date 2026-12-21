@@ -35,12 +35,12 @@ var FS = FSFuncs{
 	SyncFile:   func(f *os.File) error { return f.Sync() },
 	CloseFile:  func(f *os.File) error { return f.Close() },
 	Rename:     os.Rename,
-	SyncDir:    syncDirReal,
+	SyncDir:    SyncDirReal,
 	Symlink:    os.Symlink,
 	Remove:     os.Remove,
 }
 
-// syncDirReal fsyncs a DIRECTORY, which is what makes a rename durable: the new
+// SyncDirReal fsyncs a DIRECTORY, which is what makes a rename durable: the new
 // name lives in that directory's data, and without the sync a power loss can
 // revert the rename even though the file's own blocks were synced.
 //
@@ -49,7 +49,7 @@ var FS = FSFuncs{
 // worse than losing the rename's durability on a filesystem that cannot provide
 // it. Every other error is returned, because that one means the directory is
 // broken rather than merely incapable.
-func syncDirReal(path string) error {
+func SyncDirReal(path string) error {
 	d, err := os.Open(path)
 	if err != nil {
 		return err

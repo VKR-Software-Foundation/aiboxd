@@ -91,15 +91,15 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 			continue
 		}
 		id := de.Name()
-		entry := jailEntry{
+		entry := JailEntry{
 			Dir:      filepath.Join(level, id),
 			JailRoot: s.cfg.JailRoot(id),
 			PidFile:  s.cfg.PidFilePath(id),
 		}
 
-		d := decideSweep(entry, probes)
-		switch d.verdict {
-		case sweepRemove:
+		d := DecideSweep(entry, probes)
+		switch d.Verdict {
+		case SweepRemove:
 			if rerr := proc.RemoveJailTree(entry.Dir); rerr != nil {
 				log("sweep: %s: %v", entry.Dir, rerr)
 				continue
@@ -107,32 +107,32 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 			log("sweep: removed stale jail %s", entry.Dir)
 			swept++
 
-		case sweepKillThenRemove:
-			// d.kills is 1 by construction here; decideSweep only reaches this
+		case SweepKillThenRemove:
+			// d.Kills is 1 by construction here; DecideSweep only reaches this
 			// verdict after ProveOwns returned nil for this pid and this root.
-			if kerr := killSingle(d.pid); kerr != nil {
-				log("sweep: %s: pid %d: %v (jail kept)", entry.Dir, d.pid, kerr)
+			if kerr := killSingle(d.Pid); kerr != nil {
+				log("sweep: %s: pid %d: %v (jail kept)", entry.Dir, d.Pid, kerr)
 				kept++
 				continue
 			}
-			if gerr := proc.AwaitGone(ctx, d.pid); gerr != nil {
+			if gerr := proc.AwaitGone(ctx, d.Pid); gerr != nil {
 				// Same rule as Stop: the process outlived the signal, so keep
 				// the tree — it is the evidence, and unlinking it from under a
 				// live VMM would be worse than leaving it.
-				log("sweep: %s: pid %d: %v (jail kept for diagnosis)", entry.Dir, d.pid, gerr)
+				log("sweep: %s: pid %d: %v (jail kept for diagnosis)", entry.Dir, d.Pid, gerr)
 				kept++
 				continue
 			}
 			killed++
 			if rerr := proc.RemoveJailTree(entry.Dir); rerr != nil {
-				log("sweep: killed pid %d but %v", d.pid, rerr)
+				log("sweep: killed pid %d but %v", d.Pid, rerr)
 				continue
 			}
-			log("sweep: killed orphan pid %d and removed %s", d.pid, entry.Dir)
+			log("sweep: killed orphan pid %d and removed %s", d.Pid, entry.Dir)
 			swept++
 
-		case sweepKeepAndLog:
-			log("sweep: cannot prove ownership of %s (pid %d): %v; jail kept", entry.Dir, d.pid, d.reason)
+		case SweepKeepAndLog:
+			log("sweep: cannot prove ownership of %s (pid %d): %v; jail kept", entry.Dir, d.Pid, d.Reason)
 			kept++
 		}
 	}

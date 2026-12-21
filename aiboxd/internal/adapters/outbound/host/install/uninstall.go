@@ -28,8 +28,8 @@ func UninstallPaths(opts *Opts) []string {
 func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout, "removing the files this command installs (not the asset root itself)")
 	for _, p := range UninstallPaths(opts) {
-		if err := os.Remove(opts.under(p)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(stderr, "aiboxd uninstall: remove %s: %v\n", opts.under(p), err)
+		if err := os.Remove(opts.Under(p)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "aiboxd uninstall: remove %s: %v\n", opts.Under(p), err)
 			return ExitFail
 		}
 	}

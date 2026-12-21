@@ -1,8 +1,9 @@
-package registry
+package tests
 
 import (
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/artifacts/registry"
 	"aiboxd/internal/shared/image"
 )
 
@@ -41,9 +42,9 @@ func TestPullResolvesDockerHubShortNamesToLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseImageRef: %v", err)
 	}
-	got, err := newTag(ref)
+	got, err := registry.NewTag(ref)
 	if err != nil {
-		t.Fatalf("newTag(%q): %v", ref, err)
+		t.Fatalf("registry.NewTag(%q): %v", ref, err)
 	}
 	repo := got.Context()
 	if got, want := repo.RegistryStr(), "index.docker.io"; got != want {
@@ -138,9 +139,9 @@ func TestNewTagResolvesEveryRefShape(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseImageRef(%q): %v", tt.ref, err)
 			}
-			resolved, err := newTag(ref)
+			resolved, err := registry.NewTag(ref)
 			if err != nil {
-				t.Fatalf("newTag(%q): %v", ref, err)
+				t.Fatalf("registry.NewTag(%q): %v", ref, err)
 			}
 			if got := resolved.Context().RegistryStr(); got != tt.wantReg {
 				t.Errorf("RegistryStr() = %q, want %q", got, tt.wantReg)

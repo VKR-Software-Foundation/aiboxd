@@ -101,9 +101,9 @@ func DefaultOpts() *Opts {
 	}
 }
 
-// under joins DESTDIR with an absolute install path, which is how packaging stages
+// Under joins DESTDIR with an absolute install path, which is how packaging stages
 // a tree: /tmp/stage + /usr/local/bin/aiboxd.
-func (o *Opts) under(p string) string {
+func (o *Opts) Under(p string) string {
 	return filepath.Join(o.DestDir, p)
 }
 
@@ -188,17 +188,17 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	}
 
 	// The link has to resolve, or the daemon's -kernel default points at nothing.
-	if _, err := os.Stat(opts.under(filepath.Join(opts.AssetsPrefix, kernelLinkRel))); err != nil {
+	if _, err := os.Stat(opts.Under(filepath.Join(opts.AssetsPrefix, kernelLinkRel))); err != nil {
 		fmt.Fprintf(stderr, "FAILED: the installed vmlinux.container symlink dangles; "+
 			"the daemon's -kernel default points at it\n")
 		return ExitFail
 	}
 
 	fmt.Fprintln(stdout, "\ninstalled:")
-	fmt.Fprintf(stdout, "  %s\n", opts.under(filepath.Join(opts.Prefix, "bin", "aiboxd")))
-	fmt.Fprintf(stdout, "  %s  (ExecStart=%s)\n", opts.under(filepath.Join(opts.UnitDir, "aiboxd.service")), execStart)
-	fmt.Fprintf(stdout, "  %s\n", opts.under(filepath.Join(opts.ConfigDir, "config.toml.example")))
-	fmt.Fprintf(stdout, "  %s/  (5 files)\n\n", opts.under(opts.AssetsPrefix))
+	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.Prefix, "bin", "aiboxd")))
+	fmt.Fprintf(stdout, "  %s  (ExecStart=%s)\n", opts.Under(filepath.Join(opts.UnitDir, "aiboxd.service")), execStart)
+	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.ConfigDir, "config.toml.example")))
+	fmt.Fprintf(stdout, "  %s/  (5 files)\n\n", opts.Under(opts.AssetsPrefix))
 	return ExitOK
 }
 
@@ -222,7 +222,7 @@ func file(opts *Opts, src, dst string, mode os.FileMode, stderr io.Writer) int {
 // It is exported so the durability tests can drive it directly with a seam that
 // fails at a chosen step.
 func Content(opts *Opts, dst, body string, mode os.FileMode, stderr io.Writer) int {
-	full := opts.under(dst)
+	full := opts.Under(dst)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: mkdir %s: %v\n", filepath.Dir(full), err)
 		return ExitFail
@@ -273,7 +273,7 @@ func Content(opts *Opts, dst, body string, mode os.FileMode, stderr io.Writer) i
 // ENOENT rather than the old or the new link). The directory is fsync'd after the
 // rename for the same reason Content's is.
 func Symlink(opts *Opts, linkPath, target string) error {
-	full := opts.under(linkPath)
+	full := opts.Under(linkPath)
 	dir := filepath.Dir(full)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

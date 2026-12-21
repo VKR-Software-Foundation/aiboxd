@@ -42,7 +42,8 @@ type Thresholds struct {
 	Third  uint64
 }
 
-func threshName(n int) string { return "gc_thresh" + strconv.Itoa(n) }
+// ThreshName returns the sysctl name for the nth neighbour-table threshold.
+func ThreshName(n int) string { return "gc_thresh" + strconv.Itoa(n) }
 
 // NeighbourThresholds reads gc_thresh1..3 under root.
 //
@@ -57,7 +58,7 @@ func threshName(n int) string { return "gc_thresh" + strconv.Itoa(n) }
 func NeighbourThresholds(root string) (Thresholds, error) {
 	var out Thresholds
 	for n, dst := range map[int]*uint64{1: &out.First, 2: &out.Second, 3: &out.Third} {
-		path := filepath.Join(root, procSysRoot, neighDefault, threshName(n))
+		path := filepath.Join(root, procSysRoot, neighDefault, ThreshName(n))
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return Thresholds{}, fmt.Errorf("host: read %s: %w", path, err)
