@@ -2,6 +2,7 @@ package install
 
 import (
 	"errors"
+	"io"
 	"os"
 	"syscall"
 )
@@ -15,14 +16,19 @@ import (
 // promise; the defaults are the os/Sync implementations, so the binary behaves
 // exactly as before.
 //
-// Nothing outside this file may call the os writing calls directly: a write that
-// bypasses the seam is a write no test can make fail, and "a failed install leaves
-// nothing behind" would then be untestable. internal/adapters/outbound/host/install/tests enforces
-// that with an AST walk over this package's own source.
+// Nothing outside this file may call the os writing calls or write/chmod a file
+// handle directly: a write that bypasses the seam is a write no test can make
+// fail, and "a failed install leaves nothing behind" would then be untestable.
+// internal/adapters/outbound/host/install/tests enforces that with an AST walk
+// over this package's own source.
 type FSFuncs struct {
 	CreateTemp func(dir, pattern string) (*os.File, error)
 	SyncFile   func(f *os.File) error
 	CloseFile  func(f *os.File) error
+	WriteFile  func(f *os.File, body string) error
+	Chmod      func(f *os.File, mode os.FileMode) error
+	Open       func(path string) (*os.File, error)
+	Copy       func(dst, src *os.File) (int64, error)
 	Rename     func(oldpath, newpath string) error
 	SyncDir    func(path string) error
 	Symlink    func(target, linkPath string) error
@@ -36,12 +42,61 @@ var FS = FSFuncs{
 	CreateTemp: os.CreateTemp,
 	SyncFile:   func(f *os.File) error { return f.Sync() },
 	CloseFile:  func(f *os.File) error { return f.Close() },
-	Rename:     os.Rename,
-	SyncDir:    SyncDirReal,
-	Symlink:    os.Symlink,
-	Remove:     os.Remove,
-	MkdirAll:   os.MkdirAll,
-	Lstat:      os.Lstat,
+	WriteFile: func(f *os.File, body string) error {
+		_, err := f.WriteString(body)
+		return err
+	},
+	Chmod:    func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) },
+	Open:     os.Open,
+	Copy:     func(dst, src *os.File) (int64, error) { return io.Copy(dst, src) },
+	Rename:   os.Rename,
+	SyncDir:  SyncDirReal,
+	Symlink:  os.Symlink,
+	Remove:   os.Remove,
+	MkdirAll: os.MkdirAll,
+	Lstat:    os.Lstat,
+}
+
+// closeFile routes closing through the seam, falling back to f.Close for a test
+// seam that only sets the fields it cares about.
+func closeFile(f *os.File) error {
+	if FS.CloseFile != nil {
+		return FS.CloseFile(f)
+	}
+	return f.Close()
+}
+
+// writeString routes a string body write through the seam.
+func writeString(f *os.File, body string) error {
+	if FS.WriteFile != nil {
+		return FS.WriteFile(f, body)
+	}
+	_, err := f.WriteString(body)
+	return err
+}
+
+// chmodFile routes the mode change through the seam.
+func chmodFile(f *os.File, mode os.FileMode) error {
+	if FS.Chmod != nil {
+		return FS.Chmod(f, mode)
+	}
+	return f.Chmod(mode)
+}
+
+// openFile routes opening a source file through the seam.
+func openFile(path string) (*os.File, error) {
+	if FS.Open != nil {
+		return FS.Open(path)
+	}
+	return os.Open(path)
+}
+
+// copyFile streams src into dst through the seam with io.Copy's bounded buffer.
+func copyFile(dst, src *os.File) (int64, error) {
+	if FS.Copy != nil {
+		return FS.Copy(dst, src)
+	}
+	return io.Copy(dst, src)
 }
 
 // mkdirAll routes directory creation through the seam, falling back to

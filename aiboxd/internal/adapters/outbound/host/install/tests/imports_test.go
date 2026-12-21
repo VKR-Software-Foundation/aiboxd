@@ -49,7 +49,7 @@ func TestInstallWritesOnlyThroughItsFilesystemSeam(t *testing.T) {
 				files = append(files, e.Name())
 			}
 		}
-		want := []string{"imports_test.go", "install_cmd_test.go", "install_durability_test.go", "jailer_nofile_test.go"}
+		want := []string{"imports_test.go", "install_cmd_test.go", "install_durability_test.go", "install_hardening_test.go", "jailer_nofile_test.go"}
 		if !sameStrings(files, want) {
 			t.Errorf("tests/ Go files = %v, want %v", files, want)
 		}
@@ -70,7 +70,16 @@ var forbiddenInstallCalls = map[string]string{
 	"os.RemoveAll": "uninstall removes exactly what install wrote, one path at a time",
 }
 
-var expectedInstallProd = []string{"install.go", "jailer_nofile.go", "uninstall.go"}
+// forbiddenInstallMethods are direct method calls on a file handle that would
+// bypass the seam's WriteFile/Chmod hooks, making those failure paths
+// untestable.
+var forbiddenInstallMethods = map[string]string{
+	"WriteString": "call FS.WriteFile so a test can fail the write",
+	"Write":       "call FS.WriteFile so a test can fail the write",
+	"Chmod":       "call FS.Chmod so a test can fail the chmod",
+}
+
+var expectedInstallProd = []string{"atomic.go", "install.go", "jailer_nofile.go", "uninstall.go"}
 var expectedInstallSkipped = []string{"fs.go"}
 
 // expectedInstallTestFiles is empty: the durability test moved to tests/ as
@@ -123,6 +132,13 @@ func guardInstallFS(fsys fs.FS) (checked, skipped []string, errs []string) {
 			continue
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
+			if callExpr, ok := n.(*ast.CallExpr); ok {
+				if sel, ok := callExpr.Fun.(*ast.SelectorExpr); ok {
+					if why, bad := forbiddenInstallMethods[sel.Sel.Name]; bad {
+						errs = append(errs, name+": direct ."+sel.Sel.Name+" bypasses the filesystem seam: "+why)
+					}
+				}
+			}
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
 				return true
@@ -220,6 +236,20 @@ func installGuardSelfTests(t *testing.T) {
 		_, _, errs := guardInstallFS(m)
 		if len(errs) == 0 || !strings.Contains(errs[0], "install.go: os.MkdirAll") {
 			t.Fatalf("errs=%v, want an install.go os.MkdirAll violation", errs)
+		}
+	})
+	t.Run("direct WriteString is disallowed", func(t *testing.T) {
+		m := fstest.MapFS{"install.go": {Data: []byte("package install\nimport \"os\"\nfunc f(tmp *os.File) { _, _ = tmp.WriteString(\"x\") }\n")}}
+		_, _, errs := guardInstallFS(m)
+		if len(errs) == 0 || !strings.Contains(errs[0], "install.go: direct .WriteString") {
+			t.Fatalf("errs=%v, want an install.go direct .WriteString violation", errs)
+		}
+	})
+	t.Run("direct Chmod is disallowed", func(t *testing.T) {
+		m := fstest.MapFS{"install.go": {Data: []byte("package install\nimport \"os\"\nfunc f(tmp *os.File) { _ = tmp.Chmod(0o644) }\n")}}
+		_, _, errs := guardInstallFS(m)
+		if len(errs) == 0 || !strings.Contains(errs[0], "install.go: direct .Chmod") {
+			t.Fatalf("errs=%v, want an install.go direct .Chmod violation", errs)
 		}
 	})
 	t.Run("only exact fs.go is skipped", func(t *testing.T) {

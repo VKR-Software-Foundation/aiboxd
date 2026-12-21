@@ -126,27 +126,23 @@ func (o *Opts) Under(p string) string {
 // Run is the body of an install, separate from flag parsing so a test drives it
 // with a DESTDIR it owns and no privilege check.
 func Run(opts *Opts, stdout, stderr io.Writer) int {
-	// THE PREFLIGHT, before a single write. Both an absent asset and a dangling
-	// kernel link are refused here, so a failed install leaves nothing behind.
-	missing := false
-	for _, rel := range Assets {
-		p := filepath.Join(opts.AssetsDir, rel)
-		if _, err := os.Lstat(p); err != nil {
-			fmt.Fprintf(stderr, "MISSING: %s\n", p)
-			missing = true
-			continue
-		}
-		if rel == kernelLinkRel {
-			if _, err := os.Stat(p); err != nil {
-				fmt.Fprintf(stderr, "MISSING: %s (dangling kernel symlink: %v)\n", p, err)
-				missing = true
-			}
-		}
-	}
-	if missing {
-		fmt.Fprintf(stderr, "FAILED: the asset tree %s/ is incomplete; run 'aiboxd assets fetch'\n", opts.AssetsDir)
-		fmt.Fprintln(stderr, "        (installing a unit now would give systemd a service that cannot start)")
+	// The architecture check runs BEFORE the preflight: on an unsupported arch
+	// fetch.Plan is empty, so an existence-only loop would pass vacuously and
+	// write a partial tree. Refuse with the host and supported arch named.
+	if err := fetch.CheckArch(); err != nil {
+		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
 		return ExitFail
+	}
+
+	// THE PREFLIGHT, before a single write. An absent, non-regular or unreadable
+	// asset, a dangling kernel link, and a dangling config.toml symlink are all
+	// refused here, so a failed install leaves nothing behind.
+	if code := preflightAssets(opts, stderr); code != ExitOK {
+		return code
+	}
+	configExists, code := preflightConfig(opts, stderr)
+	if code != ExitOK {
+		return code
 	}
 
 	// The unit template is embedded in the binary, so an installed binary needs
@@ -192,8 +188,12 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	if code := content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"), configBody, 0o644, stderr); code != 0 {
 		return code
 	}
-	if code := configIfAbsent(opts, filepath.Join(opts.ConfigDir, "config.toml"), configBody, stderr); code != 0 {
-		return code
+	configWritten := false
+	if !configExists {
+		if code := content(opts, configPath, configBody, 0o644, stderr); code != 0 {
+			return code
+		}
+		configWritten = true
 	}
 	// 4. The five assets, the kernel link last and as a LINK.
 	for _, rel := range Assets {
@@ -222,124 +222,85 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.Prefix, "bin", "aiboxd")))
 	fmt.Fprintf(stdout, "  %s  (ExecStart=%s)\n", opts.Under(filepath.Join(unitDir, "aiboxd.service")), execStart)
 	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.ConfigDir, "config.toml.example")))
-	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.ConfigDir, "config.toml")))
+	if configWritten || configExists {
+		fmt.Fprintf(stdout, "  %s\n", opts.Under(configPath))
+	}
 	fmt.Fprintf(stdout, "  %s/  (5 files)\n\n", opts.Under(opts.AssetsPrefix))
 	return ExitOK
 }
 
-// configIfAbsent writes the real config.toml only when the path does not exist:
-// a first install leaves a runnable file the unit's -config names, while an
-// upgrade never overwrites the operator's settings.
-func configIfAbsent(opts *Opts, dst, body string, stderr io.Writer) int {
-	full := opts.Under(dst)
-	if _, err := lstat(full); err == nil {
-		return ExitOK
-	} else if !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(stderr, "aiboxd install: stat %s: %v\n", full, err)
-		return ExitFail
+// preflightAssets refuses a missing, non-regular or unreadable asset and a
+// dangling kernel link before any write, so a failed install leaves nothing
+// behind.
+func preflightAssets(opts *Opts, stderr io.Writer) int {
+	failed := false
+	for _, rel := range Assets {
+		p := filepath.Join(opts.AssetsDir, rel)
+		fi, err := os.Lstat(p)
+		if err != nil {
+			fmt.Fprintf(stderr, "MISSING: %s\n", p)
+			failed = true
+			continue
+		}
+		if rel == kernelLinkRel {
+			if _, err := os.Stat(p); err != nil {
+				fmt.Fprintf(stderr, "MISSING: %s (dangling kernel symlink: %v)\n", p, err)
+				failed = true
+			}
+			continue
+		}
+		if !fi.Mode().IsRegular() {
+			fmt.Fprintf(stderr, "BAD: %s is not a regular file (mode %v)\n", p, fi.Mode())
+			failed = true
+			continue
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			fmt.Fprintf(stderr, "UNREADABLE: %s: %v\n", p, err)
+			failed = true
+			continue
+		}
+		f.Close()
 	}
-	return Content(opts, dst, body, 0o644, stderr)
-}
-
-// file copies src to dst with mode, creating parents and replacing an existing
-// destination atomically.
-func file(opts *Opts, src, dst string, mode os.FileMode, stderr io.Writer) int {
-	body, err := os.ReadFile(src)
-	if err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: read %s: %v\n", src, err)
-		return ExitFail
-	}
-	return content(opts, dst, string(body), mode, stderr)
-}
-
-// Content writes body to dst atomically: a temp file in the destination
-// directory, fsync'd and renamed, so an interrupted install cannot leave a
-// half-written file a service would try to execute. The destination directory is
-// fsync'd after the rename, so the new NAME is durable too and not only the file
-// it points at.
-//
-// It is exported so the durability tests can drive it directly with a seam that
-// fails at a chosen step.
-func Content(opts *Opts, dst, body string, mode os.FileMode, stderr io.Writer) int {
-	full := opts.Under(dst)
-	if err := mkdirAll(filepath.Dir(full), 0o755); err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: mkdir %s: %v\n", filepath.Dir(full), err)
-		return ExitFail
-	}
-	tmp, err := FS.CreateTemp(filepath.Dir(full), ".aiboxd-install-*")
-	if err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: temp file: %v\n", err)
-		return ExitFail
-	}
-	defer FS.Remove(tmp.Name())
-
-	if _, err := tmp.WriteString(body); err != nil {
-		FS.CloseFile(tmp)
-		fmt.Fprintf(stderr, "aiboxd install: write %s: %v\n", full, err)
-		return ExitFail
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		FS.CloseFile(tmp)
-		fmt.Fprintf(stderr, "aiboxd install: chmod %s: %v\n", full, err)
-		return ExitFail
-	}
-	if err := FS.SyncFile(tmp); err != nil {
-		FS.CloseFile(tmp)
-		fmt.Fprintf(stderr, "aiboxd install: fsync %s: %v\n", full, err)
-		return ExitFail
-	}
-	if err := FS.CloseFile(tmp); err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: close %s: %v\n", full, err)
-		return ExitFail
-	}
-	if err := FS.Rename(tmp.Name(), full); err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: rename into %s: %v\n", full, err)
-		return ExitFail
-	}
-	if err := FS.SyncDir(filepath.Dir(full)); err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: fsync %s: %v\n", filepath.Dir(full), err)
+	if failed {
+		fmt.Fprintf(stderr, "FAILED: the asset tree %s/ is incomplete; run 'aiboxd assets fetch'\n", opts.AssetsDir)
+		fmt.Fprintln(stderr, "        (installing a unit now would give systemd a service that cannot start)")
 		return ExitFail
 	}
 	return ExitOK
 }
 
-// Symlink writes linkPath as a symlink to target, replacing whatever was there.
-// -f semantics: a second install overwrites rather than failing.
-//
-// THE REPLACEMENT IS ATOMIC: a temp link in the same directory is created and
-// renamed over the destination, so there is no window in which the path does not
-// exist (the previous unlink-then-symlink pair had one, and a reader during it saw
-// ENOENT rather than the old or the new link). The directory is fsync'd after the
-// rename for the same reason Content's is.
-func Symlink(opts *Opts, linkPath, target string) error {
-	full := opts.Under(linkPath)
-	dir := filepath.Dir(full)
-	if err := mkdirAll(dir, 0o755); err != nil {
-		return err
+// preflightConfig checks config.toml before any write: absent means it will be
+// created; an existing path must resolve (no dangling symlink) to a readable
+// regular file, which an upgrade preserves. It reports whether a valid config
+// already exists.
+func preflightConfig(opts *Opts, stderr io.Writer) (bool, int) {
+	full := opts.Under(filepath.Join(opts.ConfigDir, "config.toml"))
+	fi, err := lstat(full)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, ExitOK
 	}
-	f, err := FS.CreateTemp(dir, "."+filepath.Base(full)+".link-*")
 	if err != nil {
-		return err
+		fmt.Fprintf(stderr, "aiboxd install: stat %s: %v\n", full, err)
+		return false, ExitFail
 	}
-	tmp := f.Name()
-	if err := FS.CloseFile(f); err != nil {
-		FS.Remove(tmp)
-		return err
+	if fi.Mode()&os.ModeSymlink != 0 {
+		target, serr := os.Stat(full)
+		if serr != nil {
+			fmt.Fprintf(stderr, "aiboxd install: %s is a dangling symlink: %v\n", full, serr)
+			return false, ExitFail
+		}
+		fi = target
 	}
-	if err := FS.Remove(tmp); err != nil {
-		return err
+	if !fi.Mode().IsRegular() {
+		fmt.Fprintf(stderr, "aiboxd install: %s exists but is not a regular file (mode %v)\n", full, fi.Mode())
+		return false, ExitFail
 	}
-	if err := FS.Symlink(target, tmp); err != nil {
-		return err
+	f, err := os.Open(full)
+	if err != nil {
+		fmt.Fprintf(stderr, "aiboxd install: %s exists but is not readable: %v\n", full, err)
+		return false, ExitFail
 	}
-	if err := FS.Rename(tmp, full); err != nil {
-		FS.Remove(tmp)
-		return err
-	}
-	return FS.SyncDir(dir)
-}
-
-// content is Content under the package's own name.
-func content(opts *Opts, dst, body string, mode os.FileMode, stderr io.Writer) int {
-	return Content(opts, dst, body, mode, stderr)
+	f.Close()
+	return true, ExitOK
 }

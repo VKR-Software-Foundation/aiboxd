@@ -1,0 +1,463 @@
+package tests
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
+	"aiboxd/internal/adapters/outbound/host/install"
+)
+
+// This file pins the Wave 6B hardening contracts of host/install: an
+// unsupported architecture is refused before any write, the asset preflight
+// rejects non-regular/unreadable entries before any write, a dangling
+// config.toml symlink is refused before any write, file bodies stream through
+// the seam, and Symlink neither pre-creates its temp path nor leaves one
+// behind.
+
+func writeStandInBinary(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	return bin
+}
+
+func requireEmptyDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir %s: %v", dir, err)
+	}
+	if len(entries) != 0 {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("%s is not empty: %v", dir, names)
+	}
+}
+
+// TestInstallRunRefusesUnsupportedArchBeforeWriting: on an architecture the
+// pinned assets do not cover, fetch.Plan is empty; without an early CheckArch
+// the preflight would pass vacuously and leave a partial tree behind.
+func TestInstallRunRefusesUnsupportedArchBeforeWriting(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	prev := fetch.HostArch
+	fetch.HostArch = "arm64"
+	defer func() { fetch.HostArch = prev }()
+
+	var out, errb bytes.Buffer
+	code := install.Run(opts, &out, &errb)
+	if code != install.ExitFail {
+		t.Fatalf("install exited %d, want %d\nstdout:\n%s\nstderr:\n%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	msg := errb.String()
+	if !strings.Contains(msg, "arm64") || !strings.Contains(msg, "amd64") {
+		t.Errorf("arch refusal does not name observed and supported architectures:\n%s", msg)
+	}
+	requireEmptyDir(t, dest)
+}
+
+// TestUninstallRefusesUnsupportedArchBeforeRemoving: install never succeeds on
+// an unsupported arch, so uninstall must refuse before removing anything rather
+// than silently omitting the asset paths.
+func TestUninstallRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
+	dest := t.TempDir()
+	opts := uninstallOptions(dest)
+	bin := filepath.Join(dest, "usr/local/bin/aiboxd")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(bin, []byte("x"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	example := filepath.Join(dest, "etc/aiboxd/config.toml.example")
+	if err := os.MkdirAll(filepath.Dir(example), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(example, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write example: %v", err)
+	}
+
+	prev := fetch.HostArch
+	fetch.HostArch = "arm64"
+	defer func() { fetch.HostArch = prev }()
+
+	var out, errb bytes.Buffer
+	code := install.Uninstall(opts, &out, &errb)
+	if code != install.ExitFail {
+		t.Fatalf("uninstall exited %d, want %d\nstdout:\n%s\nstderr:\n%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	msg := errb.String()
+	if !strings.Contains(msg, "arm64") || !strings.Contains(msg, "amd64") {
+		t.Errorf("arch refusal does not name observed and supported architectures:\n%s", msg)
+	}
+	for _, p := range []string{bin, example} {
+		if _, err := os.Lstat(p); err != nil {
+			t.Errorf("uninstall removed %s despite the unsupported arch: %v", p, err)
+		}
+	}
+}
+
+// TestInstallStreamsFileBodiesThroughTheSeam: binary and regular assets are
+// copied through FS.Open + FS.Copy (bounded memory) rather than read whole
+// into a string, while string bodies use FS.WriteFile.
+func TestInstallStreamsFileBodiesThroughTheSeam(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	prev := install.FS
+	opened, copied, wrote := 0, 0, 0
+	install.FS = install.FSFuncs{
+		CreateTemp: os.CreateTemp,
+		SyncFile:   func(f *os.File) error { return f.Sync() },
+		CloseFile:  func(f *os.File) error { return f.Close() },
+		Rename:     os.Rename,
+		SyncDir:    install.SyncDirReal,
+		Symlink:    os.Symlink,
+		Remove:     os.Remove,
+		MkdirAll:   os.MkdirAll,
+		Lstat:      os.Lstat,
+		Open: func(path string) (*os.File, error) {
+			opened++
+			return os.Open(path)
+		},
+		Copy: func(dst, src *os.File) (int64, error) {
+			copied++
+			return io.Copy(dst, src)
+		},
+		WriteFile: func(f *os.File, body string) error {
+			wrote++
+			_, err := f.WriteString(body)
+			return err
+		},
+		Chmod: func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) },
+	}
+	defer func() { install.FS = prev }()
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	if copied != 5 {
+		t.Errorf("FS.Copy calls = %d, want 5 (binary + 4 regular assets)", copied)
+	}
+	if opened != 5 {
+		t.Errorf("FS.Open calls = %d, want 5", opened)
+	}
+	if wrote != 3 {
+		t.Errorf("FS.WriteFile calls = %d, want 3 (unit, config example, config)", wrote)
+	}
+	if got := string(readFile(t, filepath.Join(dest, "usr/local/bin/aiboxd"))); got != "#!/bin/sh\n" {
+		t.Errorf("streamed binary body = %q", got)
+	}
+}
+
+// TestInstallRefusesDanglingConfigSymlinkBeforeWriting: a dangling symlink at
+// config.toml passes Lstat but leaves the unit's -config pointing at nothing.
+// It must fail in preflight before any file is written.
+func TestInstallRefusesDanglingConfigSymlinkBeforeWriting(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.Symlink("missing-config.toml", cfg); err != nil {
+		t.Fatalf("seed dangling symlink: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	code := install.Run(opts, &out, &errb)
+	if code != install.ExitFail {
+		t.Fatalf("install exited %d, want %d\nstdout:\n%s\nstderr:\n%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	msg := errb.String()
+	if !strings.Contains(msg, "config.toml") || !strings.Contains(strings.ToLower(msg), "dangling") {
+		t.Errorf("failure does not clearly name the dangling config symlink:\n%s", msg)
+	}
+	for _, rel := range []string{
+		"usr/local/bin/aiboxd",
+		"usr/local/lib/systemd/system/aiboxd.service",
+		"etc/aiboxd/config.toml.example",
+		"usr/share/aiboxd/assets",
+	} {
+		if _, err := os.Lstat(filepath.Join(dest, rel)); err == nil {
+			t.Errorf("install wrote %s despite the dangling config symlink", rel)
+		}
+	}
+	if fi, err := os.Lstat(cfg); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("install replaced the dangling config symlink: %v, %v", fi, err)
+	}
+}
+
+// TestInstallReportsPreservedConfigTomlTruthfully: an existing readable
+// regular config.toml is preserved and the summary still names it.
+func TestInstallReportsPreservedConfigTomlTruthfully(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	const operator = "# operator config\n"
+	if err := os.WriteFile(cfg, []byte(operator), 0o644); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), cfg) {
+		t.Errorf("summary does not name the preserved config.toml:\n%s", out.String())
+	}
+	if got := string(readFile(t, cfg)); got != operator {
+		t.Errorf("install overwrote the operator config: %q", got)
+	}
+}
+
+// TestInstallRefusesNonRegularAssetBeforeWriting: a directory in place of an
+// asset passes an existence-only preflight, then fails after the binary, unit
+// and config were written. It must fail before any write.
+func TestInstallRefusesNonRegularAssetBeforeWriting(t *testing.T) {
+	assets := seedInstallAssets(t)
+	var rel string
+	for _, a := range install.Assets {
+		if !strings.HasSuffix(a, "vmlinux.container") {
+			rel = a
+			break
+		}
+	}
+	if rel == "" {
+		t.Skip("no regular asset in the plan on this arch")
+	}
+	p := filepath.Join(assets, rel)
+	if err := os.Remove(p); err != nil {
+		t.Fatalf("remove asset: %v", err)
+	}
+	if err := os.Mkdir(p, 0o755); err != nil {
+		t.Fatalf("replace asset with dir: %v", err)
+	}
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "not a regular file") {
+		t.Errorf("failure does not name the non-regular asset:\n%s", errb.String())
+	}
+	requireEmptyDir(t, dest)
+}
+
+// TestInstallRefusesUnreadableAssetBeforeWriting: an asset the process cannot
+// open must fail in preflight. Skipped when running as root, which can read a
+// 0000 file regardless of mode.
+func TestInstallRefusesUnreadableAssetBeforeWriting(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read a mode-0000 file")
+	}
+	assets := seedInstallAssets(t)
+	var rel string
+	for _, a := range install.Assets {
+		if !strings.HasSuffix(a, "vmlinux.container") {
+			rel = a
+			break
+		}
+	}
+	if rel == "" {
+		t.Skip("no regular asset in the plan on this arch")
+	}
+	p := filepath.Join(assets, rel)
+	if err := os.Chmod(p, 0o000); err != nil {
+		t.Fatalf("chmod asset: %v", err)
+	}
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	if !strings.Contains(strings.ToLower(errb.String()), "unreadable") {
+		t.Errorf("failure does not name the unreadable asset:\n%s", errb.String())
+	}
+	requireEmptyDir(t, dest)
+}
+
+// TestInstallSymlinkDoesNotPrecreateTempAndCleansUpOnFailure: Symlink must not
+// create a temp file before calling symlink(2) (TOCTOU), and a failed symlink
+// or rename must leave no temp entry behind.
+func TestInstallSymlinkDoesNotPrecreateTempAndCleansUpOnFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		symlink func(target, linkPath string) error
+		rename  func(oldpath, newpath string) error
+	}{
+		{
+			name:    "symlink fails",
+			symlink: func(target, linkPath string) error { return errTestInjected },
+			rename:  os.Rename,
+		},
+		{
+			name:    "rename fails",
+			symlink: os.Symlink,
+			rename:  func(oldpath, newpath string) error { return errTestInjected },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prev := install.FS
+			createTempCalls := 0
+			preexisting := false
+			install.FS = install.FSFuncs{
+				CreateTemp: func(dir, pattern string) (*os.File, error) {
+					createTempCalls++
+					return nil, errTestInjected
+				},
+				SyncFile:  func(f *os.File) error { return f.Sync() },
+				CloseFile: func(f *os.File) error { return f.Close() },
+				Rename:    tc.rename,
+				SyncDir:   install.SyncDirReal,
+				Symlink: func(target, linkPath string) error {
+					if _, err := os.Lstat(linkPath); err == nil {
+						preexisting = true
+					}
+					return tc.symlink(target, linkPath)
+				},
+				Remove:   os.Remove,
+				MkdirAll: os.MkdirAll,
+			}
+			defer func() { install.FS = prev }()
+
+			dest := t.TempDir()
+			opts := durabilityOptions(t.TempDir(), dest)
+			if err := install.Symlink(opts, "/usr/local/bin/aiboxd", "target"); err == nil {
+				t.Fatal("Symlink succeeded with an injected failure")
+			}
+			if createTempCalls != 0 {
+				t.Errorf("Symlink called CreateTemp %d times; it must not pre-create a temp file", createTempCalls)
+			}
+			if preexisting {
+				t.Errorf("Symlink passed a link path that already existed; the temp name must be non-existent")
+			}
+			entries, err := os.ReadDir(filepath.Join(dest, "usr/local/bin"))
+			if err != nil {
+				t.Fatalf("read dir: %v", err)
+			}
+			if len(entries) != 0 {
+				var names []string
+				for _, e := range entries {
+					names = append(names, e.Name())
+				}
+				t.Errorf("Symlink left temp entries behind: %v", names)
+			}
+		})
+	}
+}
+
+// TestInstallSymlinkRetriesWhenTempNameExists: a colliding temp link name must
+// retry with a fresh name rather than fail the install.
+func TestInstallSymlinkRetriesWhenTempNameExists(t *testing.T) {
+	prev := install.FS
+	attempts := 0
+	install.FS = install.FSFuncs{
+		CreateTemp: os.CreateTemp,
+		SyncFile:   func(f *os.File) error { return f.Sync() },
+		CloseFile:  func(f *os.File) error { return f.Close() },
+		Rename:     os.Rename,
+		SyncDir:    install.SyncDirReal,
+		Symlink: func(target, linkPath string) error {
+			attempts++
+			if attempts == 1 {
+				return &os.PathError{Op: "symlink", Path: linkPath, Err: os.ErrExist}
+			}
+			return os.Symlink(target, linkPath)
+		},
+		Remove:   os.Remove,
+		MkdirAll: os.MkdirAll,
+	}
+	defer func() { install.FS = prev }()
+
+	dest := t.TempDir()
+	opts := durabilityOptions(t.TempDir(), dest)
+	if err := install.Symlink(opts, "/usr/local/bin/aiboxd", "target"); err != nil {
+		t.Fatalf("Symlink did not retry on an existing temp name: %v", err)
+	}
+	if attempts != 2 {
+		t.Errorf("Symlink attempts = %d, want 2", attempts)
+	}
+	target, err := os.Readlink(filepath.Join(dest, "usr/local/bin/aiboxd"))
+	if err != nil || target != "target" {
+		t.Errorf("installed symlink = %q, %v; want target", target, err)
+	}
+}
+
+// TestInstallLeavesNoTempFileOnWriteOrChmodFailure: temp-file write and chmod
+// are routed through the seam, and either failure removes the temp file.
+func TestInstallLeavesNoTempFileOnWriteOrChmodFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		write func(*os.File, string) error
+		chmod func(*os.File, os.FileMode) error
+	}{
+		{
+			name:  "write fails",
+			write: func(f *os.File, body string) error { return errTestInjected },
+		},
+		{
+			name:  "chmod fails",
+			chmod: func(f *os.File, mode os.FileMode) error { return errTestInjected },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prev := install.FS
+			install.FS = install.FSFuncs{
+				CreateTemp: os.CreateTemp,
+				SyncFile:   func(f *os.File) error { return f.Sync() },
+				CloseFile:  func(f *os.File) error { return f.Close() },
+				Rename:     os.Rename,
+				SyncDir:    install.SyncDirReal,
+				Symlink:    os.Symlink,
+				Remove:     os.Remove,
+				MkdirAll:   os.MkdirAll,
+				WriteFile:  tc.write,
+				Chmod:      tc.chmod,
+			}
+			defer func() { install.FS = prev }()
+
+			dest := t.TempDir()
+			opts := durabilityOptions(t.TempDir(), dest)
+			var errb bytes.Buffer
+			if code := install.Content(opts, "/etc/aiboxd/config.toml.example", "x\n", 0o644, &errb); code == 0 {
+				t.Fatalf("Content succeeded with an injected %s", tc.name)
+			}
+			requireEmptyDir(t, filepath.Join(dest, "etc/aiboxd"))
+		})
+	}
+}

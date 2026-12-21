@@ -6,10 +6,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
 // UninstallPaths is exactly what install wrote, and nothing else. The asset ROOT
 // is absent on purpose: it may hold files this command did not put there.
+//
+// PRECONDITION: the caller has checked fetch.CheckArch (Uninstall does). On an
+// unsupported architecture Assets is empty, so this list omits the asset paths.
 func UninstallPaths(opts *Opts) []string {
 	paths := []string{
 		filepath.Join(opts.Prefix, "bin", "aiboxd"),
@@ -26,6 +31,10 @@ func UninstallPaths(opts *Opts) []string {
 // is already absent is not an error: a second uninstall is a no-op, which is what
 // an operator retrying one expects.
 func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
+	if err := fetch.CheckArch(); err != nil {
+		fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
+		return ExitFail
+	}
 	fmt.Fprintln(stdout, "removing the files this command installs (not the asset root itself)")
 	for _, p := range UninstallPaths(opts) {
 		if err := os.Remove(opts.Under(p)); err != nil && !errors.Is(err, os.ErrNotExist) {
