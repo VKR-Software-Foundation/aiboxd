@@ -37,6 +37,7 @@ var bootSliceDirs = map[string]bootDirSpec{
 			"aiboxd/internal/domain/sandbox/model",
 			"aiboxd/internal/domain/sandbox/ports",
 			"aiboxd/internal/adapters/outbound/runtime/firecracker/config",
+			"aiboxd/internal/adapters/outbound/runtime/firecracker/jail",
 			"aiboxd/internal/adapters/outbound/runtime/firecracker/proc",
 			bootSliceImportPath + "/config",
 			bootSliceImportPath + "/stage",

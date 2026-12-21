@@ -134,6 +134,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		mod + "/boot/stage":  true,
 		mod + "/boot/launch": true,
 		mod + "/config":      true,
+		mod + "/jail":        true,
 		mod + "/proc":        true,
 	}
 
@@ -280,12 +281,14 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		"boot/tests":    true,
 		"process/tests": true,
 		"sweep/tests":   true,
+		"jail/tests":    true,
 	}
 	testDirs := map[string]bool{
 		"tests":         true,
 		"boot/tests":    true,
 		"process/tests": true,
 		"sweep/tests":   true,
+		"jail/tests":    true,
 	}
 	seenDirs := map[string]bool{}
 	for _, parent := range []struct {
@@ -325,12 +328,12 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 				"that no longer exists", name)
 		}
 	}
-	for _, name := range []string{"tests", "boot/tests", "process/tests", "sweep/tests"} {
+	for _, name := range []string{"tests", "boot/tests", "process/tests", "sweep/tests", "jail/tests"} {
 		if !testDirs[name] {
 			t.Fatalf("test directory set lost %s", name)
 		}
 	}
-	for _, name := range []string{"tests", "boot/tests", "process/tests", "sweep/tests"} {
+	for _, name := range []string{"tests", "boot/tests", "process/tests", "sweep/tests", "jail/tests"} {
 		dir := filepath.Join("..", filepath.FromSlash(name))
 		entries, err := os.ReadDir(dir)
 		if err != nil {

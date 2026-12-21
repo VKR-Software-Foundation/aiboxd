@@ -1,10 +1,11 @@
 // Package boot is the firecracker launch path: stage the jail, write the VMM
-// config, exec the jailer, and take the machine ref from the pid file the jailer
-// writes.
+// config, exec the jailer, take the machine ref from the pid file the jailer
+// writes, and assert confinement before returning the machine.
 //
 // The order is the demo's (demo/jailer-net/run.sh): stage the jail, write the
-// config, launch the jailer, wait for the pid file. Nothing here reads the
-// process table.
+// config, launch the jailer, wait for the pid file, verify the VMM is confined.
+// Nothing here matches on the process table: the confinement check reads
+// /proc/<pid> through the jail package's checker.
 //
 // It is ONE component with one entry point, Boot, which returns the
 // sandbox.Machine handle. Machine accessors are a second file so a reader can see
@@ -16,7 +17,9 @@ import (
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/boot/launch"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/boot/stage"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/jail"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/proc"
+	"aiboxd/internal/domain/sandbox/model"
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
 	"fmt"
@@ -24,14 +27,19 @@ import (
 
 // Booter launches one VM per call.
 //
-// It holds only its Config and the launcher that tracks the launches it has
-// witnessed. The state exists because the jailer's exit status is the only way
+// It holds its Config, the launcher that tracks the launches it has witnessed,
+// and the post-start confinement check. The launcher state exists because the
+// jailer's exit status is the only way
 // to report a failed boot promptly: Boot must not wait out its budget for a pid
 // file that will never come. It is not a process table — nothing here matches on
 // argv.
 type Booter struct {
 	cfg      config.Config
 	launcher *launch.Launcher
+	// confinement is the post-start check Boot runs before returning a
+	// machine. It is a field so a test can substitute a fixture /proc view;
+	// production uses the jail.Checker wired in New.
+	confinement func(ref model.MachineRef, sandboxID, hostTree string) error
 }
 
 // New validates cfg and returns a Booter.
@@ -45,7 +53,8 @@ func New(cfg config.Config) (*Booter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Booter{cfg: valid, launcher: launch.New(valid)}, nil
+	checker := jail.New(valid.RunUID, valid.RunGID)
+	return &Booter{cfg: valid, launcher: launch.New(valid), confinement: checker.CheckConfinement}, nil
 }
 
 // Config returns the validated configuration this booter was built with.
@@ -74,6 +83,15 @@ func (b *Booter) SetJailerPath(path string) {
 	b.launcher.SetJailerPath(path)
 }
 
+// SetConfinementCheck replaces the Boot-time confinement assertion.
+//
+// It exists for the same reason the other seams do: the check reads /proc, and
+// no unprivileged test can create a real chrooted VMM. Production uses the
+// jail.Checker wired in New; tests supply a checker over a fixture /proc.
+func (b *Booter) SetConfinementCheck(check func(ref model.MachineRef, sandboxID, hostTree string) error) {
+	b.confinement = check
+}
+
 // Reap waits for the jailer and records its exit status on its watch.
 func (b *Booter) Reap(w *launch.Watch) { b.launcher.Reap(w) }
 
@@ -96,8 +114,9 @@ func (b *Booter) PendingCount() int { return b.launcher.PendingCount() }
 // files does not also remove the explanation.
 //
 // The steps themselves live in boot/config (the generated config and the spec
-// validation), boot/stage (the jail copies) and boot/launch (the jailer, its pid
-// file and the failure cleanup); this function is the order they run in.
+// validation), boot/stage (the jail copies), boot/launch (the jailer, its pid
+// file and the failure cleanup) and jail (the confinement check); this function
+// is the order they run in.
 func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -138,6 +157,19 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		// reap it, and remove the tree. AwaitFailed reports what could not be
 		// stopped, and keeps the jail in that case the way Stop does.
 		return nil, b.launcher.AwaitFailed(ctx, spec.SandboxID, w, err)
+	}
+	// Confinement is enforced fail-closed after the pid file names the VMM and
+	// before any caller can receive a machine. A mismatch kills the VMM, awaits
+	// it, and removes the staged tree through the same cleanup path as a failed
+	// launch.
+	var checkErr error
+	if b.confinement == nil {
+		checkErr = fmt.Errorf("firecracker: confinement check is not wired")
+	} else if err := b.confinement(ref, spec.SandboxID, b.cfg.ChrootBase); err != nil {
+		checkErr = fmt.Errorf("firecracker: confinement check failed: %w", err)
+	}
+	if checkErr != nil {
+		return nil, b.launcher.AwaitFailed(ctx, spec.SandboxID, w, checkErr)
 	}
 	return &Machine{
 		ref: ref,

@@ -19,6 +19,83 @@ const (
 	httpTimeout   = 10 * time.Minute
 )
 
+// testSeams holds path-keyed overrides installed only by tests, so seeded
+// content and the expected digest come from one source instead of being
+// derived from the code under test. A channel token guards both maps without
+// importing sync (the provisioning import allow-list excludes it), so a test
+// installing or clearing an override cannot race with a concurrent read from
+// PinFor, archivePin or archiveURL. Both maps are nil in the real binary.
+var testSeams = struct {
+	lock     chan struct{}
+	pins     map[string]string
+	archives map[string]string
+}{
+	lock: make(chan struct{}, 1),
+}
+
+func lockTestSeams()   { testSeams.lock <- struct{}{} }
+func unlockTestSeams() { <-testSeams.lock }
+
+// The test* functions below are the seam used by the external tests package
+// through //go:linkname. They are unexported so production callers cannot
+// override pins or archive URLs.
+
+func testEnablePins() {
+	lockTestSeams()
+	defer unlockTestSeams()
+	testSeams.pins = map[string]string{}
+}
+
+func testSetPin(path, pin string) {
+	lockTestSeams()
+	defer unlockTestSeams()
+	if testSeams.pins == nil {
+		testSeams.pins = map[string]string{}
+	}
+	testSeams.pins[path] = pin
+}
+
+func testClearPins() {
+	lockTestSeams()
+	defer unlockTestSeams()
+	testSeams.pins = nil
+}
+
+func testPinsInstalled() bool {
+	lockTestSeams()
+	defer unlockTestSeams()
+	return testSeams.pins != nil
+}
+
+func pinOverride(path string) (string, bool) {
+	lockTestSeams()
+	defer unlockTestSeams()
+	pin, ok := testSeams.pins[path]
+	return pin, ok
+}
+
+func testSetArchiveURL(path, url string) {
+	lockTestSeams()
+	defer unlockTestSeams()
+	if testSeams.archives == nil {
+		testSeams.archives = map[string]string{}
+	}
+	testSeams.archives[path] = url
+}
+
+func testClearArchiveURLs() {
+	lockTestSeams()
+	defer unlockTestSeams()
+	testSeams.archives = nil
+}
+
+func archiveURLOverride(path string) (string, bool) {
+	lockTestSeams()
+	defer unlockTestSeams()
+	u, ok := testSeams.archives[path]
+	return u, ok
+}
+
 // FetchFirecrackerGroup downloads the Firecracker tgz, extracts the two
 // binaries, verifies each against its published hash and installs them.
 func FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
@@ -33,7 +110,9 @@ func FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
 	if err := os.MkdirAll(fcRel, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", fcRel, err)
 	}
-	if err := ensureArchive(archive, firecrackerURLFor(arch), "firecracker tarball", "", force, stdout); err != nil {
+	want := archivePin(archive, FirecrackerTarballSHA256)
+	url := archiveURL(archive, firecrackerURLFor(arch))
+	if err := ensureArchive(archive, url, "firecracker tarball", want, force, stdout); err != nil {
 		return err
 	}
 

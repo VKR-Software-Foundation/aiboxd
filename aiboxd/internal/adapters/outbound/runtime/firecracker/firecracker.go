@@ -68,7 +68,7 @@ func New(cfg Config) (*Runtime, error) {
 		booter:  booter,
 		stopper: process.New(valid),
 		sweeper: sweep.New(valid),
-		jailer:  jail.New(),
+		jailer:  jail.New(valid.RunUID, valid.RunGID),
 	}, nil
 }
 

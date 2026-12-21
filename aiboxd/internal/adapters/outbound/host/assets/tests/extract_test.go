@@ -342,13 +342,12 @@ func TestRealKataArchiveResolvesSymlinkedMembers(t *testing.T) {
 // TestFetchFirecrackerGroupFromLocalArchive proves the whole fetch path —
 // ensureArchive, the nested lookup, installTmp's pin check, the install — with
 // no network, by seeding the archive path first so ensureArchive verifies the
-// on-disk file instead of downloading it. The pins are the published ones from
-// main.go, so the hashes asserted are the real release hashes.
-//
-// The archive bytes are a synthetic gzip tar (there is no release tarball in a
-// unit test), so the bodies are checked against synthetic pins in the same
-// shape: what is proven end to end is that a nested member is extracted,
-// verified against its pin and installed at the planned path.
+// on-disk file instead of downloading it. The archive and both binaries are
+// synthetic, so their digests are supplied through the test pin seam (the
+// production pins are the published
+// FirecrackerTarballSHA256/FirecrackerSHA256/JailerSHA256 constants); what is
+// proven end to end is that a nested member is extracted, verified against its
+// pin and installed at the planned path.
 //
 // Mutation that makes it red: the old root-only member match — ensureArchive
 // passes, then extraction fails with "has no member", so nothing is installed.
@@ -357,7 +356,7 @@ func TestFetchFirecrackerGroupFromLocalArchive(t *testing.T) {
 	withTestPins(t)
 
 	// Seed the archive where fetchFirecrackerGroup will look for it, and pin
-	// it by path so ensureArchive accepts it without a download.
+	// it by path so ensureArchive verifies it without a download.
 	fcTgz := filepath.Join(dir, "firecracker-1.17",
 		"firecracker-v"+fetch.FirecrackerVersion+"-x86_64.tgz")
 	if err := os.MkdirAll(filepath.Dir(fcTgz), 0o755); err != nil {
@@ -370,14 +369,15 @@ func TestFetchFirecrackerGroupFromLocalArchive(t *testing.T) {
 	if err := os.WriteFile(fcTgz, body, 0o644); err != nil {
 		t.Fatalf("seed archive: %v", err)
 	}
+	fetchSetTestPin(fcTgz, sha256Hex(body))
 
 	// Pin the two outputs to the seeded bodies' digests.
 	for _, a := range fetch.Plan(dir) {
 		switch a.Name {
 		case "firecracker-v" + fetch.FirecrackerVersion + "-x86_64":
-			fetch.TestPins[a.Path] = sha256Hex([]byte("FIRECRACKER"))
+			fetchSetTestPin(a.Path, sha256Hex([]byte("FIRECRACKER")))
 		case "jailer-v" + fetch.FirecrackerVersion + "-x86_64":
-			fetch.TestPins[a.Path] = sha256Hex([]byte("JAILER"))
+			fetchSetTestPin(a.Path, sha256Hex([]byte("JAILER")))
 		}
 	}
 
@@ -396,8 +396,9 @@ func TestFetchFirecrackerGroupFromLocalArchive(t *testing.T) {
 			continue
 		}
 		t.Logf("installed %s (%d bytes)", a.Path, len(got))
-		if sum, _ := fetch.FileSHA256(a.Path); sum != fetch.TestPins[a.Path] {
-			t.Errorf("%s sha256 = %s, want %s", a.Path, sum, fetch.TestPins[a.Path])
+		want := testPin(t, a.Path)
+		if sum, _ := fetch.FileSHA256(a.Path); sum != want {
+			t.Errorf("%s sha256 = %s, want %s", a.Path, sum, want)
 		}
 	}
 }

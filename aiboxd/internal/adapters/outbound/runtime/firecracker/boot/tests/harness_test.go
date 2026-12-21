@@ -3,11 +3,14 @@ package tests
 import (
 	boot "aiboxd/internal/adapters/outbound/runtime/firecracker/boot"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/jail"
 	"aiboxd/internal/domain/sandbox/model"
 	"aiboxd/internal/domain/sandbox/ports"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -83,9 +86,14 @@ type harness struct {
 	// argvFile is where the fake jailer records its argv, one arg per line.
 	argvFile string
 	// sandboxDir is <chroot-base>/<exec-basename>/<sandbox-id>, the layout the
-	// jailer creates (run.sh:50-51).
+	// jailer creates (run.sh's JAIL_PARENT/JAIL_ROOT layout).
 	sandboxDir string
-	spec       ports.BootSpec
+	// procRoot is the fixture /proc tree the injected confinement checker reads.
+	procRoot string
+	// env is the fake jailer's environment, retained so a test can change one
+	// knob without restating all of them.
+	env  map[string]string
+	spec ports.BootSpec
 }
 
 // newHarness builds a booter over a fresh fake jailer in t.TempDir. overrides
@@ -103,13 +111,15 @@ func newHarness(t *testing.T, overrides map[string]string) *harness {
 		t.Fatalf("write fake jailer: %v", err)
 	}
 	// The exec file is never run and never needs to exist; only its basename
-	// matters, because the jailer names the pid file after it (run.sh:598).
+	// matters, because the jailer names the pid file after it (run.sh sets
+	// PIDFILE to <jail-root>/<exec-basename>.pid).
 	execPath := filepath.Join(binDir, "firecracker-v1.17.0-x86_64")
 
 	chrootBase := filepath.Join(root, "jail")
 	sandboxID := "sb-1"
 	sandboxDir := filepath.Join(chrootBase, filepath.Base(execPath), sandboxID)
 	argvFile := filepath.Join(root, "argv")
+	procRoot := filepath.Join(root, "proc")
 
 	spec := ports.BootSpec{
 		SandboxID:  sandboxID,
@@ -147,7 +157,70 @@ func newHarness(t *testing.T, overrides map[string]string) *harness {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	return &harness{rt: mustBooter(t, cfg), argvFile: argvFile, sandboxDir: sandboxDir, spec: spec}
+	h := &harness{
+		rt:         mustBooter(t, cfg),
+		argvFile:   argvFile,
+		sandboxDir: sandboxDir,
+		procRoot:   procRoot,
+		env:        env,
+		spec:       spec,
+	}
+	// A fake proc view for the pid the stub writes, so Boot's confinement check
+	// runs the real CheckConfinement against a confined process without a real
+	// chroot or VMM. Tests that want a mismatch mutate this fixture.
+	h.installProc(t, int(provenPid), cfg.RunUID, cfg.RunGID)
+	checker := jail.New(cfg.RunUID, cfg.RunGID)
+	checker.ProcRoot = procRoot
+	h.rt.SetConfinementCheck(checker.CheckConfinement)
+	return h
+}
+
+// setEnv changes the fake jailer's environment for the next Boot, keeping every
+// knob the harness already set.
+func (h *harness) setEnv(t *testing.T, overrides map[string]string) {
+	t.Helper()
+	for k, v := range overrides {
+		h.env[k] = v
+	}
+	h.rt.SetJailerEnv(fakeEnv(h.env).slice())
+}
+
+// installProc lays out a fixture /proc/<pid> entry that the confinement check
+// sees as a confined VMM: status with the given uid/gid, root/fc.json, and a
+// mount namespace distinct from the fixture's self namespace.
+func (h *harness) installProc(t *testing.T, pid int, uid, gid uint32) {
+	t.Helper()
+	procDir := filepath.Join(h.procRoot, strconv.Itoa(pid))
+	root := filepath.Join(procDir, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatalf("mkdir proc root fixture: %v", err)
+	}
+	status := fmt.Sprintf("Name:\tvmm\nUid:\t%d\t%d\t%d\t%d\nGid:\t%d\t%d\t%d\t%d\n",
+		uid, uid, uid, uid, gid, gid, gid, gid)
+	if err := os.WriteFile(filepath.Join(procDir, "status"), []byte(status), 0o644); err != nil {
+		t.Fatalf("write proc status fixture: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "fc.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatalf("write proc fc.json fixture: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(procDir, "ns"), 0o755); err != nil {
+		t.Fatalf("mkdir proc ns fixture: %v", err)
+	}
+	link := filepath.Join(procDir, "ns", "mnt")
+	_ = os.Remove(link)
+	if err := os.Symlink("mnt:[4026532000]", link); err != nil {
+		t.Fatalf("symlink proc ns/mnt fixture: %v", err)
+	}
+	selfNS := filepath.Join(h.procRoot, "self", "ns")
+	if err := os.MkdirAll(selfNS, 0o755); err != nil {
+		t.Fatalf("mkdir self ns fixture: %v", err)
+	}
+	selfLink := filepath.Join(selfNS, "mnt")
+	if _, err := os.Lstat(selfLink); os.IsNotExist(err) {
+		if err := os.Symlink("mnt:[4026531840]", selfLink); err != nil {
+			t.Fatalf("symlink self ns/mnt fixture: %v", err)
+		}
+	}
 }
 
 // mustBooter builds the booter under test, failing the test rather than the
@@ -171,8 +244,8 @@ func (h *harness) withWritable(t *testing.T) ports.BootSpec {
 }
 
 // testAttachment mirrors the demo's tap0 / aa:fc:00:00:00:01 / 10.0.0.2/30
-// (run.sh:56-59), differing only in TAP name to prove the value is taken from
-// the attachment rather than hard-coded.
+// (run.sh's TAP=tap0, GUEST_MAC and GUEST_IP defaults), differing only in TAP
+// name to prove the value is taken from the attachment rather than hard-coded.
 func testAttachment() model.Attachment {
 	att, err := model.NewAttachment(model.AttachmentSpec{
 		NetworkID: "netns-sb-1",

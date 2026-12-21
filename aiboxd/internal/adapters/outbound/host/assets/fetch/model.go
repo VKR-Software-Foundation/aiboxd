@@ -72,6 +72,16 @@ const (
 	JailerSHA256      = "65ef226e96f0ceda55ba643f445801ef2cc0ea667ef67cad8ac4f406c9c8434f"
 )
 
+// The tarball checksum is published as a separate release asset,
+// firecracker-v1.17.0-x86_64.tgz.sha256.txt:
+//
+//	06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558  firecracker-v1.17.0-x86_64.tgz
+//
+// It is a constant rather than a runtime/install-time fetch of that asset: the
+// archive is verified offline against a known digest, and ensureArchive
+// enforces it at fetch time before extraction.
+const FirecrackerTarballSHA256 = "06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558"
+
 // TOFU — TRUST ON FIRST USE, not published.
 //
 // kata-containers publishes NO checksum file alongside
@@ -143,24 +153,36 @@ const (
 	StateUnverifiable = "unverifiable"
 )
 
-// TestPins lets a test substitute the pin for a given path, so seeded content
-// and the expected digest come from one source instead of being derived from
-// the code under test. Nil in the real binary.
-var TestPins map[string]string
-
 // PinFor is the pin a file asset is checked against. A test may override it by
-// path (TestPins); otherwise it is the pinned constant. A symlink has no bytes
-// of its own, so it has no pin.
+// path; otherwise it is the pinned constant. A symlink has no bytes of its
+// own, so it has no pin.
 func PinFor(a Asset) string {
 	if a.IsSymlink() {
 		return ""
 	}
-	if TestPins != nil {
-		if p, ok := TestPins[a.Path]; ok {
-			return p
-		}
+	if p, ok := pinOverride(a.Path); ok {
+		return p
 	}
 	return a.Pin
+}
+
+// archivePin is the expected digest for a downloaded archive. Like PinFor, a
+// test may override it by path; production has no override installed and
+// therefore always uses the pinned constant.
+func archivePin(path, pinned string) string {
+	if p, ok := pinOverride(path); ok {
+		return p
+	}
+	return pinned
+}
+
+// archiveURL is the URL an archive is downloaded from, with a test override by
+// archive path when one is installed.
+func archiveURL(path, real string) string {
+	if u, ok := archiveURLOverride(path); ok {
+		return u
+	}
+	return real
 }
 
 // Plan is every output this tool produces, in the order it prints.

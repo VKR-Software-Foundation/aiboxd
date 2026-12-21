@@ -8,10 +8,41 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	_ "unsafe"
 
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 	"aiboxd/internal/adapters/outbound/host/assets/partition"
 )
+
+// The fetch test seam is unexported so production callers cannot override pins
+// or archive URLs. These declarations reach it from the external tests package.
+//
+//go:linkname fetchSetTestPin aiboxd/internal/adapters/outbound/host/assets/fetch.testSetPin
+func fetchSetTestPin(path, pin string)
+
+//go:linkname fetchClearTestPins aiboxd/internal/adapters/outbound/host/assets/fetch.testClearPins
+func fetchClearTestPins()
+
+//go:linkname fetchEnableTestPins aiboxd/internal/adapters/outbound/host/assets/fetch.testEnablePins
+func fetchEnableTestPins()
+
+//go:linkname fetchTestPinsInstalled aiboxd/internal/adapters/outbound/host/assets/fetch.testPinsInstalled
+func fetchTestPinsInstalled() bool
+
+//go:linkname fetchTestPin aiboxd/internal/adapters/outbound/host/assets/fetch.pinOverride
+func fetchTestPin(path string) (string, bool)
+
+//go:linkname fetchSetTestArchiveURL aiboxd/internal/adapters/outbound/host/assets/fetch.testSetArchiveURL
+func fetchSetTestArchiveURL(path, url string)
+
+//go:linkname fetchClearTestArchiveURLs aiboxd/internal/adapters/outbound/host/assets/fetch.testClearArchiveURLs
+func fetchClearTestArchiveURLs()
+
+//go:linkname fetchArchivePin aiboxd/internal/adapters/outbound/host/assets/fetch.archivePin
+func fetchArchivePin(path, pinned string) string
+
+//go:linkname fetchArchiveURL aiboxd/internal/adapters/outbound/host/assets/fetch.archiveURL
+func fetchArchiveURL(path, real string) string
 
 // --- partition table parsing ------------------------------------------------
 
@@ -864,8 +895,18 @@ func fakeAssetContent(a fetch.Asset) []byte {
 // withTestPins installs a path-keyed pin map for the duration of a test.
 func withTestPins(t *testing.T) {
 	t.Helper()
-	fetch.TestPins = map[string]string{}
-	t.Cleanup(func() { fetch.TestPins = nil })
+	fetchEnableTestPins()
+	t.Cleanup(fetchClearTestPins)
+}
+
+// testPin returns the pin override installed for path, failing if there is none.
+func testPin(t *testing.T, path string) string {
+	t.Helper()
+	pin, ok := fetchTestPin(path)
+	if !ok {
+		t.Fatalf("no test pin installed for %s", path)
+	}
+	return pin
 }
 
 // seedAsset writes an asset's path with its seeded content, creating parent
@@ -886,8 +927,8 @@ func seedAsset(t *testing.T, a fetch.Asset) {
 	if err := os.WriteFile(a.Path, body, 0o755); err != nil {
 		t.Fatalf("seed %s: %v", a.Path, err)
 	}
-	if fetch.TestPins != nil {
-		fetch.TestPins[a.Path] = sha256Hex(body)
+	if fetchTestPinsInstalled() {
+		fetchSetTestPin(a.Path, sha256Hex(body))
 	}
 }
 
