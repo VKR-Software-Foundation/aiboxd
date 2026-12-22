@@ -314,6 +314,41 @@ func TestRunWritesItsStartupReportToStderrWithoutALogFile(t *testing.T) {
 	}
 }
 
+// TestRunFakeDemoWithoutHTTP is `aiboxd run -backend=fake` with no -http: the
+// four-verb demo must complete without panicking and prove its invariants on
+// the fake backend.
+//
+// MUTATION: leave invoke.Invocation.CmdDeps nil -> RunExec panics in
+// NewRunCommand; leave Stop nil -> the first stop fails with "no use case
+// bound"; accept only ErrNotReady after stop -> ErrSandboxStopped is returned as
+// an error instead of the typed refusal line; keep the "--" separator in
+// DemoExec's Args -> the guest command path is "--".
+func TestRunFakeDemoWithoutHTTP(t *testing.T) {
+	code, stdout, stderr := cli(t, nil, "run", "-backend=fake", "-dns=192.0.2.53")
+	if code != options.ExitOK {
+		t.Fatalf("run -backend=fake demo exited %d, want %d (stdout %q stderr %q)",
+			code, options.ExitOK, stdout, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("the demo wrote to stdout: %q; the configured log sink is stderr", stdout)
+	}
+	for _, want := range []string{
+		"backend=fake",
+		"dns=192.0.2.53",
+		"created sb-1",
+		"boot order:",
+		"hello",
+		`exec "/bin/sh -c true": exit=0`,
+		"stopped sb-1: state=stopped",
+		"second stop: nil (idempotent)",
+		"exec after stop: refused (sandbox is stopped:",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("the demo's stderr does not contain %q: %q", want, stderr)
+		}
+	}
+}
+
 // TestRunHelpPrintsUsageAndExitsZero: `run` itself must answer -h/-help/--help
 // with the run page on stdout and exit 0, not treat the flag as unknown.
 func TestRunHelpPrintsUsageAndExitsZero(t *testing.T) {

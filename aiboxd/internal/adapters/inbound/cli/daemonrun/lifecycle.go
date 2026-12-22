@@ -124,7 +124,8 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// only the demo took. Routing it through the verb table means `make
 	// conformance`'s demo and a hand-typed `aiboxd sandbox create` cannot diverge.
 	rec := a.CallLog()
-	return runSandboxDemo(ctx, rec, opts, deps, repo,
+	demoWiring := &sandboxverbs.DemoWiring{CmdDeps: &cmdDeps, Stop: stop.StopSandbox}
+	return runSandboxDemo(ctx, rec, opts, deps, repo, demoWiring,
 		backend.RunCreateCommand(image, memMiB, vcpus, gidPolicy, dns), execLine, d.logw)
 }
 
@@ -141,7 +142,7 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 // settings (-backend, -gid-policy, -dns) are the ones the daemon resolved, and a
 // second copy would be a different configuration wearing the same name.
 func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
-	cmd sandbox.CreateCommand, execLine string, w io.Writer) error {
+	demoWiring *sandboxverbs.DemoWiring, cmd sandbox.CreateCommand, execLine string, w io.Writer) error {
 	out := writerOr(w, os.Stdout)
 	errw := writerOr(w, os.Stderr)
 	// create: the same body `aiboxd sandbox create` runs. The command's DNS and
@@ -167,7 +168,7 @@ func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Opt
 
 	// exec: the verb's body, so the guest's streams go to the CLI's and the
 	// exit code is the guest's.
-	code, err = sandboxverbs.DemoExec(ctx, opts, deps, repo, sb.ID(), strings.Fields(execLine), out, errw)
+	code, err = sandboxverbs.DemoExec(ctx, opts, deps, repo, demoWiring, sb.ID(), strings.Fields(execLine), out, errw)
 	if err != nil {
 		return err
 	}
@@ -179,18 +180,18 @@ func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Opt
 	// stop, twice: the second proves idempotence, which is the contract. The
 	// verb's own `stopped ...` line is kept for the first and discarded for the
 	// second, so the demo reads as it always has while both go through the verb.
-	if _, err := sandboxverbs.DemoStop(ctx, opts, deps, repo, sb.ID(), out, errw); err != nil {
+	if _, err := sandboxverbs.DemoStop(ctx, opts, deps, repo, demoWiring, sb.ID(), out, errw); err != nil {
 		return err
 	}
-	if _, err := sandboxverbs.DemoStop(ctx, opts, deps, repo, sb.ID(), io.Discard, io.Discard); err != nil {
+	if _, err := sandboxverbs.DemoStop(ctx, opts, deps, repo, demoWiring, sb.ID(), io.Discard, io.Discard); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "second stop: nil (idempotent)")
 
 	// A refused exec after stop must be a typed error, not a panic or a silent
 	// success.
-	if _, err := sandboxverbs.DemoExec(ctx, opts, deps, repo, sb.ID(), []string{"/bin/true"}, io.Discard, io.Discard); err != nil {
-		if !errors.Is(err, sandbox.ErrNotReady) {
+	if _, err := sandboxverbs.DemoExec(ctx, opts, deps, repo, demoWiring, sb.ID(), []string{"/bin/true"}, io.Discard, io.Discard); err != nil {
+		if !errors.Is(err, sandbox.ErrNotReady) && !errors.Is(err, sandbox.ErrSandboxStopped) && !errors.Is(err, sandbox.ErrSandboxNotResumable) {
 			return err
 		}
 		fmt.Fprintf(out, "exec after stop: refused (%v)\n", err)

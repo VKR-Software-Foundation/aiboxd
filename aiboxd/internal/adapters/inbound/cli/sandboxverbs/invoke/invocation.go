@@ -44,6 +44,13 @@ type Invocation struct {
 	Stop func(ctx context.Context, sandboxID string) error
 }
 
+// DemoWiring is the command and stop wiring the demo seam needs, supplied by
+// the daemon that owns it rather than rebuilt by the demo.
+type DemoWiring struct {
+	CmdDeps *cmdp.Deps
+	Stop    func(context.Context, string) error
+}
+
 // New parses the group's flags and the verb's own, resolves the configuration
 // and opens the backend.
 //

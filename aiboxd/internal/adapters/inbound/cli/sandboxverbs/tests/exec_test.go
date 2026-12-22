@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
+	root "aiboxd/internal/adapters/inbound/cli/sandboxverbs"
 	svdeps "aiboxd/internal/adapters/inbound/cli/sandboxverbs/deps"
 	svinvoke "aiboxd/internal/adapters/inbound/cli/sandboxverbs/invoke"
 	svverbs "aiboxd/internal/adapters/inbound/cli/sandboxverbs/verbs"
@@ -413,6 +414,55 @@ func TestSandboxExecWriteErrorCoordinatesBothWriters(t *testing.T) {
 	}
 	if errw.postReturn.Load() {
 		t.Error("the stderr writer wrote after RunExec returned: both writers were not coordinated before returning")
+	}
+}
+
+// TestDemoExecDoesNotPrependSeparatorToGuestArgv pins the demo seam's argv
+// shape: DemoExec already holds the guest argv, so it must hand RunExec
+// [sandboxID, argv...] without a "--" token that RunExec would read as the
+// guest command path. A guest argv that itself starts with "--" must survive.
+//
+// MUTATION: keep append([]string{sandboxID, "--"}, argv...) -> the streamer
+// receives Path "--" instead of "/bin/sh".
+func TestDemoExecDoesNotPrependSeparatorToGuestArgv(t *testing.T) {
+	deps, repo := seededRepo(t, nil)
+	sb := createInRepo(t, deps, repo)
+	streamer := scriptableStreamer(t, deps)
+	control, ok := deps.GuestAgent.(cmdp.GuestAgent)
+	if !ok {
+		t.Fatalf("fake GuestAgent %T does not implement cmdp.GuestAgent", deps.GuestAgent)
+	}
+	cmdDeps := cmdp.Deps{Deps: *deps, Control: control, Stream: streamer}
+	w := &svinvoke.DemoWiring{CmdDeps: &cmdDeps}
+
+	var out, errb strings.Builder
+	code, err := root.DemoExec(t.Context(), &options.Options{}, *deps, repo, w,
+		sb.ID(), []string{"/bin/sh", "-c", "true"}, &out, &errb)
+	if err != nil {
+		t.Fatalf("demo exec: %v", err)
+	}
+	if code != options.ExitOK {
+		t.Fatalf("demo exec exited %d, want %d (stderr %q)", code, options.ExitOK, errb.String())
+	}
+	if _, err := root.DemoExec(t.Context(), &options.Options{}, *deps, repo, w,
+		sb.ID(), []string{"--", "literal"}, &out, &errb); err != nil {
+		t.Fatalf("demo exec with a leading -- in the guest argv: %v", err)
+	}
+	starts := streamer.Starts()
+	if len(starts) != 2 {
+		t.Fatalf("the streamer started %d command(s), want 2", len(starts))
+	}
+	if starts[0].Path != "/bin/sh" {
+		t.Errorf("guest command path = %q, want %q", starts[0].Path, "/bin/sh")
+	}
+	if got, want := strings.Join(starts[0].Args, " "), "-c true"; got != want {
+		t.Errorf("guest command args = %q, want %q", got, want)
+	}
+	if starts[1].Path != "--" {
+		t.Errorf("a guest argv starting with -- was rewritten to path %q, want %q", starts[1].Path, "--")
+	}
+	if got, want := strings.Join(starts[1].Args, " "), "literal"; got != want {
+		t.Errorf("guest command args = %q, want %q", got, want)
 	}
 }
 

@@ -20,6 +20,10 @@ import (
 // without a verb package importing another verb, and without the daemon
 // reconstructing an invocation the group owns.
 
+// DemoWiring is invoke.DemoWiring re-exported for callers whose import
+// allow-list names only the slice root.
+type DemoWiring = invoke.DemoWiring
+
 // DemoCreate runs the `create` verb body against deps and a pre-built command,
 // with stdout and stderr discarded.
 //
@@ -46,17 +50,18 @@ func DemoCreate(ctx context.Context, opts *options.Options, deps sandbox.Deps, r
 // go to the caller's and the exit code is the guest's, exactly as a typed
 // `sandbox exec` behaves.
 func DemoExec(ctx context.Context, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
-	sandboxID string, argv []string, stdout, stderr io.Writer) (int, error) {
+	w *invoke.DemoWiring, sandboxID string, argv []string, stdout, stderr io.Writer) (int, error) {
 	depsCopy := deps
 	inv := &invoke.Invocation{
 		Options: opts,
 		Deps:    &depsCopy,
 		Repo:    repo,
-		Args:    append([]string{sandboxID, "--"}, argv...),
+		Args:    append([]string{sandboxID}, argv...),
 		Stdout:  stdout,
 		Stderr:  stderr,
 		Painter: PainterForStdout(stdout),
 	}
+	inv.CmdDeps = w.CmdDeps
 	return verbs.RunExec(ctx, inv)
 }
 
@@ -66,7 +71,7 @@ func DemoExec(ctx context.Context, opts *options.Options, deps sandbox.Deps, rep
 // quiet is what makes the demo's SECOND stop silent: the first proves the
 // transition, the second proves idempotence, and both go through the verb.
 func DemoStop(ctx context.Context, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
-	sandboxID string, stdout, stderr io.Writer) (int, error) {
+	w *invoke.DemoWiring, sandboxID string, stdout, stderr io.Writer) (int, error) {
 	depsCopy := deps
 	inv := &invoke.Invocation{
 		Options: opts,
@@ -77,5 +82,6 @@ func DemoStop(ctx context.Context, opts *options.Options, deps sandbox.Deps, rep
 		Stderr:  stderr,
 		Painter: PainterForStdout(stdout),
 	}
+	inv.Stop = w.Stop
 	return verbs.RunStop(ctx, inv)
 }
