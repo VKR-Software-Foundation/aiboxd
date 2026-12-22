@@ -91,6 +91,20 @@ func removeTree(path string) (bool, error) {
 	return removeInRoot(parent, filepath.Base(path))
 }
 
+// sameFile is the identity check removeInRoot uses to refuse a directory
+// swapped between Lstat and OpenRoot. It is a variable only so tests can
+// exercise the refusal deterministically.
+var sameFile = os.SameFile
+
+// testSetSameFile installs a comparator for a test and returns a restore
+// closure. It is unexported so production callers cannot override the identity
+// check; external tests reach it via //go:linkname.
+func testSetSameFile(fn func(os.FileInfo, os.FileInfo) bool) func() {
+	prev := sameFile
+	sameFile = fn
+	return func() { sameFile = prev }
+}
+
 // removeInRoot removes name relative to root. The opened sub-root is checked to
 // be the same directory the Lstat saw, so a swap to a symlink between the two
 // calls is refused rather than followed.
@@ -120,7 +134,7 @@ func removeInRoot(root *os.Root, name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !os.SameFile(fi, opened) {
+	if !sameFile(fi, opened) {
 		return false, fmt.Errorf("%s changed while removing: refusing to traverse", name)
 	}
 	dir, err := sub.Open(".")

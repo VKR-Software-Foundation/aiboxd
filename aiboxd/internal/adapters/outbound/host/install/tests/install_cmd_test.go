@@ -6,11 +6,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	_ "unsafe"
 
 	"aiboxd/contrib"
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 	"aiboxd/internal/adapters/outbound/host/install"
 )
+
+// The sameFile seam is unexported so production callers cannot override the
+// directory-identity check in removeInRoot. This declaration reaches it from
+// the external tests package.
+//
+//go:linkname installSetTestSameFile aiboxd/internal/adapters/outbound/host/install.testSetSameFile
+func installSetTestSameFile(fn func(os.FileInfo, os.FileInfo) bool) func()
 
 // This file pins `aiboxd install`, the Go half of what `make install` used to do
 // in shell.
@@ -702,5 +710,63 @@ func TestUninstallWithoutPurgeKeepsConfigStateAndLog(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "kept on purpose") {
 		t.Errorf("plain uninstall no longer says what it kept:\n%s", out.String())
+	}
+}
+
+// TestUninstallPurgeRefusesDirectorySwappedDuringTraversal pins the identity
+// check in removeInRoot: when the directory opened for traversal is not the
+// same one Lstat saw, the walk must refuse instead of descending into the
+// swapped directory. The sameFile seam makes that refusal deterministic.
+//
+// Mutation that makes it red: dropping the !sameFile(fi, opened) branch, or
+// ignoring its result — the uninstall then succeeds (exit 0) and the state
+// directory is removed instead of surviving the refusal.
+func TestUninstallPurgeRefusesDirectorySwappedDuringTraversal(t *testing.T) {
+	dest := t.TempDir()
+	stateDir := filepath.Join(dest, "var/lib/aiboxd")
+	stateFiles := []string{
+		filepath.Join(stateDir, "token"),
+		filepath.Join(stateDir, "jail/rootfs.img"),
+	}
+	for _, p := range stateFiles {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir for %s: %v", p, err)
+		}
+		if err := os.WriteFile(p, []byte("state"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", p, err)
+		}
+	}
+
+	restore := installSetTestSameFile(func(os.FileInfo, os.FileInfo) bool { return false })
+	t.Cleanup(restore)
+
+	opts := uninstallOptions(dest)
+	opts.Purge = true
+	var out, errb bytes.Buffer
+	if code := install.Uninstall(opts, &out, &errb); code != install.ExitFail {
+		t.Fatalf("uninstall -purge exited %d, want %d (refusal)\n%s%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "changed while removing: refusing to traverse") {
+		t.Errorf("refusal does not name the swap:\n%s", errb.String())
+	}
+	for _, p := range stateFiles {
+		if got := string(readFile(t, p)); got != "state" {
+			t.Errorf("refusal changed %s: %q", p, got)
+		}
+	}
+	if fi, err := os.Stat(stateDir); err != nil || !fi.IsDir() {
+		t.Errorf("refusal removed the state directory %s: %v", stateDir, err)
+	}
+
+	// The restore closure puts the real comparator back, so a subsequent
+	// purge proceeds normally.
+	restore()
+	out.Reset()
+	errb.Reset()
+	if code := install.Uninstall(opts, &out, &errb); code != 0 {
+		t.Fatalf("uninstall -purge after restoring the seam exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	if _, err := os.Lstat(stateDir); err == nil {
+		t.Errorf("uninstall -purge after restoring the seam left the state directory behind")
 	}
 }
