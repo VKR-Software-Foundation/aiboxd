@@ -97,8 +97,10 @@ func (s *Deps) handleCommand(w http.ResponseWriter, r *http.Request, p httpx.Par
 	// ignored, because without it the stdin route would address a process the
 	// guest does not have.
 	if err := s.Commands.BindStdin(rec, stream.ExecID()); err != nil {
+		apiErr := httpx.Errorf(httpx.CodeInternal, "record command %q: %v", cmdDTO.ID, err)
+		rec.Fail(&command.Failure{Code: apiErr.Err.Code, Message: apiErr.Err.Message})
 		_ = stream.Close()
-		return httpx.Errorf(httpx.CodeInternal, "record command %q: %v", cmdDTO.ID, err)
+		return apiErr
 	}
 
 	// Detached: answer the metadata as plain JSON and leave the command running.

@@ -23,7 +23,8 @@ import (
 // would pass vacuously (which is exactly what it refuses to do below). The 501
 // path itself still exists and still matters — it is what a bound route answers
 // when its dependency is unwired (an unset writer answers a typed 501, see
-// TestStdinRouteIsBoundAndItsUnsetBranchIs501 and fs_write_unwired_test.go) —
+// TestStdinRouteIsBoundAndItsUnsetBranchIs501 and TestFsWriteWithoutAChannelIsTyped501
+// in export_fs_test.go) —
 // so the dispatcher's behaviour for an unbound row is tested against a row built
 // for the purpose rather than borrowed from a production one that may later be
 // wired.

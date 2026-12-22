@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
 )
@@ -58,6 +60,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, httpx.Errorf(httpx.CodeNotImplemented, "%s %s is registered but not served yet", r.Method, rt.pattern))
 		return
 	}
+	// Route-scoped read deadline: the fs routes carry archives far larger than
+	// the JSON API, so the server's global 30s ReadTimeout would cut a slow
+	// 256 MiB upload short. JSON routes keep the 30s cap. Applied after auth,
+	// route lookup and handler resolution so an unauthenticated or unroutable
+	// request keeps its 401/404 answer without touching the deadline.
+	setRouteReadDeadline(w, rt)
 	// The JSON API's bodies are small; requestBodyMaxBytes bounds them, so a
 	// route added later cannot inherit httpx.DecodeJSON's unbounded read. It is
 	// applied AFTER authorization and route resolution so an unauthenticated or
@@ -138,3 +146,26 @@ func matchPath(pattern []string, path string) (httpx.Params, bool) {
 // spare, while a body past it is not a request any route serves. See ServeHTTP
 // for where it is applied and why it is a transport bound.
 const requestBodyMaxBytes = 1 << 20
+
+// Route-scoped body read deadlines. The JSON cap matches the server's global
+// ReadTimeout (serve.go), while the fs routes get a window long enough for a
+// 256 MiB archive upload.
+const (
+	jsonRouteReadTimeout = 30 * time.Second
+	fsRouteReadTimeout   = 10 * time.Minute
+)
+
+// setRouteReadDeadline extends or keeps the connection's read deadline for the
+// resolved route. ResponseController unwraps any middleware exposing Unwrap();
+// ErrNotSupported is expected for test recorders and wrappers that do not
+// expose the connection, and a deadline failure must not replace the response.
+func setRouteReadDeadline(w http.ResponseWriter, rt route) {
+	timeout := jsonRouteReadTimeout
+	if rt.isFsRoute() {
+		timeout = fsRouteReadTimeout
+	}
+	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		// A closed connection surfaces on the next body read; the deadline is
+		// a bound, not part of the response.
+	}
+}

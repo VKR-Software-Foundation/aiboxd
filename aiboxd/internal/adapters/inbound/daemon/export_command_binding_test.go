@@ -4,6 +4,9 @@ import (
 	"context"
 	"net/http"
 	"testing"
+
+	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
 )
 
 // TestCommandStartBindsTheStreamsExecID pins the capture the stdin route depends
@@ -99,4 +102,49 @@ func TestCommandStartWithoutAStdinWriterStillBinds(t *testing.T) {
 		t.Fatal("a command started before SetStdinWriter is unbound; a later wiring would never reach it")
 	}
 	_ = context.Background
+}
+
+// emptyExecIDStream hides the inner stream's exec id, producing the wiring bug
+// BindStdin refuses: a command recorded with no guest process to address.
+type emptyExecIDStream struct {
+	command.ExecStream
+}
+
+func (s *emptyExecIDStream) ExecID() string { return "" }
+
+// TestCommandBindFailureMarksRecordFailed pins the failure path's terminal
+// state. The record is already in the registry when BindStdin refuses; without
+// Fail it stays unfinished forever and the finish marker answers 409 until
+// eviction.
+func TestCommandBindFailureMarksRecordFailed(t *testing.T) {
+	h := newHarness(t)
+	h.create(t, "live")
+	h.wireStreamer(streamerFunc(func(ctx context.Context, m sandbox.Machine, c command.Command) (command.ExecStream, error) {
+		st, err := h.stream.Start(ctx, m, c)
+		if err != nil {
+			return nil, err
+		}
+		return &emptyExecIDStream{ExecStream: st}, nil
+	}))
+
+	rec := h.post(t, "/v2/sandboxes/sessions/sess_live/cmd", []byte(`{"command":"cat","args":[]}`))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("POST cmd with an unbound exec id: status = %d, want 500; body = %s",
+			rec.Code, rec.Body.String())
+	}
+
+	cmdID := h.onlyCommandID()
+	if cmdID == "" {
+		t.Fatal("the command handler recorded no command")
+	}
+	record := h.srv.deps.Commands.Get("live", cmdID)
+	if record == nil {
+		t.Fatalf("command %q is not in the registry", cmdID)
+	}
+	if record.Failure() == nil {
+		t.Fatal("BindStdin failure left the record without a terminal failure")
+	}
+	if _, _, finished := record.Snapshot(); !finished {
+		t.Fatal("BindStdin failure left the record unfinished; the finish marker would answer 409")
+	}
 }

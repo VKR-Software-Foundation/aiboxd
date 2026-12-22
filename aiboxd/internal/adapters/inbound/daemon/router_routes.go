@@ -23,11 +23,23 @@ func (rt route) status() int {
 // The fs routes are the only ones whose body is not a small JSON object: fs/write
 // carries a tar.gz and read/mkdir carry {path, cwd}. They own their size bounds
 // in the handler (guestfs.MaxBody, fsRequestMaxBytes), so the router must not
-// impose the JSON requestBodyMaxBytes on them. They are recognised by the /fs/
-// path segment they all share; the two command routes (/logs, /finish) are JSON
-// or empty and stay under the JSON cap.
+// impose the JSON requestBodyMaxBytes on them. The match is exact on the three
+// registered fs routes rather than a substring of "/fs/": a future route that
+// merely contains that segment must keep the JSON cap.
 func (rt route) isFsRoute() bool {
-	return strings.Contains(rt.pattern, "/fs/")
+	if rt.method != http.MethodPost {
+		return false
+	}
+	segs := rt.segments()
+	if len(segs) != 6 {
+		return false
+	}
+	return segs[0] == "v2" &&
+		segs[1] == "sandboxes" &&
+		segs[2] == "sessions" &&
+		segs[3] == "{sessionID}" &&
+		segs[4] == "fs" &&
+		(segs[5] == "write" || segs[5] == "read" || segs[5] == "mkdir")
 }
 
 // segments splits a pattern into its literal and parameter parts.
