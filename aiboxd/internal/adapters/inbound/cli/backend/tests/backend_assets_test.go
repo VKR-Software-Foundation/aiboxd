@@ -107,6 +107,16 @@ func TestBackendRealRequiresAssets(t *testing.T) {
 			if tc.value != tc.flag+"=" && !strings.Contains(err.Error(), missing) {
 				t.Errorf("error %q does not name the missing path %q", err, missing)
 			}
+			if tc.flag == "-chroot-base" || tc.flag == "-cache-dir" {
+				if strings.Contains(err.Error(), "-assets-dir") {
+					t.Errorf("error %q tells the operator to set -assets-dir, which does not control %s", err, tc.flag)
+				}
+				if !strings.Contains(err.Error(), "set "+tc.flag) {
+					t.Errorf("error %q does not tell the operator to set %s directly", err, tc.flag)
+				}
+			} else if !strings.Contains(err.Error(), "-assets-dir") {
+				t.Errorf("error %q does not name -assets-dir, the flag that moves the default for %s", err, tc.flag)
+			}
 		})
 	}
 }
@@ -253,6 +263,16 @@ func TestBackendRealRejectsWrongAssetKinds(t *testing.T) {
 				if !strings.Contains(msg, want) {
 					t.Errorf("error %q does not contain %q", msg, want)
 				}
+			}
+			if tc.flag == "-chroot-base" || tc.flag == "-cache-dir" {
+				if strings.Contains(msg, "-assets-dir") {
+					t.Errorf("error %q tells the operator to set -assets-dir, which does not control %s", msg, tc.flag)
+				}
+				if !strings.Contains(msg, "set "+tc.flag) {
+					t.Errorf("error %q does not tell the operator to set %s directly", msg, tc.flag)
+				}
+			} else if !strings.Contains(msg, "-assets-dir") {
+				t.Errorf("error %q does not name -assets-dir, the flag that moves the default for %s", msg, tc.flag)
 			}
 		})
 	}

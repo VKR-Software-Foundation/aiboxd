@@ -14,11 +14,25 @@ func CapacityOf(o *model.Options) (sandbox.MaxSandboxes, error) {
 	return sandbox.NewMaxSandboxes(o.MaxSandboxes)
 }
 
+// assetRootDerived reports whether name's default path is resolved under
+// -assets-dir (the four staged assets). -chroot-base and -cache-dir have no
+// derived default and are controlled only by their own flags.
+func assetRootDerived(name string) bool {
+	switch name {
+	case "-jailer", "-firecracker", "-kernel", "-rootfs":
+		return true
+	}
+	return false
+}
+
 // RequireAsset reports a required path that the real backend needs.
 func RequireAsset(name, value string) error {
 	if value == "" {
-		return fmt.Errorf("-backend=real needs %s, which is empty; its default comes from "+
-			"-%s, so set that root, or set %s directly", name, assetsDirFlag, name)
+		if assetRootDerived(name) {
+			return fmt.Errorf("-backend=real needs %s, which is empty; its default comes from "+
+				"-%s, so set that root, or set %s directly", name, assetsDirFlag, name)
+		}
+		return fmt.Errorf("-backend=real needs %s, which is empty; set %s directly", name, name)
 	}
 	fi, err := os.Stat(value)
 	if err != nil {
@@ -26,8 +40,12 @@ func RequireAsset(name, value string) error {
 		if aerr != nil {
 			abs = value
 		}
-		return fmt.Errorf("-backend=real needs %s=%s (absolute: %s; set -%s to move the "+
-			"defaults): %w", name, value, abs, assetsDirFlag, err)
+		if assetRootDerived(name) {
+			return fmt.Errorf("-backend=real needs %s=%s (absolute: %s; set -%s to move the "+
+				"defaults): %w", name, value, abs, assetsDirFlag, err)
+		}
+		return fmt.Errorf("-backend=real needs %s=%s (absolute: %s; set %s): %w",
+			name, value, abs, name, err)
 	}
 	abs, aerr := filepath.Abs(value)
 	if aerr != nil {
@@ -49,8 +67,8 @@ func RequireAsset(name, value string) error {
 	case "-chroot-base", "-cache-dir":
 		if !fi.IsDir() {
 			return fmt.Errorf("-backend=real needs %s=%s (absolute: %s) to be a directory, "+
-				"got %s; set -%s to move the defaults", name, value, abs, describeMode(fi.Mode()),
-				assetsDirFlag)
+				"got %s; set %s to point at a directory", name, value, abs,
+				describeMode(fi.Mode()), name)
 		}
 	}
 	return nil

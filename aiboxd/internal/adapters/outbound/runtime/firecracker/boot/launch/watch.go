@@ -135,6 +135,7 @@ func (l *Launcher) AwaitPidFile(ctx context.Context, sandboxID string, w *Watch)
 	deadline := time.Now().Add(jailerWaitBudgetDuration())
 	tick := time.NewTicker(pidPollInterval)
 	defer tick.Stop()
+	emptyObserved := false
 	for {
 		if data, err := os.ReadFile(path); err == nil {
 			// An empty or whitespace-only file is transient: a writer that
@@ -148,11 +149,23 @@ func (l *Launcher) AwaitPidFile(ctx context.Context, sandboxID string, w *Watch)
 				}
 				return ref, nil
 			}
+			emptyObserved = true
+		} else if errors.Is(err, os.ErrNotExist) {
+			emptyObserved = false
+		} else {
+			// A permission or I/O failure is not a missing file: retrying
+			// cannot turn it into a pid, so surface it immediately instead of
+			// waiting out the budget as if the file were absent.
+			return 0, fmt.Errorf("%w: read %s: %w", config.ErrPidFileMissing, path, err)
 		}
 		if exitErr := l.JailerExited(sandboxID, w); exitErr != nil {
 			return 0, exitErr
 		}
 		if time.Now().After(deadline) {
+			if emptyObserved {
+				return 0, fmt.Errorf("%w: %s exists but is empty after %v",
+					config.ErrPidFileMissing, path, jailerWaitBudgetDuration())
+			}
 			return 0, fmt.Errorf("%w: %s did not appear within %v", config.ErrPidFileMissing, path, jailerWaitBudgetDuration())
 		}
 		select {

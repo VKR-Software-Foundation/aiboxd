@@ -6,10 +6,12 @@ import (
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // chownCall is one recorded Chown invocation.
@@ -81,6 +83,64 @@ func TestBootWaitsForAnEmptyPidFileToBeCompleted(t *testing.T) {
 	}
 	if got := m.Ref(); got != provenPid {
 		t.Fatalf("Ref() = %v, want %v from the completed pid file", got, provenPid)
+	}
+}
+
+// TestBootReportsAnEmptyPidFileAtTheDeadline: when the jailer creates the pid
+// file but never fills it before the wait budget expires, the error must say
+// the file exists but is empty, not that it never appeared.
+func TestBootReportsAnEmptyPidFileAtTheDeadline(t *testing.T) {
+	h := newHarness(t, map[string]string{
+		"FAKE_PID":             "",
+		"FAKE_EMPTY_PID_FIRST": "1",
+		"FAKE_EMPTY_PID_DELAY": "11",
+	})
+	_, err := h.rt.Boot(context.Background(), h.spec)
+	if !errors.Is(err, boot.ErrPidFileMissing) {
+		t.Fatalf("Boot err = %v, want ErrPidFileMissing", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "exists but is empty") {
+		t.Errorf("error %q does not say the pid file exists but is empty", msg)
+	}
+	if strings.Contains(msg, "did not appear") {
+		t.Errorf("error %q still claims the pid file did not appear", msg)
+	}
+}
+
+// TestBootSurfacesAnUnreadablePidFile: a read error other than not-exist (for
+// example a permission denial) must fail immediately with the underlying error
+// instead of being retried as a missing file until the wait budget expires.
+func TestBootSurfacesAnUnreadablePidFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read a mode-000 pid file, so the read cannot be made to fail here")
+	}
+	h := newHarness(t, map[string]string{"FAKE_PID": "none", "FAKE_SLEEP": "5"})
+	pidPath := h.rt.Config().PidFilePath(h.spec.SandboxID)
+	if err := os.MkdirAll(filepath.Dir(pidPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pidPath, []byte("4321\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(pidPath, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(pidPath, 0o644) })
+
+	start := time.Now()
+	_, err := h.rt.Boot(context.Background(), h.spec)
+	if err == nil {
+		t.Fatal("Boot = nil, want the unreadable pid file error")
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Boot err = %v, want the permission error surfaced", err)
+	}
+	if !strings.Contains(err.Error(), pidPath) {
+		t.Errorf("error %q does not name the pid file %s", err, pidPath)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("Boot waited %v on an unreadable pid file; it must fail immediately, not wait out the budget", elapsed)
 	}
 }
 

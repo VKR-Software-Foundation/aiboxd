@@ -107,11 +107,10 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	srv.SetCommandRunner(cfg.Run)
 	srv.SetStopRunner(cfg.Stop)
 	// The resume use case is built from the same Deps and repo as create, stop
-	// and run: it is constructed HERE rather than passed in so serveHTTP's
-	// signature stays the one the tests and runDaemon already depend on. It is
-	// wired, not optional: GET ?resume=true is how a client answers the 410
-	// sandbox_stopped the session routes emit, and an unwired server would answer
-	// that 410 forever.
+	// and run: it is constructed HERE from ServeConfig rather than passed in as
+	// another field. It is wired, not optional: GET ?resume=true is how a client
+	// answers the 410 sandbox_stopped the session routes emit, and an unwired
+	// server would answer that 410 forever.
 	srv.SetResumeRunner(sandbox.NewResumeSandbox(cfg.Deps, cfg.Repo))
 	// The explicit-snapshot service is wired from the same Deps and repo, and
 	// for the same reason: the four snapshot routes are the surface an SDK
