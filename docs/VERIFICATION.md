@@ -676,16 +676,20 @@ recorded in `internal/domain/sandbox/tests/deps_test.go`.
 
 ## Startup and operations details
 
-The full demo output re-measured on this host on 2026-12-17 with the default
-backend (`aiboxd run`, exit 0):
+The full fake-backend demo output re-measured on this host on 2026-12-22
+(`aiboxd run -backend=fake -dns 192.0.2.53`, exit 0; stdout is empty, the lines
+below are stderr):
 
 ```
+backend=fake (in-memory doubles; no root, no Firecracker, no network) auth=bearer-required dns=192.0.2.53
+startup sweep: 0 transient artifact dir(s) removed
 created sb-1 from alpine:3.20 (256MiB, 1vcpu): state=ready machine=4000 net=netns-sb-1 tap=tap-sb-1 guest=10.0.0.2/30
-boot order: artifact.Materialize -> artifact.Writable -> network.Attach -> runtime.Boot -> network.Carrier -> agent.WaitReady -> agent.Provision
-exec "/bin/sh -c true": exit=0 stdout="ok"
+boot order: artifact.SweepTransient -> artifact.Materialize -> artifact.Writable -> network.Attach -> runtime.Boot -> network.Carrier -> network.Egress -> agent.WaitReady -> agent.Provision
+hello
+exec "/bin/sh -c true": exit=0
 stopped sb-1: state=stopped
 second stop: nil (idempotent)
-exec after stop: refused (sandbox is not ready: sandbox "sb-1" is stopped)
+exec after stop: refused (sandbox is stopped: sandbox "sb-1")
 ```
 
 The `boot order` line is the recorder's call list printed after the create

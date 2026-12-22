@@ -244,7 +244,14 @@ loudly before writing anything if any of the five assets is absent, but it only
 (or `aiboxd assets verify`) first to refuse stale or corrupted assets.
 `make uninstall` removes the eight installed files (the binary, unit, config
 example and five assets) and keeps an existing `config.toml`, the state
-directory and the log. Each file `install`
+directory and the log. `aiboxd uninstall --purge` (or `make uninstall-purge`)
+additionally removes `<configdir>/config.toml` (default
+`/etc/aiboxd/config.toml`), `/var/lib/aiboxd` recursively (token, jail, cache)
+and `/var/log/aiboxd.log`; every removal honors `-destdir`, the asset root and
+parent directories are kept, missing paths are ignored, and symlinks are removed
+as links without traversal. `-config` is accepted but ignored, so purge uses
+`-configdir` and the defaults and does not discover custom log or state paths
+from a config file. Each file `install`
 writes goes through a temp file in the destination directory, `fsync`, rename,
 then a destination-directory `fsync`; a symlink is replaced atomically the same
 way (the directory `fsync` ignores `EINVAL`/`ENOTSUP`).
@@ -300,11 +307,16 @@ empty runs the in-process demo instead. The five assets are found under
 **DNS and the systemd-resolved trap.** The guest resolver list comes from
 `-dns` (repeatable and comma-separated), else `AIBOXD_DNS`, else
 `/etc/resolv.conf` with every `127.0.0.0/8` entry skipped; loopback is refused
-from all three sources with a named error. On a systemd-resolved host
-`/etc/resolv.conf` usually holds only `nameserver 127.0.0.53`, which is
-unreachable from a sandbox netns, so set `-dns` or `AIBOXD_DNS` to a reachable
-upstream address (the `192.0.2.53` above is the TEST-NET-1 placeholder the
-Makefile uses for the fake conformance run).
+from `-dns`, `AIBOXD_DNS` and the config file's `dns` with a named error
+(`errSystemdResolvedStub`). On a systemd-resolved host `/etc/resolv.conf`
+usually holds only `nameserver 127.0.0.53`, which is unreachable from a sandbox
+netns; when `/etc/resolv.conf` yields only loopback nameservers, `aiboxd` falls
+back to `/run/systemd/resolve/resolv.conf` and uses its non-loopback upstream
+nameservers. If the fallback file is absent, unreadable or loopback-only,
+startup fails with the existing error naming `/etc/resolv.conf` and the
+`-dns`/`AIBOXD_DNS`/config remedy. Explicitly setting loopback through `-dns`,
+`AIBOXD_DNS` or the config is still refused (the `192.0.2.53` above is the
+TEST-NET-1 placeholder the Makefile uses for the fake conformance run).
 
 **systemd.** The installed unit is a template and is not enabled by the
 installer. `install` writes `/etc/aiboxd/config.toml` on first install when it
@@ -312,7 +324,7 @@ is absent and never overwrites an existing one (the example is always written
 beside it as `config.toml.example`), so edit the config, then enable and start:
 
 ```sh
-sudo "${EDITOR:-vi}" /etc/aiboxd/config.toml
+sudo vi /etc/aiboxd/config.toml
 sudo systemctl daemon-reload
 sudo systemctl enable --now aiboxd
 journalctl -u aiboxd -f

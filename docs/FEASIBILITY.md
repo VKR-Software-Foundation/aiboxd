@@ -674,8 +674,12 @@ design. No host rule is asserted in this tree (§16.9).*
 veth + `/30` + `proxy_arp` + `MASQUERADE` + `FORWARD` ACCEPTs + host route
 (`aiboxd/internal/adapters/outbound/network/egress/egress.go:148-190`, `aiboxd/internal/adapters/outbound/network/egress/egress_steps.go:1-309`) — and delivers a guest
 resolver: `-dns`, else `AIBOXD_DNS`, else `/etc/resolv.conf` with `127.0.0.0/8`
-skipped, passed to the guest as `CreateSandboxRequest.Dns`
-(`aiboxd/internal/adapters/inbound/cli/options/dns/dns.go:42-70,86-108`). The paragraph above is the
+skipped; when `/etc/resolv.conf` yields only loopback nameservers it falls back
+to `/run/systemd/resolve/resolv.conf`, and an absent, unreadable or loopback-only
+fallback keeps the existing startup error while explicit loopback from `-dns`,
+`AIBOXD_DNS` or the config is still refused. The list is passed to the guest as
+`CreateSandboxRequest.Dns`
+(`aiboxd/internal/adapters/inbound/cli/options/dns/dns.go:42-77,79-127`). The paragraph above is the
 demo's measurement, not a description of `aiboxd`.*
 
 ## 10. No orphan VMs

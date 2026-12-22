@@ -68,7 +68,7 @@ shows the daemon's `RUN OPTIONS`, and the root page shows `GLOBAL OPTIONS` and
 | `-image-map` | path to an `imagemap.json` replacing the compiled-in table; the map is loaded before anything else so a bad table fails startup with the entry named |
 | `-auth-token` | the shared bearer token every request must present as `Authorization: Bearer <token>`. `AIBOXD_AUTH_TOKEN` is consulted when the flag was not set explicitly; the flag wins if both are. **If none of flag, env or config supplies one, `run` generates 32 random bytes and persists them `0600` at the token file** (default `/var/lib/aiboxd/token`, see `-token-file`), printing only the path — so there is nothing to invent or paste. An existing file is reused byte-for-byte across restarts. A supplied token wins over the file. There is no unauthenticated mode and no default token; an explicitly empty value is an error, not "generate instead". The value is never logged |
 | `-token-file` | path of the token file `run` generates or reads and the daemon clients read. Resolution order: `-token-file`, then `AIBOXD_TOKEN_FILE`, then the config file's `token-file` key, then `/var/lib/aiboxd/token`. Moving it off `/var/lib/aiboxd` means its directory must exist and be root-owned (the unit's `StateDirectory=aiboxd` only creates `/var/lib/aiboxd`) |
-| `-dns` | the guest's resolver list. Repeatable and comma-separated (`-dns A,B -dns C` accumulates **in order**, because resolv.conf is tried front to back — a plain `StringVar` would keep only the last). Resolution order: `-dns` when set, else `AIBOXD_DNS`, else derived from `/etc/resolv.conf`, **skipping every `127.0.0.0/8` entry** as unreachable from a sandbox netns. A list that leaves nothing usable is a startup error naming the flag and the variable, not an empty resolver. Loopback is refused from all three sources with the same named sentinel error (`errSystemdResolvedStub`) |
+| `-dns` | the guest's resolver list. Repeatable and comma-separated (`-dns A,B -dns C` accumulates **in order**, because resolv.conf is tried front to back — a plain `StringVar` would keep only the last). Resolution order: `-dns` when set, else `AIBOXD_DNS`, else derived from `/etc/resolv.conf`, **skipping every `127.0.0.0/8` entry** as unreachable from a sandbox netns. When `/etc/resolv.conf` yields only loopback nameservers, the daemon falls back to `/run/systemd/resolve/resolv.conf` and uses its non-loopback nameservers; if that file is absent, unreadable or loopback-only, the previous startup error remains, naming `/etc/resolv.conf` and the `-dns`/`AIBOXD_DNS`/config remedy. A list that leaves nothing usable is a startup error naming the flag and the variable, not an empty resolver. Loopback is refused from `-dns`, `AIBOXD_DNS` and the config file's `dns` with the same named sentinel error (`errSystemdResolvedStub`) |
 
 ### Real backend only
 
@@ -193,6 +193,16 @@ deleting the wrong tree is worse than having no uninstall. `/etc/aiboxd/config.t
 `/var/lib/aiboxd` (the generated token, the jail) and `/var/log/aiboxd.log` are
 kept for the same reason — they are state or operator settings, not
 installation.
+
+`aiboxd uninstall --purge` (or `make uninstall-purge`) performs the same
+eight-file removal and then additionally removes `<configdir>/config.toml`
+(default `/etc/aiboxd/config.toml`), `/var/lib/aiboxd` recursively (the
+generated token, jail and cache) and `/var/log/aiboxd.log`. Every removal honors
+`-destdir`, the asset root and parent directories are kept, missing paths are
+ignored so a second purge is a no-op, and symlinks are removed as links without
+traversal. `-config` is accepted but ignored: purge uses `-configdir` and the
+defaults and does not discover custom log or state paths from a config file.
+Default `uninstall` without `--purge` is unchanged and still keeps those paths.
 
 ### Checksums
 

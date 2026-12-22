@@ -830,8 +830,11 @@ Every flag that exists under either backend, the `-backend=real`-only flags,
   file's `token-file` key, then `/var/lib/aiboxd/token`. Moving it off
   `/var/lib/aiboxd` means its directory must exist and be root-owned.
 - `-gid-policy` (`root` or `from-uid`), `-image-map`, `-dns` (repeatable,
-  comma-separated, `127.0.0.0/8` skipped from `/etc/resolv.conf`; loopback
-  refused with `errSystemdResolvedStub`).
+  comma-separated, `127.0.0.0/8` skipped from `/etc/resolv.conf`; when that file
+  yields only loopback nameservers the daemon falls back to
+  `/run/systemd/resolve/resolv.conf`, and an absent, unreadable or loopback-only
+  fallback keeps the existing startup error; explicit loopback from `-dns`,
+  `AIBOXD_DNS` or the config is refused with `errSystemdResolvedStub`).
 - `real` only, required with no default: `-chroot-base` and `-cache-dir`. Also
   `-jailer`, `-firecracker`, `-kernel`, `-rootfs`, `-netns-dir`
   (`/var/run/netns`), `-assets-dir` (`/usr/share/aiboxd/assets`), `-vmm-uid`,
@@ -1015,7 +1018,14 @@ the **five** assets (~138 MB) — not the 1.3 GB of `assets/`. It is idempotent,
 durable (temp file, `fsync`, rename, directory `fsync`), and fails before writing
 anything if any of the five is absent, but it only `Lstat`-checks presence and
 does not hash-verify: run `make assets-verify` first. `make uninstall` removes
-exactly the eight installed files and keeps config, state and log. `-assets-dir`
+exactly the eight installed files and keeps config, state and log.
+`aiboxd uninstall --purge` (or `make uninstall-purge`) also removes
+`<configdir>/config.toml` (default `/etc/aiboxd/config.toml`), `/var/lib/aiboxd`
+recursively (token, jail, cache) and `/var/log/aiboxd.log`; all removals honor
+`-destdir`, the asset root and parent directories are kept, missing paths are
+ignored, and symlinks are removed as links without traversal. `-config` is
+accepted but ignored, so purge uses `-configdir` and the defaults and does not
+discover custom log or state paths from a config file. `-assets-dir`
 is the daemon's root; `-assets-prefix` (default `/usr/share/aiboxd/assets`) is
 where the five land.
 
