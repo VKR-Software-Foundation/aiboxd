@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 
-	"aiboxd/internal/adapters/inbound/cli/sandboxverbs/deps"
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs/invoke"
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs/render"
 	"aiboxd/internal/domain/sandbox"
@@ -39,8 +38,8 @@ func RunCreate(ctx context.Context, inv *invoke.Invocation) (int, error) {
 // THE AGGREGATE IS RETURNED. The demo needs it for its boot report, and fetching it
 // back through repo.IDs()[0] would select whichever sandbox the map iterated to
 // first once a second one exists.
-func RunCreateWith(_ context.Context, inv *invoke.Invocation, cmd sandbox.CreateCommand) (int, *sandbox.Sandbox, error) {
-	sb, err := deps.CreateHook(inv.Deps, cmd)
+func RunCreateWith(ctx context.Context, inv *invoke.Invocation, cmd sandbox.CreateCommand) (int, *sandbox.Sandbox, error) {
+	sb, err := sandbox.NewCreateSandbox(*inv.Deps).CreateSandbox(ctx, cmd)
 	if err != nil {
 		return options.ExitFail, nil, err
 	}
@@ -80,7 +79,7 @@ func sandboxCreateCommand(opts *options.Options, c *options.SandboxCreateOptions
 	if err != nil {
 		return sandbox.CreateCommand{}, err
 	}
-	dns, err := opts.DNSServerList(deps.ResolvConfPath(), deps.ResolvFallbackPath())
+	dns, err := opts.DNSServerList(options.DefaultResolvConfPath(), options.SystemdResolvedUpstreamPath())
 	if err != nil {
 		return sandbox.CreateCommand{}, err
 	}

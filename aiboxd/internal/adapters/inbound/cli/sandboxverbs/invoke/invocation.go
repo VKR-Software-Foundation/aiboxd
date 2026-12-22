@@ -40,7 +40,8 @@ type Invocation struct {
 	Quiet   bool
 	// Stop is stop's use case, bound by New from the deps it wired. A function
 	// field rather than a *sandbox.StopSandbox so a test can bind one and observe
-	// the call without re-wiring, exactly as deps.CreateHook does for create.
+	// the call without re-wiring; create has no such seam and runs the use case
+	// directly from the explicitly injected inv.Deps.
 	Stop func(ctx context.Context, sandboxID string) error
 }
 

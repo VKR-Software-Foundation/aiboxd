@@ -1,12 +1,11 @@
 package tests
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
-	svdeps "aiboxd/internal/adapters/inbound/cli/sandboxverbs/deps"
+	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/kernel"
 )
@@ -14,50 +13,67 @@ import (
 // TestSandboxCreateCallsTheUseCaseWithTheParsedCommand is the whole of `create`:
 // the flags it parsed are the CreateCommand the use case receives.
 //
-// The hook records the command the verb submitted and refuses, so nothing boots:
-// the claim is the call site, which is the only thing this adapter owns.
+// The seeded fake backend records the aggregate the use case built and the
+// GuestSpec it provisioned, so the claim is what reached the use case rather
+// than a test seam standing in for it.
 //
 // MUTATION: drop `-image` from the CreateCommand inside the create verb -> red
 // on image. Drop -vcpus (or -memory) -> red on that field. Pass a literal
 // instead of the parsed value -> red for any non-default value.
 func TestSandboxCreateCallsTheUseCaseWithTheParsedCommand(t *testing.T) {
-	var got []sandbox.CreateCommand
-	restore := svdeps.CreateHook
-	svdeps.CreateHook = func(_ *sandbox.Deps, cmd sandbox.CreateCommand) (*sandbox.Sandbox, error) {
-		got = append(got, cmd)
-		return nil, errors.New("the hook does not boot")
-	}
-	defer func() { svdeps.CreateHook = restore }()
+	deps, repo := seededRepo(t, nil)
 
-	code, _, stderr := runSandbox(t, "sandbox-dev", "create",
+	code, stdout, stderr := runSandbox(t, "sandbox-dev", "create",
 		"-image=alpine:3.21", "-memory=384", "-vcpus=3", "-dns=192.0.2.53")
-	if code != options.ExitFail {
-		t.Fatalf("create exited %d, want %d (the hook's error) — it did not reach the use "+
-			"case at all: %q", code, options.ExitFail, stderr)
+	if code != options.ExitOK {
+		t.Fatalf("create exited %d, want %d (stdout %q stderr %q)",
+			code, options.ExitOK, stdout, stderr)
 	}
-	if len(got) != 1 {
-		t.Fatalf("the use case was called %d time(s), want 1", len(got))
+	ids := repo.IDs()
+	if len(ids) != 1 {
+		t.Fatalf("create stored %d sandbox(es), want 1", len(ids))
 	}
-	if got[0].Image != "alpine:3.21" {
-		t.Errorf("CreateCommand.Image = %q, want %q; -image did not reach the use case",
-			got[0].Image, "alpine:3.21")
+	sb, err := repo.Get(ids[0])
+	if err != nil {
+		t.Fatalf("get stored sandbox %q: %v", ids[0], err)
 	}
-	if got[0].MemoryMiB != 384 {
-		t.Errorf("CreateCommand.MemoryMiB = %d, want 384; -memory did not reach the use case",
-			got[0].MemoryMiB)
+	if got := sb.Image().String(); got != "alpine:3.21" {
+		t.Errorf("sandbox image = %q, want %q; -image did not reach the use case",
+			got, "alpine:3.21")
 	}
-	if got[0].VCPUs != 3 {
-		t.Errorf("CreateCommand.VCPUs = %d, want 3; -vcpus did not reach the use case",
-			got[0].VCPUs)
+	if got := sb.MemoryMiB(); got != sandbox.MemoryMiB(384) {
+		t.Errorf("sandbox memory = %d, want 384; -memory did not reach the use case", got)
+	}
+	if got := sb.VCPUs(); got != sandbox.VCPUs(3) {
+		t.Errorf("sandbox vcpus = %d, want 3; -vcpus did not reach the use case", got)
+	}
+
+	agent, ok := deps.GuestAgent.(*fake.Agent)
+	if !ok {
+		t.Fatalf("seeded deps agent is %T, not *fake.Agent", deps.GuestAgent)
+	}
+	specs := agent.Specs()
+	if len(specs) != 1 {
+		t.Fatalf("guest was provisioned %d time(s), want 1", len(specs))
 	}
 	// DNS has no default, and the use case refuses to create without a resolver
 	// (ErrNoResolver), so an empty list here would make every create fail.
-	if len(got[0].DNS) == 0 {
-		t.Error("CreateCommand.DNS is empty; the resolved resolvers did not reach the use case")
+	if len(specs[0].DNS) == 0 {
+		t.Error("GuestSpec.DNS is empty; the resolved resolvers did not reach the use case")
 	}
-	if got[0].GIDPolicy != kernel.DefaultUserGroupPolicy {
-		t.Errorf("CreateCommand.GIDPolicy = %v, want the resolved default %v",
-			got[0].GIDPolicy, kernel.DefaultUserGroupPolicy)
+	foundDNS := false
+	for _, server := range specs[0].DNS {
+		if server == "192.0.2.53" {
+			foundDNS = true
+			break
+		}
+	}
+	if !foundDNS {
+		t.Errorf("GuestSpec.DNS = %v, want the -dns value 192.0.2.53", specs[0].DNS)
+	}
+	if specs[0].GIDPolicy != kernel.DefaultUserGroupPolicy {
+		t.Errorf("GuestSpec.GIDPolicy = %v, want the resolved default %v",
+			specs[0].GIDPolicy, kernel.DefaultUserGroupPolicy)
 	}
 }
 
@@ -68,40 +84,21 @@ func TestSandboxCreateCallsTheUseCaseWithTheParsedCommand(t *testing.T) {
 //
 // MUTATION: drop `repo.Put(sb)` -> red, because the repo stays empty.
 func TestSandboxCreateStoresTheSandbox(t *testing.T) {
-	deps, repo := seededRepo(t, nil)
-	var stored *sandbox.Sandbox
-	restore := svdeps.CreateHook
-	svdeps.CreateHook = func(d *sandbox.Deps, cmd sandbox.CreateCommand) (*sandbox.Sandbox, error) {
-		if len(cmd.DNS) == 0 {
-			t.Logf("DEBUG create command has NO DNS; cmd=%+v opts.DNSList()=%v", cmd, cmd.DNS)
-		}
-		sb, err := sandbox.NewCreateSandbox(*d).CreateSandbox(t.Context(), cmd)
-		if err != nil {
-			return nil, err
-		}
-		stored = sb
-		return sb, nil
-	}
-	defer func() { svdeps.CreateHook = restore }()
+	_, repo := seededRepo(t, nil)
 
 	code, stdout, stderr := runSandbox(t, "sandbox-dev", "create",
 		"-image=alpine:3.20", "-dns=192.0.2.53")
 	if code != options.ExitOK {
 		t.Fatalf("create exited %d (stdout %q stderr %q)", code, stdout, stderr)
 	}
-	if stored == nil {
-		t.Fatal("create did not build a sandbox at all")
+	ids := repo.IDs()
+	if len(ids) != 1 {
+		t.Fatalf("the repo holds %v after create, want exactly one sandbox: create did "+
+			"not store the aggregate", ids)
 	}
-	// The repo the verb was handed is the one that must hold the aggregate: a
-	// create that prints and drops it makes `list` empty afterwards.
-	if ids := repo.IDs(); len(ids) != 1 || ids[0] != stored.ID() {
-		t.Errorf("the repo holds %v after create, want [%s]: create did not store the "+
-			"aggregate", ids, stored.ID())
+	if !strings.Contains(stdout, ids[0]) {
+		t.Errorf("create printed no line naming %q: %q", ids[0], stdout)
 	}
-	if !strings.Contains(stdout, stored.ID()) {
-		t.Errorf("create printed no line naming %q: %q", stored.ID(), stdout)
-	}
-	_ = deps
 }
 
 // --- S5: stdout carries data, stderr carries confirmation -----------------
@@ -112,12 +109,7 @@ func TestSandboxCreateStoresTheSandbox(t *testing.T) {
 // MUTATION: print the old human row to stdout -> red, because stdout is no longer
 // exactly the id. Print the human line to nowhere -> red on the empty stderr.
 func TestSandboxCreatePrintsTheIDAloneOnStdout(t *testing.T) {
-	deps, repo := seededRepo(t, nil)
-	restore := svdeps.CreateHook
-	svdeps.CreateHook = func(d *sandbox.Deps, cmd sandbox.CreateCommand) (*sandbox.Sandbox, error) {
-		return sandbox.NewCreateSandbox(*d).CreateSandbox(t.Context(), cmd)
-	}
-	defer func() { svdeps.CreateHook = restore }()
+	_, repo := seededRepo(t, nil)
 
 	code, out, stderr := runSandbox(t, "sandbox-dev", "create", "-image=alpine:3.20", "-dns=192.0.2.53")
 	if code != options.ExitOK {
@@ -136,7 +128,6 @@ func TestSandboxCreatePrintsTheIDAloneOnStdout(t *testing.T) {
 	if !strings.Contains(stderr, "alpine:3.20") {
 		t.Errorf("create's stderr does not name the image it launched: %q", stderr)
 	}
-	_ = deps
 }
 
 // --- create's numeric flags ------------------------------------------------

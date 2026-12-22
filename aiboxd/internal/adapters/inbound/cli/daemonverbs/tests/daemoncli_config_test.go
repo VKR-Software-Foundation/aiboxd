@@ -1,10 +1,11 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/cli/daemonverbs/client"
+	"aiboxd/internal/adapters/inbound/cli/daemonverbs"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/testhelp"
-	"context"
+	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -28,28 +29,27 @@ func TestEnvNamesCoverTheWholePrecedenceChain(t *testing.T) {
 	}
 }
 
-// TestDaemonVerbDiscoversInstalledConfig pins default-config discovery on the
-// client verbs: with no -config and no AIBOXD_HTTP, a verb reaches the daemon
-// named by the installed config file's http and auth-token keys.
+// TestDaemonVerbDiscoversInstalledConfig pins config discovery through the
+// production list verb: the explicit config file names the daemon's http and
+// auth-token keys, and client.NewInvocation resolves the dial target and
+// credential from them with no AIBOXD_HTTP or token file in the environment.
 //
-// MUTATION: drop options.ApplyDefaultConfig from client.NewInvocation → red,
+// MUTATION: skip the config-file source in options.ResolveConfigWith → red,
 // because the verb falls back to 127.0.0.1:8081 and fails to dial.
 func TestDaemonVerbDiscoversInstalledConfig(t *testing.T) {
 	f, addr := newDaemonFixture(t)
 	path := testhelp.ConfigFile(t, "http = \""+addr+"\"\nauth-token = \""+f.token+"\"\n")
 
 	testhelp.ClearDaemonEnv(t)
+	t.Setenv(options.TokenFileEnvName(), filepath.Join(t.TempDir(), "token"))
 
-	inv, err := client.NewInvocationWithConfigPath("list", []string{"-q"}, path)
-	if err != nil {
-		t.Fatalf("list with default config: %v", err)
+	var out, errb bytes.Buffer
+	code := daemonverbs.ListCmd([]string{"-config", path, "-q"}, &out, &errb)
+	if code != options.ExitOK {
+		t.Fatalf("list with config file exited %d (stderr %q)", code, errb.String())
 	}
-	sandboxes, err := inv.Client.List(context.Background())
-	if err != nil {
-		t.Fatalf("list with default config: %v", err)
-	}
-	if len(sandboxes) == 0 || sandboxes[0].Name != "sb-7" {
-		t.Errorf("list = %+v, want the fixture's sandbox id", sandboxes)
+	if !strings.Contains(out.String(), "sb-7") {
+		t.Errorf("list -q stdout = %q, want the fixture's sandbox id", out.String())
 	}
 	if last := f.last(t); last.auth != "Bearer "+f.token {
 		t.Errorf("request Authorization = %q, want the config file's token", last.auth)

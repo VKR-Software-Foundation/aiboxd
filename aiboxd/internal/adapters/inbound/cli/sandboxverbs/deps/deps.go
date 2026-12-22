@@ -3,7 +3,6 @@ package deps
 import (
 	"aiboxd/internal/adapters/inbound/cli/backend"
 	"aiboxd/internal/adapters/inbound/cli/options"
-	"context"
 	"fmt"
 
 	"aiboxd/internal/composition/wiring"
@@ -12,8 +11,8 @@ import (
 )
 
 // This file holds the sandbox group's SHARED SEAMS: the indirections a test
-// stands in front of (the deps resolver, the streamer, the repo, the create hook),
-// and the wiring that fills them.
+// stands in front of (the deps resolver, the streamer, the repo) and the wiring
+// that fills them, plus the explicit resolver configuration Open takes.
 //
 // It is separate from the verbs because these are the group's collaboration
 // points rather than any one verb's behaviour: a reader asking "what can a test
@@ -79,21 +78,23 @@ func RealBackendRefusal(verb string) error {
 			"for the in-process flow", verb, options.BackendReal, options.BackendFake))
 }
 
-// CreateHook is the create verb's use-case call. A test replaces it to
-// record the CreateCommand the verb submitted without booting a guest.
-var CreateHook = func(deps *sandbox.Deps, cmd sandbox.CreateCommand) (*sandbox.Sandbox, error) {
-	return sandbox.NewCreateSandbox(*deps).CreateSandbox(context.Background(), cmd)
+// ResolverPaths is the pair of host resolv.conf files the resolver derivation
+// reads. It is passed explicitly to OpenWith so a caller states its host rather
+// than moving a package-level variable.
+type ResolverPaths struct {
+	Primary  string
+	Fallback string
 }
 
-// ResolvConfPath is which host file the resolver derivation reads. It is a
-// package-level FUNC rather than a passed-in string so a test states its host
-// without threading a parameter through every caller; production always returns
-// the documented default.
-var ResolvConfPath = func() string { return options.DefaultResolvConfPath() }
-
-// ResolvFallbackPath is the fallback resolv.conf read when the primary names
-// only loopback nameservers. A test overrides it alongside ResolvConfPath.
-var ResolvFallbackPath = func() string { return options.SystemdResolvedUpstreamPath() }
+// DefaultResolverPaths is the production resolver configuration: the documented
+// host resolv.conf, with the systemd-resolved upstream file as the fallback when
+// the primary names only loopback nameservers.
+func DefaultResolverPaths() ResolverPaths {
+	return ResolverPaths{
+		Primary:  options.DefaultResolvConfPath(),
+		Fallback: options.SystemdResolvedUpstreamPath(),
+	}
+}
 
 // Open is the production resolver: the backend's adapters, wired by
 // backend.Open, which is the one switch the daemon also uses.
@@ -111,6 +112,11 @@ var ResolvFallbackPath = func() string { return options.SystemdResolvedUpstreamP
 // sandbox.Deps, so the create verb re-derives them from the same parsed options
 // in sandboxCreateCommand.
 func Open(opts *options.Options) (*sandbox.Deps, error) {
+	return OpenWith(opts, DefaultResolverPaths())
+}
+
+// OpenWith is Open with an explicit resolver configuration.
+func OpenWith(opts *options.Options, paths ResolverPaths) (*sandbox.Deps, error) {
 	if opts.Backend() == options.BackendReal {
 		if err := opts.RealAssets(); err != nil {
 			return nil, err
@@ -120,7 +126,7 @@ func Open(opts *options.Options) (*sandbox.Deps, error) {
 	if err != nil {
 		return nil, err
 	}
-	dns, err := opts.DNSServerList(ResolvConfPath(), ResolvFallbackPath())
+	dns, err := opts.DNSServerList(paths.Primary, paths.Fallback)
 	if err != nil {
 		return nil, err
 	}

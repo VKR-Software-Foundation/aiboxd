@@ -440,8 +440,43 @@ func runVerb(t *testing.T, env map[string]string, args ...string) (code int, std
 	}
 	args = injectNoConfig(args)
 	var out, errb bytes.Buffer
-	code = daemonverbs.Dispatch(args, nil, &out, &errb)
+	code = dispatch(args, nil, &out, &errb)
 	return code, out.String(), errb.String()
+}
+
+// dispatch runs one daemon verb by NAME against the exported production entry
+// points. The binary's root dispatch table calls the same entry points directly;
+// this package cannot import the root, so the switch lives here.
+func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, "FAILED: a daemon verb was dispatched with no argv\n")
+		return 2
+	}
+	rest := args[1:]
+	switch args[0] {
+	case "create":
+		return daemonverbs.CreateCmd(rest, stdout, stderr)
+	case "list":
+		return daemonverbs.ListCmd(rest, stdout, stderr)
+	case "get":
+		return daemonverbs.GetCmd(rest, stdout, stderr)
+	case "exec":
+		return daemonverbs.ExecCmd(rest, stdout, stderr)
+	case "stop":
+		return daemonverbs.StopCmd(rest, stdout, stderr)
+	case "start":
+		return daemonverbs.StartCmd(rest, stdout, stderr)
+	case "stdin":
+		return daemonverbs.StdinCmd(rest, stdin, stdout, stderr)
+	case "logs":
+		return daemonverbs.LogsCmd(rest, stdout, stderr)
+	case "fs":
+		return daemonverbs.FSCmd(rest, stdin, stdout, stderr)
+	case "sandbox":
+		return daemonverbs.SandboxCmd(rest, stdin, stdout, stderr)
+	}
+	_, _ = io.WriteString(stderr, "FAILED: unknown daemon verb "+args[0]+"\n")
+	return 2
 }
 
 // injectNoConfig disables default-config discovery for a dispatched verb without
@@ -465,12 +500,12 @@ func daemonCLI(t *testing.T, f *daemonFixture, addr string, args ...string) (cod
 	return runVerb(t, env, args...)
 }
 
-// daemonCLIWithStdin is daemonCLI with an INJECTED stdin, through
-// cliMainWithStdin: the commands that read this process's stdin (`stdin`, `fs
-// write -source -`) take the reader as a parameter, and this is the one place a
-// test hands its own. cli cannot do it — it calls daemonverbs.Dispatch, which threads
-// os.Stdin — and a test that fed the real stdin would be feeding the test
-// binary's.
+// daemonCLIWithStdin is daemonCLI with an INJECTED stdin: the commands that read
+// this process's stdin (`stdin`, `fs write -source -`) take the reader as a
+// parameter, and this is the one place a test hands its own. The binary's root
+// entry point threads os.Stdin; this helper calls the exported verb entry points
+// with its own reader, because a test that fed the real stdin would be feeding
+// the test binary's.
 func daemonCLIWithStdin(t *testing.T, f *daemonFixture, addr string, stdin io.Reader, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	testhelp.ClearDaemonEnv(t)
@@ -479,7 +514,7 @@ func daemonCLIWithStdin(t *testing.T, f *daemonFixture, addr string, stdin io.Re
 	t.Setenv(options.AuthTokenEnvName(), f.token)
 	args = injectNoConfig(args)
 	var out, errb bytes.Buffer
-	code = daemonverbs.Dispatch(args, stdin, &out, &errb)
+	code = dispatch(args, stdin, &out, &errb)
 	return code, out.String(), errb.String()
 }
 

@@ -10,7 +10,6 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/options"
 	root "aiboxd/internal/adapters/inbound/cli/sandboxverbs"
 	svdeps "aiboxd/internal/adapters/inbound/cli/sandboxverbs/deps"
-	"aiboxd/internal/adapters/inbound/cli/testhelp"
 	"aiboxd/internal/domain/sandbox"
 )
 
@@ -89,30 +88,23 @@ func TestSandboxReadOnlyVerbsWireNothing(t *testing.T) {
 
 // TestSandboxReadOnlyVerbsIgnoreTheHostResolver is the user-visible half of that
 // contract: with NO -dns and a resolv.conf that names only the systemd stub,
-// list still answers. dnsServerList is read through its documented seam, so this
-// does not depend on the test host's /etc/resolv.conf, and the seeded contents
-// are the ones the system resolver list REFUSES, so a list that resolves a
-// resolver here cannot pass.
+// list still answers. The resolver paths are injected explicitly through
+// svdeps.OpenWith, so this does not depend on the test host's /etc/resolv.conf,
+// and the seeded contents are the ones the system resolver list REFUSES, so a
+// list that resolves a resolver here cannot pass.
 //
-// MUTATION: have list call svdeps.Open -> red, because the forced resolver
-// failure becomes a FAILED line.
+// MUTATION: have list call svdeps.GroupDeps (which resolves through
+// svdeps.OpenWith) -> red, because the forced resolver failure becomes a FAILED
+// line.
 func TestSandboxReadOnlyVerbsIgnoreTheHostResolver(t *testing.T) {
-	resolvConf := filepath.Join(t.TempDir(), "resolv.conf")
-	if err := os.WriteFile(resolvConf, []byte("nameserver 127.0.0.53\n"), 0o644); err != nil {
-		t.Fatalf("seed resolv.conf: %v", err)
-	}
+	paths := stubResolverPaths(t, "nameserver 127.0.0.53\n")
 
-	prevRepo := svdeps.GroupRepo
-	t.Cleanup(func() { svdeps.GroupRepo = prevRepo })
+	prevDeps, prevRepo := svdeps.GroupDeps, svdeps.GroupRepo
+	t.Cleanup(func() { svdeps.GroupDeps, svdeps.GroupRepo = prevDeps, prevRepo })
+	svdeps.GroupDeps = func(opts *options.Options) (*sandbox.Deps, error) {
+		return svdeps.OpenWith(opts, paths)
+	}
 	svdeps.GroupRepo = func() *sandbox.Repo { return sandbox.NewRepo() }
-	// The resolver derivation is a PARAMETER, so the host this test states is
-	// handed to the seam rather than by moving a package variable.
-	prevResolv := svdeps.ResolvConfPath
-	t.Cleanup(func() { svdeps.ResolvConfPath = prevResolv })
-	svdeps.ResolvConfPath = func() string { return resolvConf }
-	prevFallback := svdeps.ResolvFallbackPath
-	t.Cleanup(func() { svdeps.ResolvFallbackPath = prevFallback })
-	svdeps.ResolvFallbackPath = func() string { return filepath.Join(t.TempDir(), "resolv.conf") }
 
 	code, stdout, stderr := runSandbox(t, "sandbox-dev", "list")
 	if code != options.ExitOK || stdout != "" {
@@ -194,12 +186,10 @@ func TestSandboxRefusesTheRealBackendBeforeWiring(t *testing.T) {
 			}
 
 			prevDeps, prevRepo := svdeps.GroupDeps, svdeps.GroupRepo
-			prevHook := svdeps.CreateHook
 			t.Cleanup(func() {
 				svdeps.GroupDeps, svdeps.GroupRepo = prevDeps, prevRepo
-				svdeps.CreateHook = prevHook
 			})
-			wired, booted, repoRead := false, false, false
+			wired, repoRead := false, false
 			svdeps.GroupDeps = func(*options.Options) (*sandbox.Deps, error) {
 				wired = true
 				return scaffoldDeps(t), nil
@@ -207,10 +197,6 @@ func TestSandboxRefusesTheRealBackendBeforeWiring(t *testing.T) {
 			svdeps.GroupRepo = func() *sandbox.Repo {
 				repoRead = true
 				return sandbox.NewRepo()
-			}
-			svdeps.CreateHook = func(_ *sandbox.Deps, cmd sandbox.CreateCommand) (*sandbox.Sandbox, error) {
-				booted = true
-				return nil, errors.New("the use case ran")
 			}
 
 			args := []string{"sandbox-dev", verb, "-backend=real"}
@@ -230,9 +216,6 @@ func TestSandboxRefusesTheRealBackendBeforeWiring(t *testing.T) {
 				t.Error("the real backend refusal came after a backend was wired: a real " +
 					"VM can be booted on a host whose assets are present, which is the leak " +
 					"this refusal exists to prevent")
-			}
-			if booted {
-				t.Error("the create use case ran: a VM was booted and would outlive the process")
 			}
 			if repoRead {
 				t.Error("the in-process repo was resolved for a refused verb")
@@ -294,14 +277,12 @@ func TestSandboxVerbsNeedNoHostResolver(t *testing.T) {
 	deps, repo := seededRepo(t, nil)
 	sb := createInRepo(t, deps, repo)
 
-	// The resolver derivation is a parameter precisely so a test states its host;
-	// this is the systemd-resolved host, which has no usable nameserver.
-	prev := svdeps.ResolvConfPath
-	svdeps.ResolvConfPath = func() string { return testhelp.ConfigFile(t, "nameserver 127.0.0.53\n") }
-	t.Cleanup(func() { svdeps.ResolvConfPath = prev })
-	prevFallback := svdeps.ResolvFallbackPath
-	t.Cleanup(func() { svdeps.ResolvFallbackPath = prevFallback })
-	svdeps.ResolvFallbackPath = func() string { return filepath.Join(t.TempDir(), "resolv.conf") }
+	// Inject the systemd-resolved host, which has no usable nameserver, into
+	// the resolver seam: a read-only verb that wires a backend would fail here.
+	paths := stubResolverPaths(t, "nameserver 127.0.0.53\n")
+	svdeps.GroupDeps = func(opts *options.Options) (*sandbox.Deps, error) {
+		return svdeps.OpenWith(opts, paths)
+	}
 
 	for _, argv := range [][]string{
 		{"sandbox-dev", "list"},
@@ -313,5 +294,19 @@ func TestSandboxVerbsNeedNoHostResolver(t *testing.T) {
 			t.Errorf("`aiboxd %s` exited %d on a host whose resolv.conf is the stub: %q",
 				strings.Join(argv, " "), code, stderr)
 		}
+	}
+}
+
+// stubResolverPaths writes a primary resolv.conf with the given contents and
+// returns a resolver configuration whose fallback path does not exist.
+func stubResolverPaths(t *testing.T, contents string) svdeps.ResolverPaths {
+	t.Helper()
+	primary := filepath.Join(t.TempDir(), "resolv.conf")
+	if err := os.WriteFile(primary, []byte(contents), 0o644); err != nil {
+		t.Fatalf("seed resolv.conf: %v", err)
+	}
+	return svdeps.ResolverPaths{
+		Primary:  primary,
+		Fallback: filepath.Join(t.TempDir(), "resolv.conf"),
 	}
 }
