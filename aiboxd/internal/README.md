@@ -31,7 +31,7 @@ aiboxd/internal/
 | Layer | Directory | Role | May import |
 |---|---|---|---|
 | Domain | `domain/{command,guestfs,sandbox,snapshot}` | Rules, aggregates, ports and use cases | stdlib, `shared/{kernel,image}`, and `domain/sandbox` (command/snapshot only), per-slice allow-lists |
-| Inbound adapter | `adapters/inbound/{cli,daemon}` | Drive the domain from the command line or HTTP | `cli`: own subpackages (closed per-directory allow-lists), outbound facades, `shared/{config,kernel}`, domain slices, `composition/wiring`, inbound `daemon`. `daemon`: domain slices, `shared/{image,kernel}` as needed, own subpackages (`dto`, `httpx`, `views`, `handlers`); never wiring, outbound, fake, or testkit |
+| Inbound adapter | `adapters/inbound/{cli,daemon}` | Drive the domain from the command line or HTTP | `cli`: own subpackages (closed per-directory allow-lists), outbound facades, `shared/{config,kernel}`, domain slices, `composition/wiring`, inbound `daemon`. `daemon`: domain slices, `shared/{image,kernel}` as needed, own subpackages (`dto`, `httpx`, `views`, `handlers`, and `handlers/{shared,sandbox,command,snapshot,fs}`); never wiring, outbound, fake, or testkit |
 | Outbound adapter | `adapters/outbound/{artifacts,client,fake,host,network,runtime/*}` | Implement domain ports against the host, VM, guest, disk and network; `fake` is the in-memory backend | domain model/ports, `shared/*`, its own subpackages; `client` is stdlib-only |
 | Shared value | `shared/{config,image,kernel}` | Leaf value objects every slice needs | stdlib; `image` may also import `shared/kernel` |
 | Composition | `composition/wiring` | The one place that maps ports to concrete adapters | stdlib, outbound adapters (`artifacts`, `fake`, `network`, `runtime/{firecracker,kata}`), domain (`command`, `sandbox`, `snapshot`), `shared/kernel` |
@@ -41,8 +41,9 @@ aiboxd/internal/
 ## The through-line: one HTTP request → a running microVM
 
 1. `adapters/inbound/daemon` registers routes in `router_routes.go`; each route
-   binds a method in `handlers` (`bind.go`), with wire bodies in `dto` and
-   per-sandbox wire state in `views`.
+   binds a method in `handlers` (`bind.go`), which delegates to a feature
+   package (`handlers/{sandbox,command,snapshot,fs}`) over `handlers/shared`,
+   with wire bodies in `dto` and per-sandbox wire state in `views`.
 2. A create handler calls the domain facade `domain/sandbox` (`facade.go`):
    `NewCreateSandbox(deps)` returns a `*CreateSandbox`; its `CreateSandbox` method
    (`domain/sandbox/usecase/create.go`) is the use case.
@@ -79,16 +80,16 @@ aiboxd/internal/
   files, banned generic basenames, no subpackage importing its slice root).
   Its `TestLayoutGuardInspectedSlices` / `production files do not import testkit`
   subtest enforces that testkit is test-only. The root-test and banned-name
-  legacy exemption lists are empty; the daemon slice-root thin-root legacy
-  exemption remains pending a future production split.
+  legacy exemption lists are empty, and the daemon slice root is a thin root
+  (four production files) whose route bodies live in `handlers` feature
+  subpackages.
 - `CONSTRAINTS.md` records the gates and their measured baselines; `make test` runs
   them in CI.
 - Generated bindings (`*.pb.go`) are exempt from the hand-written dependency rule;
   the kata protocols live at `adapters/outbound/runtime/kata/protocols` and are
   checked by `make check-protos`.
 - Closed leaf exemptions from the thin-root rule: `shared/kernel`,
-  `shared/config`, `adapters/outbound/client`,
-  `adapters/outbound/fake`, and `tools/resumespike` (each is checked to be a
-  slice root that exceeds the cap). The daemon slice root
-  (`adapters/inbound/daemon`) remains a closed legacy thin-root exemption
-  pending a future production split.
+  `shared/config`, `adapters/outbound/fake`, and `tools/resumespike` (each is
+  checked to be a slice root that exceeds the cap). The daemon slice root
+  (`adapters/inbound/daemon`) is a thin root of four production files, with
+  its route bodies in `handlers/{shared,sandbox,command,snapshot,fs}`.

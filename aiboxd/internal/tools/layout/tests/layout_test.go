@@ -38,23 +38,18 @@ type scanResult struct {
 // per-file cap. Every entry must be a slice root that exceeds the thin-root
 // cap (TestSliceRootsStayThin enforces both).
 var thinRootLeafExemptions = map[string]bool{
-	"internal/shared/kernel":            true,
-	"internal/shared/config":            true,
-	"internal/adapters/outbound/client": true,
+	"internal/shared/kernel": true,
+	"internal/shared/config": true,
 	// Production in-memory backend / genuine leaf (9 files, ~1284 lines):
 	// exempt from the R1 thin-root cap; R2/R3 still enforced.
 	"internal/adapters/outbound/fake": true,
 	"internal/tools/resumespike":      true,
 }
 
-// Closed LEGACY exemption list: the one remaining slice root
-// (internal/adapters/inbound/daemon) still exceeds the thin-root cap and is
-// pending a future production split. Root-test and banned-name legacy lists
-// were emptied in Wave C; this is the only remaining legacy exemption. The
-// list is closed and must only shrink.
-var thinRootLegacyExemptions = map[string]bool{
-	"internal/adapters/inbound/daemon": true,
-}
+// Closed LEGACY exemption list: emptied after the daemon slice-root split.
+// Root-test and banned-name legacy lists were emptied in Wave C; this list is
+// closed and must stay empty.
+var thinRootLegacyExemptions = map[string]bool{}
 
 // Closed LEGACY exemption list: production directories that still contain
 // root *_test.go files. Emptied in Wave C1b (07-priority-waves.md) and must

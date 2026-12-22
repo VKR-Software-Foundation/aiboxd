@@ -232,11 +232,13 @@ internal/adapters/inbound/cli ──▶ internal/domain/sandbox/usecase ──�
 
 internal/adapters/outbound/fake ──▶ internal/domain/*/ports, internal/domain
 
-internal/adapters/inbound/daemon ──▶ internal/domain/{command,sandbox,snapshot},
-                              internal/shared/kernel, and its own subpackages
-                              (dto, handlers, httpx, views; each subpackage has a
-                              closed allow-list and none imports the root:
-                              TestDaemonImportsOnlyItsAllowedSlices)
+internal/adapters/inbound/daemon ──▶ internal/domain/{command,sandbox}, and its
+                              own subpackages (dto, handlers, httpx, views;
+                              handlers is a thin root over shared plus the
+                              sandbox/command/snapshot/fs feature packages).
+                              Every production directory has a closed allow-list
+                              and no subpackage imports the root:
+                              TestDaemonImportsOnlyItsAllowedSlices
 internal/adapters/outbound/runtime/kata ──▶ internal/domain/*/ports, internal/domain,
                            kata/transport, kata/protocols
 internal/adapters/outbound/runtime/firecracker ──▶ internal/domain/*/ports, internal/domain

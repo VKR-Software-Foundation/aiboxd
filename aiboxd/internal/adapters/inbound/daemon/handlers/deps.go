@@ -16,6 +16,15 @@
 // handed over as one value, once, so a constructor states what it reads rather
 // than taking a widening parameter list, and the root's Server stays the only
 // place that owns the wiring's lifetime.
+//
+// # Why the feature packages
+//
+// The route bodies live in feature subpackages (sandbox, command, snapshot, fs)
+// over a shared floor (shared). Each feature defines its own small Deps and
+// binds through a getter that is read on every request, so a setter installed on
+// the root after construction is observed by the next request. This root only
+// holds the whole wiring, forwards the setters and the wire exports, and binds
+// each route to its feature.
 package handlers
 
 import (
@@ -28,6 +37,10 @@ import (
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/kernel"
 
+	commandh "aiboxd/internal/adapters/inbound/daemon/handlers/command"
+	fsh "aiboxd/internal/adapters/inbound/daemon/handlers/fs"
+	sandboxh "aiboxd/internal/adapters/inbound/daemon/handlers/sandbox"
+	snapshoth "aiboxd/internal/adapters/inbound/daemon/handlers/snapshot"
 	"aiboxd/internal/adapters/inbound/daemon/views"
 )
 
@@ -108,6 +121,26 @@ func (d *Deps) SetFileSystem(agent command.ExecAgent, machines *sandbox.Machines
 	d.FsService = guestfs.NewService(guestfs.Deps{Staging: guestfs.NewStagingNames()})
 }
 
+// SetStdinWriter wires the stdin channel and the machine registry, for the same
+// reason SetFileSystem exists: the adapter comes from the composition root, and
+// until this is called the stdin route answers a typed 501 rather than panicking
+// on a nil interface.
+//
+// A nil writer is refused because the alternative is a 500 on every request,
+// which is a wiring bug reported as a client error. The machine registry is
+// required for the same reason: a record's ref must resolve to a handle, and a
+// server without it could not address the guest the exec lives in.
+func (d *Deps) SetStdinWriter(stdin command.StdinWriter, machines *sandbox.Machines) {
+	if stdin == nil {
+		panic("daemon/handlers: SetStdinWriter needs a stdin writer")
+	}
+	if machines == nil {
+		panic("daemon/handlers: SetStdinWriter needs the machine registry")
+	}
+	d.Stdin = stdin
+	d.Machines = machines
+}
+
 // Drain waits for all tracked detached stream work to finish, or returns
 // ctx.Err() if ctx is done first. It is bounded by the caller's context: a
 // wedged guest stream cannot hang shutdown past that deadline.
@@ -123,4 +156,40 @@ func (d *Deps) Drain(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// The feature getters rebuild each feature's small Deps on every request, so a
+// setter installed after construction is observed by the next request.
+func (d *Deps) sandboxDeps() sandboxh.Deps {
+	return sandboxh.Deps{
+		Create:    d.Create,
+		Repo:      d.Repo,
+		Images:    d.Images,
+		Views:     d.Views,
+		Stop:      d.Stop,
+		Resume:    d.Resume,
+		GIDPolicy: d.GIDPolicy,
+		DNS:       d.DNS,
+	}
+}
+
+func (d *Deps) commandDeps() commandh.Deps {
+	return commandh.Deps{
+		Run:        d.Run,
+		Commands:   d.Commands,
+		CommandIDs: d.CommandIDs,
+		Records:    d.Records,
+		Repo:       d.Repo,
+		Machines:   d.Machines,
+		Stdin:      d.Stdin,
+		Detached:   &d.detached,
+	}
+}
+
+func (d *Deps) snapshotDeps() snapshoth.Deps {
+	return snapshoth.Deps{Snapshots: d.Snapshots, Views: d.Views}
+}
+
+func (d *Deps) fsDeps() fsh.Deps {
+	return fsh.Deps{Fs: d.Fs, FsService: d.FsService, Machines: d.Machines, Repo: d.Repo}
 }

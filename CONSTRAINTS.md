@@ -97,7 +97,7 @@ in CI as part of `make test`:
 | `TestKernelImportsOnlyStdlib` | `aiboxd/internal/shared/kernel/tests/imports_test.go` | `internal/shared/kernel` imports stdlib only, from a CLOSED allow-list |
 | `TestImageImportsOnlyStdlibAndKernel` | `aiboxd/internal/shared/image/tests/imports_test.go` | `internal/shared/image` imports stdlib + `internal/shared/kernel` only |
 | `TestSandboxImportsOnlyStdlibKernelAndImage` | `aiboxd/internal/domain/sandbox/tests/imports_test.go` | `internal/domain/sandbox` is checked layer by layer: each layer's imports are a closed allow-list of stdlib, `shared/kernel`, `shared/image` and the sibling layers it is allowed to reach, and the root forwards to its layers only |
-| `TestDaemonImportsOnlyItsAllowedSlices` | `aiboxd/internal/adapters/inbound/daemon/tests/imports_test.go` | the daemon inbound adapter imports only its allowed slices; subpackages never import the slice root |
+| `TestDaemonImportsOnlyItsAllowedSlices` | `aiboxd/internal/adapters/inbound/daemon/tests/imports_test.go` | the daemon inbound adapter imports only its allowed slices, with a closed allow-list per production directory including the `handlers` feature subpackages; subpackages never import the slice root |
 | `TestSliceRootsStayThin` (and the other layout tests) | `aiboxd/internal/tools/layout/tests/layout_test.go` | repo-wide thin roots, per-file 350-line cap, root tests, banned basenames under `internal/` and `cmd/`, and no subpackage importing its slice root; testkit is test-only: no production file may import a `.../testkit/...` package (`TestLayoutGuardInspectedSlices` subtest) |
 
 **Command (spot check any package):** `cd aiboxd && go list -deps ./internal/shared/kernel`
@@ -131,12 +131,12 @@ The layout rule the restructure is built on:
   lines (generated `*.pb.go` and test-only `tests/` and `testkit/` trees are
   exempt from the 350-line cap). The closed production leaf list in
   `layout_test.go` — `internal/shared/kernel`, `internal/shared/config`,
-  `internal/adapters/outbound/client`,
   `internal/adapters/outbound/fake` (the in-memory backend at 9 files/~1284
   lines), and `internal/tools/resumespike` — is exempt from the thin-root rule
   only, and every entry is checked to be a slice root that exceeds the cap. The
-  daemon slice root (`internal/adapters/inbound/daemon`) remains a closed legacy
-  thin-root exemption pending a future production split.
+  daemon slice root (`internal/adapters/inbound/daemon`) is a thin root of four
+  production files, and its route bodies live in `handlers` feature subpackages
+  (`shared`, `sandbox`, `command`, `snapshot`, `fs`).
 - Banned generic bucket basenames under `internal/` and `cmd/`: `support.go`,
   `support_shared.go`, `*_support.go`, `*_shared.go`, `helpers.go`,
   `*_helpers.go`, `common.go`, `util.go`, `*_util.go`, `shared.go`, `misc.go`,
@@ -168,9 +168,8 @@ structural half is asserted by
 `TestLayoutGuardInspectedSlices`, plus the per-file line-cap subtest of
 `TestSliceRootsStayThin` — plus each slice's `tests/imports_test.go` and
 `tests/layout_test.go` guards. The root-test and banned-name legacy exemption
-lists are empty and must stay empty; the daemon slice-root thin-root legacy
-exemption remains pending a future production split. `*.pb.go` and test-only
-`testkit/` trees are exempt.
+lists are empty and must stay empty, and the daemon slice root is no longer
+thin-root exempt. `*.pb.go` and test-only `testkit/` trees are exempt.
 The fake moved from the old `testkit/` tree to `internal/adapters/outbound/fake`.
 
 ```

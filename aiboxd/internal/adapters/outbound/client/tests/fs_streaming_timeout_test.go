@@ -38,7 +38,7 @@ func (t *deadlineRecorder) deadlines() []bool {
 
 // newRecordingClient starts a server and returns a client whose transport
 // records whether the client timeout reached each request.
-func newRecordingClient(t *testing.T, h http.HandlerFunc) (*client.Client, *deadlineRecorder) {
+func newRecordingClient(t *testing.T, h http.HandlerFunc, timeout time.Duration) (*client.Client, *deadlineRecorder) {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
@@ -47,7 +47,10 @@ func newRecordingClient(t *testing.T, h http.HandlerFunc) (*client.Client, *dead
 		base = http.DefaultTransport
 	}
 	rec := &deadlineRecorder{base: base}
-	return client.New(srv.URL, "test-token", &http.Client{Transport: rec}), rec
+	return client.New(srv.URL, "test-token", client.Options{
+		HTTP:    &http.Client{Transport: rec},
+		Timeout: timeout,
+	}), rec
 }
 
 func waitForSignal(t *testing.T, sig <-chan struct{}, msg string) {
@@ -75,8 +78,7 @@ func TestWriteFilesIsNotCutByTheClientTimeout(t *testing.T) {
 		<-release
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{}`)
-	})
-	c.SetTimeout(30 * time.Millisecond)
+	}, 30*time.Millisecond)
 
 	done := make(chan error, 1)
 	go func() {
@@ -115,8 +117,7 @@ func TestReadFileIsNotCutByTheClientTimeout(t *testing.T) {
 		<-release
 		w.Header().Set("Content-Type", "application/octet-stream")
 		io.WriteString(w, "late\n")
-	})
-	c.SetTimeout(30 * time.Millisecond)
+	}, 30*time.Millisecond)
 
 	type result struct {
 		rc  io.ReadCloser

@@ -26,7 +26,7 @@ type route struct {
 	// nil only when handler is nil: a route is either bound to a real handler
 	// or has none, and having two ways to express "served" would let a route
 	// drift between them.
-	bind func(*Server) httpx.HandlerFunc
+	bind func(*deps) httpx.HandlerFunc
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -75,8 +75,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// bound also a memory bound.
 	//
 	// The fs routes are NOT JSON and carry their own, much larger bounds: a
-	// tar.gz upload serves guestfs.MaxBody (handlers/fs.go, a 256 MiB ceiling)
-	// and read/mkdir serve fsRequestMaxBytes (handlers/fs_read_mkdir.go). This
+	// tar.gz upload serves guestfs.MaxBody (handlers/fs/fs.go, a 256 MiB
+	// ceiling) and read/mkdir serve fsRequestMaxBytes
+	// (handlers/fs/fs_read_mkdir.go). This
 	// cap would truncate a valid archive far below what the handler accepts, so it
 	// is the handler, not the router, that must own the fs bound.
 	if r.Body != nil && !rt.isFsRoute() {

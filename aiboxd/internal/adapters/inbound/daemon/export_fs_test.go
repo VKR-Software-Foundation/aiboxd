@@ -23,7 +23,7 @@ import (
 // archive is read, so a refused request issues no exec. That is what makes the
 // fake backend honest rather than merely noisy.
 //
-// The handler's guard is handlers/fs.go:60-62; this observes it rather than
+// The handler's guard is handlers/fs/fs.go; this observes it rather than
 // quoting it.
 func TestFsWriteWithoutAChannelIsTyped501(t *testing.T) {
 	h := newHarness(t)
@@ -100,7 +100,7 @@ func TestFsWriteWithAChannelReachesIt(t *testing.T) {
 // for the two new routes: with the fake backend the setter is never called, so
 // both answer a TYPED 501 and no guest call is made.
 //
-// It is the fs/write rule (handlers/fs.go:60-62) applied to the routes that now
+// It is the fs/write rule (handlers/fs/fs.go) applied to the routes that now
 // share the channel: the in-memory fake has no guest, and a route that pretended
 // to have one would report work that did not happen.
 func TestReadAndMkdirAre501UnderTheFakeBackend(t *testing.T) {

@@ -103,7 +103,7 @@ func NewInvocationWithConfigPath(verb string, args []string, defaultConfigPath s
 	}
 	return &flags.Invocation{
 		Verb:      verb,
-		Client:    wireclient.New(addr, token, nil),
+		Client:    wireclient.New(addr, token, wireclient.Options{}),
 		Flags:     verbSet,
 		Args:      positional,
 		TokenPath: tokenPath,

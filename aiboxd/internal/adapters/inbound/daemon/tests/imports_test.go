@@ -47,14 +47,19 @@ const daemonDir = ".."
 //   - dto may import only the aggregate whose lifecycle it translates;
 //   - views may import the aggregate, the image-reference validator and the
 //     error envelope it raises — but not the root, and not the handlers;
-//   - handlers may import the three subpackages below it plus the use cases it
-//     calls — and NOT the root, which is the direction the split exists for.
+//   - handlers is the thin root over the feature subpackages: it forwards the
+//     wire exports and binds each route through a feature getter, and imports
+//     the feature packages plus the use cases it names — NOT the daemon root;
+//   - handlers/shared is the feature floor (defaults, session resolution, DTO
+//     helpers, NDJSON) and imports only the envelope, DTOs, views and domain
+//     sentinels;
+//   - each feature package (sandbox, command, snapshot, fs) imports shared, the
+//     envelope/DTO/views it needs, and its own domain slice — never the daemon
+//     root or the handlers root.
 var allowedImports = map[string]map[string]bool{
 	".": {
 		"aiboxd/internal/domain/command":                   true,
-		"aiboxd/internal/shared/kernel":                    true,
 		"aiboxd/internal/domain/sandbox":                   true,
-		"aiboxd/internal/domain/snapshot":                  true,
 		"aiboxd/internal/adapters/inbound/daemon/dto":      true,
 		"aiboxd/internal/adapters/inbound/daemon/handlers": true,
 		"aiboxd/internal/adapters/inbound/daemon/httpx":    true,
@@ -74,15 +79,59 @@ var allowedImports = map[string]map[string]bool{
 		"aiboxd/internal/adapters/inbound/daemon/httpx": true,
 	},
 	"handlers": {
-		"aiboxd/internal/domain/command":                true,
-		"aiboxd/internal/domain/guestfs":                true,
-		"aiboxd/internal/shared/image":                  true,
-		"aiboxd/internal/shared/kernel":                 true,
+		"aiboxd/internal/domain/command":                            true,
+		"aiboxd/internal/domain/guestfs":                            true,
+		"aiboxd/internal/shared/kernel":                             true,
+		"aiboxd/internal/domain/sandbox":                            true,
+		"aiboxd/internal/domain/snapshot":                           true,
+		"aiboxd/internal/adapters/inbound/daemon/dto":               true,
+		"aiboxd/internal/adapters/inbound/daemon/httpx":             true,
+		"aiboxd/internal/adapters/inbound/daemon/views":             true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/shared":   true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/sandbox":  true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/command":  true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/snapshot": true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/fs":       true,
+	},
+	"handlers/shared": {
 		"aiboxd/internal/domain/sandbox":                true,
-		"aiboxd/internal/domain/snapshot":               true,
+		"aiboxd/internal/shared/kernel":                 true,
 		"aiboxd/internal/adapters/inbound/daemon/dto":   true,
 		"aiboxd/internal/adapters/inbound/daemon/httpx": true,
 		"aiboxd/internal/adapters/inbound/daemon/views": true,
+	},
+	"handlers/sandbox": {
+		"aiboxd/internal/domain/sandbox":                          true,
+		"aiboxd/internal/domain/snapshot":                         true,
+		"aiboxd/internal/shared/image":                            true,
+		"aiboxd/internal/shared/kernel":                           true,
+		"aiboxd/internal/adapters/inbound/daemon/dto":             true,
+		"aiboxd/internal/adapters/inbound/daemon/httpx":           true,
+		"aiboxd/internal/adapters/inbound/daemon/views":           true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/shared": true,
+	},
+	"handlers/command": {
+		"aiboxd/internal/domain/command":                          true,
+		"aiboxd/internal/domain/sandbox":                          true,
+		"aiboxd/internal/adapters/inbound/daemon/dto":             true,
+		"aiboxd/internal/adapters/inbound/daemon/httpx":           true,
+		"aiboxd/internal/adapters/inbound/daemon/views":           true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/shared": true,
+	},
+	"handlers/snapshot": {
+		"aiboxd/internal/domain/sandbox":                          true,
+		"aiboxd/internal/domain/snapshot":                         true,
+		"aiboxd/internal/adapters/inbound/daemon/dto":             true,
+		"aiboxd/internal/adapters/inbound/daemon/httpx":           true,
+		"aiboxd/internal/adapters/inbound/daemon/views":           true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/shared": true,
+	},
+	"handlers/fs": {
+		"aiboxd/internal/domain/command":                          true,
+		"aiboxd/internal/domain/guestfs":                          true,
+		"aiboxd/internal/domain/sandbox":                          true,
+		"aiboxd/internal/adapters/inbound/daemon/httpx":           true,
+		"aiboxd/internal/adapters/inbound/daemon/handlers/shared": true,
 	},
 }
 
@@ -204,7 +253,11 @@ func TestOkImportRefusesAdapterImports(t *testing.T) {
 // TestNoSubpackageImportsTheRoot states the direction explicitly, so a failure
 // names the rule rather than "not on the allow-list".
 func TestNoSubpackageImportsTheRoot(t *testing.T) {
-	for _, rel := range []string{"httpx", "dto", "views", "handlers"} {
+	for _, rel := range []string{
+		"httpx", "dto", "views", "handlers",
+		"handlers/shared", "handlers/sandbox", "handlers/command",
+		"handlers/snapshot", "handlers/fs",
+	} {
 		for _, path := range productionImports(t, filepath.Join(daemonDir, rel)) {
 			if path == "aiboxd/internal/adapters/inbound/daemon" {
 				t.Errorf("internal/daemon/%s imports the root daemon package; the "+

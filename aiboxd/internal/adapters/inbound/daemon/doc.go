@@ -4,8 +4,8 @@
 //
 // It is the HTTP adapter's ROOT. It owns the Server, the route table, the
 // dispatcher and the composition seam; everything a route DOES lives in the
-// handlers subpackage, the error envelope and the gate in httpx, the wire bodies
-// in dto, and the per-sandbox wire state in views.
+// handlers subpackage and its feature packages, the error envelope and the gate
+// in httpx, the wire bodies in dto, and the per-sandbox wire state in views.
 //
 // # Why the root is this thin
 //

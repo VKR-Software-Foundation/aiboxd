@@ -1,6 +1,7 @@
 // Package client is an outbound adapter slice:
 // it is the HTTP client for a running daemon, duplicating the wire types on purpose.
-// It may depend only on the standard library; the rule is enforced by internal/adapters/outbound/client/tests/imports_test.go.
+// It may depend only on the standard library and its own subpackages; the rule is
+// enforced by internal/adapters/outbound/client/tests/imports_test.go.
 //
 // It is the HTTP client for a RUNNING aiboxd: the commands a human or a script
 // types in order to drive the daemon's sandboxes.
@@ -20,12 +21,13 @@
 // DATA on the wire, so they are read from the response, not referenced from the
 // server package.
 //
-// # The standard library only
+// # The standard library and its own subpackages only
 //
-// It imports nothing but the standard library, and internal/adapters/outbound/client/tests pins
-// that from both ends: a source scan over the non-test files, and `go list -deps`
-// over the whole graph. A dependency on any aiboxd package — even the daemon
-// itself — would re-couple the two readings of the wire.
+// It imports nothing but the standard library and its own subpackages, and
+// internal/adapters/outbound/client/tests pins that from both ends: a source scan
+// over every non-test directory, and `go list -deps` over the whole graph. A
+// dependency on any other aiboxd package — even the daemon itself — would
+// re-couple the two readings of the wire.
 //
 // # What it is not
 //
@@ -35,9 +37,11 @@
 // would be able to disagree with the daemon about which port and which credential
 // are in force. New takes both as plain values for that reason.
 //
-// # How the file is split
+// # How the package is split
 //
-// One file per VERB (sandbox, snapshot, command, files), the shared transport
-// (transport.go) and the error type (errors.go). client.go holds the Client, its
-// construction and the request helper every verb goes through.
+// This root is a thin facade: client.go holds the Client and its constructor,
+// verbs.go forwards every verb, and surface.go re-exports the public types and
+// constants as aliases so callers keep importing only this path. The
+// implementation lives in cohesive subpackages with a one-way dependency DAG:
+// wire <- transport <- {sandbox, snapshot, command, files} <- root.
 package client

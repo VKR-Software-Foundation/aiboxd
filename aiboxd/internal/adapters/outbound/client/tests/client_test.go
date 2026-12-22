@@ -56,9 +56,19 @@ const capacityBody = `{"error":{"code":"sandbox_capacity_exhausted",` +
 // fixed so a test that is about the WIRE is not also about the credential.
 func newClient(t *testing.T, h http.HandlerFunc) *client.Client {
 	t.Helper()
+	return newClientWithOptions(t, h, client.Options{})
+}
+
+// newClientWithOptions is newClient with explicit constructor options; the
+// server's own http.Client is installed unless the caller supplied one.
+func newClientWithOptions(t *testing.T, h http.HandlerFunc, opts client.Options) *client.Client {
+	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return client.New(srv.URL, "test-token", srv.Client())
+	if opts.HTTP == nil {
+		opts.HTTP = srv.Client()
+	}
+	return client.New(srv.URL, "test-token", opts)
 }
 
 // --- client.Create ------------------------------------------------------------------

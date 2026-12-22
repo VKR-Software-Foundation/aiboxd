@@ -151,4 +151,4 @@ func NowMillis() int64 { return time.Now().UnixMilli() }
 // The inverse (sandboxIDFor) is gone for the same reason: stripping the "sess_"
 // prefix reads "sess_sb-1_2" as the sandbox "sb-1_2". Session-scoped routes
 // parse the id STRICTLY through sandbox.ParseSessionID and resolve the sandbox
-// through the repo; see sessionTarget in handlers/session.go.
+// through the repo; see SessionTarget in handlers/shared/session.go.

@@ -1,53 +1,69 @@
 package handlers
 
-import "aiboxd/internal/adapters/inbound/daemon/httpx"
+import (
+	commandh "aiboxd/internal/adapters/inbound/daemon/handlers/command"
+	fsh "aiboxd/internal/adapters/inbound/daemon/handlers/fs"
+	sandboxh "aiboxd/internal/adapters/inbound/daemon/handlers/sandbox"
+	snapshoth "aiboxd/internal/adapters/inbound/daemon/handlers/snapshot"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
+)
 
 // The route bindings: every table row names a method here rather than closing
 // over the wiring inside the literal. The root package builds the table; these
 // methods are what it binds, so a row's method name is the whole of the coupling
 // between the dispatcher and the route it serves.
+//
+// Each method delegates to its feature package, passing the feature getter (not
+// a snapshot of the wiring) so the feature reads the current Deps on every
+// request.
 
 // BindCreate binds POST /v3/sandboxes (create).
-func (d *Deps) BindCreate() httpx.HandlerFunc { return d.handleCreate }
+func (d *Deps) BindCreate() httpx.HandlerFunc { return sandboxh.BindCreate(d.sandboxDeps) }
 
 // BindGet binds GET /v2/sandboxes/{name} (get, and ?resume=true).
-func (d *Deps) BindGet() httpx.HandlerFunc { return d.handleGet }
+func (d *Deps) BindGet() httpx.HandlerFunc { return sandboxh.BindGet(d.sandboxDeps) }
 
 // BindList binds GET /v2/sandboxes (list).
-func (d *Deps) BindList() httpx.HandlerFunc { return d.handleList }
+func (d *Deps) BindList() httpx.HandlerFunc { return sandboxh.BindList(d.sandboxDeps) }
 
 // BindStop binds POST .../sessions/{sessionID}/stop.
-func (d *Deps) BindStop() httpx.HandlerFunc { return d.handleStop }
+func (d *Deps) BindStop() httpx.HandlerFunc { return sandboxh.BindStop(d.sandboxDeps) }
 
 // BindCommand binds POST .../sessions/{sessionID}/cmd.
-func (d *Deps) BindCommand() httpx.HandlerFunc { return d.handleCommand }
+func (d *Deps) BindCommand() httpx.HandlerFunc { return commandh.BindCommand(d.commandDeps) }
 
 // BindCommandGet binds GET .../cmd/{cmdID} (the finish marker).
-func (d *Deps) BindCommandGet() httpx.HandlerFunc { return d.handleCommandGet }
+func (d *Deps) BindCommandGet() httpx.HandlerFunc { return commandh.BindCommandGet(d.commandDeps) }
 
 // BindCommandLogs binds GET .../cmd/{cmdID}/logs (the NDJSON replay).
-func (d *Deps) BindCommandLogs() httpx.HandlerFunc { return d.handleCommandLogs }
+func (d *Deps) BindCommandLogs() httpx.HandlerFunc { return commandh.BindCommandLogs(d.commandDeps) }
 
 // BindCommandStdin binds POST .../cmd/{cmdID}/stdin.
-func (d *Deps) BindCommandStdin() httpx.HandlerFunc { return d.handleCommandStdin }
+func (d *Deps) BindCommandStdin() httpx.HandlerFunc { return commandh.BindCommandStdin(d.commandDeps) }
 
 // BindSnapshotSession binds POST .../sessions/{sessionID}/snapshot.
-func (d *Deps) BindSnapshotSession() httpx.HandlerFunc { return d.handleSnapshotSession }
+func (d *Deps) BindSnapshotSession() httpx.HandlerFunc {
+	return snapshoth.BindSnapshotSession(d.snapshotDeps)
+}
 
 // BindSnapshotList binds GET /v2/sandboxes/snapshots.
-func (d *Deps) BindSnapshotList() httpx.HandlerFunc { return d.handleSnapshotList }
+func (d *Deps) BindSnapshotList() httpx.HandlerFunc {
+	return snapshoth.BindSnapshotList(d.snapshotDeps)
+}
 
 // BindSnapshotGet binds GET /v2/sandboxes/snapshots/{snapshotID}.
-func (d *Deps) BindSnapshotGet() httpx.HandlerFunc { return d.handleSnapshotGet }
+func (d *Deps) BindSnapshotGet() httpx.HandlerFunc { return snapshoth.BindSnapshotGet(d.snapshotDeps) }
 
 // BindSnapshotDelete binds DELETE /v2/sandboxes/snapshots/{snapshotID}.
-func (d *Deps) BindSnapshotDelete() httpx.HandlerFunc { return d.handleSnapshotDelete }
+func (d *Deps) BindSnapshotDelete() httpx.HandlerFunc {
+	return snapshoth.BindSnapshotDelete(d.snapshotDeps)
+}
 
 // BindFsWrite binds POST .../sessions/{sessionID}/fs/write.
-func (d *Deps) BindFsWrite() httpx.HandlerFunc { return d.handleFsWrite }
+func (d *Deps) BindFsWrite() httpx.HandlerFunc { return fsh.BindFsWrite(d.fsDeps) }
 
 // BindFsRead binds POST .../sessions/{sessionID}/fs/read.
-func (d *Deps) BindFsRead() httpx.HandlerFunc { return d.handleFsRead }
+func (d *Deps) BindFsRead() httpx.HandlerFunc { return fsh.BindFsRead(d.fsDeps) }
 
 // BindFsMkdir binds POST .../sessions/{sessionID}/fs/mkdir.
-func (d *Deps) BindFsMkdir() httpx.HandlerFunc { return d.handleFsMkdir }
+func (d *Deps) BindFsMkdir() httpx.HandlerFunc { return fsh.BindFsMkdir(d.fsDeps) }

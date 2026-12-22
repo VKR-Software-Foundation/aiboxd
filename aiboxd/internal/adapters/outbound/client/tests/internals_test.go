@@ -1,20 +1,17 @@
 package tests
 
 // Behaviour that drives the poll loop and the request timeout through the
-// client's exported test seams.
+// client's constructor options.
 //
 // Everything else about this package is checked against the wire. The tests
-// here are the exception because they are ABOUT the seams rather than about the
-// wire:
+// here are the exception because they are ABOUT the timeout and poll interval
+// rather than about the wire:
 //
 //   - TestStartDetachedIsBoundedByTheClientTimeout shortens the request timeout
 //     so a stalled server is proven to be bounded in 50ms instead of 2 minutes.
 //   - TestExecPollsTheFinishMarkerInsteadOfReadingATruncatedStream and
 //     TestExecFailsFastOnAnErrorRecordInTheStream shorten the poll interval so
 //     the retry loop completes inside the test.
-//
-// The seams are client.SetTimeout and client.SetPollInterval; this file is the
-// only caller.
 
 import (
 	"aiboxd/internal/adapters/outbound/client"
@@ -309,7 +306,7 @@ func TestExecRefusesWhenNoFinishRecordArrives(t *testing.T) {
 func TestExecPollsTheFinishMarkerInsteadOfReadingATruncatedStream(t *testing.T) {
 	var mu sync.Mutex
 	var pollPaths []string
-	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+	c := newClientWithOptions(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v2/sandboxes/sessions/sess_sb-7/cmd" {
 			w.Header().Set("Content-Type", "application/x-ndjson")
 			io.WriteString(w, `{"command":{"id":"cmd_9","name":"/bin/sh","args":[],"cwd":"/",`+
@@ -323,10 +320,9 @@ func TestExecPollsTheFinishMarkerInsteadOfReadingATruncatedStream(t *testing.T) 
 		// The finish marker: exitCode is a NUMBER here (handlers/command_get.go:42).
 		io.WriteString(w, `{"command":{"id":"cmd_9","name":"/bin/sh","args":[],"cwd":"/",`+
 			`"sessionId":"sess_sb-7","exitCode":3,"startedAt":1}}`)
-	})
+	}, client.Options{PollInterval: time.Millisecond})
 
 	var stdout bytes.Buffer
-	c.SetPollInterval(time.Millisecond)
 	code, err := c.Exec(context.Background(), "sess_sb-7", []string{"/bin/sh"}, &stdout, io.Discard)
 	if err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -388,7 +384,7 @@ func TestExecPollsTheFinishMarkerInsteadOfReadingATruncatedStream(t *testing.T) 
 // hang is guarded in internal/adapters/inbound/daemon/tests (TestFinishMarkerAnswersTheFailureNot409).
 func TestExecFailsFastOnAnErrorRecordInTheStream(t *testing.T) {
 	var markerHits atomic.Int32
-	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+	c := newClientWithOptions(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			w.Header().Set("Content-Type", "application/x-ndjson")
 			io.WriteString(w, `{"command":{"id":"cmd_1","name":"/bin/sh","args":[],"cwd":"/",`+
@@ -403,10 +399,9 @@ func TestExecFailsFastOnAnErrorRecordInTheStream(t *testing.T) {
 		// A DISTINCT body: if the client wrongly polls, the failure it reports is
 		// this one, and the hit count proves it went there at all.
 		io.WriteString(w, `{"error":{"code":"internal_error","message":"marker was asked"}}`)
-	})
+	}, client.Options{PollInterval: time.Millisecond})
 
 	var stdout bytes.Buffer
-	c.SetPollInterval(time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -502,8 +497,10 @@ func TestStartDetachedIsBoundedByTheClientTimeout(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c := client.New(srv.URL, "test-token", srv.Client())
-	c.SetTimeout(50 * time.Millisecond)
+	c := client.New(srv.URL, "test-token", client.Options{
+		HTTP:    srv.Client(),
+		Timeout: 50 * time.Millisecond,
+	})
 
 	start := time.Now()
 	done := make(chan error, 1)
