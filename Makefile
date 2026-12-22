@@ -49,7 +49,7 @@ help: ## List the targets.
 	  'check-full'    'Run check plus race and test-userns (needs CGO and unprivileged user namespaces).' \
 	  'race'          'go test -race ./... across every package (needs CGO).' \
 	  'test-userns'   'go test ./... in aiboxd inside `unshare -r` (see target comment).' \
-	  'fmt'           'Fail if anything under aiboxd is not gofmt-formatted.' \
+	  'fmt'           'Fail if anything under aiboxd or the demo modules is not gofmt-formatted.' \
 	  'resume-spike'  'Build cmd/resume-spike, the preserved-disk resume proof (builds only; a real run needs root, KVM and assets).' \
 	  'assets'        'Fetch + checksum-verify the -backend=real VM assets (assets/ is gitignored; see target comment).' \
 	  'assets-status' 'Report each VM asset as present/absent and hash-match/mismatch (exit non-zero if unusable).' \
@@ -447,8 +447,8 @@ test-userns: ## go test ./... in aiboxd inside `unshare -r`.
 	}
 	cd $(AIBOXD_DIR) && $(UNSHARE) -r $(GO) test -count=1 ./...
 
-fmt: ## Fail if anything under aiboxd is not gofmt-formatted.
-	@out=$$(cd $(AIBOXD_DIR) && $(GOFMT) -l .); \
+fmt: ## Fail if anything under aiboxd or the demo modules is not gofmt-formatted.
+	@out=$$($(GOFMT) -l $(AIBOXD_DIR) $(DEMO_DIRS)); \
 	if [ -n "$$out" ]; then \
 	  echo "FAILED: gofmt needed on:" >&2; \
 	  printf '%s\n' "$$out" >&2; \

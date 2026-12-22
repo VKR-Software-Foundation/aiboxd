@@ -136,7 +136,7 @@ func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Par
 // install — see guestfs.FileWriteCommands); an entry larger than ONE CHUNK is
 // therefore chunked rather than refused, which is what keeps guestfs.MaxEntry's
 // 64 MiB honest. One chunk is bounded by MAX_ARG_STRLEN, not by the ttrpc frame,
-// so a 64 MiB entry is ~683 appends.
+// so a 64 MiB entry is ~685 appends.
 //
 // It STOPS at the first guest refusal: entries before it are already in the
 // container, and continuing would mean a failure reported after the archive was

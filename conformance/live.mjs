@@ -26,7 +26,7 @@ const COMMAND_TIMEOUT_MS = Number(process.env.AIBOXD_COMMAND_TIMEOUT_MS ?? 20_00
 // sides (make conformance sets it for the daemon and for this process).
 //
 // NOT TRIMMED, on purpose. aiboxd returns the configured token verbatim and
-// compares it byte for byte (cmd/aiboxd/backend.go resolveAuthToken), so a
+// compares it byte for byte (aiboxd/internal/adapters/inbound/cli/options/auth/auth.go ResolveAuthToken), so a
 // client that trimmed what it sent would turn a padded token into a startup
 // success followed by a 401 on every request — a wire mismatch whose cause is
 // invisible from the failure. Both sides now treat the value identically: what

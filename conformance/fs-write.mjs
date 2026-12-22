@@ -38,7 +38,7 @@ if (!baseUrl) {
 }
 
 // NOT trimmed — the daemon compares the header byte-for-byte against the
-// token it was started with (cmd/aiboxd/backend.go resolveAuthToken).
+// token it was started with (aiboxd/internal/adapters/inbound/cli/options/auth/auth.go ResolveAuthToken).
 const token = process.env.AIBOXD_AUTH_TOKEN;
 if (!token || token.trim() === "") {
   console.error(
@@ -68,10 +68,10 @@ const TARGET_DIR = "/vercel/sandbox/notes";
 
 const MKDIR_PATH = "/vercel/sandbox/mkdir-probe/nested";
 
-// A file larger than one Exec argv can carry. fsWritePayloadMax is
-// (MAX_ARG_STRLEN - 1 - fsWriteAppendOverhead) / 4 * 3 = 85,992 bytes of
-// content per chunk (handlers_fs.go:228), so 200,000 bytes is 3 chunks — the
-// path that used to fail E2BIG on any file over ~86 KiB.
+// A file larger than one Exec argv can carry. guestfs.PayloadMax is
+// (MAX_ARG_STRLEN - 1 - writeAppendOverhead) / 4 * 3 = 98,031 bytes of
+// content per chunk (write_argv.go), so 200,000 bytes is 3 chunks — the
+// path that used to fail E2BIG on any file over ~98 KiB.
 const BIG_PATH = "/vercel/sandbox/big.bin";
 const BIG_SIZE = 200_000;
 
@@ -245,10 +245,10 @@ try {
       return problems;
     });
 
-    // 5. Chunked delivery: one file over the 85,992-byte argv limit, so
+    // 5. Chunked delivery: one file over the 98,031-byte argv limit, so
     //    fs/write has to split it across several Execs and rename into place.
     await fsAsserted(
-      `fs.writeFile ${BIG_PATH} (${BIG_SIZE} B, ${Math.ceil(BIG_SIZE / 85992)} chunks)`,
+      `fs.writeFile ${BIG_PATH} (${BIG_SIZE} B, ${Math.ceil(BIG_SIZE / 98031)} chunks)`,
       () => sandbox.fs.writeFile(BIG_PATH, BIG),
       (v) => (v === undefined ? [] : [`writeFile resolved to ${JSON.stringify(v)}, want undefined`]),
     );

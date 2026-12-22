@@ -1014,20 +1014,26 @@ aiboxd install -prefix /usr -assets-prefix /srv/aiboxd/assets
 It writes the binary (0755), the systemd unit generated from the embedded
 `contrib/aiboxd.service` (`<BINARY>`, `<CONFIG_PATH>`, `<ASSETS_DIR>`
 substituted), `config.toml.example`, `config.toml` on first install only, and
-the **five** assets (~138 MB) — not the 1.3 GB of `assets/`. It is idempotent,
+the **five** assets (~138 MB) — not the 1.3 GB of `assets/`. `-state-dir`
+(default `/var/lib/aiboxd`) and `-log-file` (default `/var/log/aiboxd.log`) set
+the paths written into the generated config example and first-install
+`config.toml` (`[log] file` and the commented token, jail and cache paths); an
+existing `config.toml` is never overwritten. It is idempotent,
 durable (temp file, `fsync`, rename, directory `fsync`), and fails before writing
 anything if any of the five is absent, but it only `Lstat`-checks presence and
 does not hash-verify: run `make assets-verify` first. `make uninstall` removes
 exactly the eight installed files and keeps config, state and log.
 `aiboxd uninstall --purge` (or `make uninstall-purge`) also removes
-`<configdir>/config.toml` (default `/etc/aiboxd/config.toml`), `/var/lib/aiboxd`
-recursively (token, jail, cache) and `/var/log/aiboxd.log`; all removals honor
-`-destdir`, the asset root and parent directories are kept, missing paths are
-ignored, and symlinks are removed as links without traversal. `-config` is
-accepted but ignored, so purge uses `-configdir` and the defaults and does not
-discover custom log or state paths from a config file. `-assets-dir`
-is the daemon's root; `-assets-prefix` (default `/usr/share/aiboxd/assets`) is
-where the five land.
+`<configdir>/config.toml` (default `/etc/aiboxd/config.toml`), the state
+directory recursively (token, jail, cache) and the log file; those default to
+`/var/lib/aiboxd` and `/var/log/aiboxd.log`, and `uninstall -state-dir` /
+`-log-file` override them (the `make` wrapper uses the defaults). All removals
+honor `-destdir`, the asset root and parent directories are kept, missing paths
+are ignored, and symlinks are removed as links without traversal. `-config` is
+accepted but ignored, so purge uses `-configdir`, `-state-dir`, `-log-file` and
+the defaults and does not discover custom log or state paths from a config file.
+`-assets-dir` is the daemon's root; `-assets-prefix` (default
+`/usr/share/aiboxd/assets`) is where the five land.
 
 Host runtime tools for `-backend=real` (`ip`, `iptables`/`nft`, `sysctl`,
 `cp --reflink=always`, `mkfs.ext4` from e2fsprogs >= 1.43.3, `systemd`),
@@ -1217,7 +1223,7 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   drove the real SDK's `fs.writeFile`, `fs.readFile` and `fs.mkdir` against
   `-backend=real` and passed 13/13: the 1040-byte write matched the guest's
   `md5sum` and `wc -c`; the 200,000-byte write was larger than one chunk
-  (`guestfs.PayloadMax` = 85,992 bytes), exercised the 3-chunk staging under
+  (`guestfs.PayloadMax` = 98,031 bytes), exercised the 3-chunk staging under
   `/tmp` + `mv -f` rename, and matched the guest's `md5sum`
   (`6b97b51c82a3b6527cf89ebb6f420651`) and `wc -c` (`200000`); `fs.readFile`
   returned the text and the Buffer byte-identically; `fs.mkdir` created a

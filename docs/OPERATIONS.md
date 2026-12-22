@@ -141,6 +141,12 @@ it would put the assets at `/usr/local/share/aiboxd/assets` while the binary and
 the unit still looked in `/usr/share`, which is exactly the defect this target
 exists to prevent. Change it only together with `assets-dir` in the config.
 
+`-state-dir` (default `/var/lib/aiboxd`) and `-log-file` (default
+`/var/log/aiboxd.log`) are written into the generated config example and, on
+first install, `config.toml`: the `[log] file` value and the commented token,
+jail and cache paths under the state directory. An existing `config.toml` is
+never overwritten, so a later install changes only `config.toml.example`.
+
 **Host runtime dependencies and packaging.** At runtime `-backend=real` invokes
 these host tools: `ip` (`iproute2`) for netns, veth, TAP and route lookup;
 `iptables` and/or `nft` (`iptables`, `nftables`) for egress NAT, preferring
@@ -196,13 +202,16 @@ installation.
 
 `aiboxd uninstall --purge` (or `make uninstall-purge`) performs the same
 eight-file removal and then additionally removes `<configdir>/config.toml`
-(default `/etc/aiboxd/config.toml`), `/var/lib/aiboxd` recursively (the
-generated token, jail and cache) and `/var/log/aiboxd.log`. Every removal honors
-`-destdir`, the asset root and parent directories are kept, missing paths are
-ignored so a second purge is a no-op, and symlinks are removed as links without
-traversal. `-config` is accepted but ignored: purge uses `-configdir` and the
-defaults and does not discover custom log or state paths from a config file.
-Default `uninstall` without `--purge` is unchanged and still keeps those paths.
+(default `/etc/aiboxd/config.toml`), the state directory recursively (the
+generated token, jail and cache) and the log file. Those two default to
+`/var/lib/aiboxd` and `/var/log/aiboxd.log`; `uninstall -state-dir` and
+`-log-file` override them for the purge, and the `make` wrapper uses the
+defaults. Every removal honors `-destdir`, the asset root and parent
+directories are kept, missing paths are ignored so a second purge is a no-op,
+and symlinks are removed as links without traversal. `-config` is accepted but
+ignored: purge uses `-configdir`, `-state-dir`, `-log-file` and the defaults and
+does not discover custom log or state paths from a config file. Default
+`uninstall` without `--purge` is unchanged and still keeps those paths.
 
 ### Checksums
 

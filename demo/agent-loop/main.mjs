@@ -103,7 +103,7 @@ function loadKey() {
 // 401 raised from inside the SDK at the first request.
 //
 // NOT trimmed, deliberately: the daemon compares the configured token verbatim
-// (cmd/aiboxd/backend.go resolveAuthToken), so trimming what is sent would let
+// (aiboxd/internal/adapters/inbound/cli/options/auth/auth.go ResolveAuthToken), so trimming what is sent would let
 // a padded token pass this check and then 401 every request. What the operator
 // set is what is sent.
 const AIBOXD_TOKEN_ENV = "AIBOXD_AUTH_TOKEN";
@@ -136,11 +136,11 @@ try {
 // ---------------------------------------------------- fake-backend detection
 //
 // aiboxd's fake backend never reads the command. It pops a two-step queue
-// (aiboxd/cmd/aiboxd/main.go:410-417):
+// (aiboxd/internal/composition/wiring/wiring.go NewScriptedStreamer):
 //
 //   1. stdout "hello\n", exit 0
 //   2. stdout "",       exit 7   (and a third Start repeats this step,
-//                                 fake/stream.go:181-197)
+//                                 fake/stream.go:196-219)
 //
 // Matching the exact pair alone would refuse a real guest that legitimately
 // prints `hello\n` and exits 0, so the match is gated on the command: the
@@ -201,7 +201,7 @@ function detectFakeBackend(run) {
     `aiboxd answered with the fake backend's scripted step (${which}) for ` +
     `\`${run.cmd} ${JSON.stringify(run.args)}\`, a command that cannot produce it. ` +
     `NO REAL SANDBOX WAS EXERCISED. Start aiboxd with -backend=real ` +
-    `(fake backend: aiboxd/cmd/aiboxd/main.go:410-417) and re-run.`
+    `(fake backend: aiboxd/internal/composition/wiring/wiring.go NewScriptedStreamer) and re-run.`
   );
 }
 
@@ -211,8 +211,10 @@ function detectFakeBackend(run) {
 // handlers. Their 501 comes from the handler, not from the dispatcher: the
 // handler's "no guest file system is wired" branch answers
 // not_implemented when the daemon was started with -backend=fake. All three are
-// wired only for -backend=real (SetFileSystem, aiboxd/cmd/aiboxd/main.go:432-434;
-// fileSystem returns nil for any other backend), so a 501 from any of them is
+// wired only for -backend=real (SetFileSystem,
+// aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:140-142;
+// wiring.FileSystem in aiboxd/internal/composition/wiring/wiring.go:158-163
+// returns nil for any other backend), so a 501 from any of them is
 // evidence about the BACKEND, never about a missing route.
 //
 // The backend is decided by evidence this program already has — the scripted
@@ -245,7 +247,7 @@ function describeNotImplemented(e, { route, backend }) {
     return (
       `HTTP 501 (${code}) from ${route}.${said}${stop} ` +
       `This is the fake backend: ${route} has a handler, but no guest file system is wired for it ` +
-      `(aiboxd/cmd/aiboxd/main.go:432-434, real backend only), so the handler's unset branch ` +
+      `(aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:140-142, real backend only), so the handler's unset branch ` +
       `answers "no guest file system is wired". The demo requires -backend=real. ` +
       `A fake run can never exercise a file write or a file read.`
     );
@@ -271,7 +273,7 @@ function describeNotImplemented(e, { route, backend }) {
     `HTTP 501 (${code}) from ${route}.${said}${stop} ` +
     `${route} has a handler, and every command in this run answered without the fake backend's ` +
     `scripted step, but the daemon said "not implemented". SetFileSystem ` +
-    `(aiboxd/cmd/aiboxd/main.go:432-434) is what makes ${route} serve, so the ` +
+    `(aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:140-142) is what makes ${route} serve, so the ` +
     `daemon is not wiring the guest file system it should for a real backend. This is an aiboxd ` +
     `wiring defect, NOT a backend mismatch: the client cannot fix it, and the remedy is in the daemon.`
   );
@@ -468,9 +470,10 @@ const writeFile = tool({
 // --------------------------------------------------------------- read_file
 //
 // fs/read is implemented and bound in the daemon
-// (aiboxd/internal/adapters/httpapi/router.go:108 bindFsRead ->
-// handlers_fs_read_mkdir.go:103-167), and wired for -backend=real via
-// SetFileSystem (aiboxd/cmd/aiboxd/main.go:432-434). It is offered here for
+// (aiboxd/internal/adapters/inbound/daemon/router_routes.go bindFsRead ->
+// aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go
+// handleFsRead), and wired for -backend=real via
+// SetFileSystem (aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:140-142). It is offered here for
 // the same reason fs/write is: it is served by the target daemon.
 //
 // A missing file is NOT an error from the daemon: fs/read answers 404 for it,

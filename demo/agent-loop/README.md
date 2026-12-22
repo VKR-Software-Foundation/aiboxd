@@ -57,7 +57,7 @@ raw path POST — it goes through `sandbox.writeFiles` with `extractDir: "/"` an
 the session cwd (`session.js:448-456`), so an absolute path is taken as written.
 `writeFile` sends one tar entry with no parent directories, and `fs/write` runs
 `mkdir -p` for the entry's parent before staging it
-(`aiboxd/internal/domain/guestfs/write_argv.go:226,261-263`), so a write into a
+(`aiboxd/internal/domain/guestfs/write_argv.go` `FileWriteCommands`), so a write into a
 missing directory lands; the 2026-12-18 run did exactly that without a separate
 `mkdir` (see below).
 
@@ -117,7 +117,7 @@ guest-verifies `fs.writeFile`, `fs.readFile` and `fs.mkdir` directly — 13/13 o
 guest `md5sum`/`wc -c` matched. This `lorem` run is consistent with that: the
 first `write_file` landed with no separate `mkdir`, and `fs/write` runs
 `mkdir -p` for the entry's parent before staging
-(`aiboxd/internal/domain/guestfs/write_argv.go:226,261-263`). The 2026-12-17 run
+(`aiboxd/internal/domain/guestfs/write_argv.go` `FileWriteCommands`). The 2026-12-17 run
 (8 steps, 835 bytes) predates the `Exec` delivery and is superseded history.
 
 It cannot pass against the doubles: `fs/write` answers `501` unless

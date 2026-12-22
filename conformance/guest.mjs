@@ -3,7 +3,7 @@
 // This is deliberately NOT part of live.mjs (make conformance). That suite must
 // keep proving 8/8 against the scripted fake backend, and both of its
 // behavioural assertions are exactly the fake's scripted output —
-// aiboxd/cmd/aiboxd/main.go newScriptedStreamer scripts "hello\n"/exit 0
+// aiboxd/internal/composition/wiring/wiring.go NewScriptedStreamer scripts "hello\n"/exit 0
 // then exit 7, and internal/adapters/outbound/fake/stream.go Start never reads the
 // command. A fake therefore passes it. Adding a guest-specific step there would
 // either break the fake gate or force the fake to imitate a guest, which is the
@@ -37,7 +37,7 @@ if (!baseUrl) {
 // Unset is a usage error, like a missing AIBOXD_URL: the alternative is
 // sending something the daemon will refuse, and reading the resulting 401 as a
 // broken guest-proof suite. NOT trimmed — the daemon compares verbatim
-// (cmd/aiboxd/backend.go resolveAuthToken), so trimming here would make a
+// (aiboxd/internal/adapters/inbound/cli/options/auth/auth.go ResolveAuthToken), so trimming here would make a
 // padded token pass this check and then 401 every request.
 const token = process.env.AIBOXD_AUTH_TOKEN;
 if (!token || token.trim() === "") {
@@ -51,10 +51,12 @@ const COMMAND_TIMEOUT_MS = Number(process.env.AIBOXD_COMMAND_TIMEOUT_MS ?? 60_00
 
 // The kernel release, MEASURED against a real guest — not inferred from the tree.
 //
-// cmd/aiboxd/backend.go:47 defaults -kernel to
-// assets/kata/root/opt/kata/share/kata-containers/vmlinux.container, a symlink
-// to vmlinux-6.18.62-211, and firecracker/boot.go:69 renders no kernel-release
-// boot arg. A real microVM answered `uname -sr` with "Linux 6.18.62", i.e.
+// aiboxd/internal/adapters/inbound/cli/options/assets/assetroot.go
+// demoKernelRel defaults -kernel to
+// kata/root/opt/kata/share/kata-containers/vmlinux.container under the asset
+// root (resolved by ResolveDefaultAssets), a symlink to vmlinux-6.18.62-211,
+// and aiboxd/internal/adapters/outbound/runtime/firecracker/boot/config/config.go:62-65
+// renders no kernel-release boot arg. A real microVM answered `uname -sr` with "Linux 6.18.62", i.e.
 // UTS_RELEASE is exactly "6.18.62", with no suffix. The "-211" in the asset
 // filename is Kata's packaging suffix; it is NOT part of the kernel's version
 // string and must not be read as one. The same guest's `uname -a` read
@@ -196,7 +198,7 @@ try {
       }
       if (release !== KERNEL_RELEASE) {
         problems.push(
-          `release ${JSON.stringify(release)}, want exactly ${JSON.stringify(KERNEL_RELEASE)}; the kernel the daemon boots is vmlinux-6.18.62-211 (cmd/aiboxd/backend.go:47 -> assets/kata/root/opt/kata/share/kata-containers/vmlinux.container) — the -211 is Kata's packaging suffix, not UTS_RELEASE`,
+          `release ${JSON.stringify(release)}, want exactly ${JSON.stringify(KERNEL_RELEASE)}; the kernel the daemon boots is vmlinux-6.18.62-211 (aiboxd/internal/adapters/inbound/cli/options/assets/assetroot.go demoKernelRel -> kata/root/opt/kata/share/kata-containers/vmlinux.container) — the -211 is Kata's packaging suffix, not UTS_RELEASE`,
         );
       }
       return problems;

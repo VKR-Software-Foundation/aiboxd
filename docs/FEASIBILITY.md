@@ -43,7 +43,7 @@ and exec through `kata-agent`. §16.9 is the measured record; each row says how 
 number was obtained.
 
 **The wire contract is proven against the vendor's own client.** `make conformance`
-(`Makefile:132-180`) builds the daemon, starts it, and drives the real, unmodified
+(`Makefile:138-186`) builds the daemon, starts it, and drives the real, unmodified
 `@vercel/sandbox@5.4.0` against it. Eight steps are attempted, each asserted by
 the SDK's own zod validators rather than by a transcribed schema: create, get,
 list, a streamed command with stdout and exit 0, a non-zero exit surfaced as a
@@ -100,9 +100,9 @@ included. What makes the
 privileged run a real one is independent of those assertions: the 4.7 s boot
 against 24 ms, a backend that cannot fall back (`aiboxd/internal/adapters/inbound/cli/options/assets/assets.go:18-58`), and a
 streaming port that under `real` is the guest agent rather than the script
-(`aiboxd/internal/adapters/inbound/cli/backend/wiring_deps.go:56-63`, `aiboxd/internal/composition/wiring/wiring.go:99-115`; `selectStream` at `aiboxd/internal/composition/wiring/wiring.go:202-210`) — so the command
+(`aiboxd/internal/adapters/inbound/cli/backend/wiring_deps.go:56-63`, `aiboxd/internal/composition/wiring/wiring.go:99-115`; `SelectStream` at `aiboxd/internal/composition/wiring/wiring.go:202-210`) — so the command
 answers did not come from the script. That gap is why a second suite exists:
-`conformance/guest.mjs`, run by `make conformance-guest` (`Makefile:201-211`),
+`conformance/guest.mjs`, run by `make conformance-guest` (`Makefile:207-217`),
 which requires `AIBOXD_URL` and never starts or builds a server — so it can
 only be pointed at a `-backend=real` daemon.
 
@@ -194,7 +194,7 @@ and not used.
 
 The guest filesystem had to be changed and the model did it without a separate
 `mkdir`: `fileWriteCommands` runs `mkdir -p` before staging
-(`aiboxd/internal/domain/guestfs/write_argv.go:226,261-263`), which is what the
+(`aiboxd/internal/domain/guestfs/write_argv.go:237,272-274`), which is what the
 route's current `Exec` delivery does. The older 2026-12-17 run of the same
 scenario (8 steps, `finishReason: tool-calls`, 835 bytes) is a dated historical
 measurement from the deleted `CopyFile` route: the model's checks (`ls`, `wc`,
@@ -209,7 +209,7 @@ write tool had been handed (`demo/agent-loop/main.mjs:740-765`; comparison at
 `:747-755`, VERIFIED line at `:757-759`). A model that claims success and wrote
 nothing fails there, which is why the check runs after the model is done. The run cannot be the fake backend's: the fake answers `501`
 for `fs/write` — the handler exists but `SetFileSystem` is wired only under
-`-backend=real` (`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:98-108`, `aiboxd/internal/composition/wiring/wiring.go:158-163`) — so no file could have been
+`-backend=real` (`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:95,140-142`, `aiboxd/internal/composition/wiring/wiring.go:158-163`) — so no file could have been
 written, let alone read back, against the doubles. The model's own report is a
 separate thing and proves nothing; the verification was the harness's `cat`.
 
@@ -226,8 +226,8 @@ returned 1040 chars; `fs.mkdir` created a nested directory the guest saw with
 `test -d` (exit 0); and a 200,000-byte `fs.writeFile` (3 chunks) matched the
 guest's `md5sum` (`6b97b51c82a3b6527cf89ebb6f420651`) and `wc -c` (`200000`),
 with `fs.readFile` (Buffer) round-tripping the same bytes. The 200,000-byte write
-is larger than one Exec argv chunk (`guestfs.PayloadMax` = 85,992 bytes,
-`aiboxd/internal/domain/guestfs/write_argv.go:135`), so it exercised the chunked staging under `/tmp` plus the
+is larger than one Exec argv chunk (`guestfs.PayloadMax` = 98,031 bytes,
+`aiboxd/internal/domain/guestfs/write_argv.go:143`), so it exercised the chunked staging under `/tmp` plus the
 single `mv -f` rename into place for target `/vercel/sandbox/big.bin` in that
 guest image. On that image (`vercel/sandbox/universal:latest`, guest Alpine
 3.20.10) the rootfs is one ext4 filesystem on `/dev/vdb`, shared by `/tmp`,
@@ -254,7 +254,7 @@ see. The reason it went unnoticed is worth stating plainly: the unit test
 implementation's assumption rather than the agent's contract, so the suite
 stayed green while the route was 100% dead on a real guest. Those assertions
 were later replaced with assertions on the `ExecProcess` the adapter actually
-sends (`aiboxd/internal/adapters/inbound/daemon/tests/fswrite_payload_test.go:32-48`).
+sends (`aiboxd/internal/adapters/inbound/daemon/tests/fswrite_payload_test.go:81,296,412`).
 A test that restates the code is not a test of the contract.
 
 **The deleted `CopyFile` mechanism did not deliver into the container.** It could
@@ -290,33 +290,33 @@ truth before the `Exec` reroute; on the rerouted path it is now three bands,
 because one `Exec` message cannot carry 64 MiB while one *entry* is still
 admitted to 64 MiB. What bounds one message is NOT the ttrpc frame: it is
 `MAX_ARG_STRLEN`, the kernel's per-argument limit of 32 pages = 131,072 bytes
-including the NUL (`aiboxd/internal/domain/guestfs/write_argv.go:46-54`). Each chunk travels as one
+including the NUL (`aiboxd/internal/domain/guestfs/write_argv.go:47-55`). Each chunk travels as one
 single-quoted `Args` element, so that limit — not the 4 MiB frame — is what a
 payload is sized against:
 
-1. **Up to one payload chunk** — `guestfs.PayloadMax` = 85,992 bytes (84.0 KiB),
+1. **Up to one payload chunk** — `guestfs.PayloadMax` = 98,031 bytes (95.7 KiB),
    computed as `(maxArgStrLen − 1 − writeAppendOverhead) / 4 × 3`
-   (`aiboxd/internal/domain/guestfs/write_argv.go:135`): the kernel limit, less the NUL and the non-payload
+   (`aiboxd/internal/domain/guestfs/write_argv.go:143`): the kernel limit, less the NUL and the non-payload
    part of the append statement (the `printf %s '' | base64 -d >> ''` wrapper
-   plus the worst-case quoted staging path, `aiboxd/internal/domain/guestfs/write_argv.go:84-91`), divided down at base64's
-   4/3 expansion. Delivered in a single `printf … | base64 -d` exec (`aiboxd/internal/domain/guestfs/write_argv.go:265-273`).
+   plus the worst-case quoted staging path, `aiboxd/internal/domain/guestfs/write_argv.go:81-99`), divided down at base64's
+   4/3 expansion. Delivered in a single `printf … | base64 -d` exec (`aiboxd/internal/domain/guestfs/write_argv.go:281-283`).
 2. **Larger than one chunk, up to 64 MiB** — delivered by
    `guestfs.ChunkCount(size)` = `ceil(size / guestfs.PayloadMax)` appends
-   (`aiboxd/internal/domain/guestfs/write_argv.go:137-145`; 781 appends at the 64 MiB maximum), preceded by
+   (`aiboxd/internal/domain/guestfs/write_argv.go:145-153`; 685 appends at the 64 MiB maximum), preceded by
    `mkdir -p` plus a truncating `: > <staging>` and followed by
-   `chmod` + `mv -f <staging> <target>` (`aiboxd/internal/domain/guestfs/write_argv.go:275-277`). All chunks land in a
-   staging file under `/tmp` (`aiboxd/internal/domain/guestfs/write_argv.go:35-38,157-160`); the target is created only by the
+   `chmod` + `mv -f <staging> <target>` (`aiboxd/internal/domain/guestfs/write_argv.go:286-288`). All chunks land in a
+   staging file under `/tmp` (`aiboxd/internal/domain/guestfs/write_argv.go:36-39,155-171`); the target is created only by the
    final rename, so it never exists partially, and an interrupted delivery can
-   leave bytes only at the staging path (`aiboxd/internal/domain/guestfs/write_argv.go:182-191`).
+   leave bytes only at the staging path (`aiboxd/internal/domain/guestfs/write_argv.go:193-202`).
 3. **Over 64 MiB** — `guestfs.MaxEntry`, refused as a typed `400`
-   (`aiboxd/internal/domain/guestfs/limits.go:37-42`, `aiboxd/internal/domain/guestfs/write_argv.go:248-251`). This is now the only
+   (`aiboxd/internal/domain/guestfs/limits.go:37-42`, `aiboxd/internal/domain/guestfs/write_argv.go:259-262`). This is now the only
    size refusal left on the delivery path; the payload bound chunks rather than
    rejects. The 256 MiB total bound is unchanged and is still enforced while
    decompressing, not during delivery (`aiboxd/internal/domain/guestfs/write_decode.go:29,38`, `ReadTarGz`).
 
 The safety of band 2 rests on that last step being a *rename within one mount*.
 The code asserts `/tmp` is inside the container's own filesystem and therefore
-same-mount (`aiboxd/internal/domain/guestfs/write_argv.go:35-38,184-186`). On the live guest image measured 2026-12-19
+same-mount (`aiboxd/internal/domain/guestfs/write_argv.go:36-39,163-165`). On the live guest image measured 2026-12-19
 (`vercel/sandbox/universal:latest`, guest Alpine 3.20.10) that holds for the
 normal container paths: the rootfs is one ext4 filesystem on `/dev/vdb`, and
 `/tmp` shares it with `/vercel/sandbox` and `/home`, `/root`, `/var`, `/etc`,
@@ -331,9 +331,9 @@ conditional on that rename for any layout not measured, not as a general claim.
 Entry paths are bounded too: `ReadTarGz` refuses any entry whose resolved guest
 path is `writePathMax` bytes or more, answering a typed `400`
 (`aiboxd/internal/domain/guestfs/write_decode.go:62-65`), and `FileWriteCommands`
-re-checks the same bound (`aiboxd/internal/domain/guestfs/write_argv.go:227-230`).
+re-checks the same bound (`aiboxd/internal/domain/guestfs/write_argv.go:238-241`).
 The append statement carries a fixed-length SHA-256 staging name (`ChunkTmp`), not
-the entry path (`aiboxd/internal/domain/guestfs/write_argv.go:62-66`), so the
+the entry path (`aiboxd/internal/domain/guestfs/write_argv.go:63-73`), so the
 staging path cannot grow with the entry name.
 
 The delivery mechanism is guest-verified for the paths `make conformance-fs`
@@ -366,7 +366,7 @@ filesystem routes — `make conformance-fs` 13/13 on 2026-12-18 (1040-byte and
 `internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go` — mkdir runs `mkdir -p` (`aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go:77-105`), read runs
 `test -f` then `cat` (`aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go:113-155`), answering `application/octet-stream` and a
 404 for a missing file. They are wired only for `-backend=real`
-(`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:98-108`; `aiboxd/internal/composition/wiring/wiring.go:158-163` returns nil
+(`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:95,140-142`; `aiboxd/internal/composition/wiring/wiring.go:158-163` returns nil
 otherwise), so they answer a typed `501` under `-backend=fake` alone. Two of
 the four areas in §16.10 remain unverified (interactive stdio/backpressure and
 sparse files); snapshot resume and stop/resume are verified on a real guest by
@@ -1713,7 +1713,7 @@ Stated in order:
      public, a buyer's alternative to a licensed self-host is to take the free
      implementation and maintain it, so the licence price is anchored to the cost
      of maintaining a fork, not to the cost of building from scratch. That anchor
-     exists because the code is public. `make conformance` (`Makefile:132-180`) pushes
+     exists because the code is public. `make conformance` (`Makefile:138-186`) pushes
      it down: it lets a fork re-verify the compatibility claim without the author.
    - **Publication is irreversible.** Forks, vendored copies, published archives
      and mirrors outlive the canonical repository. Archiving removes the project —
@@ -1797,7 +1797,7 @@ is what follows.
    friction. The SDK has already done the persuading; the substitute is not
    asking the buyer to accept a new interface, only a new address.
 3. **The inversion: the incumbent's client is the substitute's regression suite.**
-   `make conformance` (`Makefile:132-180`) drives the unmodified SDK against this
+   `make conformance` (`Makefile:138-186`) drives the unmodified SDK against this
    implementation, and the SDK's own zod validators are the oracle (§2, §16.10:
    the schema is never transcribed, only checked). Every release the incumbent
    ships is therefore a compatibility test the substitute did not write and

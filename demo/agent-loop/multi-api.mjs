@@ -163,7 +163,7 @@ function requireEnv(name, why) {
 }
 
 // NOT trimmed: aiboxd compares its configured token verbatim
-// (cmd/aiboxd/backend.go resolveAuthToken), so trimming what is sent would
+// (aiboxd/internal/adapters/inbound/cli/options/auth/auth.go ResolveAuthToken), so trimming what is sent would
 // turn a padded-but-correct token into a 401 on every request.
 AIBOXD_TOKEN = requireEnv(
   "AIBOXD_AUTH_TOKEN",

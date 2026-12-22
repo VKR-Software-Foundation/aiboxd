@@ -151,7 +151,7 @@ function errLine(line = "") {
 
 const AIBOXD_TOKEN_ENV = "AIBOXD_AUTH_TOKEN";
 // NOT trimmed, deliberately: the daemon compares the configured token verbatim
-// (cmd/aiboxd/backend.go resolveAuthToken), so trimming would make a padded
+// (aiboxd/internal/adapters/inbound/cli/options/auth/auth.go ResolveAuthToken), so trimming would make a padded
 // token pass this check and then 401 every request. Mirrors
 // conformance/guest.mjs:42-48 and demo/agent-loop/main.mjs:131-136.
 AIBOXD_TOKEN = process.env[AIBOXD_TOKEN_ENV] ?? "";

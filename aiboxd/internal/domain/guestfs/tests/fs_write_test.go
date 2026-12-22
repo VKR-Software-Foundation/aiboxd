@@ -111,7 +111,7 @@ func TestFsWriteAppendArgvFitsMaxArgStrLen(t *testing.T) {
 // TestFsWriteChunkBoundIsSetByMaxArgStrLen pins that the payload bound is BELOW
 // what one argv element can carry, with the wrapper and the staging path paid
 // for — and that it is not arbitrarily smaller, because every byte of slack is
-// an extra exec on a 683-exec file.
+// an extra exec on a 687-exec file.
 //
 // It measures the real append command rather than recomputing the constant's
 // formula, so it fails if the derivation in the slice drifts from the command it
@@ -344,8 +344,8 @@ func TestFsWriteHostTmpIsNotUsed(t *testing.T) {
 // TestFsWriteAYearOfChunksStaysBounded is the 64 MiB command-list test.
 //
 // guestfs.MaxEntry stays 64 MiB, and the corrected per-chunk bound makes that
-// ~683 execs instead of ~21. That is the accepted cost of a route that works, and
-// this pins the arithmetic so it cannot silently become 6830: a chunk count that
+// ~687 execs instead of ~21. That is the accepted cost of a route that works, and
+// this pins the arithmetic so it cannot silently become 6870: a chunk count that
 // is off by a factor of ten is a tenfold increase in guest round trips for every
 // large write.
 //

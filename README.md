@@ -218,9 +218,10 @@ sudo ./aiboxd/aiboxd install
 ./aiboxd/aiboxd install -destdir /tmp/stage -prefix /usr
 ```
 
-`make install` builds `aiboxd/aiboxd` and wraps `aiboxd install`; both use the
-same flags (`-prefix`, `-destdir`, `-assets-prefix`, `-assets-dir`, `-unitdir`,
-`-configdir`, `-binary`). With no `-binary`, `aiboxd install` installs the
+`make install` builds `aiboxd/aiboxd` and wraps `aiboxd install`, passing the
+layout flags (`-prefix`, `-destdir`, `-assets-prefix`, `-assets-dir`, `-unitdir`,
+`-configdir`, `-binary`); `aiboxd install` also accepts `-state-dir` and
+`-log-file` (the `make` wrappers use their defaults). With no `-binary`, `aiboxd install` installs the
 executable that is running the command; the systemd unit template is embedded in
 the binary, so neither needs a checkout beside it. `-unitdir` defaults to
 `<prefix>/lib/systemd/system`, so a `-prefix` install puts the unit under the
@@ -242,15 +243,25 @@ generated config example lists them commented. `install` is idempotent and fails
 loudly before writing anything if any of the five assets is absent, but it only
 `Lstat`-checks presence — it does not hash-verify them. Run `make assets-verify`
 (or `aiboxd assets verify`) first to refuse stale or corrupted assets.
+`-state-dir` (default `/var/lib/aiboxd`) and `-log-file` (default
+`/var/log/aiboxd.log`) set the paths written into the generated
+`config.toml.example` and into `config.toml` on first install: the `[log] file`
+value and the commented token, jail and cache paths under the state directory.
+An existing `config.toml` is never overwritten, so these flags only affect the
+first install's file and the always-written example; `make install` passes
+neither and uses the defaults.
 `make uninstall` removes the eight installed files (the binary, unit, config
 example and five assets) and keeps an existing `config.toml`, the state
 directory and the log. `aiboxd uninstall --purge` (or `make uninstall-purge`)
 additionally removes `<configdir>/config.toml` (default
-`/etc/aiboxd/config.toml`), `/var/lib/aiboxd` recursively (token, jail, cache)
-and `/var/log/aiboxd.log`; every removal honors `-destdir`, the asset root and
-parent directories are kept, missing paths are ignored, and symlinks are removed
-as links without traversal. `-config` is accepted but ignored, so purge uses
-`-configdir` and the defaults and does not discover custom log or state paths
+`/etc/aiboxd/config.toml`), the state directory recursively (token, jail,
+cache) and the log file; the state directory and log file default to
+`/var/lib/aiboxd` and `/var/log/aiboxd.log`, and `uninstall -state-dir` /
+`-log-file` override them (the `make` wrapper uses the defaults). Every removal
+honors `-destdir`, the asset root and parent directories are kept, missing
+paths are ignored, and symlinks are removed as links without traversal.
+`-config` is accepted but ignored, so purge uses `-configdir`, `-state-dir`,
+`-log-file` and the defaults and does not discover custom log or state paths
 from a config file. Each file `install`
 writes goes through a temp file in the destination directory, `fsync`, rename,
 then a destination-directory `fsync`; a symlink is replaced atomically the same

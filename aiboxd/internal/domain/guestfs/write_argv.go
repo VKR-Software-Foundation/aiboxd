@@ -135,7 +135,7 @@ const writeAppendOverhead = len(writeAppendTail) + 4*chunkTmpMaxLen
 //
 // # What the cost is, accepted deliberately
 //
-// MaxEntry stays 64 MiB, so a 64 MiB entry becomes ~683 exec round trips instead
+// MaxEntry stays 64 MiB, so a 64 MiB entry becomes ~687 exec round trips instead
 // of ~22. That is the price of a route that works, and
 // TestFsWriteAYearOfChunksStaysBounded pins the count so it cannot silently grow
 // by another factor. TestFsWritePayloadChunksCoverOneEntry still pins that this

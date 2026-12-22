@@ -265,8 +265,8 @@ stopped fs-proof-1797633642742-m7ee
 
 That is the byte-for-byte landing of `fs.writeFile` at the requested path in a
 real guest, not just a `200`. The 200,000-byte write is larger than one Exec
-argv chunk (`guestfs.PayloadMax` = 85,992 bytes of content per chunk,
-`internal/domain/guestfs/write_argv.go:135`), so it exercised the chunked
+argv chunk (`guestfs.PayloadMax` = 98,031 bytes of content per chunk,
+`internal/domain/guestfs/write_argv.go:143`), so it exercised the chunked
 staging under `/tmp` and the single `mv -f` rename into place (3 chunks), and
 the guest md5 matched. In that image (`vercel/sandbox/universal:latest`, guest
 Alpine 3.20.10) the container rootfs is a single ext4 filesystem on `/dev/vdb`,
@@ -307,7 +307,7 @@ This is direct evidence that the SDK's `Sandbox.fs.writeFile` landed at the
 requested path in a real microVM: the model's first `write_file` succeeded
 without a separate `mkdir`, creating the missing parent itself
 (`guestfs.FileWriteCommands` runs `mkdir -p` before staging,
-`internal/domain/guestfs/write_argv.go:260-263`), and the guest's `ls`/`cat`/`wc`
+`internal/domain/guestfs/write_argv.go:272-274`), and the guest's `ls`/`cat`/`wc`
 confirmed the 441-byte, 7-line file. `fs/write`'s delivery is also directly
 measured by `make conformance-fs` above.
 
@@ -327,7 +327,7 @@ guest's `ls -l` / `cat` / `wc -l -w -c` reported 441 bytes and `7 67 441`;
 recorded under `fs/write` below and in `docs/FEASIBILITY.md` §2.) The doubles
 answer `hello\n`/exit 0 for any command and never read it
 (`internal/composition/wiring/wiring.go:223-230`,
-`internal/adapters/outbound/fake/stream.go:154-159`), so that line cannot be
+`internal/adapters/outbound/fake/stream.go:161-173`), so that line cannot be
 theirs; `6.18.62` is the `-kernel` image and `sb-2` is the sandbox id sent as
 the guest's hostname
 (`internal/adapters/outbound/runtime/kata/payload/payload_sandbox.go:39`,
@@ -391,7 +391,8 @@ the real path was live. Create also got past the carrier wait, which is where a
 longer untested, though the failure mode it prevents stays derived rather than
 observed: a VMM that cannot open `vdb` is expected to die before it attaches the
 NIC, and the symptom is a carrier timeout, not a permission error
-(`internal/adapters/outbound/runtime/firecracker/boot/diagnose.go:12-15`).
+(`internal/adapters/outbound/network/ports/runner.go:113`,
+`internal/adapters/outbound/network/carrier.go:15-35`).
 
 ## Guest identity and backend evidence
 
@@ -412,7 +413,7 @@ backend cannot fall back
 `internal/composition/wiring/wiring.go:202-210`), and the 4.7 s boot against
 24 ms. **Guest identity is proved by a separate suite, and it is the primary
 evidence.** `conformance/guest.mjs` runs via `make conformance-guest`
-(`Makefile:201-211`): it requires `AIBOXD_URL`, never starts or builds a server,
+(`Makefile:207-217`): it requires `AIBOXD_URL`, never starts or builds a server,
 and so can only be pointed at a `-backend=real` daemon. It needs no model and no
 provider key, which makes it deterministic and re-runnable — a gate, not an
 anecdote.
@@ -422,9 +423,9 @@ The selection itself is covered by tests — `TestStreamSelectionFollowsTheBacke
 `TestBackendRealRequiresAssets` — but those assert configuration and call order,
 not a boot. The adapters' own suites still run without root: the Firecracker
 tests write a stub jailer script into `t.TempDir()`
-(`internal/adapters/outbound/runtime/firecracker/tests/facade_test.go:55`) and
-the network tests substitute `network.Config.Runner`
-(`internal/adapters/outbound/network/tests/constructor_test.go:113`). The
+(`newHarness` in `internal/adapters/outbound/runtime/firecracker/boot/tests/harness_test.go:114-124`)
+and the network tests substitute `network.Config.Runner`
+(`internal/adapters/outbound/network/tests/constructor_test.go:31-32`). The
 conformance suite still cannot tell the two backends apart.
 
 ### kata.Agent and the filesystem routes
@@ -433,7 +434,7 @@ conformance suite still cannot tell the two backends apart.
 the filesystem routes. The adapter is wired under `-backend=real`
 (`internal/composition/wiring/real.go:68-121`), and `WaitReady` and `Provision`
 reached a booted guest (create does not return without both,
-`internal/domain/sandbox/usecase/provision.go:150-161`). `Exec` is the part with
+`internal/domain/sandbox/usecase/provision.go:157,166`). `Exec` is the part with
 re-runnable evidence: `make conformance-guest` issues `uname -sr`, `uname -a`,
 `echo <per-run token>` and `cat <boot_id>` through `runCommand`, and each
 returned what only a process exec'd with that argv could return (quoted above),
@@ -445,7 +446,7 @@ bytes live. The agent-loop's `uname -a` is a further `Exec`, and the only one a
 model chose. The doubles cannot mimic any of these: they ignore the command and
 answer `hello\n`/exit 0. Its own tests still use a stub `AgentService` behind a
 real `CONNECT`/`OK` handshake and real ttrpc
-(`internal/adapters/outbound/runtime/kata/tests/facade_test.go:26-32`), which
+(`internal/adapters/outbound/runtime/kata/tests/harness_test.go:21-27,366-372`), which
 exercises framing, protobuf encoding and status encoding — not a guest.
 `fs/write`, `fs/read` and `fs/mkdir` all reach the guest through this same
 `Exec` path and were exercised on a live guest by `make conformance-fs` (13/13);
@@ -458,13 +459,15 @@ against a live guest — its tests stop at a stub agent.
 at the requested path inside the container. The handler is implemented and its
 payload is pinned end to end — a real HTTP request through the real `kata.Agent`
 over real ttrpc to a stub agent — by
-`internal/adapters/inbound/daemon/tests/fswrite_payload_test.go:31-39` and `:73`,
+`internal/adapters/inbound/daemon/tests/fswrite_payload_test.go:81,296,412`,
 and `serveHTTP` calls `SetFileSystem` only when `fileSystem` returns non-nil,
 which is `-backend=real` only
-(`internal/adapters/inbound/cli/daemonrun/serve.go:98-108`,
+(`internal/adapters/inbound/cli/daemonrun/serve.go:95,140-142`,
 `internal/composition/wiring/wiring.go:158-163`): the fake has no guest, so the
 route answers a typed `501` rather than report a write that went nowhere
-(`internal/adapters/inbound/daemon/tests/fs_write_unwired_test.go:27-55`).
+(`internal/adapters/inbound/daemon/export_fs_test.go:28`,
+`TestFsWriteWithoutAChannelIsTyped501`; control
+`internal/adapters/inbound/daemon/tests/fs_write_unwired_test.go:18`).
 
 The route was **100% dead** before the first fix: it composed
 `/run/kata-containers/rootfs/…`, while the agent strips only
@@ -492,14 +495,14 @@ method are gone, and the route is wired through `SetFileSystem`
 cannot carry 64 MiB, so `guestfs.FileWriteCommands` chunks each entry: each chunk
 is bounded by the kernel's per-argument limit `MAX_ARG_STRLEN` (131,072 bytes),
 the chunks are staged under `/tmp`, and the target is installed with one `mv -f`
-(`internal/domain/guestfs/write_argv.go:226-280`).
+(`internal/domain/guestfs/write_argv.go:237-291`).
 
 **Guest-verified.** `make conformance-fs` (2026-12-18, sandbox
 `fs-proof-1797633642742-m7ee`) drove the real SDK's `fs.writeFile`, `fs.readFile`
 and `fs.mkdir` against `-backend=real` and passed 13/13: the 1040-byte write
 matched the guest's `md5sum` and `wc -c`; the 200,000-byte write was larger than
-one chunk (`guestfs.PayloadMax` = 85,992 bytes,
-`internal/domain/guestfs/write_argv.go:135`), exercised the 3-chunk staging
+one chunk (`guestfs.PayloadMax` = 98,031 bytes,
+`internal/domain/guestfs/write_argv.go:143`), exercised the 3-chunk staging
 under `/tmp` + `mv -f` rename, and matched the guest's `md5sum`
 (`6b97b51c82a3b6527cf89ebb6f420651`) and `wc -c` (`200000`); `fs.readFile`
 returned the text and the Buffer byte-identically; `fs.mkdir` created a missing
@@ -515,7 +518,7 @@ That is scoped to the measured image and layout, not every possible mount or
 path. `make agent-demo` (2026-12-18, 4 steps) is consistent: the model's first
 `write_file` landed at `/vercel/sandbox/notes/README.md` and created the missing
 parent itself (`guestfs.FileWriteCommands` runs `mkdir -p`,
-`internal/domain/guestfs/write_argv.go:226,261-263`), and the guest's
+`internal/domain/guestfs/write_argv.go:237,272-274`), and the guest's
 `ls -l`/`cat`/`wc -l -w -c` reported 441 bytes and `7 67 441`.
 
 ### stdin: unverified against a live guest
@@ -605,10 +608,10 @@ says this about itself
 The session `region` and `cwd` are defaults, not observations.
 `defaultRegion = "iad1"` and `defaultCwd = kernel.DefaultWorkingDir`
 (`/vercel/sandbox`) are constants in
-`internal/adapters/inbound/daemon/handlers/sandbox.go:30-31`, applied at
+`internal/adapters/inbound/daemon/handlers/sandbox.go:30,38`, applied at
 `internal/adapters/inbound/daemon/handlers/sandbox_create.go:86,88,97,162,164,176`
 `internal/adapters/inbound/daemon/handlers/sandbox_get.go:89`,
-`internal/adapters/inbound/daemon/handlers/snapshot.go:81,106`. Neither is read
+`internal/adapters/inbound/daemon/handlers/snapshot.go:80,105`. Neither is read
 from Vercel or from the guest, and they rest on different grounds. `region` is
 the SDK's own documented default — `const DEFAULT_SANDBOX_REGION = "iad1"`
 (`conformance/node_modules/@vercel/sandbox/dist/constants.js:5`), described on
