@@ -23,15 +23,27 @@ _aiboxd() {
         fi
         cands+=("${line%%$'\t'*}")
     done <<< "$out"
+    COMPREPLY=()
+    local cand
     if [[ "$directive" == ":file" ]]; then
-        COMPREPLY=( $(compgen -f -- "$cur") )
+        while IFS= read -r line; do
+            COMPREPLY+=("$line")
+        done < <(compgen -f -- "$cur")
         return 0
     fi
     if [[ "$directive" == ":dir" ]]; then
-        COMPREPLY=( $(compgen -d -- "$cur") )
+        while IFS= read -r line; do
+            COMPREPLY+=("$line")
+        done < <(compgen -d -- "$cur")
         return 0
     fi
-    COMPREPLY=( $(compgen -W "${cands[*]}" -- "$cur") )
+    if (( ${#cands[@]} > 0 )); then
+        for cand in "${cands[@]}"; do
+            if [[ "$cand" == "$cur"* ]]; then
+                COMPREPLY+=("$cand")
+            fi
+        done
+    fi
     return 0
 }
 

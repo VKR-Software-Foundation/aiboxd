@@ -62,7 +62,20 @@ func completeCandidates(args []string) []string {
 		if strings.HasPrefix(current, "-") {
 			return nil
 		}
-		return filterEntries(spec.rootEntries(), current)
+		if len(st.positionals) == 0 {
+			return filterEntries(spec.rootEntries(), current)
+		}
+		if len(st.positionals) > 1 {
+			return nil
+		}
+		target := st.positionals[0]
+		if canon, ok := spec.Aliases[target]; ok {
+			target = canon
+		}
+		if cmd := spec.command(target); cmd != nil && cmd.Group {
+			return filterCandidates(groupSubverbs(cmd), current)
+		}
+		return nil
 	}
 	cmd := spec.command(st.cmd)
 	if cmd == nil {
