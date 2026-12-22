@@ -107,7 +107,10 @@ type Opts struct {
 	BinarySource string
 	// Purge makes uninstall also remove config.toml, the daemon state tree and
 	// its log file. False keeps them, which is the default uninstall contract.
-	Purge bool
+	Purge     bool
+	FetchDeps fetch.Deps                          // fetch deps for the arch check; zero is production
+	FS        *FSOps                              // filesystem seam; nil means real os operations
+	SameFile  func(os.FileInfo, os.FileInfo) bool // directory identity check; nil means os.SameFile
 }
 
 // DefaultOpts is the Makefile's default layout, so `aiboxd install` with no flags
@@ -164,7 +167,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	// The architecture check runs BEFORE the preflight: on an unsupported arch
 	// fetch.Plan is empty, so an existence-only loop would pass vacuously and
 	// write a partial tree. Refuse with the host and supported arch named.
-	if err := fetch.CheckArch(); err != nil {
+	if err := opts.FetchDeps.CheckArch(); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
 		return ExitFail
 	}
@@ -316,7 +319,7 @@ func preflightAssets(opts *Opts, stderr io.Writer) int {
 // already exists.
 func preflightConfig(opts *Opts, stderr io.Writer) (bool, int) {
 	full := opts.Under(filepath.Join(opts.ConfigDir, "config.toml"))
-	fi, err := lstat(full)
+	fi, err := opts.fs().Lstat(full)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, ExitOK
 	}

@@ -11,7 +11,7 @@ import (
 //
 // -force re-downloads even when the installed file already matches its pin.
 // -dry-run prints the plan and touches nothing: no network, no files.
-func Run(dir string, args []string, stdout, stderr io.Writer) int {
+func (d Deps) Run(dir string, args []string, stdout, stderr io.Writer) int {
 	fs, help, code := cli.ParseVerb("fetch", args, stdout, stderr)
 	if code >= 0 {
 		return code
@@ -20,7 +20,7 @@ func Run(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, cli.VerbUsage("fetch"))
 		return cli.ExitOK
 	}
-	if err := CheckArch(); err != nil {
+	if err := d.CheckArch(); err != nil {
 		fmt.Fprintf(stderr, "FAILED: %v\n", err)
 		return 1
 	}
@@ -31,24 +31,29 @@ func Run(dir string, args []string, stdout, stderr io.Writer) int {
 	dryRun := cli.BoolValue(fs, "dry-run")
 
 	if dryRun {
-		printPlan(dir, stdout)
+		d.printPlan(dir, stdout)
 		fmt.Fprintln(stdout, "dry run: nothing was downloaded, extracted or written")
 		return 0
 	}
 
-	if err := FetchAll(dir, force, stdout); err != nil {
+	if err := d.FetchAll(dir, force, stdout); err != nil {
 		fmt.Fprintf(stderr, "FAILED: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
+// Run is Run with the production dependencies.
+func Run(dir string, args []string, stdout, stderr io.Writer) int {
+	return Deps{}.Run(dir, args, stdout, stderr)
+}
+
 // printPlan is the dry-run output: every output path with its source and pin,
 // as data and not as prose, so it can be diffed.
-func printPlan(dir string, stdout io.Writer) {
+func (d Deps) printPlan(dir string, stdout io.Writer) {
 	fmt.Fprintf(stdout, "assets root: %s\n", dir)
-	for _, a := range Plan(dir) {
-		state, actual, _ := Inspect(a)
+	for _, a := range d.Plan(dir) {
+		state, actual, _ := d.Inspect(a)
 		fmt.Fprintf(stdout, "  output: %s\n", a.Path)
 		fmt.Fprintf(stdout, "  state:  %s", state)
 		if actual != "-" && actual != "" {
@@ -102,30 +107,30 @@ func pinLabel(a Asset) string {
 // is present and correct. A partially-installed group is repaired, which is
 // what makes a second run after an interrupted first run converge instead of
 // failing forever on the half-written file.
-func FetchAll(dir string, force bool, stdout io.Writer) error {
-	if err := CheckArch(); err != nil {
+func (d Deps) FetchAll(dir string, force bool, stdout io.Writer) error {
+	if err := d.CheckArch(); err != nil {
 		return err
 	}
-	plan := Plan(dir)
+	plan := d.Plan(dir)
 
 	fc := groupAssets(plan, GroupFirecracker)
-	fcDone, err := groupPresent(fc, force, stdout)
+	fcDone, err := d.groupPresent(fc, force, stdout)
 	if err != nil {
 		return err
 	}
 	if !fcDone {
-		if err := FetchFirecrackerGroup(dir, force, stdout); err != nil {
+		if err := d.FetchFirecrackerGroup(dir, force, stdout); err != nil {
 			return err
 		}
 	}
 
 	kata := groupAssets(plan, GroupKata)
-	kataDone, err := groupPresent(kata, force, stdout)
+	kataDone, err := d.groupPresent(kata, force, stdout)
 	if err != nil {
 		return err
 	}
 	if !kataDone {
-		if err := FetchKataGroup(dir, force, stdout); err != nil {
+		if err := d.FetchKataGroup(dir, force, stdout); err != nil {
 			return err
 		}
 	}
@@ -133,16 +138,21 @@ func FetchAll(dir string, force bool, stdout io.Writer) error {
 	// Final gate: everything must now be present and correct, or the run is a
 	// failure even though each step reported success.
 	for _, a := range plan {
-		state, actual, ierr := Inspect(a)
+		state, actual, ierr := d.Inspect(a)
 		if state != StateOK {
 			return fmt.Errorf("%s is %s after fetch (%v)", a.Path, state, ierr)
 		}
-		if !a.IsSymlink() && PinFor(a) != "" && actual != PinFor(a) {
-			return fmt.Errorf("%s: sha256 %s does not match the pin %s", a.Path, actual, PinFor(a))
+		if !a.IsSymlink() && d.PinFor(a) != "" && actual != d.PinFor(a) {
+			return fmt.Errorf("%s: sha256 %s does not match the pin %s", a.Path, actual, d.PinFor(a))
 		}
 	}
 	fmt.Fprintf(stdout, "all %d assets present and verified under %s\n", len(plan), dir)
 	return nil
+}
+
+// FetchAll is FetchAll with the production dependencies.
+func FetchAll(dir string, force bool, stdout io.Writer) error {
+	return Deps{}.FetchAll(dir, force, stdout)
 }
 
 // groupAssets filters the plan by group, preserving plan order.
@@ -163,10 +173,10 @@ func groupAssets(plan []Asset, group string) []Asset {
 // re-downloading over a tampered binary would make a corrupted tree look
 // repaired, and the whole point of the pin is that it is checked before
 // anything is replaced.
-func groupPresent(group []Asset, force bool, stdout io.Writer) (bool, error) {
+func (d Deps) groupPresent(group []Asset, force bool, stdout io.Writer) (bool, error) {
 	all := true
 	for _, a := range group {
-		state, _, err := Inspect(a)
+		state, _, err := d.Inspect(a)
 		switch state {
 		case StateOK:
 			fmt.Fprintf(stdout, "verified %s\n", a.Name)

@@ -23,12 +23,37 @@ type AssetsFSFuncs struct {
 	Chmod    func(name string, mode os.FileMode) error
 }
 
-// AssetsFS is the package's active filesystem seam.
-var AssetsFS = AssetsFSFuncs{
-	SyncFile: func(f *os.File) error { return f.Sync() },
-	SyncDir:  SyncDirReal,
-	Rename:   os.Rename,
-	Chmod:    os.Chmod,
+// defaultAssetsFS is the production filesystem implementation.
+func defaultAssetsFS() AssetsFSFuncs {
+	return AssetsFSFuncs{
+		SyncFile: func(f *os.File) error { return f.Sync() },
+		SyncDir:  SyncDirReal,
+		Rename:   os.Rename,
+		Chmod:    os.Chmod,
+	}
+}
+
+// fs resolves the filesystem dependency, filling any nil hook with the real os
+// implementation so a partial test struct still works.
+func (d Deps) fs() AssetsFSFuncs {
+	def := defaultAssetsFS()
+	if d.FS == nil {
+		return def
+	}
+	out := *d.FS
+	if out.SyncFile == nil {
+		out.SyncFile = def.SyncFile
+	}
+	if out.SyncDir == nil {
+		out.SyncDir = def.SyncDir
+	}
+	if out.Rename == nil {
+		out.Rename = def.Rename
+	}
+	if out.Chmod == nil {
+		out.Chmod = def.Chmod
+	}
+	return out
 }
 
 // SyncDirReal fsyncs a DIRECTORY, which is what makes the rename durable: the new
@@ -52,30 +77,31 @@ func SyncDirReal(path string) error {
 // commitFile makes the file at path durable and the directory entry that names it:
 // the file is fsync'd, then its directory is fsync'd. It is the shared "the bytes
 // and the name have landed" step for the three renames in this package.
-func commitFile(path string) error {
+func (d Deps) commitFile(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
-	if err := AssetsFS.SyncFile(f); err != nil {
+	fs := d.fs()
+	if err := fs.SyncFile(f); err != nil {
 		f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return AssetsFS.SyncDir(filepath.Dir(path))
+	return fs.SyncDir(filepath.Dir(path))
 }
 
 // commitTmpFile fsyncs a temp file BEFORE it is renamed, which is the half that
 // makes the rename safe: the name only ever points at data that has reached the
 // disk.
-func commitTmpFile(tmp string) error {
+func (d Deps) commitTmpFile(tmp string) error {
 	f, err := os.OpenFile(tmp, os.O_RDWR, 0)
 	if err != nil {
 		return err
 	}
-	serr := AssetsFS.SyncFile(f)
+	serr := d.fs().SyncFile(f)
 	cerr := f.Close()
 	if serr != nil {
 		return serr
@@ -86,7 +112,7 @@ func commitTmpFile(tmp string) error {
 // InstallTmp verifies a temp file against its pin (when one exists), makes it
 // durable, and renames it into place. A mismatch removes the temp and refuses, so
 // a corrupted extraction never reaches the destination.
-func InstallTmp(tmp, dest, want string, mode os.FileMode) error {
+func (d Deps) InstallTmp(tmp, dest, want string, mode os.FileMode) error {
 	committed := false
 	defer func() {
 		if !committed {
@@ -98,26 +124,32 @@ func InstallTmp(tmp, dest, want string, mode os.FileMode) error {
 			return err
 		}
 	}
-	if err := AssetsFS.Chmod(tmp, mode); err != nil {
+	fs := d.fs()
+	if err := fs.Chmod(tmp, mode); err != nil {
 		return fmt.Errorf("chmod %s: %w", tmp, err)
 	}
-	if err := commitTmpFile(tmp); err != nil {
+	if err := d.commitTmpFile(tmp); err != nil {
 		return fmt.Errorf("fsync %s: %w", tmp, err)
 	}
-	if err := AssetsFS.Rename(tmp, dest); err != nil {
+	if err := fs.Rename(tmp, dest); err != nil {
 		return fmt.Errorf("install %s: %w", dest, err)
 	}
 	committed = true
-	if err := AssetsFS.SyncDir(filepath.Dir(dest)); err != nil {
+	if err := fs.SyncDir(filepath.Dir(dest)); err != nil {
 		return fmt.Errorf("fsync %s: %w", filepath.Dir(dest), err)
 	}
 	return nil
 }
 
+// InstallTmp is InstallTmp with the production dependencies.
+func InstallTmp(tmp, dest, want string, mode os.FileMode) error {
+	return Deps{}.InstallTmp(tmp, dest, want, mode)
+}
+
 // InstallSymlink creates linkPath -> target atomically (temp name, then rename)
 // or leaves an existing correct link alone. The directory is fsync'd after the
 // rename so the new NAME is durable, not only the target it points at.
-func InstallSymlink(linkPath, target string, force bool) error {
+func (d Deps) InstallSymlink(linkPath, target string, force bool) error {
 	if !force {
 		if got, err := os.Readlink(linkPath); err == nil && got == target {
 			return nil
@@ -132,12 +164,18 @@ func InstallSymlink(linkPath, target string, force bool) error {
 	if err := os.Symlink(target, tmp); err != nil {
 		return fmt.Errorf("create symlink %s: %w", linkPath, err)
 	}
-	if err := AssetsFS.Rename(tmp, linkPath); err != nil {
+	fs := d.fs()
+	if err := fs.Rename(tmp, linkPath); err != nil {
 		os.Remove(tmp)
 		return fmt.Errorf("install symlink %s: %w", linkPath, err)
 	}
-	if err := AssetsFS.SyncDir(dir); err != nil {
+	if err := fs.SyncDir(dir); err != nil {
 		return fmt.Errorf("fsync %s: %w", dir, err)
 	}
 	return nil
+}
+
+// InstallSymlink is InstallSymlink with the production dependencies.
+func InstallSymlink(linkPath, target string, force bool) error {
+	return Deps{}.InstallSymlink(linkPath, target, force)
 }

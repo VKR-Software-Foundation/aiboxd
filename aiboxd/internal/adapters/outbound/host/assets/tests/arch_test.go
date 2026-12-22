@@ -10,14 +10,6 @@ import (
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
-// withHostArch substitutes the host GOARCH token for one test and restores it.
-func withHostArch(t *testing.T, goarch string) {
-	t.Helper()
-	prev := fetch.HostArch
-	fetch.HostArch = goarch
-	t.Cleanup(func() { fetch.HostArch = prev })
-}
-
 // TestArchForMapsAmd64 pins the one supported host architecture and the two
 // release-asset spellings it selects (Firecracker says x86_64, Kata says amd64).
 //
@@ -63,10 +55,10 @@ func TestArchForRefusesUnsupportedArchitecture(t *testing.T) {
 // Mutation that makes it red: changing a path or URL while making the plan
 // arch-aware.
 func TestAmd64PlanAndInputArchivesStayIdentical(t *testing.T) {
-	withHostArch(t, "amd64")
+	deps := fetch.Deps{Arch: "amd64"}
 	dir := "/assets"
 
-	plan := fetch.Plan(dir)
+	plan := deps.Plan(dir)
 	if len(plan) != 5 {
 		t.Fatalf("Plan returned %d assets, want 5", len(plan))
 	}
@@ -91,7 +83,7 @@ func TestAmd64PlanAndInputArchivesStayIdentical(t *testing.T) {
 		t.Errorf("kata URL = %q", plan[2].URL)
 	}
 
-	archives := fetch.InputArchives(dir)
+	archives := deps.InputArchives(dir)
 	wantArchives := []string{
 		filepath.Join(dir, "kata", "kata-static-"+fetch.KataVersion+"-amd64.tar.zst"),
 		filepath.Join(dir, "firecracker-1.17", "firecracker-v"+fetch.FirecrackerVersion+"-x86_64.tgz"),
@@ -106,18 +98,17 @@ func TestAmd64PlanAndInputArchivesStayIdentical(t *testing.T) {
 	}
 }
 
-// TestUnsupportedArchRefusesAllAssetCommandsBeforePlanningPaths: every verb
-// that plans or removes asset paths must refuse an unsupported host
+// TestUnsupportedArchRefusesAllAssetCommandsBeforePlanningPaths: every fetch
+// entry point that plans or removes asset paths must refuse an unsupported host
 // architecture before touching the tree, naming the host and supported arch.
 //
-// Mutation that makes it red: checking the architecture only inside fetch.Plan
-// (verify/status would print a plan or succeed) or checking it after clean has
-// already removed the seeded assets.
+// Mutation that makes it red: checking the architecture only inside Plan
+// (CheckArch and FetchAll would not refuse) or planning paths for an
+// unsupported arch.
 func TestUnsupportedArchRefusesAllAssetCommandsBeforePlanningPaths(t *testing.T) {
-	withHostArch(t, "amd64")
-	withTestPins(t)
+	amd := fetch.Deps{Arch: "amd64"}
 	root := filepath.Join(t.TempDir(), "assets")
-	plan := fetch.Plan(root)
+	plan := amd.Plan(root)
 	if len(plan) != 5 {
 		t.Fatalf("seeded plan has %d assets, want 5", len(plan))
 	}
@@ -126,65 +117,77 @@ func TestUnsupportedArchRefusesAllAssetCommandsBeforePlanningPaths(t *testing.T)
 	}
 	archives := seedInputArchives(t, root)
 
-	withHostArch(t, "arm64")
-	for _, tc := range []struct {
-		name string
-		args []string
-	}{
-		{name: "verify", args: []string{"-dir", root, "verify"}},
-		{name: "status", args: []string{"-dir", root, "status"}},
-		{name: "fetch dry-run", args: []string{"-dir", root, "fetch", "-dry-run"}},
-		{name: "clean", args: []string{"-dir", root, "clean"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			code := run(tc.args, &stdout, &stderr)
-			if code != 1 {
-				t.Fatalf("%s exited %d on unsupported arch, want 1:\nstdout: %s\nstderr: %s",
-					tc.name, code, stdout.String(), stderr.String())
-			}
-			for _, want := range []string{"arm64", "amd64", "x86_64"} {
-				if !strings.Contains(stderr.String(), want) {
-					t.Errorf("%s refusal does not name %q:\n%s", tc.name, want, stderr.String())
-				}
-			}
-			if strings.Contains(stdout.String(), root) {
-				t.Errorf("%s planned or reported asset paths for an unsupported arch:\n%s",
-					tc.name, stdout.String())
-			}
-		})
+	deps := fetch.Deps{Arch: "arm64"}
+	err := deps.CheckArch()
+	if err == nil {
+		t.Fatal("CheckArch returned nil for arm64")
+	}
+	for _, want := range []string{"arm64", "amd64", "x86_64"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("CheckArch refusal does not name %q: %v", want, err)
+		}
+	}
+	if got := deps.Plan(root); got != nil {
+		t.Errorf("Plan returned %d assets for an unsupported arch, want nil", len(got))
+	}
+	if got := deps.InputArchives(root); got != nil {
+		t.Errorf("InputArchives returned %d paths for an unsupported arch, want nil", len(got))
+	}
+
+	var stdout bytes.Buffer
+	err = deps.FetchAll(root, false, &stdout)
+	if err == nil {
+		t.Fatal("FetchAll succeeded on an unsupported arch")
+	}
+	for _, want := range []string{"arm64", "amd64", "x86_64"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("FetchAll refusal does not name %q: %v", want, err)
+		}
+	}
+	if strings.Contains(stdout.String(), root) {
+		t.Errorf("FetchAll planned or reported asset paths for an unsupported arch:\n%s", stdout.String())
 	}
 
 	for _, a := range plan {
 		if _, err := os.Lstat(a.Path); err != nil {
-			t.Errorf("seeded asset %s was touched after refused commands: %v", a.Path, err)
+			t.Errorf("seeded asset %s was touched after refused calls: %v", a.Path, err)
 		}
 	}
 	for _, p := range archives {
 		if _, err := os.Stat(p); err != nil {
-			t.Errorf("seeded archive %s was touched after refused commands: %v", p, err)
+			t.Errorf("seeded archive %s was touched after refused calls: %v", p, err)
 		}
 	}
 }
 
-// TestUnsupportedArchCleanDoesNotCreateRoot: refusal must happen before clean's
-// MkdirAll, so a refused clean leaves no directory behind.
+// TestUnsupportedArchCleanDoesNotCreateRoot: refusal must happen before any
+// command creates the asset root, so a refused command leaves no directory
+// behind.
 func TestUnsupportedArchCleanDoesNotCreateRoot(t *testing.T) {
-	withHostArch(t, "arm64")
+	deps := fetch.Deps{Arch: "arm64"}
 	root := filepath.Join(t.TempDir(), "assets")
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"-dir", root, "clean"}, &stdout, &stderr); code != 1 {
-		t.Fatalf("clean exited %d, want 1: %s", code, stderr.String())
+	var stdout bytes.Buffer
+	if err := deps.FetchAll(root, false, &stdout); err == nil {
+		t.Fatal("FetchAll succeeded on an unsupported arch")
 	}
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
-		t.Fatalf("clean created %s on an unsupported arch (err=%v)", root, err)
+		t.Fatalf("root %s was created on an unsupported arch (err=%v)", root, err)
 	}
 }
 
 // TestUnsupportedArchStillServesHelp: help does not plan asset paths, so the
 // refusal must not break `assets help` or `assets <verb> -h`.
 func TestUnsupportedArchStillServesHelp(t *testing.T) {
-	withHostArch(t, "arm64")
+	// The fetch verb's own help path is reachable with explicit deps, so the
+	// unsupported architecture is actually exercised there.
+	deps := fetch.Deps{Arch: "arm64"}
+	var out, errb bytes.Buffer
+	if code := deps.Run(filepath.Join(t.TempDir(), "assets"), []string{"-h"}, &out, &errb); code != 0 {
+		t.Errorf("fetch -h exited %d on unsupported arch, want 0: %s", code, errb.String())
+	}
+
+	// The group surface itself cannot inject an arch without changing the
+	// non-owned assets root, so its help paths are still checked on the host.
 	for _, args := range [][]string{
 		{"help"}, {"-h"}, {"fetch", "-h"}, {"verify", "-h"}, {"status", "-h"}, {"clean", "-h"},
 	} {

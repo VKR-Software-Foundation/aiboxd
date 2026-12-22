@@ -353,12 +353,11 @@ func TestRealKataArchiveResolvesSymlinkedMembers(t *testing.T) {
 // passes, then extraction fails with "has no member", so nothing is installed.
 func TestFetchFirecrackerGroupFromLocalArchive(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "assets")
-	withTestPins(t)
+	deps := testArchiveDeps()
 
 	// Seed the archive where fetchFirecrackerGroup will look for it, and pin
 	// it by path so ensureArchive verifies it without a download.
-	fcTgz := filepath.Join(dir, "firecracker-1.17",
-		"firecracker-v"+fetch.FirecrackerVersion+"-x86_64.tgz")
+	fcTgz := firecrackerArchivePath(dir)
 	if err := os.MkdirAll(filepath.Dir(fcTgz), 0o755); err != nil {
 		t.Fatalf("mkdir archive dir: %v", err)
 	}
@@ -369,24 +368,24 @@ func TestFetchFirecrackerGroupFromLocalArchive(t *testing.T) {
 	if err := os.WriteFile(fcTgz, body, 0o644); err != nil {
 		t.Fatalf("seed archive: %v", err)
 	}
-	fetchSetTestPin(fcTgz, sha256Hex(body))
+	deps.Pins[fcTgz] = sha256Hex(body)
 
 	// Pin the two outputs to the seeded bodies' digests.
-	for _, a := range fetch.Plan(dir) {
+	for _, a := range deps.Plan(dir) {
 		switch a.Name {
 		case "firecracker-v" + fetch.FirecrackerVersion + "-x86_64":
-			fetchSetTestPin(a.Path, sha256Hex([]byte("FIRECRACKER")))
+			deps.Pins[a.Path] = sha256Hex([]byte("FIRECRACKER"))
 		case "jailer-v" + fetch.FirecrackerVersion + "-x86_64":
-			fetchSetTestPin(a.Path, sha256Hex([]byte("JAILER")))
+			deps.Pins[a.Path] = sha256Hex([]byte("JAILER"))
 		}
 	}
 
 	var stdout bytes.Buffer
-	if err := fetch.FetchFirecrackerGroup(dir, false, &stdout); err != nil {
+	if err := deps.FetchFirecrackerGroup(dir, false, &stdout); err != nil {
 		t.Fatalf("fetchFirecrackerGroup from a local archive: %v\n%s", err, stdout.String())
 	}
 
-	for _, a := range fetch.Plan(dir) {
+	for _, a := range deps.Plan(dir) {
 		if a.Group != fetch.GroupFirecracker {
 			continue
 		}
@@ -396,7 +395,7 @@ func TestFetchFirecrackerGroupFromLocalArchive(t *testing.T) {
 			continue
 		}
 		t.Logf("installed %s (%d bytes)", a.Path, len(got))
-		want := testPin(t, a.Path)
+		want := deps.Pins[a.Path]
 		if sum, _ := fetch.FileSHA256(a.Path); sum != want {
 			t.Errorf("%s sha256 = %s, want %s", a.Path, sum, want)
 		}

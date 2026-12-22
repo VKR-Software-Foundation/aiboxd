@@ -52,10 +52,7 @@ func TestInstallRunRefusesUnsupportedArchBeforeWriting(t *testing.T) {
 	dest := t.TempDir()
 	opts := installOptions(assets, dest)
 	opts.BinarySource = bin
-
-	prev := fetch.HostArch
-	fetch.HostArch = "arm64"
-	defer func() { fetch.HostArch = prev }()
+	opts.FetchDeps = fetch.Deps{Arch: "arm64"}
 
 	var out, errb bytes.Buffer
 	code := install.Run(opts, &out, &errb)
@@ -90,9 +87,7 @@ func TestUninstallRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
 		t.Fatalf("write example: %v", err)
 	}
 
-	prev := fetch.HostArch
-	fetch.HostArch = "arm64"
-	defer func() { fetch.HostArch = prev }()
+	opts.FetchDeps = fetch.Deps{Arch: "arm64"}
 
 	var out, errb bytes.Buffer
 	code := install.Uninstall(opts, &out, &errb)
@@ -131,10 +126,7 @@ func TestUninstallPurgeRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
 	}
 	opts := uninstallOptions(dest)
 	opts.Purge = true
-
-	prev := fetch.HostArch
-	fetch.HostArch = "arm64"
-	defer func() { fetch.HostArch = prev }()
+	opts.FetchDeps = fetch.Deps{Arch: "arm64"}
 
 	var out, errb bytes.Buffer
 	code := install.Uninstall(opts, &out, &errb)
@@ -163,14 +155,13 @@ func TestInstallStreamsFileBodiesThroughTheSeam(t *testing.T) {
 	opts := installOptions(assets, dest)
 	opts.BinarySource = bin
 
-	prev := install.FS
 	opened, copied, wrote := 0, 0, 0
-	install.FS = install.FSFuncs{
+	opts.FS = &install.FSOps{
 		CreateTemp: os.CreateTemp,
 		SyncFile:   func(f *os.File) error { return f.Sync() },
 		CloseFile:  func(f *os.File) error { return f.Close() },
 		Rename:     os.Rename,
-		SyncDir:    install.SyncDirReal,
+		SyncDir:    func(string) error { return nil },
 		Symlink:    os.Symlink,
 		Remove:     os.Remove,
 		MkdirAll:   os.MkdirAll,
@@ -190,7 +181,6 @@ func TestInstallStreamsFileBodiesThroughTheSeam(t *testing.T) {
 		},
 		Chmod: func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) },
 	}
-	defer func() { install.FS = prev }()
 
 	var out, errb bytes.Buffer
 	if code := install.Run(opts, &out, &errb); code != 0 {
@@ -375,10 +365,11 @@ func TestInstallSymlinkDoesNotPrecreateTempAndCleansUpOnFailure(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prev := install.FS
 			createTempCalls := 0
 			preexisting := false
-			install.FS = install.FSFuncs{
+			dest := t.TempDir()
+			opts := durabilityOptions(t.TempDir(), dest)
+			opts.FS = &install.FSOps{
 				CreateTemp: func(dir, pattern string) (*os.File, error) {
 					createTempCalls++
 					return nil, errTestInjected
@@ -386,7 +377,7 @@ func TestInstallSymlinkDoesNotPrecreateTempAndCleansUpOnFailure(t *testing.T) {
 				SyncFile:  func(f *os.File) error { return f.Sync() },
 				CloseFile: func(f *os.File) error { return f.Close() },
 				Rename:    tc.rename,
-				SyncDir:   install.SyncDirReal,
+				SyncDir:   func(string) error { return nil },
 				Symlink: func(target, linkPath string) error {
 					if _, err := os.Lstat(linkPath); err == nil {
 						preexisting = true
@@ -396,10 +387,6 @@ func TestInstallSymlinkDoesNotPrecreateTempAndCleansUpOnFailure(t *testing.T) {
 				Remove:   os.Remove,
 				MkdirAll: os.MkdirAll,
 			}
-			defer func() { install.FS = prev }()
-
-			dest := t.TempDir()
-			opts := durabilityOptions(t.TempDir(), dest)
 			if err := install.Symlink(opts, "/usr/local/bin/aiboxd", "target"); err == nil {
 				t.Fatal("Symlink succeeded with an injected failure")
 			}
@@ -427,14 +414,15 @@ func TestInstallSymlinkDoesNotPrecreateTempAndCleansUpOnFailure(t *testing.T) {
 // TestInstallSymlinkRetriesWhenTempNameExists: a colliding temp link name must
 // retry with a fresh name rather than fail the install.
 func TestInstallSymlinkRetriesWhenTempNameExists(t *testing.T) {
-	prev := install.FS
 	attempts := 0
-	install.FS = install.FSFuncs{
+	dest := t.TempDir()
+	opts := durabilityOptions(t.TempDir(), dest)
+	opts.FS = &install.FSOps{
 		CreateTemp: os.CreateTemp,
 		SyncFile:   func(f *os.File) error { return f.Sync() },
 		CloseFile:  func(f *os.File) error { return f.Close() },
 		Rename:     os.Rename,
-		SyncDir:    install.SyncDirReal,
+		SyncDir:    func(string) error { return nil },
 		Symlink: func(target, linkPath string) error {
 			attempts++
 			if attempts == 1 {
@@ -445,10 +433,6 @@ func TestInstallSymlinkRetriesWhenTempNameExists(t *testing.T) {
 		Remove:   os.Remove,
 		MkdirAll: os.MkdirAll,
 	}
-	defer func() { install.FS = prev }()
-
-	dest := t.TempDir()
-	opts := durabilityOptions(t.TempDir(), dest)
 	if err := install.Symlink(opts, "/usr/local/bin/aiboxd", "target"); err != nil {
 		t.Fatalf("Symlink did not retry on an existing temp name: %v", err)
 	}
@@ -479,28 +463,39 @@ func TestInstallLeavesNoTempFileOnWriteOrChmodFailure(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prev := install.FS
-			install.FS = install.FSFuncs{
+			assets := seedInstallAssets(t)
+			bin := writeStandInBinary(t)
+			dest := t.TempDir()
+			opts := installOptions(assets, dest)
+			opts.BinarySource = bin
+			opts.FS = &install.FSOps{
 				CreateTemp: os.CreateTemp,
 				SyncFile:   func(f *os.File) error { return f.Sync() },
 				CloseFile:  func(f *os.File) error { return f.Close() },
 				Rename:     os.Rename,
-				SyncDir:    install.SyncDirReal,
+				SyncDir:    func(string) error { return nil },
 				Symlink:    os.Symlink,
 				Remove:     os.Remove,
 				MkdirAll:   os.MkdirAll,
 				WriteFile:  tc.write,
 				Chmod:      tc.chmod,
 			}
-			defer func() { install.FS = prev }()
-
-			dest := t.TempDir()
-			opts := durabilityOptions(t.TempDir(), dest)
-			var errb bytes.Buffer
-			if code := install.Content(opts, "/etc/aiboxd/config.toml.example", "x\n", 0o644, &errb); code == 0 {
-				t.Fatalf("Content succeeded with an injected %s", tc.name)
+			var out, errb bytes.Buffer
+			if code := install.Run(opts, &out, &errb); code == 0 {
+				t.Fatalf("install succeeded with an injected %s", tc.name)
 			}
-			requireEmptyDir(t, filepath.Join(dest, "etc/aiboxd"))
+			err := filepath.WalkDir(dest, func(p string, d os.DirEntry, werr error) error {
+				if werr != nil {
+					return werr
+				}
+				if !d.IsDir() && strings.HasPrefix(d.Name(), ".aiboxd-install-") {
+					t.Errorf("a failed install left temp file %s behind", p)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("walk %s: %v", dest, err)
+			}
 		})
 	}
 }

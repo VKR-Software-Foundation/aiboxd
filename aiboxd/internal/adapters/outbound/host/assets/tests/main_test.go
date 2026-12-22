@@ -8,41 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	_ "unsafe"
 
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 	"aiboxd/internal/adapters/outbound/host/assets/partition"
 )
-
-// The fetch test seam is unexported so production callers cannot override pins
-// or archive URLs. These declarations reach it from the external tests package.
-//
-//go:linkname fetchSetTestPin aiboxd/internal/adapters/outbound/host/assets/fetch.testSetPin
-func fetchSetTestPin(path, pin string)
-
-//go:linkname fetchClearTestPins aiboxd/internal/adapters/outbound/host/assets/fetch.testClearPins
-func fetchClearTestPins()
-
-//go:linkname fetchEnableTestPins aiboxd/internal/adapters/outbound/host/assets/fetch.testEnablePins
-func fetchEnableTestPins()
-
-//go:linkname fetchTestPinsInstalled aiboxd/internal/adapters/outbound/host/assets/fetch.testPinsInstalled
-func fetchTestPinsInstalled() bool
-
-//go:linkname fetchTestPin aiboxd/internal/adapters/outbound/host/assets/fetch.pinOverride
-func fetchTestPin(path string) (string, bool)
-
-//go:linkname fetchSetTestArchiveURL aiboxd/internal/adapters/outbound/host/assets/fetch.testSetArchiveURL
-func fetchSetTestArchiveURL(path, url string)
-
-//go:linkname fetchClearTestArchiveURLs aiboxd/internal/adapters/outbound/host/assets/fetch.testClearArchiveURLs
-func fetchClearTestArchiveURLs()
-
-//go:linkname fetchArchivePin aiboxd/internal/adapters/outbound/host/assets/fetch.archivePin
-func fetchArchivePin(path, pinned string) string
-
-//go:linkname fetchArchiveURL aiboxd/internal/adapters/outbound/host/assets/fetch.archiveURL
-func fetchArchiveURL(path, real string) string
 
 // --- partition table parsing ------------------------------------------------
 
@@ -607,14 +576,17 @@ func TestStatusFailsOnMissingAssets(t *testing.T) {
 // Mutation that makes it red: checking presence but not the hash — the
 // corrupted-asset case below is the same mutation seen from the other side.
 func TestStatusPassesWhenAllPresent(t *testing.T) {
-	withTestPins(t)
+	deps := testDeps()
 	dir := t.TempDir()
-	for _, a := range fetch.Plan(dir) {
-		seedAsset(t, a)
+	plan := deps.Plan(dir)
+	for _, a := range plan {
+		seedAssetPinned(t, deps, a)
 	}
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"-dir", dir, "status"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("status exited %d on a complete tree:\n%s%s", code, stdout.String(), stderr.String())
+	for _, a := range plan {
+		state, actual, err := deps.Inspect(a)
+		if state != fetch.StateOK {
+			t.Errorf("%s: state = %s (%v), want ok (actual %s)", a.Path, state, err, actual)
+		}
 	}
 }
 
@@ -623,22 +595,25 @@ func TestStatusPassesWhenAllPresent(t *testing.T) {
 //
 // Mutation that makes it red: verifying only existence.
 func TestStatusFailsOnCorruptedAsset(t *testing.T) {
-	withTestPins(t)
+	deps := testDeps()
 	dir := t.TempDir()
-	plan := fetch.Plan(dir)
+	plan := deps.Plan(dir)
 	for _, a := range plan {
-		seedAsset(t, a)
+		seedAssetPinned(t, deps, a)
 	}
 	victim := plan[0].Path
 	if err := os.WriteFile(victim, []byte("corrupted"), 0o644); err != nil {
 		t.Fatalf("corrupt: %v", err)
 	}
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"-dir", dir, "status"}, &stdout, &stderr); code == 0 {
-		t.Fatalf("status exited 0 with a corrupted %s", victim)
+	state, actual, err := deps.Inspect(plan[0])
+	if state != fetch.StateMismatch {
+		t.Fatalf("state = %s (err=%v), want mismatch for corrupted %s", state, err, victim)
 	}
-	if !bytes.Contains(stdout.Bytes(), []byte(victim)) {
-		t.Errorf("status did not name %s:\n%s", victim, stdout.String())
+	if actual != sha256Hex([]byte("corrupted")) {
+		t.Errorf("actual = %s, want the corrupted bytes' digest", actual)
+	}
+	if deps.PinFor(plan[0]) == actual {
+		t.Errorf("pin %s unexpectedly equals the corrupted digest", deps.PinFor(plan[0]))
 	}
 }
 
@@ -669,7 +644,6 @@ func TestVerifyDoesNotWrite(t *testing.T) {
 // or `os.RemoveAll(root)`) — the kept-archive assertions fail. Removing
 // nothing makes the output assertions fail.
 func TestCleanDefaultKeepsArchivesRemovesOutputs(t *testing.T) {
-	withTestPins(t)
 	root := filepath.Join(t.TempDir(), "assets")
 	for _, a := range fetch.Plan(root) {
 		seedAsset(t, a)
@@ -706,7 +680,6 @@ func TestCleanDefaultKeepsArchivesRemovesOutputs(t *testing.T) {
 // Mutation that makes it red: parsing the flag and ignoring it — every archive
 // assertion below fails, because the archives are still there.
 func TestCleanAllRemovesArchivesToo(t *testing.T) {
-	withTestPins(t)
 	root := filepath.Join(t.TempDir(), "assets")
 	for _, a := range fetch.Plan(root) {
 		seedAsset(t, a)
@@ -758,7 +731,6 @@ func TestCleanSummaryCountsDerivedAndKept(t *testing.T) {
 			wantLines: 7}, // 5 derived + the 2 archives
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			withTestPins(t)
 			root := filepath.Join(t.TempDir(), "assets")
 			for _, a := range fetch.Plan(root) {
 				seedAsset(t, a)
@@ -806,7 +778,6 @@ func TestCleanSummaryCountsDerivedAndKept(t *testing.T) {
 // (still 5) or len(fetch.InputArchives(root)) for the kept count (still 2) instead of the
 // number actually on disk.
 func TestCleanKeepsArchivesAfterOnlyOneIsPresent(t *testing.T) {
-	withTestPins(t)
 	root := filepath.Join(t.TempDir(), "assets")
 	plan := fetch.Plan(root)
 	seedAsset(t, plan[len(plan)-1]) // p1.erofs only
@@ -901,26 +872,14 @@ func fakeAssetContent(a fetch.Asset) []byte {
 	return []byte("synthetic content for " + filepath.Base(a.Path))
 }
 
-// withTestPins installs a path-keyed pin map for the duration of a test.
-func withTestPins(t *testing.T) {
-	t.Helper()
-	fetchEnableTestPins()
-	t.Cleanup(fetchClearTestPins)
-}
-
-// testPin returns the pin override installed for path, failing if there is none.
-func testPin(t *testing.T, path string) string {
-	t.Helper()
-	pin, ok := fetchTestPin(path)
-	if !ok {
-		t.Fatalf("no test pin installed for %s", path)
-	}
-	return pin
+// testDeps is the explicit, per-test fetch dependency set: the amd64 plan and a
+// path-keyed pin map the test owns. No package state is shared or restored.
+func testDeps() fetch.Deps {
+	return fetch.Deps{Arch: "amd64", Pins: map[string]string{}}
 }
 
 // seedAsset writes an asset's path with its seeded content, creating parent
-// directories. Symlinks are created as symlinks. It also records the pin the
-// status assertions must expect.
+// directories. Symlinks are created as symlinks.
 func seedAsset(t *testing.T, a fetch.Asset) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(a.Path), 0o755); err != nil {
@@ -936,8 +895,15 @@ func seedAsset(t *testing.T, a fetch.Asset) {
 	if err := os.WriteFile(a.Path, body, 0o755); err != nil {
 		t.Fatalf("seed %s: %v", a.Path, err)
 	}
-	if fetchTestPinsInstalled() {
-		fetchSetTestPin(a.Path, sha256Hex(body))
+}
+
+// seedAssetPinned seeds an asset and records its digest in the test's own pin
+// map, so the explicit deps verify the seeded bytes.
+func seedAssetPinned(t *testing.T, deps fetch.Deps, a fetch.Asset) {
+	t.Helper()
+	seedAsset(t, a)
+	if !a.IsSymlink() {
+		deps.Pins[a.Path] = sha256Hex(fakeAssetContent(a))
 	}
 }
 
@@ -946,7 +912,7 @@ func seedAsset(t *testing.T, a fetch.Asset) {
 // which paths survive, not about the bytes being real.
 func seedInputArchives(t *testing.T, root string) []string {
 	t.Helper()
-	paths := fetch.InputArchives(root)
+	paths := testDeps().InputArchives(root)
 	for _, p := range paths {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatalf("mkdir for %s: %v", p, err)

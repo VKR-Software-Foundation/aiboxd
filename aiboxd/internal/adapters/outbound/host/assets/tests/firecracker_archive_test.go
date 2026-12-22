@@ -19,13 +19,6 @@ func firecrackerArchivePath(dir string) string {
 		"firecracker-v"+fetch.FirecrackerVersion+"-x86_64.tgz")
 }
 
-// withTestArchiveURLs installs a path-keyed URL override map for one test.
-func withTestArchiveURLs(t *testing.T) {
-	t.Helper()
-	fetchClearTestArchiveURLs()
-	t.Cleanup(fetchClearTestArchiveURLs)
-}
-
 // syntheticFirecrackerTgz returns a valid gzip tar with the two members the
 // Firecracker group extracts, using the real nested member layout.
 func syntheticFirecrackerTgz(t *testing.T) []byte {
@@ -40,15 +33,23 @@ func syntheticFirecrackerTgz(t *testing.T) []byte {
 // pinSyntheticFirecrackerOutputs points the two Firecracker binary pins at the
 // synthetic member bodies, so a test that wants to isolate the archive check
 // does not fail later in InstallTmp.
-func pinSyntheticFirecrackerOutputs(t *testing.T, dir string) {
+func pinSyntheticFirecrackerOutputs(t *testing.T, deps fetch.Deps, dir string) {
 	t.Helper()
-	for _, a := range fetch.Plan(dir) {
+	for _, a := range deps.Plan(dir) {
 		switch a.Name {
 		case "firecracker-v" + fetch.FirecrackerVersion + "-x86_64":
-			fetchSetTestPin(a.Path, sha256Hex([]byte("FIRECRACKER")))
+			deps.Pins[a.Path] = sha256Hex([]byte("FIRECRACKER"))
 		case "jailer-v" + fetch.FirecrackerVersion + "-x86_64":
-			fetchSetTestPin(a.Path, sha256Hex([]byte("JAILER")))
+			deps.Pins[a.Path] = sha256Hex([]byte("JAILER"))
 		}
+	}
+}
+
+func testArchiveDeps() fetch.Deps {
+	return fetch.Deps{
+		Arch:        "amd64",
+		Pins:        map[string]string{},
+		ArchiveURLs: map[string]string{},
 	}
 }
 
@@ -62,7 +63,7 @@ func pinSyntheticFirecrackerOutputs(t *testing.T, dir string) {
 // and FetchFirecrackerGroup returns nil.
 func TestFetchFirecrackerGroupRejectsTamperedArchive(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "assets")
-	withTestPins(t)
+	deps := testArchiveDeps()
 	fcTgz := firecrackerArchivePath(dir)
 	if err := os.MkdirAll(filepath.Dir(fcTgz), 0o755); err != nil {
 		t.Fatalf("mkdir archive dir: %v", err)
@@ -71,12 +72,12 @@ func TestFetchFirecrackerGroupRejectsTamperedArchive(t *testing.T) {
 	if err := os.WriteFile(fcTgz, body, 0o644); err != nil {
 		t.Fatalf("seed archive: %v", err)
 	}
-	pinSyntheticFirecrackerOutputs(t, dir)
+	pinSyntheticFirecrackerOutputs(t, deps, dir)
 	// The expected archive digest is not the seeded bytes' digest.
-	fetchSetTestPin(fcTgz, sha256Hex([]byte("some other archive")))
+	deps.Pins[fcTgz] = sha256Hex([]byte("some other archive"))
 
 	var stdout bytes.Buffer
-	err := fetch.FetchFirecrackerGroup(dir, false, &stdout)
+	err := deps.FetchFirecrackerGroup(dir, false, &stdout)
 	if err == nil {
 		t.Fatalf("FetchFirecrackerGroup accepted a tampered archive:\n%s", stdout.String())
 	}
@@ -97,7 +98,7 @@ func TestFetchFirecrackerGroupRejectsTamperedArchive(t *testing.T) {
 	if rerr != nil || !bytes.Equal(got, body) {
 		t.Errorf("tampered archive was modified (read err=%v, %d bytes)", rerr, len(got))
 	}
-	for _, a := range fetch.Plan(dir) {
+	for _, a := range deps.Plan(dir) {
 		if a.Group != fetch.GroupFirecracker {
 			continue
 		}
@@ -115,8 +116,7 @@ func TestFetchFirecrackerGroupRejectsTamperedArchive(t *testing.T) {
 // download is installed and the group proceeds.
 func TestFetchFirecrackerGroupRejectsMismatchedDownload(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "assets")
-	withTestPins(t)
-	withTestArchiveURLs(t)
+	deps := testArchiveDeps()
 	fcTgz := firecrackerArchivePath(dir)
 	body := syntheticFirecrackerTgz(t)
 
@@ -125,12 +125,12 @@ func TestFetchFirecrackerGroupRejectsMismatchedDownload(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	fetchSetTestArchiveURL(fcTgz, srv.URL)
-	pinSyntheticFirecrackerOutputs(t, dir)
-	fetchSetTestPin(fcTgz, sha256Hex([]byte("a different download")))
+	deps.ArchiveURLs[fcTgz] = srv.URL
+	pinSyntheticFirecrackerOutputs(t, deps, dir)
+	deps.Pins[fcTgz] = sha256Hex([]byte("a different download"))
 
 	var stdout bytes.Buffer
-	err := fetch.FetchFirecrackerGroup(dir, false, &stdout)
+	err := deps.FetchFirecrackerGroup(dir, false, &stdout)
 	if err == nil {
 		t.Fatalf("FetchFirecrackerGroup accepted a mismatched download:\n%s", stdout.String())
 	}
@@ -152,8 +152,7 @@ func TestFetchFirecrackerGroupRejectsMismatchedDownload(t *testing.T) {
 // matching digest is installed and its outputs extracted and verified.
 func TestFetchFirecrackerGroupAcceptsPinnedDownload(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "assets")
-	withTestPins(t)
-	withTestArchiveURLs(t)
+	deps := testArchiveDeps()
 	fcTgz := firecrackerArchivePath(dir)
 	body := syntheticFirecrackerTgz(t)
 
@@ -162,23 +161,23 @@ func TestFetchFirecrackerGroupAcceptsPinnedDownload(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	fetchSetTestArchiveURL(fcTgz, srv.URL)
-	pinSyntheticFirecrackerOutputs(t, dir)
-	fetchSetTestPin(fcTgz, sha256Hex(body))
+	deps.ArchiveURLs[fcTgz] = srv.URL
+	pinSyntheticFirecrackerOutputs(t, deps, dir)
+	deps.Pins[fcTgz] = sha256Hex(body)
 
 	var stdout bytes.Buffer
-	if err := fetch.FetchFirecrackerGroup(dir, false, &stdout); err != nil {
+	if err := deps.FetchFirecrackerGroup(dir, false, &stdout); err != nil {
 		t.Fatalf("FetchFirecrackerGroup from a matching download: %v\n%s", err, stdout.String())
 	}
 	sum, err := fetch.FileSHA256(fcTgz)
 	if err != nil {
 		t.Fatalf("hash installed archive: %v", err)
 	}
-	wantArchive := testPin(t, fcTgz)
+	wantArchive := deps.Pins[fcTgz]
 	if sum != wantArchive {
 		t.Errorf("installed archive sha256 = %s, want %s", sum, wantArchive)
 	}
-	for _, a := range fetch.Plan(dir) {
+	for _, a := range deps.Plan(dir) {
 		if a.Group != fetch.GroupFirecracker {
 			continue
 		}
@@ -187,7 +186,7 @@ func TestFetchFirecrackerGroupAcceptsPinnedDownload(t *testing.T) {
 			t.Errorf("%s was not installed: %v", a.Path, rerr)
 			continue
 		}
-		want := testPin(t, a.Path)
+		want := deps.Pins[a.Path]
 		if sum, _ := fetch.FileSHA256(a.Path); sum != want {
 			t.Errorf("%s sha256 = %s, want %s", a.Path, sum, want)
 		}
@@ -198,7 +197,7 @@ func TestFetchFirecrackerGroupAcceptsPinnedDownload(t *testing.T) {
 // TestFirecrackerArchivePinIsPinnedInProduction: the production fetch path
 // passes a non-empty expected checksum — the published Firecracker tarball
 // digest — so an existing archive that does not match it is refused at the
-// archive step, before extraction. No test pin override is installed here.
+// archive step, before extraction. No pin override is installed here.
 //
 // Mutation that makes it red: passing want="" in FetchFirecrackerGroup — the
 // seeded archive is accepted as TOFU and the error moves to the binary pin
@@ -221,11 +220,9 @@ func TestFirecrackerArchivePinIsPinnedInProduction(t *testing.T) {
 		t.Fatalf("seed archive: %v", err)
 	}
 
-	fetchClearTestPins()
-	t.Cleanup(fetchClearTestPins)
-
+	deps := fetch.Deps{Arch: "amd64"}
 	var stdout bytes.Buffer
-	err := fetch.FetchFirecrackerGroup(dir, false, &stdout)
+	err := deps.FetchFirecrackerGroup(dir, false, &stdout)
 	if err == nil {
 		t.Fatalf("production fetch accepted an archive that does not match the pinned digest:\n%s", stdout.String())
 	}
@@ -243,41 +240,43 @@ func TestFirecrackerArchivePinIsPinnedInProduction(t *testing.T) {
 	}
 }
 
-// TestArchiveSeamDefaultsAndOverrides pins the test seam contract: with no
-// override installed archivePin and archiveURL return their production
-// arguments, and installing an override changes the lookup until it is cleared.
+// TestArchiveSeamDefaultsAndOverrides pins the dependency contract: with no
+// override installed ArchivePin and ArchiveURL return their production
+// arguments, and a per-test Deps override changes the lookup without touching
+// any package state.
 //
-// Mutation that makes it red: making the seam override sticky (not cleared) or
-// applying it when no test installed one.
+// Mutation that makes it red: applying an override when the map is empty, or
+// ignoring the map when an entry is present.
 func TestArchiveSeamDefaultsAndOverrides(t *testing.T) {
 	const path = "/tmp/example-firecracker.tgz"
 	const realPin = fetch.FirecrackerTarballSHA256
 	const realURL = "https://example.invalid/firecracker.tgz"
 
-	if got := fetchArchivePin(path, realPin); got != realPin {
-		t.Fatalf("archivePin default = %q, want %q", got, realPin)
+	base := fetch.Deps{Arch: "amd64"}
+	if got := base.ArchivePin(path, realPin); got != realPin {
+		t.Fatalf("ArchivePin default = %q, want %q", got, realPin)
 	}
-	if got := fetchArchiveURL(path, realURL); got != realURL {
-		t.Fatalf("archiveURL default = %q, want %q", got, realURL)
-	}
-
-	withTestPins(t)
-	withTestArchiveURLs(t)
-	fetchSetTestPin(path, "override-pin")
-	fetchSetTestArchiveURL(path, "http://override.invalid/archive.tgz")
-	if got := fetchArchivePin(path, realPin); got != "override-pin" {
-		t.Errorf("archivePin override = %q, want %q", got, "override-pin")
-	}
-	if got := fetchArchiveURL(path, realURL); got != "http://override.invalid/archive.tgz" {
-		t.Errorf("archiveURL override = %q, want %q", got, "http://override.invalid/archive.tgz")
+	if got := base.ArchiveURL(path, realURL); got != realURL {
+		t.Fatalf("ArchiveURL default = %q, want %q", got, realURL)
 	}
 
-	fetchClearTestPins()
-	fetchClearTestArchiveURLs()
-	if got := fetchArchivePin(path, realPin); got != realPin {
-		t.Errorf("archivePin after clear = %q, want %q", got, realPin)
+	over := fetch.Deps{
+		Arch:        "amd64",
+		Pins:        map[string]string{path: "override-pin"},
+		ArchiveURLs: map[string]string{path: "http://override.invalid/archive.tgz"},
 	}
-	if got := fetchArchiveURL(path, realURL); got != realURL {
-		t.Errorf("archiveURL after clear = %q, want %q", got, realURL)
+	if got := over.ArchivePin(path, realPin); got != "override-pin" {
+		t.Errorf("ArchivePin override = %q, want %q", got, "override-pin")
+	}
+	if got := over.ArchiveURL(path, realURL); got != "http://override.invalid/archive.tgz" {
+		t.Errorf("ArchiveURL override = %q, want %q", got, "http://override.invalid/archive.tgz")
+	}
+
+	empty := fetch.Deps{Arch: "amd64", Pins: map[string]string{}, ArchiveURLs: map[string]string{}}
+	if got := empty.ArchivePin(path, realPin); got != realPin {
+		t.Errorf("ArchivePin with empty map = %q, want %q", got, realPin)
+	}
+	if got := empty.ArchiveURL(path, realURL); got != realURL {
+		t.Errorf("ArchiveURL with empty map = %q, want %q", got, realURL)
 	}
 }

@@ -21,7 +21,7 @@ import (
 // fail, and "a failed install leaves nothing behind" would then be untestable.
 // internal/adapters/outbound/host/install/tests enforces that with an AST walk
 // over this package's own source.
-type FSFuncs struct {
+type FSOps struct {
 	CreateTemp func(dir, pattern string) (*os.File, error)
 	SyncFile   func(f *os.File) error
 	CloseFile  func(f *os.File) error
@@ -37,87 +37,89 @@ type FSFuncs struct {
 	Lstat      func(path string) (os.FileInfo, error)
 }
 
-// FS is the seam an install commits through.
-var FS = FSFuncs{
-	CreateTemp: os.CreateTemp,
-	SyncFile:   func(f *os.File) error { return f.Sync() },
-	CloseFile:  func(f *os.File) error { return f.Close() },
-	WriteFile: func(f *os.File, body string) error {
-		_, err := f.WriteString(body)
-		return err
-	},
-	Chmod:    func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) },
-	Open:     os.Open,
-	Copy:     func(dst, src *os.File) (int64, error) { return io.Copy(dst, src) },
-	Rename:   os.Rename,
-	SyncDir:  SyncDirReal,
-	Symlink:  os.Symlink,
-	Remove:   os.Remove,
-	MkdirAll: os.MkdirAll,
-	Lstat:    os.Lstat,
-}
-
-// closeFile routes closing through the seam, falling back to f.Close for a test
-// seam that only sets the fields it cares about.
-func closeFile(f *os.File) error {
-	if FS.CloseFile != nil {
-		return FS.CloseFile(f)
+// defaultFSOps is the production filesystem implementation.
+func defaultFSOps() FSOps {
+	return FSOps{
+		CreateTemp: os.CreateTemp,
+		SyncFile:   func(f *os.File) error { return f.Sync() },
+		CloseFile:  func(f *os.File) error { return f.Close() },
+		WriteFile: func(f *os.File, body string) error {
+			_, err := f.WriteString(body)
+			return err
+		},
+		Chmod:    func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) },
+		Open:     os.Open,
+		Copy:     func(dst, src *os.File) (int64, error) { return io.Copy(dst, src) },
+		Rename:   os.Rename,
+		SyncDir:  syncDirReal,
+		Symlink:  os.Symlink,
+		Remove:   os.Remove,
+		MkdirAll: os.MkdirAll,
+		Lstat:    os.Lstat,
 	}
-	return f.Close()
 }
 
-// writeString routes a string body write through the seam.
-func writeString(f *os.File, body string) error {
-	if FS.WriteFile != nil {
-		return FS.WriteFile(f, body)
+// fs resolves the filesystem dependency, filling any nil hook with the real os
+// implementation so a partial test struct still works.
+func (o *Opts) fs() FSOps {
+	def := defaultFSOps()
+	if o.FS == nil {
+		return def
 	}
-	_, err := f.WriteString(body)
-	return err
-}
-
-// chmodFile routes the mode change through the seam.
-func chmodFile(f *os.File, mode os.FileMode) error {
-	if FS.Chmod != nil {
-		return FS.Chmod(f, mode)
+	out := *o.FS
+	if out.CreateTemp == nil {
+		out.CreateTemp = def.CreateTemp
 	}
-	return f.Chmod(mode)
-}
-
-// openFile routes opening a source file through the seam.
-func openFile(path string) (*os.File, error) {
-	if FS.Open != nil {
-		return FS.Open(path)
+	if out.SyncFile == nil {
+		out.SyncFile = def.SyncFile
 	}
-	return os.Open(path)
-}
-
-// copyFile streams src into dst through the seam with io.Copy's bounded buffer.
-func copyFile(dst, src *os.File) (int64, error) {
-	if FS.Copy != nil {
-		return FS.Copy(dst, src)
+	if out.CloseFile == nil {
+		out.CloseFile = def.CloseFile
 	}
-	return io.Copy(dst, src)
-}
-
-// mkdirAll routes directory creation through the seam, falling back to
-// os.MkdirAll for a test seam that only sets the fields it cares about.
-func mkdirAll(path string, perm os.FileMode) error {
-	if FS.MkdirAll != nil {
-		return FS.MkdirAll(path, perm)
+	if out.WriteFile == nil {
+		out.WriteFile = def.WriteFile
 	}
-	return os.MkdirAll(path, perm)
-}
-
-// lstat routes the config-exists probe through the seam, falling back to
-// os.Lstat for a test seam that only sets the fields it cares about.
-func lstat(path string) (os.FileInfo, error) {
-	if FS.Lstat != nil {
-		return FS.Lstat(path)
+	if out.Chmod == nil {
+		out.Chmod = def.Chmod
 	}
-	return os.Lstat(path)
+	if out.Open == nil {
+		out.Open = def.Open
+	}
+	if out.Copy == nil {
+		out.Copy = def.Copy
+	}
+	if out.Rename == nil {
+		out.Rename = def.Rename
+	}
+	if out.SyncDir == nil {
+		out.SyncDir = def.SyncDir
+	}
+	if out.Symlink == nil {
+		out.Symlink = def.Symlink
+	}
+	if out.Remove == nil {
+		out.Remove = def.Remove
+	}
+	if out.MkdirAll == nil {
+		out.MkdirAll = def.MkdirAll
+	}
+	if out.Lstat == nil {
+		out.Lstat = def.Lstat
+	}
+	return out
 }
 
-// SyncDirReal fsyncs a DIRECTORY, which is what makes a rename durable: the new
+// writeString routes a string body write through the resolved seam.
+func writeString(fs FSOps, f *os.File, body string) error {
+	return fs.WriteFile(f, body)
+}
+
+// chmodFile routes the mode change through the resolved seam.
+func chmodFile(fs FSOps, f *os.File, mode os.FileMode) error {
+	return fs.Chmod(f, mode)
+}
+
+// syncDirReal fsyncs a DIRECTORY, which is what makes a rename durable: the new
 // name lives in that directory's data, and without the sync a power loss can
 // revert the rename even though the file's own blocks were synced.
 //
@@ -126,7 +128,7 @@ func lstat(path string) (os.FileInfo, error) {
 // worse than losing the rename's durability on a filesystem that cannot provide
 // it. Every other error is returned, because that one means the directory is
 // broken rather than merely incapable.
-func SyncDirReal(path string) error {
+func syncDirReal(path string) error {
 	d, err := os.Open(path)
 	if err != nil {
 		return err

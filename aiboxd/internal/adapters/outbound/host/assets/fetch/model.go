@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,33 +26,51 @@ type Arch struct {
 	Kata        string
 }
 
-// supportedArches is the closed set of host architectures the pinned assets
-// cover. Only amd64 is supported: the pinned Firecracker release ships x86_64
-// binaries and the pinned Kata archive is amd64.
-var supportedArches = map[string]Arch{
-	"amd64": {GOARCH: "amd64", Firecracker: "x86_64", Kata: "amd64"},
+// Deps is the explicit dependency set for the fetch pipeline. The zero value is
+// the production configuration: the host's runtime.GOARCH, no pin or archive
+// URL overrides, the default HTTP client and the real filesystem operations.
+type Deps struct {
+	// Arch is the host GOARCH token; empty means runtime.GOARCH.
+	Arch string
+	// Pins overrides an asset's or archive's expected sha256 by path.
+	Pins map[string]string
+	// ArchiveURLs overrides an archive's download URL by archive path.
+	ArchiveURLs map[string]string
+	// HTTPClient is used for archive downloads; nil means the default client.
+	HTTPClient *http.Client
+	// FS is the filesystem seam; nil means the real os operations.
+	FS *AssetsFSFuncs
 }
-
-// HostArch is the host's GOARCH token. It is a variable only so tests can
-// substitute an unsupported architecture; production leaves it at runtime.GOARCH.
-var HostArch = runtime.GOARCH
 
 // ArchFor maps a GOARCH token to the pinned release naming. An unsupported
 // token is refused with both the observed and supported architectures named, so
 // the operator does not get a wrong-architecture asset tree by accident.
 func ArchFor(goarch string) (Arch, error) {
-	if arch, ok := supportedArches[goarch]; ok {
-		return arch, nil
+	switch goarch {
+	case "amd64":
+		return Arch{GOARCH: "amd64", Firecracker: "x86_64", Kata: "amd64"}, nil
 	}
 	return Arch{}, fmt.Errorf("unsupported host architecture %q: the pinned VM assets support only amd64 (x86_64)", goarch)
 }
 
+// arch resolves the host GOARCH this dependency set targets.
+func (d Deps) arch() (Arch, error) {
+	goarch := d.Arch
+	if goarch == "" {
+		goarch = runtime.GOARCH
+	}
+	return ArchFor(goarch)
+}
+
 // CheckArch refuses the host architecture when the pinned assets do not cover
 // it. Commands call this before planning any paths.
-func CheckArch() error {
-	_, err := ArchFor(HostArch)
+func (d Deps) CheckArch() error {
+	_, err := d.arch()
 	return err
 }
+
+// CheckArch is CheckArch with the production dependencies.
+func CheckArch() error { return Deps{}.CheckArch() }
 
 func firecrackerURLFor(arch Arch) string {
 	return "https://github.com/firecracker-microvm/firecracker/releases/download/v" +
@@ -153,33 +172,36 @@ const (
 	StateUnverifiable = "unverifiable"
 )
 
-// PinFor is the pin a file asset is checked against. A test may override it by
-// path; otherwise it is the pinned constant. A symlink has no bytes of its
-// own, so it has no pin.
-func PinFor(a Asset) string {
+// PinFor is the pin a file asset is checked against. Deps may override it by
+// path; otherwise it is the pinned constant. A symlink has no bytes of its own,
+// so it has no pin.
+func (d Deps) PinFor(a Asset) string {
 	if a.IsSymlink() {
 		return ""
 	}
-	if p, ok := pinOverride(a.Path); ok {
+	if p, ok := d.Pins[a.Path]; ok {
 		return p
 	}
 	return a.Pin
 }
 
-// archivePin is the expected digest for a downloaded archive. Like PinFor, a
-// test may override it by path; production has no override installed and
-// therefore always uses the pinned constant.
-func archivePin(path, pinned string) string {
-	if p, ok := pinOverride(path); ok {
+// PinFor is PinFor with the production dependencies.
+func PinFor(a Asset) string { return Deps{}.PinFor(a) }
+
+// ArchivePin is the expected digest for a downloaded archive. Deps may override
+// it by path; production has no override installed and therefore always uses
+// the pinned constant.
+func (d Deps) ArchivePin(path, pinned string) string {
+	if p, ok := d.Pins[path]; ok {
 		return p
 	}
 	return pinned
 }
 
-// archiveURL is the URL an archive is downloaded from, with a test override by
+// ArchiveURL is the URL an archive is downloaded from, with a Deps override by
 // archive path when one is installed.
-func archiveURL(path, real string) string {
-	if u, ok := archiveURLOverride(path); ok {
+func (d Deps) ArchiveURL(path, real string) string {
+	if u, ok := d.ArchiveURLs[path]; ok {
 		return u
 	}
 	return real
@@ -191,8 +213,8 @@ func archiveURL(path, real string) string {
 // (options/assets/assetroot.go:22-27): -firecracker, -jailer, -kernel
 // (a symlink) and -rootfs. Changing them here without changing the daemon's
 // consts gives a tree `-backend=real` reports as missing.
-func Plan(dir string) []Asset {
-	arch, err := ArchFor(HostArch)
+func (d Deps) Plan(dir string) []Asset {
+	arch, err := d.arch()
 	if err != nil {
 		return nil
 	}
@@ -242,9 +264,12 @@ func Plan(dir string) []Asset {
 	}
 }
 
+// Plan is Plan with the production dependencies.
+func Plan(dir string) []Asset { return Deps{}.Plan(dir) }
+
 // Inspect reports an asset's state and its actual digest. A symlink is checked
 // by resolving it and comparing the TARGET's name; its bytes are the target's.
-func Inspect(a Asset) (state, actual string, err error) {
+func (d Deps) Inspect(a Asset) (state, actual string, err error) {
 	fi, statErr := os.Lstat(a.Path)
 	if statErr != nil {
 		if os.IsNotExist(statErr) {
@@ -274,7 +299,7 @@ func Inspect(a Asset) (state, actual string, err error) {
 	if err != nil {
 		return StateUnverifiable, "-", err
 	}
-	pin := PinFor(a)
+	pin := d.PinFor(a)
 	if pin == "" {
 		// TOFU with no pin: present and hashed, but nothing to compare
 		// against. It is not a failure — the tree is usable — but the missing
@@ -286,3 +311,6 @@ func Inspect(a Asset) (state, actual string, err error) {
 	}
 	return StateOK, actual, nil
 }
+
+// Inspect is Inspect with the production dependencies.
+func Inspect(a Asset) (state, actual string, err error) { return Deps{}.Inspect(a) }

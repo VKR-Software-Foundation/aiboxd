@@ -19,87 +19,19 @@ const (
 	httpTimeout   = 10 * time.Minute
 )
 
-// testSeams holds path-keyed overrides installed only by tests, so seeded
-// content and the expected digest come from one source instead of being
-// derived from the code under test. A channel token guards both maps without
-// importing sync (the provisioning import allow-list excludes it), so a test
-// installing or clearing an override cannot race with a concurrent read from
-// PinFor, archivePin or archiveURL. Both maps are nil in the real binary.
-var testSeams = struct {
-	lock     chan struct{}
-	pins     map[string]string
-	archives map[string]string
-}{
-	lock: make(chan struct{}, 1),
-}
-
-func lockTestSeams()   { testSeams.lock <- struct{}{} }
-func unlockTestSeams() { <-testSeams.lock }
-
-// The test* functions below are the seam used by the external tests package
-// through //go:linkname. They are unexported so production callers cannot
-// override pins or archive URLs.
-
-func testEnablePins() {
-	lockTestSeams()
-	defer unlockTestSeams()
-	testSeams.pins = map[string]string{}
-}
-
-func testSetPin(path, pin string) {
-	lockTestSeams()
-	defer unlockTestSeams()
-	if testSeams.pins == nil {
-		testSeams.pins = map[string]string{}
+// httpClient resolves the HTTP client dependency; nil means a fresh client with
+// the provisioning timeout.
+func (d Deps) httpClient() *http.Client {
+	if d.HTTPClient != nil {
+		return d.HTTPClient
 	}
-	testSeams.pins[path] = pin
-}
-
-func testClearPins() {
-	lockTestSeams()
-	defer unlockTestSeams()
-	testSeams.pins = nil
-}
-
-func testPinsInstalled() bool {
-	lockTestSeams()
-	defer unlockTestSeams()
-	return testSeams.pins != nil
-}
-
-func pinOverride(path string) (string, bool) {
-	lockTestSeams()
-	defer unlockTestSeams()
-	pin, ok := testSeams.pins[path]
-	return pin, ok
-}
-
-func testSetArchiveURL(path, url string) {
-	lockTestSeams()
-	defer unlockTestSeams()
-	if testSeams.archives == nil {
-		testSeams.archives = map[string]string{}
-	}
-	testSeams.archives[path] = url
-}
-
-func testClearArchiveURLs() {
-	lockTestSeams()
-	defer unlockTestSeams()
-	testSeams.archives = nil
-}
-
-func archiveURLOverride(path string) (string, bool) {
-	lockTestSeams()
-	defer unlockTestSeams()
-	u, ok := testSeams.archives[path]
-	return u, ok
+	return &http.Client{Timeout: httpTimeout}
 }
 
 // FetchFirecrackerGroup downloads the Firecracker tgz, extracts the two
 // binaries, verifies each against its published hash and installs them.
-func FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
-	arch, err := ArchFor(HostArch)
+func (d Deps) FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
+	arch, err := d.arch()
 	if err != nil {
 		return err
 	}
@@ -110,24 +42,30 @@ func FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
 	if err := os.MkdirAll(fcRel, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", fcRel, err)
 	}
-	want := archivePin(archive, FirecrackerTarballSHA256)
-	url := archiveURL(archive, firecrackerURLFor(arch))
-	if err := ensureArchive(archive, url, "firecracker tarball", want, force, stdout); err != nil {
+	want := d.ArchivePin(archive, FirecrackerTarballSHA256)
+	url := d.ArchiveURL(archive, firecrackerURLFor(arch))
+	if err := d.ensureArchive(archive, url, "firecracker tarball", want, force, stdout); err != nil {
 		return err
 	}
 
-	for _, a := range groupAssets(Plan(dir), GroupFirecracker) {
+	for _, a := range groupAssets(d.Plan(dir), GroupFirecracker) {
 		fmt.Fprintf(stdout, "fetching %s\n", a.Name)
 		tmp, err := extract.ExtractMember(archive, a.Name, stdout)
 		if err != nil {
 			return err
 		}
-		if err := InstallTmp(tmp, a.Path, PinFor(a), 0o755); err != nil {
+		if err := d.InstallTmp(tmp, a.Path, d.PinFor(a), 0o755); err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "installed %s\n", a.Path)
 	}
 	return nil
+}
+
+// FetchFirecrackerGroup is FetchFirecrackerGroup with the production
+// dependencies.
+func FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
+	return Deps{}.FetchFirecrackerGroup(dir, force, stdout)
 }
 
 // FetchKataGroup downloads the kata tar.zst, extracts the kernel and its
@@ -136,8 +74,8 @@ func FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) error {
 // The disk image is extracted to a temp file first: the carve is a random
 // access over it, and the archive is a stream. The temp file is removed on
 // every path, including failure.
-func FetchKataGroup(dir string, force bool, stdout io.Writer) error {
-	arch, err := ArchFor(HostArch)
+func (d Deps) FetchKataGroup(dir string, force bool, stdout io.Writer) error {
+	arch, err := d.arch()
 	if err != nil {
 		return err
 	}
@@ -148,13 +86,15 @@ func FetchKataGroup(dir string, force bool, stdout io.Writer) error {
 	if err := os.MkdirAll(kernelDir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", kernelDir, err)
 	}
-	if err := ensureArchive(archive, kataURLFor(arch), "kata tarball", KataTarballSHA256, force, stdout); err != nil {
+	wantArchive := d.ArchivePin(archive, KataTarballSHA256)
+	url := d.ArchiveURL(archive, kataURLFor(arch))
+	if err := d.ensureArchive(archive, url, "kata tarball", wantArchive, force, stdout); err != nil {
 		return err
 	}
 
-	kernelPath := filepath.Join(kernelDir, KataKernelName)
+	kernelAsset := Asset{Path: kernelPathOf(kernelDir), Pin: KataVmlinuxSHA256}
 	kernelOK := false
-	if state, _, _ := Inspect(Asset{Path: kernelPath, Pin: KataVmlinuxSHA256}); state == StateOK && !force {
+	if state, _, _ := d.Inspect(kernelAsset); state == StateOK && !force {
 		kernelOK = true
 	}
 	if !kernelOK {
@@ -163,21 +103,22 @@ func FetchKataGroup(dir string, force bool, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := InstallTmp(tmp, kernelPath, KataVmlinuxSHA256, 0o644); err != nil {
+		if err := d.InstallTmp(tmp, kernelAsset.Path, d.PinFor(kernelAsset), 0o644); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "installed %s\n", kernelPath)
+		fmt.Fprintf(stdout, "installed %s\n", kernelAsset.Path)
 	}
 
 	// The symlink the daemon's -kernel default names.
 	linkPath := filepath.Join(kernelDir, KataKernelLink)
-	if err := InstallSymlink(linkPath, KataKernelName, force); err != nil {
+	if err := d.InstallSymlink(linkPath, KataKernelName, force); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "installed %s\n", linkPath)
 
 	// The carve.
-	if state, _, _ := Inspect(Asset{Path: erofsPath, Pin: KataErofsSHA256}); state == StateOK && !force {
+	erofsAsset := Asset{Path: erofsPath, Pin: KataErofsSHA256}
+	if state, _, _ := d.Inspect(erofsAsset); state == StateOK && !force {
 		fmt.Fprintf(stdout, "verified p1.erofs\n")
 		return nil
 	}
@@ -207,11 +148,20 @@ func FetchKataGroup(dir string, force bool, stdout io.Writer) error {
 	if err := partition.CarvePartition1(imgTmp, erofsPath); err != nil {
 		return err
 	}
-	if err := verifyInstalledErofs(erofsPath, KataErofsSHA256); err != nil {
+	if err := verifyInstalledErofs(erofsPath, d.PinFor(erofsAsset)); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "installed %s\n", erofsPath)
 	return nil
+}
+
+// FetchKataGroup is FetchKataGroup with the production dependencies.
+func FetchKataGroup(dir string, force bool, stdout io.Writer) error {
+	return Deps{}.FetchKataGroup(dir, force, stdout)
+}
+
+func kernelPathOf(kernelDir string) string {
+	return filepath.Join(kernelDir, KataKernelName)
 }
 
 // ensureArchive makes archivePath exist and hash to want, downloading it from
@@ -222,7 +172,7 @@ func FetchKataGroup(dir string, force bool, stdout io.Writer) error {
 // that is verified BEFORE the rename, so a bad fetch leaves the old archive
 // and no partial file at the final path. want=="" means no pin exists (TOFU);
 // the digest is then printed and the file accepted.
-func ensureArchive(path, url, label, want string, force bool, stdout io.Writer) error {
+func (d Deps) ensureArchive(path, url, label, want string, force bool, stdout io.Writer) error {
 	if _, err := os.Stat(path); err == nil && !force {
 		if want == "" {
 			got, herr := FileSHA256(path)
@@ -243,7 +193,7 @@ func ensureArchive(path, url, label, want string, force bool, stdout io.Writer) 
 	}
 
 	fmt.Fprintf(stdout, "fetching %s\n", label)
-	tmp, err := fetchToTemp(url, path, stdout)
+	tmp, err := d.fetchToTemp(url, path, stdout)
 	if err != nil {
 		return err
 	}
@@ -263,14 +213,15 @@ func ensureArchive(path, url, label, want string, force bool, stdout io.Writer) 
 	} else if _, verr := VerifyFileSHA256(tmp, want); verr != nil {
 		return fmt.Errorf("%s: %w", label, verr)
 	}
-	if err := commitFile(tmp); err != nil {
+	if err := d.commitFile(tmp); err != nil {
 		return fmt.Errorf("install %s: %w", path, err)
 	}
-	if err := AssetsFS.Rename(tmp, path); err != nil {
+	fs := d.fs()
+	if err := fs.Rename(tmp, path); err != nil {
 		return fmt.Errorf("install %s: %w", path, err)
 	}
 	committed = true
-	if err := AssetsFS.SyncDir(filepath.Dir(path)); err != nil {
+	if err := fs.SyncDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("fsync %s: %w", filepath.Dir(path), err)
 	}
 	fmt.Fprintf(stdout, "installed %s\n", path)
@@ -280,15 +231,14 @@ func ensureArchive(path, url, label, want string, force bool, stdout io.Writer) 
 // fetchToTemp downloads url into a temp file next to dest and returns its path.
 // The temp file is the caller's to rename or remove, so a failed download can
 // never leave a partial file at dest.
-func fetchToTemp(url, dest string, stdout io.Writer) (string, error) {
-	client := &http.Client{Timeout: httpTimeout}
+func (d Deps) fetchToTemp(url, dest string, stdout io.Writer) (string, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("build request for %s: %w", url, err)
 	}
 	req.Header.Set("User-Agent", httpUserAgent)
 
-	resp, err := client.Do(req)
+	resp, err := d.httpClient().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("GET %s: %w", url, err)
 	}

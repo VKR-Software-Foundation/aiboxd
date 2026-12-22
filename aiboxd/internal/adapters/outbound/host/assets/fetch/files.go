@@ -51,8 +51,8 @@ func FileSize(path string) (int64, error) {
 // InputArchives is the downloaded archives fetch verifies and extracts, in
 // fetch order. They are INPUTS, not outputs: clean keeps them unless -all,
 // because identical bytes on disk make the next fetch offline.
-func InputArchives(dir string) []string {
-	arch, err := ArchFor(HostArch)
+func (d Deps) InputArchives(dir string) []string {
+	arch, err := d.arch()
 	if err != nil {
 		return nil
 	}
@@ -62,3 +62,6 @@ func InputArchives(dir string) []string {
 			"firecracker-v"+FirecrackerVersion+"-"+arch.Firecracker+".tgz"),
 	}
 }
+
+// InputArchives is InputArchives with the production dependencies.
+func InputArchives(dir string) []string { return Deps{}.InputArchives(dir) }

@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
 // validateOptsPaths refuses unsafe layout paths and symlinked DESTDIR components.
@@ -108,7 +106,7 @@ func UninstallPaths(opts *Opts) []string {
 
 // Uninstall removes exactly what install wrote, one path at a time.
 func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
-	if err := fetch.CheckArch(); err != nil {
+	if err := opts.FetchDeps.CheckArch(); err != nil {
 		fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
 		return ExitFail
 	}
@@ -178,7 +176,7 @@ func removeStagedTarget(opts *Opts, root *os.Root, full string, recursive bool) 
 			}
 			return true, nil
 		}
-		return removeTree(full)
+		return removeTree(opts, full)
 	}
 	rel, err := filepath.Rel(filepath.Clean(opts.DestDir), full)
 	if err != nil {
@@ -192,7 +190,7 @@ func removeStagedTarget(opts *Opts, root *os.Root, full string, recursive bool) 
 		}
 		return true, nil
 	}
-	return removeInRoot(root, rel)
+	return removeInRoot(opts, root, rel)
 }
 
 // rejectSymlinkComponents refuses a symlinked parent component in rel.
@@ -212,7 +210,7 @@ func rejectSymlinkComponents(root *os.Root, rel string) error {
 }
 
 // removeTree removes path recursively via opened roots, never following symlinks.
-func removeTree(path string) (bool, error) {
+func removeTree(opts *Opts, path string) (bool, error) {
 	parent, err := os.OpenRoot(filepath.Dir(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -221,21 +219,19 @@ func removeTree(path string) (bool, error) {
 		return false, err
 	}
 	defer parent.Close()
-	return removeInRoot(parent, filepath.Base(path))
+	return removeInRoot(opts, parent, filepath.Base(path))
 }
 
 // sameFile is the identity check removeInRoot uses against directory swaps.
-var sameFile = os.SameFile
-
-// testSetSameFile installs a comparator for a test and returns a restore closure.
-func testSetSameFile(fn func(os.FileInfo, os.FileInfo) bool) func() {
-	prev := sameFile
-	sameFile = fn
-	return func() { sameFile = prev }
+func sameFile(opts *Opts, a, b os.FileInfo) bool {
+	if opts != nil && opts.SameFile != nil {
+		return opts.SameFile(a, b)
+	}
+	return os.SameFile(a, b)
 }
 
 // removeInRoot removes name relative to root, refusing a directory swapped to a link.
-func removeInRoot(root *os.Root, name string) (bool, error) {
+func removeInRoot(opts *Opts, root *os.Root, name string) (bool, error) {
 	fi, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -261,7 +257,7 @@ func removeInRoot(root *os.Root, name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !sameFile(fi, opened) {
+	if !sameFile(opts, fi, opened) {
 		return false, fmt.Errorf("%s changed while removing: refusing to traverse", name)
 	}
 	dir, err := sub.Open(".")
@@ -276,7 +272,7 @@ func removeInRoot(root *os.Root, name string) (bool, error) {
 		return false, err
 	}
 	for _, e := range entries {
-		if _, err := removeInRoot(sub, e.Name()); err != nil {
+		if _, err := removeInRoot(opts, sub, e.Name()); err != nil {
 			return false, err
 		}
 	}

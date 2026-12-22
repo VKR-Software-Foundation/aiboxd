@@ -23,28 +23,30 @@ type assetsFSRecorder struct {
 
 func (r *assetsFSRecorder) record(step string) { r.order = append(r.order, step) }
 
-// withAssetsFS replaces the package seam for one test.
-func withAssetsFS(t *testing.T, syncErr error) *assetsFSRecorder {
+// withAssetsFS builds a per-test Deps whose filesystem hooks record the
+// durability calls. Nothing global is replaced, so the test is parallel-safe.
+func withAssetsFS(t *testing.T, syncErr error) (fetch.Deps, *assetsFSRecorder) {
 	t.Helper()
 	rec := &assetsFSRecorder{}
-	prev := fetch.AssetsFS
-	fetch.AssetsFS = fetch.AssetsFSFuncs{
-		SyncFile: func(f *os.File) error {
-			rec.record("sync-file")
-			return syncErr
+	deps := fetch.Deps{
+		Arch: "amd64",
+		FS: &fetch.AssetsFSFuncs{
+			SyncFile: func(f *os.File) error {
+				rec.record("sync-file")
+				return syncErr
+			},
+			SyncDir: func(path string) error {
+				rec.record("sync-dir")
+				return nil
+			},
+			Rename: func(oldpath, newpath string) error {
+				rec.record("rename")
+				return os.Rename(oldpath, newpath)
+			},
+			Chmod: os.Chmod,
 		},
-		SyncDir: func(path string) error {
-			rec.record("sync-dir")
-			return fetch.SyncDirReal(path)
-		},
-		Rename: func(oldpath, newpath string) error {
-			rec.record("rename")
-			return os.Rename(oldpath, newpath)
-		},
-		Chmod: os.Chmod,
 	}
-	t.Cleanup(func() { fetch.AssetsFS = prev })
-	return rec
+	return deps, rec
 }
 
 // TestInstallTmpSyncsThenRenames: the temp member is fsync'd before the rename,
@@ -53,14 +55,14 @@ func withAssetsFS(t *testing.T, syncErr error) *assetsFSRecorder {
 // MUTATION: drop the file Sync -> red (no "sync-file" before "rename"). Drop the
 // directory Sync -> red (no "sync-dir").
 func TestInstallTmpSyncsThenRenames(t *testing.T) {
-	rec := withAssetsFS(t, nil)
+	deps, rec := withAssetsFS(t, nil)
 	dir := t.TempDir()
 	tmp := filepath.Join(dir, "member.tmp")
 	if err := os.WriteFile(tmp, []byte("payload"), 0o600); err != nil {
 		t.Fatalf("seed tmp: %v", err)
 	}
 	dest := filepath.Join(dir, "member")
-	if err := fetch.InstallTmp(tmp, dest, "", 0o755); err != nil {
+	if err := deps.InstallTmp(tmp, dest, "", 0o755); err != nil {
 		t.Fatalf("installTmp: %v", err)
 	}
 
@@ -84,7 +86,7 @@ func TestInstallTmpSyncsThenRenames(t *testing.T) {
 //
 // MUTATION: ignore the Sync error -> red, because the destination is replaced.
 func TestInstallTmpLeavesTheDestinationOnAFailedSync(t *testing.T) {
-	withAssetsFS(t, errors.New("injected sync failure"))
+	deps, _ := withAssetsFS(t, errors.New("injected sync failure"))
 	dir := t.TempDir()
 	tmp := filepath.Join(dir, "member.tmp")
 	if err := os.WriteFile(tmp, []byte("new"), 0o600); err != nil {
@@ -95,7 +97,7 @@ func TestInstallTmpLeavesTheDestinationOnAFailedSync(t *testing.T) {
 		t.Fatalf("seed dest: %v", err)
 	}
 
-	if err := fetch.InstallTmp(tmp, dest, "", 0o755); err == nil {
+	if err := deps.InstallTmp(tmp, dest, "", 0o755); err == nil {
 		t.Fatal("installTmp succeeded with a failing fsync")
 	}
 	got, err := os.ReadFile(dest)
@@ -116,10 +118,10 @@ func TestInstallTmpLeavesTheDestinationOnAFailedSync(t *testing.T) {
 //
 // MUTATION: drop the directory Sync -> red (no "sync-dir").
 func TestAssetsInstallSymlinkSyncsTheDirectory(t *testing.T) {
-	rec := withAssetsFS(t, nil)
+	deps, rec := withAssetsFS(t, nil)
 	dir := t.TempDir()
 	linkPath := filepath.Join(dir, "vmlinux.container")
-	if err := fetch.InstallSymlink(linkPath, "vmlinux-6.18.62-211", false); err != nil {
+	if err := deps.InstallSymlink(linkPath, "vmlinux-6.18.62-211", false); err != nil {
 		t.Fatalf("installSymlink: %v", err)
 	}
 	want := []string{"rename", "sync-dir"}
