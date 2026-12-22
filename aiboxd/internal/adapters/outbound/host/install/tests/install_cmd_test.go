@@ -9,6 +9,7 @@ import (
 	_ "unsafe"
 
 	"aiboxd/contrib"
+	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 	"aiboxd/internal/adapters/outbound/host/install"
 )
@@ -398,18 +399,160 @@ func TestInstallConfigUsesConfiguredStateDirAndLogFile(t *testing.T) {
 	got := string(readFile(t, filepath.Join(dest, "etc/aiboxd/config.toml")))
 	for _, want := range []string{
 		`file = "/var/log/aiboxd-custom.log"`,
-		"/srv/aiboxd-state/token",
+		`token-file = "/srv/aiboxd-state/token"`,
 		`chroot-base = "/srv/aiboxd-state/jail"`,
-		`cache-dir   = "/srv/aiboxd-state/cache"`,
+		`cache-dir = "/srv/aiboxd-state/cache"`,
 	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("config.toml does not name %q:\n%s", want, got)
+		if !strings.Contains(got, "\n"+want+"\n") {
+			t.Errorf("config.toml does not carry the active line %q:\n%s", want, got)
 		}
 	}
 	for _, forbidden := range []string{"/var/lib/aiboxd", "/var/log/aiboxd.log"} {
 		if strings.Contains(got, forbidden) {
 			t.Errorf("config.toml still names default path %q:\n%s", forbidden, got)
 		}
+	}
+}
+
+// TestInstallConfigWithCustomStateAndLogPassesDaemonValidation runs the
+// generated config through the daemon's own validator: the active state keys
+// must be accepted, and must actually relocate the token, jail and cache paths.
+func TestInstallConfigWithCustomStateAndLogPassesDaemonValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stateDir string
+		logFile  string
+		wantTok  string
+		wantJail string
+		wantLog  string
+	}{
+		{
+			name:     "defaults",
+			wantTok:  "/var/lib/aiboxd/token",
+			wantJail: "",
+			wantLog:  "/var/log/aiboxd.log",
+		},
+		{
+			name:     "custom",
+			stateDir: "/srv/aiboxd-state",
+			logFile:  "/var/log/aiboxd-custom.log",
+			wantTok:  "/srv/aiboxd-state/token",
+			wantJail: "/srv/aiboxd-state/jail",
+			wantLog:  "/var/log/aiboxd-custom.log",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assets := seedInstallAssets(t)
+			bin := writeStandInBinary(t)
+			dest := t.TempDir()
+			opts := installOptions(assets, dest)
+			opts.BinarySource = bin
+			if tc.stateDir != "" {
+				opts.StateDir = tc.stateDir
+			}
+			if tc.logFile != "" {
+				opts.LogFile = tc.logFile
+			}
+			var out, errb bytes.Buffer
+			if code := install.Run(opts, &out, &errb); code != 0 {
+				t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+			}
+			cfgPath := filepath.Join(dest, "etc/aiboxd/config.toml")
+			parsed, root, _, err := options.ResolveConfigFile(cfgPath)
+			if err != nil {
+				t.Fatalf("daemon config validation rejected the generated config: %v\n%s", err, readFile(t, cfgPath))
+			}
+			if got := parsed.TokenPath(); got != tc.wantTok {
+				t.Errorf("token path = %q, want %q", got, tc.wantTok)
+			}
+			if got := parsed.ChrootBase(); got != tc.wantJail {
+				t.Errorf("chroot-base = %q, want %q", got, tc.wantJail)
+			}
+			if got := root.LogFile(); got != tc.wantLog {
+				t.Errorf("[log] file = %q, want %q", got, tc.wantLog)
+			}
+		})
+	}
+}
+
+// TestInstallRejectsInvalidStateAndLogPaths: relative, ".." and root paths are
+// refused before any write.
+func TestInstallRejectsInvalidStateAndLogPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stateDir string
+		logFile  string
+		want     string
+	}{
+		{"relative state dir", "relative/state", "", "absolute"},
+		{"relative log file", "", "relative.log", "absolute"},
+		{"state dir with dotdot", "/srv/aiboxd/../escape", "", ".."},
+		{"log file with dotdot", "", "/var/log/../escape.log", ".."},
+		{"root state dir", "/", "", "root"},
+		{"root log file", "", "/", "root"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assets := seedInstallAssets(t)
+			bin := writeStandInBinary(t)
+			dest := t.TempDir()
+			opts := installOptions(assets, dest)
+			opts.BinarySource = bin
+			if tc.stateDir != "" {
+				opts.StateDir = tc.stateDir
+			}
+			if tc.logFile != "" {
+				opts.LogFile = tc.logFile
+			}
+			var out, errb bytes.Buffer
+			if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+				t.Fatalf("install exited %d, want %d\n%s", code, install.ExitFail, errb.String())
+			}
+			if !strings.Contains(errb.String(), tc.want) {
+				t.Errorf("stderr = %q, want it to mention %q", errb.String(), tc.want)
+			}
+			requireEmptyDir(t, dest)
+		})
+	}
+}
+
+// TestInstallRejectsUnsafeConfigPathValues: quotes, backslashes and control
+// characters cannot be written raw into a TOML basic string, so they are refused
+// before any write.
+func TestInstallRejectsUnsafeConfigPathValues(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stateDir string
+		logFile  string
+		want     string
+	}{
+		{"log quote", "", `/var/log/aiboxd"x.log`, "log file"},
+		{"log newline", "", "/var/log/aiboxd\n[evil]", "log file"},
+		{"log backslash", "", `/var/log/aiboxd\x.log`, "log file"},
+		{"state quote", `/srv/aiboxd"x`, "", "state directory"},
+		{"state newline", "/srv/aiboxd\n[evil]", "", "state directory"},
+		{"state backslash", `/srv/aiboxd\x`, "", "state directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assets := seedInstallAssets(t)
+			bin := writeStandInBinary(t)
+			dest := t.TempDir()
+			opts := installOptions(assets, dest)
+			opts.BinarySource = bin
+			if tc.stateDir != "" {
+				opts.StateDir = tc.stateDir
+			}
+			if tc.logFile != "" {
+				opts.LogFile = tc.logFile
+			}
+			var out, errb bytes.Buffer
+			if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+				t.Fatalf("install exited %d, want %d\n%s", code, install.ExitFail, errb.String())
+			}
+			if !strings.Contains(errb.String(), tc.want) {
+				t.Errorf("stderr = %q, want it to mention %q", errb.String(), tc.want)
+			}
+			requireEmptyDir(t, dest)
+		})
 	}
 }
 
@@ -682,6 +825,71 @@ func TestUninstallPurgeUsesConfiguredStateDirAndLogFile(t *testing.T) {
 		if got := string(readFile(t, filepath.Join(dest, rel))); got != "default" {
 			t.Errorf("uninstall -purge changed default path %s: %q", rel, got)
 		}
+	}
+}
+
+// TestUninstallPurgeRefusesPathEscape: an uninstall whose purge paths are
+// relative, contain "..", name the root or try to escape DESTDIR must fail
+// before removing anything, leaving staged files and an outside sentinel intact.
+func TestUninstallPurgeRefusesPathEscape(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		stateDir  string
+		logFile   string
+		configDir string
+		sentinel  string
+		want      string
+	}{
+		{"relative state dir", "relative/state", "", "", "escape-sentinel", "absolute"},
+		{"relative log file", "", "relative.log", "", "escape-sentinel", "absolute"},
+		{"escaping state dir", "../../escape-sentinel", "", "", "escape-sentinel", ".."},
+		{"escaping log file", "", "../../escape-sentinel", "", "escape-sentinel", ".."},
+		{"escaping config dir", "", "", "../../escape", "escape/config.toml", "escapes DESTDIR"},
+		{"root state dir", "/", "", "", "escape-sentinel", "root"},
+		{"root log file", "", "/", "", "escape-sentinel", "root"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			stage := filepath.Join(root, "a", "stage")
+			sentinel := filepath.Join(root, tc.sentinel)
+			staged := []string{
+				filepath.Join(stage, "etc/aiboxd/config.toml"),
+				filepath.Join(stage, "usr/local/bin/aiboxd"),
+				filepath.Join(stage, "var/lib/aiboxd/token"),
+				filepath.Join(stage, "var/log/aiboxd.log"),
+			}
+			for _, p := range append(staged, sentinel) {
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatalf("mkdir for %s: %v", p, err)
+				}
+				if err := os.WriteFile(p, []byte("keep"), 0o600); err != nil {
+					t.Fatalf("seed %s: %v", p, err)
+				}
+			}
+			opts := uninstallOptions(stage)
+			opts.Purge = true
+			if tc.stateDir != "" {
+				opts.StateDir = tc.stateDir
+			}
+			if tc.logFile != "" {
+				opts.LogFile = tc.logFile
+			}
+			if tc.configDir != "" {
+				opts.ConfigDir = tc.configDir
+			}
+			var out, errb bytes.Buffer
+			if code := install.Uninstall(opts, &out, &errb); code != install.ExitFail {
+				t.Fatalf("uninstall exited %d, want %d\n%s", code, install.ExitFail, errb.String())
+			}
+			if !strings.Contains(errb.String(), tc.want) {
+				t.Errorf("stderr = %q, want it to mention %q", errb.String(), tc.want)
+			}
+			for _, p := range append(staged, sentinel) {
+				if got := string(readFile(t, p)); got != "keep" {
+					t.Errorf("refusal changed %s: %q", p, got)
+				}
+			}
+		})
 	}
 }
 

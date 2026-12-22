@@ -220,6 +220,96 @@ func TestUninstallRunPurgeRemovesConfiguredStateAndLog(t *testing.T) {
 	}
 }
 
+// TestInstallRunRejectsInvalidStateAndLogPaths: the CLI refuses relative,
+// ".." and root paths before writing anything under DESTDIR.
+func TestInstallRunRejectsInvalidStateAndLogPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stateDir string
+		logFile  string
+	}{
+		{"relative state dir", "relative/state", ""},
+		{"relative log file", "", "relative.log"},
+		{"escaping state dir", "../../escape-sentinel", ""},
+		{"root log file", "", "/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assets := seedStagedAssets(t)
+			dest := t.TempDir()
+			args := []string{"-destdir", dest, "-assets-dir", assets}
+			if tc.stateDir != "" {
+				args = append(args, "-state-dir", tc.stateDir)
+			}
+			if tc.logFile != "" {
+				args = append(args, "-log-file", tc.logFile)
+			}
+			var out, errb bytes.Buffer
+			code := inboundinstall.Run(args, &out, &errb)
+			if code == 0 {
+				t.Fatalf("install exited 0 for invalid paths (stdout %q)", out.String())
+			}
+			entries, err := os.ReadDir(dest)
+			if err != nil {
+				t.Fatalf("read dest: %v", err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("install wrote into DESTDIR despite refusing: %v", entries)
+			}
+		})
+	}
+}
+
+// TestUninstallRunRefusesPurgePathEscape: `uninstall -destdir DIR -purge` with
+// a relative, ".." or root state/log path exits non-zero before removing
+// anything, and a sentinel outside DESTDIR survives.
+func TestUninstallRunRefusesPurgePathEscape(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stateDir string
+		logFile  string
+	}{
+		{"escaping state dir", "../../escape-sentinel", ""},
+		{"escaping log file", "", "../../escape-sentinel"},
+		{"relative log file", "", "relative.log"},
+		{"root state dir", "/", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			stage := filepath.Join(root, "a", "stage")
+			sentinel := filepath.Join(root, "escape-sentinel")
+			staged := []string{
+				filepath.Join(stage, "etc/aiboxd/config.toml"),
+				filepath.Join(stage, "var/lib/aiboxd/token"),
+			}
+			for _, p := range append(staged, sentinel) {
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatalf("mkdir for %s: %v", p, err)
+				}
+				if err := os.WriteFile(p, []byte("keep"), 0o600); err != nil {
+					t.Fatalf("seed %s: %v", p, err)
+				}
+			}
+			args := []string{"-destdir", stage, "-purge"}
+			if tc.stateDir != "" {
+				args = append(args, "-state-dir", tc.stateDir)
+			}
+			if tc.logFile != "" {
+				args = append(args, "-log-file", tc.logFile)
+			}
+			var out, errb bytes.Buffer
+			code := inboundinstall.UninstallRun(args, &out, &errb)
+			if code == 0 {
+				t.Fatalf("uninstall exited 0 for invalid paths (stdout %q stderr %q)", out.String(), errb.String())
+			}
+			for _, p := range append(staged, sentinel) {
+				if _, err := os.Lstat(p); err != nil {
+					t.Errorf("refusal removed %s: %v", p, err)
+				}
+			}
+		})
+	}
+}
+
 func installPageDocumentsFlag(page, flag string) bool {
 	for _, line := range strings.Split(page, "\n") {
 		trimmed := strings.TrimSpace(line)

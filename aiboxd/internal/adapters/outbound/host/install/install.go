@@ -169,6 +169,11 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return ExitFail
 	}
 
+	if err := validateOptsPaths(opts); err != nil {
+		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
+		return ExitFail
+	}
+
 	// THE PREFLIGHT, before a single write. An absent, non-regular or unreadable
 	// asset, a dangling kernel link, and a dangling config.toml symlink are all
 	// refused here, so a failed install leaves nothing behind.

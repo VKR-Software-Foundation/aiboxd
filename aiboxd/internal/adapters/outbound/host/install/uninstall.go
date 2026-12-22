@@ -6,9 +6,63 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
+
+// validateOptsPaths refuses state and log paths that cannot be written safely
+// into config.toml or removed safely under DESTDIR, before any mutation.
+func validateOptsPaths(opts *Opts) error {
+	if err := validatePath("state directory", resolvedStateDir(opts)); err != nil {
+		return err
+	}
+	return validatePath("log file", resolvedLogFile(opts))
+}
+
+// validatePath requires an absolute, non-root path with no ".." segment and no
+// character that would break a TOML basic string.
+func validatePath(kind, p string) error {
+	if p == "" {
+		return fmt.Errorf("%s is empty", kind)
+	}
+	if !filepath.IsAbs(p) {
+		return fmt.Errorf("%s %q must be an absolute path", kind, p)
+	}
+	if strings.ContainsAny(p, "\"\\") {
+		return fmt.Errorf("%s %q contains a quote or backslash and cannot be written into config.toml", kind, p)
+	}
+	for _, r := range p {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("%s %q contains a control character", kind, p)
+		}
+	}
+	if filepath.Clean(p) == string(filepath.Separator) {
+		return fmt.Errorf("%s %q must not be the filesystem root", kind, p)
+	}
+	for _, seg := range strings.Split(p, string(filepath.Separator)) {
+		if seg == ".." {
+			return fmt.Errorf("%s %q must not contain a \"..\" segment", kind, p)
+		}
+	}
+	return nil
+}
+
+// purgeTarget resolves p under DESTDIR and refuses a result that leaves the
+// cleaned DESTDIR root. Empty DESTDIR targets the live system, so containment
+// is skipped there.
+func (o *Opts) purgeTarget(p string) (string, error) {
+	full := o.Under(p)
+	if o.DestDir == "" {
+		return full, nil
+	}
+	root := filepath.Clean(o.DestDir)
+	rel, err := filepath.Rel(root, full)
+	if err != nil || filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") {
+		return "", fmt.Errorf("purge path %s escapes DESTDIR %s", p, root)
+	}
+	return full, nil
+}
 
 // UninstallPaths is exactly what install wrote, and nothing else. The asset ROOT
 // is absent on purpose: it may hold files this command did not put there.
@@ -35,6 +89,21 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
 		return ExitFail
 	}
+	if err := validateOptsPaths(opts); err != nil {
+		fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
+		return ExitFail
+	}
+	var purgeTargets []string
+	if opts.Purge {
+		for _, p := range purgePaths(opts) {
+			full, err := opts.purgeTarget(p)
+			if err != nil {
+				fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
+				return ExitFail
+			}
+			purgeTargets = append(purgeTargets, full)
+		}
+	}
 	fmt.Fprintln(stdout, "removing the files this command installs (not the asset root itself)")
 	for _, p := range UninstallPaths(opts) {
 		if err := os.Remove(opts.Under(p)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -43,8 +112,7 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 		}
 	}
 	if opts.Purge {
-		for _, p := range purgePaths(opts) {
-			full := opts.Under(p)
+		for _, full := range purgeTargets {
 			removed, err := removeTree(full)
 			if err != nil {
 				fmt.Fprintf(stderr, "aiboxd uninstall: purge %s: %v\n", full, err)
@@ -168,6 +236,22 @@ func ConfigExample(assetsPrefix string) string {
 // configExampleWithPaths generates the config example naming the given state
 // directory and log file, so a relocated install writes a config that agrees.
 func configExampleWithPaths(assetsPrefix, stateDir, logFile string) string {
+	stateDir = filepath.Clean(stateDir)
+	logFile = filepath.Clean(logFile)
+	stateKeys := `# -backend=real only. Each is required before anything is constructed.
+# chroot-base = "` + stateDir + `/jail"
+# cache-dir   = "` + stateDir + `/cache"
+# assets-dir  = "` + assetsPrefix + `"`
+	if stateDir != defaultStateDir {
+		stateKeys = `# Active because -state-dir named a custom directory, so the daemon uses
+# the same state paths that uninstall -purge removes.
+token-file = "` + stateDir + `/token"
+chroot-base = "` + stateDir + `/jail"
+cache-dir = "` + stateDir + `/cache"
+
+# -backend=real only. Each is required before anything is constructed.
+# assets-dir  = "` + assetsPrefix + `"`
+	}
 	return `# aiboxd configuration. Installed by ` + "`aiboxd install`" + `; see ` + "`aiboxd help`" + ` and
 # ` + "`aiboxd run -h`" + ` for every key. Precedence: flag > environment > this file >
 # default.
@@ -196,14 +280,11 @@ http = "127.0.0.1:8081"
 # dns = ["192.0.2.53"]
 
 # auth-token is NOT set here on purpose: run generates 32 random bytes on first
-# start and persists them 0600 under StateDirectory=, printing only the path.
+# start and persists them 0600 at the token file, printing only the path.
 # Setting it in this file is supported but puts the secret in /etc; prefer the
 # generated file at ` + stateDir + `/token (moved with token-file).
 
-# -backend=real only. Each is required before anything is constructed.
-# chroot-base = "` + stateDir + `/jail"
-# cache-dir   = "` + stateDir + `/cache"
-# assets-dir  = "` + assetsPrefix + `"
+` + stateKeys + `
 
 [log]
 file = "` + logFile + `"
