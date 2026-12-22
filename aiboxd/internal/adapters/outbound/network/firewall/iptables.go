@@ -199,13 +199,29 @@ func (iptables) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet 
 // knows carries the rule (including recorders that do not model the table).
 // The loop stops when the delete or the probe reports the rule gone, when the
 // probe reports a real error, or at masqueradeDeleteCap.
+//
+// "Gone" from the DELETE is not enough. `-D` reports "Bad rule" for a rule that
+// is not in the chain and has no handle to re-check, so the report is CONFIRMED
+// by re-running the probe (confirmIptablesAbsent): a probe that still finds the
+// rule means another copy survived and the loop deletes again; a probe that
+// finds it gone is the end state; a probe that fails with a real error is
+// reported. The probe after a SUCCESSFUL delete is already that confirmation and
+// is unchanged.
 func deleteForwardUntilAbsent(ctx context.Context, run ports.RunFunc, check, remove []string) error {
 	for i := 0; i < masqueradeDeleteCap; i++ {
 		if _, err := run(ctx, remove); err != nil {
-			if IsRuleGone(err) {
+			if !IsRuleGone(err) {
+				return err
+			}
+			state, cerr := confirmIptablesAbsent(ctx, run, check)
+			if cerr != nil {
+				return cerr
+			}
+			if state == absentConfirmed {
 				return nil
 			}
-			return err
+			// Another copy survived: delete once more within the bound.
+			continue
 		}
 		if _, err := run(ctx, check); err != nil {
 			if IsRuleGone(err) {

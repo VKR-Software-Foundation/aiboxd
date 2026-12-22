@@ -79,10 +79,10 @@ func (nft) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 //
 // nft 1.x has no body-match delete, so the handle is a rule's only identifier:
 // one handle removes one rule, a repeated identical body carries its own handle
-// each time, and the loop re-lists until no wanted body is left.
-//
-// A missing chain is the converged end state; any other list or exec error is
-// propagated rather than mistaken for absence.
+// each time, and the loop re-lists until no wanted body is left. A missing chain
+// is the converged end state; any other list or exec error is propagated rather
+// than mistaken for absence. A delete reporting the rule gone is confirmed by
+// confirmNftAbsent.
 func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain string, want [][]string) error {
 	for i := 0; i < masqueradeDeleteCap; i++ {
 		out, err := listChain(ctx, run, chain)
@@ -101,10 +101,16 @@ func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain stri
 		}
 		remove := []string{"nft", "delete", "rule", "ip", "aiboxd", chain, "handle", handle}
 		if _, err := run(ctx, remove); err != nil {
-			if IsRuleGone(err) {
+			if !IsRuleGone(err) {
+				return err
+			}
+			state, cerr := confirmNftAbsent(ctx, run, chain, want)
+			if cerr != nil {
+				return cerr
+			}
+			if state == absentConfirmed {
 				return nil
 			}
-			return err
 		}
 	}
 	return fmt.Errorf("the nft rule is still present after %d deletes: %w", masqueradeDeleteCap, ports.ErrEgress)
@@ -310,10 +316,9 @@ func (nft) AddForwardAccept(ctx context.Context, run ports.RunFunc, subnet strin
 // masquerade teardown — handle by handle, from the `-a` listing — and tolerating
 // an already-missing chain.
 //
-// Both directions go through ONE convergence, for the same reason the masquerade
-// teardown removes all its copies itself: two independent loops would each spend
-// the whole bound, and a chain holding more copies than the bound would never be
-// emptied.
+// Both directions go through ONE convergence: two independent loops would each
+// spend the whole bound, and a chain holding more copies than the bound would
+// never be emptied.
 func (nft) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet string) error {
 	var want [][]string
 	for _, dir := range []string{"saddr", "daddr"} {
