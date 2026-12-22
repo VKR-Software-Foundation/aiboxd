@@ -1072,3 +1072,247 @@ func TestUninstallPurgeRefusesDirectorySwappedDuringTraversal(t *testing.T) {
 		t.Errorf("uninstall -purge after restoring the seam left the state directory behind")
 	}
 }
+
+// TestUninstallPurgeRefusesSymlinkedDestDirComponent: a staged DESTDIR whose
+// var is a symlink to an outside tree must not let purge traverse it and delete
+// files outside DESTDIR.
+func TestUninstallPurgeRefusesSymlinkedDestDirComponent(t *testing.T) {
+	root := t.TempDir()
+	stage := filepath.Join(root, "stage")
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		t.Fatalf("mkdir stage: %v", err)
+	}
+	outside := filepath.Join(root, "outside-sentinel")
+	sentinels := []string{
+		filepath.Join(outside, "lib/aiboxd/token"),
+		filepath.Join(outside, "log/aiboxd.log"),
+	}
+	for _, p := range sentinels {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(p), err)
+		}
+		if err := os.WriteFile(p, []byte("outside"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", p, err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(stage, "var")); err != nil {
+		t.Fatalf("symlink stage/var: %v", err)
+	}
+
+	opts := uninstallOptions(stage)
+	opts.Purge = true
+	var out, errb bytes.Buffer
+	if code := install.Uninstall(opts, &out, &errb); code != install.ExitFail {
+		t.Fatalf("uninstall -purge exited %d, want %d (refusal)\n%s%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	if !strings.Contains(strings.ToLower(errb.String()), "symlink") {
+		t.Errorf("refusal does not name the symlinked component:\n%s", errb.String())
+	}
+	for _, p := range sentinels {
+		if got := string(readFile(t, p)); got != "outside" {
+			t.Errorf("purge changed outside sentinel %s: %q", p, got)
+		}
+	}
+}
+
+// TestInstallRefusesEscapingLayoutOpts: every layout option is contained under
+// DESTDIR before a write, so a relative ".." path cannot write outside it.
+func TestInstallRefusesEscapingLayoutOpts(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		set         func(*install.Opts)
+		sentinelRel string
+	}{
+		{"prefix", func(o *install.Opts) { o.Prefix = "../../escape-sentinel" }, "escape-sentinel/bin/aiboxd"},
+		{"configdir", func(o *install.Opts) { o.ConfigDir = "../../escape-sentinel" }, "escape-sentinel/config.toml.example"},
+		{"unitdir", func(o *install.Opts) { o.UnitDir = "../../escape-sentinel" }, "escape-sentinel/aiboxd.service"},
+		{"assets-prefix", func(o *install.Opts) { o.AssetsPrefix = "../../escape-sentinel" }, "escape-sentinel/" + install.Assets[0]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assets := seedInstallAssets(t)
+			bin := writeStandInBinary(t)
+			root := t.TempDir()
+			stage := filepath.Join(root, "a", "stage")
+			if err := os.MkdirAll(stage, 0o755); err != nil {
+				t.Fatalf("mkdir stage: %v", err)
+			}
+			sentinel := filepath.Join(root, tc.sentinelRel)
+			if err := os.MkdirAll(filepath.Dir(sentinel), 0o755); err != nil {
+				t.Fatalf("mkdir sentinel dir: %v", err)
+			}
+			if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
+				t.Fatalf("seed sentinel: %v", err)
+			}
+			opts := installOptions(assets, stage)
+			opts.BinarySource = bin
+			tc.set(opts)
+
+			var out, errb bytes.Buffer
+			if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+				t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitFail, out.String(), errb.String())
+			}
+			if got := string(readFile(t, sentinel)); got != "keep" {
+				t.Errorf("install wrote outside DESTDIR at %s: %q", sentinel, got)
+			}
+			requireEmptyDir(t, stage)
+		})
+	}
+}
+
+// TestUninstallRefusesEscapingLayoutOpts: plain uninstall validates every
+// layout option and refuses one that escapes DESTDIR before removing anything.
+func TestUninstallRefusesEscapingLayoutOpts(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		set         func(*install.Opts)
+		sentinelRel string
+	}{
+		{"prefix", func(o *install.Opts) { o.Prefix = "../../escape-sentinel" }, "escape-sentinel/bin/aiboxd"},
+		{"configdir", func(o *install.Opts) { o.ConfigDir = "../../escape-sentinel" }, "escape-sentinel/config.toml.example"},
+		{"unitdir", func(o *install.Opts) { o.UnitDir = "../../escape-sentinel" }, "escape-sentinel/aiboxd.service"},
+		{"assets-prefix", func(o *install.Opts) { o.AssetsPrefix = "../../escape-sentinel" }, "escape-sentinel/" + install.Assets[0]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			stage := filepath.Join(root, "a", "stage")
+			sentinel := filepath.Join(root, tc.sentinelRel)
+			staged := filepath.Join(stage, "etc/aiboxd/config.toml.example")
+			for _, p := range []string{sentinel, staged} {
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatalf("mkdir %s: %v", filepath.Dir(p), err)
+				}
+				if err := os.WriteFile(p, []byte("keep"), 0o600); err != nil {
+					t.Fatalf("seed %s: %v", p, err)
+				}
+			}
+			opts := uninstallOptions(stage)
+			tc.set(opts)
+			var out, errb bytes.Buffer
+			if code := install.Uninstall(opts, &out, &errb); code != install.ExitFail {
+				t.Fatalf("uninstall exited %d, want %d\n%s%s", code, install.ExitFail, out.String(), errb.String())
+			}
+			if got := string(readFile(t, sentinel)); got != "keep" {
+				t.Errorf("uninstall removed or changed outside sentinel %s: %q", sentinel, got)
+			}
+			if got := string(readFile(t, staged)); got != "keep" {
+				t.Errorf("refusal changed staged %s: %q", staged, got)
+			}
+		})
+	}
+}
+
+// TestInstallRefusesUnsafeAssetsPrefix: assets-prefix is interpolated into the
+// generated config, so a newline, quote or backslash is refused before writing.
+func TestInstallRefusesUnsafeAssetsPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		assetsPrefix string
+	}{
+		{"newline", "/usr/share/aiboxd/assets\n[evil]"},
+		{"quote", `/usr/share/aiboxd/assets"x`},
+		{"backslash", `/usr/share/aiboxd/assets\x`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assets := seedInstallAssets(t)
+			bin := writeStandInBinary(t)
+			dest := t.TempDir()
+			opts := installOptions(assets, dest)
+			opts.BinarySource = bin
+			opts.AssetsPrefix = tc.assetsPrefix
+			var out, errb bytes.Buffer
+			if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+				t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitFail, out.String(), errb.String())
+			}
+			if !strings.Contains(errb.String(), "assets prefix") {
+				t.Errorf("stderr = %q, want it to mention assets prefix", errb.String())
+			}
+			requireEmptyDir(t, dest)
+		})
+	}
+}
+
+// TestDefaultConfigExampleKeepsTokenFileCommented: the docs say the default
+// state directory keeps token, jail and cache commented; the example must carry
+// a commented token-file key too.
+func TestDefaultConfigExampleKeepsTokenFileCommented(t *testing.T) {
+	cfg := install.ConfigExample("/usr/share/aiboxd/assets")
+	if !strings.Contains(cfg, `# token-file  = "/var/lib/aiboxd/token"`) {
+		t.Errorf("default config example has no commented token-file line:\n%s", cfg)
+	}
+	if strings.Contains(cfg, "\ntoken-file =") {
+		t.Errorf("default config example activates token-file:\n%s", cfg)
+	}
+}
+
+// TestUninstallRefusesSymlinkedDestDirComponent: plain uninstall must not
+// follow a symlinked component under DESTDIR and remove a file outside it.
+func TestUninstallRefusesSymlinkedDestDirComponent(t *testing.T) {
+	root := t.TempDir()
+	stage := filepath.Join(root, "stage")
+	outside := filepath.Join(root, "outside-sentinel")
+	sentinel := filepath.Join(outside, "aiboxd", "config.toml.example")
+	staged := filepath.Join(stage, "usr/local/bin/aiboxd")
+	for _, p := range []string{sentinel, staged} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(p), err)
+		}
+		if err := os.WriteFile(p, []byte("keep"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", p, err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(stage, "etc")); err != nil {
+		t.Fatalf("symlink stage/etc: %v", err)
+	}
+	opts := uninstallOptions(stage)
+	var out, errb bytes.Buffer
+	if code := install.Uninstall(opts, &out, &errb); code != install.ExitFail {
+		t.Fatalf("uninstall exited %d, want %d (refusal)\n%s%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	if !strings.Contains(strings.ToLower(errb.String()), "symlink") {
+		t.Errorf("refusal does not name the symlinked component:\n%s", errb.String())
+	}
+	if got := string(readFile(t, sentinel)); got != "keep" {
+		t.Errorf("plain uninstall changed outside sentinel %s: %q", sentinel, got)
+	}
+}
+
+// TestInstallRefusesSymlinkedDestDirComponent: install must not follow a
+// symlinked component under DESTDIR and write into an outside tree.
+func TestInstallRefusesSymlinkedDestDirComponent(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	root := t.TempDir()
+	stage := filepath.Join(root, "stage")
+	outside := filepath.Join(root, "outside-sentinel")
+	sentinel := filepath.Join(outside, "aiboxd", "config.toml.example")
+	if err := os.MkdirAll(filepath.Dir(sentinel), 0o755); err != nil {
+		t.Fatalf("mkdir sentinel dir: %v", err)
+	}
+	if err := os.WriteFile(sentinel, []byte("keep"), 0o600); err != nil {
+		t.Fatalf("seed sentinel: %v", err)
+	}
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		t.Fatalf("mkdir stage: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(stage, "etc")); err != nil {
+		t.Fatalf("symlink stage/etc: %v", err)
+	}
+	opts := installOptions(assets, stage)
+	opts.BinarySource = bin
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+		t.Fatalf("install exited %d, want %d (refusal)\n%s%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	if !strings.Contains(strings.ToLower(errb.String()), "symlink") {
+		t.Errorf("refusal does not name the symlinked component:\n%s", errb.String())
+	}
+	if got := string(readFile(t, sentinel)); got != "keep" {
+		t.Errorf("install changed outside sentinel %s: %q", sentinel, got)
+	}
+	if _, err := os.Lstat(filepath.Join(outside, "aiboxd", "config.toml")); !os.IsNotExist(err) {
+		t.Errorf("install wrote outside DESTDIR at %s: %v", filepath.Join(outside, "aiboxd", "config.toml"), err)
+	}
+	if _, err := os.Lstat(filepath.Join(stage, "usr")); !os.IsNotExist(err) {
+		t.Errorf("install wrote into DESTDIR despite refusing: %v", err)
+	}
+}

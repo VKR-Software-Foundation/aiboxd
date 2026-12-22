@@ -11,17 +11,47 @@ import (
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
-// validateOptsPaths refuses state and log paths that cannot be written safely
-// into config.toml or removed safely under DESTDIR, before any mutation.
+// validateOptsPaths refuses unsafe layout paths and symlinked DESTDIR components.
 func validateOptsPaths(opts *Opts) error {
-	if err := validatePath("state directory", resolvedStateDir(opts)); err != nil {
+	for _, p := range []struct{ kind, path string }{
+		{"prefix", opts.Prefix}, {"unit directory", opts.ResolvedUnitDir()},
+		{"config directory", opts.ConfigDir}, {"assets prefix", opts.AssetsPrefix},
+		{"state directory", resolvedStateDir(opts)}, {"log file", resolvedLogFile(opts)},
+	} {
+		if opts.DestDir != "" {
+			if _, err := opts.purgeTarget(p.path); err != nil {
+				return err
+			}
+		}
+		if err := validatePath(p.kind, p.path); err != nil {
+			return err
+		}
+	}
+	if opts.DestDir == "" {
+		return nil
+	}
+	paths := UninstallPaths(opts)
+	if opts.Purge {
+		paths = append(paths, purgePaths(opts)...)
+	}
+	root, err := os.OpenRoot(filepath.Clean(opts.DestDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
 		return err
 	}
-	return validatePath("log file", resolvedLogFile(opts))
+	defer root.Close()
+	for _, p := range paths {
+		if rel, err := filepath.Rel(filepath.Clean(opts.DestDir), opts.Under(p)); err != nil {
+			return err
+		} else if err := rejectSymlinkComponents(root, rel); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// validatePath requires an absolute, non-root path with no ".." segment and no
-// character that would break a TOML basic string.
+// validatePath requires an absolute, clean, non-root, TOML-safe path with no "..".
 func validatePath(kind, p string) error {
 	if p == "" {
 		return fmt.Errorf("%s is empty", kind)
@@ -32,10 +62,8 @@ func validatePath(kind, p string) error {
 	if strings.ContainsAny(p, "\"\\") {
 		return fmt.Errorf("%s %q contains a quote or backslash and cannot be written into config.toml", kind, p)
 	}
-	for _, r := range p {
-		if r < 0x20 || r == 0x7f {
-			return fmt.Errorf("%s %q contains a control character", kind, p)
-		}
+	if strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return fmt.Errorf("%s %q contains a control character", kind, p)
 	}
 	if filepath.Clean(p) == string(filepath.Separator) {
 		return fmt.Errorf("%s %q must not be the filesystem root", kind, p)
@@ -45,12 +73,13 @@ func validatePath(kind, p string) error {
 			return fmt.Errorf("%s %q must not contain a \"..\" segment", kind, p)
 		}
 	}
+	if filepath.Clean(p) != p {
+		return fmt.Errorf("%s %q must be a clean path", kind, p)
+	}
 	return nil
 }
 
-// purgeTarget resolves p under DESTDIR and refuses a result that leaves the
-// cleaned DESTDIR root. Empty DESTDIR targets the live system, so containment
-// is skipped there.
+// purgeTarget resolves p under DESTDIR and refuses a result that leaves it.
 func (o *Opts) purgeTarget(p string) (string, error) {
 	full := o.Under(p)
 	if o.DestDir == "" {
@@ -58,17 +87,13 @@ func (o *Opts) purgeTarget(p string) (string, error) {
 	}
 	root := filepath.Clean(o.DestDir)
 	rel, err := filepath.Rel(root, full)
-	if err != nil || filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") {
-		return "", fmt.Errorf("purge path %s escapes DESTDIR %s", p, root)
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %s escapes DESTDIR %s", p, root)
 	}
 	return full, nil
 }
 
-// UninstallPaths is exactly what install wrote, and nothing else. The asset ROOT
-// is absent on purpose: it may hold files this command did not put there.
-//
-// PRECONDITION: the caller has checked fetch.CheckArch (Uninstall does). On an
-// unsupported architecture Assets is empty, so this list omits the asset paths.
+// UninstallPaths is what install wrote (the asset ROOT is excluded); Uninstall checks CheckArch.
 func UninstallPaths(opts *Opts) []string {
 	paths := []string{
 		filepath.Join(opts.Prefix, "bin", "aiboxd"),
@@ -81,9 +106,7 @@ func UninstallPaths(opts *Opts) []string {
 	return paths
 }
 
-// Uninstall removes exactly what install wrote, one path at a time. A path that
-// is already absent is not an error: a second uninstall is a no-op, which is what
-// an operator retrying one expects.
+// Uninstall removes exactly what install wrote, one path at a time.
 func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 	if err := fetch.CheckArch(); err != nil {
 		fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
@@ -93,7 +116,25 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
 		return ExitFail
 	}
-	var purgeTargets []string
+	var root *os.Root
+	if opts.DestDir != "" {
+		r, err := os.OpenRoot(filepath.Clean(opts.DestDir))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "aiboxd uninstall: open DESTDIR %s: %v\n", opts.DestDir, err)
+			return ExitFail
+		}
+		if err == nil {
+			defer r.Close()
+			root = r
+		}
+	}
+	fmt.Fprintln(stdout, "removing the files this command installs (not the asset root itself)")
+	for _, p := range UninstallPaths(opts) {
+		if _, err := removeStagedTarget(opts, root, opts.Under(p), false); err != nil {
+			fmt.Fprintf(stderr, "aiboxd uninstall: remove %s: %v\n", opts.Under(p), err)
+			return ExitFail
+		}
+	}
 	if opts.Purge {
 		for _, p := range purgePaths(opts) {
 			full, err := opts.purgeTarget(p)
@@ -101,19 +142,7 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
 				return ExitFail
 			}
-			purgeTargets = append(purgeTargets, full)
-		}
-	}
-	fmt.Fprintln(stdout, "removing the files this command installs (not the asset root itself)")
-	for _, p := range UninstallPaths(opts) {
-		if err := os.Remove(opts.Under(p)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(stderr, "aiboxd uninstall: remove %s: %v\n", opts.Under(p), err)
-			return ExitFail
-		}
-	}
-	if opts.Purge {
-		for _, full := range purgeTargets {
-			removed, err := removeTree(full)
+			removed, err := removeStagedTarget(opts, root, full, true)
 			if err != nil {
 				fmt.Fprintf(stderr, "aiboxd uninstall: purge %s: %v\n", full, err)
 				return ExitFail
@@ -131,9 +160,7 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 	return ExitOK
 }
 
-// purgePaths is what -purge adds to the normal uninstall: the operator config,
-// the daemon state tree (token, jail, cache) and its log file. Parent
-// directories and the asset root are never named.
+// purgePaths is what -purge adds: config.toml, the state tree and the log file.
 func purgePaths(opts *Opts) []string {
 	return []string{
 		filepath.Join(opts.ConfigDir, "config.toml"),
@@ -142,11 +169,49 @@ func purgePaths(opts *Opts) []string {
 	}
 }
 
-// removeTree removes path and, when it is a directory, its contents. The walk is
-// rooted at the parent directory with os.OpenRoot, and every child is removed
-// relative to its own opened directory root, so a symlink swapped into a path
-// cannot redirect the walk. A symlink is removed as a link and never followed.
-// A missing path is not an error, which makes a second purge a no-op.
+// removeStagedTarget removes full under the DESTDIR root, never following links.
+func removeStagedTarget(opts *Opts, root *os.Root, full string, recursive bool) (bool, error) {
+	if root == nil {
+		if !recursive {
+			if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return false, err
+			}
+			return true, nil
+		}
+		return removeTree(full)
+	}
+	rel, err := filepath.Rel(filepath.Clean(opts.DestDir), full)
+	if err != nil {
+		return false, err
+	} else if err := rejectSymlinkComponents(root, rel); err != nil {
+		return false, err
+	}
+	if !recursive {
+		if err := root.Remove(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+		return true, nil
+	}
+	return removeInRoot(root, rel)
+}
+
+// rejectSymlinkComponents refuses a symlinked parent component in rel.
+func rejectSymlinkComponents(root *os.Root, rel string) error {
+	parts := strings.Split(rel, string(filepath.Separator))
+	for i := 1; i < len(parts); i++ {
+		p := filepath.Join(parts[:i]...)
+		if fi, err := root.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		} else if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink; refusing to traverse under DESTDIR", p)
+		}
+	}
+	return nil
+}
+
+// removeTree removes path recursively via opened roots, never following symlinks.
 func removeTree(path string) (bool, error) {
 	parent, err := os.OpenRoot(filepath.Dir(path))
 	if errors.Is(err, os.ErrNotExist) {
@@ -159,23 +224,17 @@ func removeTree(path string) (bool, error) {
 	return removeInRoot(parent, filepath.Base(path))
 }
 
-// sameFile is the identity check removeInRoot uses to refuse a directory
-// swapped between Lstat and OpenRoot. It is a variable only so tests can
-// exercise the refusal deterministically.
+// sameFile is the identity check removeInRoot uses against directory swaps.
 var sameFile = os.SameFile
 
-// testSetSameFile installs a comparator for a test and returns a restore
-// closure. It is unexported so production callers cannot override the identity
-// check; external tests reach it via //go:linkname.
+// testSetSameFile installs a comparator for a test and returns a restore closure.
 func testSetSameFile(fn func(os.FileInfo, os.FileInfo) bool) func() {
 	prev := sameFile
 	sameFile = fn
 	return func() { sameFile = prev }
 }
 
-// removeInRoot removes name relative to root. The opened sub-root is checked to
-// be the same directory the Lstat saw, so a swap to a symlink between the two
-// calls is refused rather than followed.
+// removeInRoot removes name relative to root, refusing a directory swapped to a link.
 func removeInRoot(root *os.Root, name string) (bool, error) {
 	fi, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -227,18 +286,17 @@ func removeInRoot(root *os.Root, name string) (bool, error) {
 	return true, nil
 }
 
-// ConfigExample is the generated /etc/aiboxd/config.toml.example. It names the
-// assets prefix the install used, so the staged tree and the file agree.
+// ConfigExample is the generated /etc/aiboxd/config.toml.example.
 func ConfigExample(assetsPrefix string) string {
 	return configExampleWithPaths(assetsPrefix, defaultStateDir, defaultLogFile)
 }
 
-// configExampleWithPaths generates the config example naming the given state
-// directory and log file, so a relocated install writes a config that agrees.
+// configExampleWithPaths generates the example naming the given state and log paths.
 func configExampleWithPaths(assetsPrefix, stateDir, logFile string) string {
 	stateDir = filepath.Clean(stateDir)
 	logFile = filepath.Clean(logFile)
 	stateKeys := `# -backend=real only. Each is required before anything is constructed.
+# token-file  = "` + stateDir + `/token"
 # chroot-base = "` + stateDir + `/jail"
 # cache-dir   = "` + stateDir + `/cache"
 # assets-dir  = "` + assetsPrefix + `"`
