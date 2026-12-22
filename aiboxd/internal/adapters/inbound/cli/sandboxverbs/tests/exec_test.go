@@ -466,6 +466,30 @@ func TestDemoExecDoesNotPrependSeparatorToGuestArgv(t *testing.T) {
 	}
 }
 
+// TestDemoExecRefusesNilWiring: the exported demo seam must answer a nil wiring
+// with an error, not a panic, so a caller that forgets to bind the command deps
+// gets a clean failure instead of crashing the process.
+func TestDemoExecRefusesNilWiring(t *testing.T) {
+	deps, repo := seededRepo(t, nil)
+	sb := createInRepo(t, deps, repo)
+	for name, w := range map[string]*svinvoke.DemoWiring{
+		"nil wiring":  nil,
+		"nil CmdDeps": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out, errb strings.Builder
+			code, err := root.DemoExec(t.Context(), &options.Options{}, *deps, repo, w,
+				sb.ID(), []string{"/bin/true"}, &out, &errb)
+			if code != options.ExitFail {
+				t.Fatalf("DemoExec with %s exited %d, want %d", name, code, options.ExitFail)
+			}
+			if err == nil {
+				t.Fatalf("DemoExec with %s returned no error", name)
+			}
+		})
+	}
+}
+
 // TestSandboxExecRefusesEmptyGuestArgv: commandFrom must not index argv[0] on
 // an empty argv even if a caller bypasses the dispatch guard.
 func TestSandboxExecRefusesEmptyGuestArgv(t *testing.T) {

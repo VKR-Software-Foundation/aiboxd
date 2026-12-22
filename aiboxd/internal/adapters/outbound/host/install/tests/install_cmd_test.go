@@ -615,6 +615,52 @@ func TestUninstallPurgeRemovesSymlinkWithoutFollowingIt(t *testing.T) {
 	}
 }
 
+// TestUninstallPurgeRemovesSymlinkTreeEntriesAsLinks: symlinks inside the state
+// tree that point at a sibling tree or back at an ancestor are removed as links,
+// and their targets keep every entry. The walk never follows a link, so a link
+// back to its own ancestor cannot loop.
+func TestUninstallPurgeRemovesSymlinkTreeEntriesAsLinks(t *testing.T) {
+	dest := t.TempDir()
+	keepDir := filepath.Join(dest, "operator-keep")
+	keepFile := filepath.Join(keepDir, "nested", "sentinel")
+	if err := os.MkdirAll(filepath.Dir(keepFile), 0o755); err != nil {
+		t.Fatalf("mkdir keep: %v", err)
+	}
+	if err := os.WriteFile(keepFile, []byte("keep"), 0o600); err != nil {
+		t.Fatalf("write sentinel: %v", err)
+	}
+	stateDir := filepath.Join(dest, "var/lib/aiboxd")
+	links := map[string]string{
+		filepath.Join(stateDir, "jail", "to-keep"):   keepDir,
+		filepath.Join(stateDir, "jail", "to-parent"): stateDir,
+	}
+	for link, target := range links {
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatalf("mkdir for %s: %v", link, err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatalf("symlink %s -> %s: %v", link, target, err)
+		}
+	}
+	opts := uninstallOptions(dest)
+	opts.Purge = true
+	var out, errb bytes.Buffer
+	if code := install.Uninstall(opts, &out, &errb); code != 0 {
+		t.Fatalf("uninstall -purge exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	for link := range links {
+		if _, err := os.Lstat(link); err == nil {
+			t.Errorf("uninstall -purge left symlink %s behind", link)
+		}
+	}
+	if _, err := os.Lstat(stateDir); err == nil {
+		t.Errorf("uninstall -purge left the state directory behind")
+	}
+	if got := string(readFile(t, keepFile)); got != "keep" {
+		t.Errorf("uninstall -purge followed a symlink into the kept tree: %q", got)
+	}
+}
+
 // TestUninstallWithoutPurgeKeepsConfigStateAndLog: the default uninstall must
 // keep config.toml, the state directory and the log; only -purge removes them.
 func TestUninstallWithoutPurgeKeepsConfigStateAndLog(t *testing.T) {

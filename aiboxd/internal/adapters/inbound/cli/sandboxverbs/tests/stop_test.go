@@ -7,11 +7,38 @@ import (
 	"testing"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
+	root "aiboxd/internal/adapters/inbound/cli/sandboxverbs"
 	svdeps "aiboxd/internal/adapters/inbound/cli/sandboxverbs/deps"
 	svinvoke "aiboxd/internal/adapters/inbound/cli/sandboxverbs/invoke"
 	svverbs "aiboxd/internal/adapters/inbound/cli/sandboxverbs/verbs"
 	"aiboxd/internal/domain/sandbox"
 )
+
+// TestDemoStopRefusesNilWiring: the exported demo seam must answer a nil wiring
+// with the missing-use-case error, not a panic, so a caller that forgets to bind
+// the stop use case gets a clean failure instead of crashing the process.
+func TestDemoStopRefusesNilWiring(t *testing.T) {
+	deps, repo := seededRepo(t, nil)
+	sb := createInRepo(t, deps, repo)
+	for name, w := range map[string]*svinvoke.DemoWiring{
+		"nil wiring": nil,
+		"nil Stop":   {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out, errb strings.Builder
+			code, err := root.DemoStop(t.Context(), &options.Options{}, *deps, repo, w, sb.ID(), &out, &errb)
+			if code != options.ExitFail {
+				t.Fatalf("DemoStop with %s exited %d, want %d", name, code, options.ExitFail)
+			}
+			if err == nil {
+				t.Fatalf("DemoStop with %s returned no error", name)
+			}
+			if !strings.Contains(err.Error(), "has no use case bound") {
+				t.Errorf("DemoStop error = %q, want the missing-use-case message", err)
+			}
+		})
+	}
+}
 
 // TestSandboxStopAnswersAnUnknownNameFromTheRepo is stop's contract for a name
 // this process does not hold. Because the repo is process-local, `sandbox stop`

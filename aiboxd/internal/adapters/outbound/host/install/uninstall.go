@@ -74,11 +74,28 @@ func purgePaths(opts *Opts) []string {
 	}
 }
 
-// removeTree removes path and, when it is a directory, its contents. Lstat runs
-// before ReadDir so a symlink is removed as a link and never followed. A
-// missing path is not an error, which makes a second purge a no-op.
+// removeTree removes path and, when it is a directory, its contents. The walk is
+// rooted at the parent directory with os.OpenRoot, and every child is removed
+// relative to its own opened directory root, so a symlink swapped into a path
+// cannot redirect the walk. A symlink is removed as a link and never followed.
+// A missing path is not an error, which makes a second purge a no-op.
 func removeTree(path string) (bool, error) {
-	fi, err := os.Lstat(path)
+	parent, err := os.OpenRoot(filepath.Dir(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer parent.Close()
+	return removeInRoot(parent, filepath.Base(path))
+}
+
+// removeInRoot removes name relative to root. The opened sub-root is checked to
+// be the same directory the Lstat saw, so a swap to a symlink between the two
+// calls is refused rather than followed.
+func removeInRoot(root *os.Root, name string) (bool, error) {
+	fi, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -86,21 +103,43 @@ func removeTree(path string) (bool, error) {
 		return false, err
 	}
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return false, err
 		}
 		return true, nil
 	}
-	entries, err := os.ReadDir(path)
+	sub, err := root.OpenRoot(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer sub.Close()
+	opened, err := sub.Lstat(".")
+	if err != nil {
+		return false, err
+	}
+	if !os.SameFile(fi, opened) {
+		return false, fmt.Errorf("%s changed while removing: refusing to traverse", name)
+	}
+	dir, err := sub.Open(".")
+	if err != nil {
+		return false, err
+	}
+	entries, err := dir.ReadDir(-1)
+	if cerr := dir.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
 		return false, err
 	}
 	for _, e := range entries {
-		if _, err := removeTree(filepath.Join(path, e.Name())); err != nil {
+		if _, err := removeInRoot(sub, e.Name()); err != nil {
 			return false, err
 		}
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
 	return true, nil

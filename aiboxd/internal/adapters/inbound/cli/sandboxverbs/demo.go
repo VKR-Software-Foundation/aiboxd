@@ -2,6 +2,7 @@ package sandboxverbs
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
@@ -51,6 +52,9 @@ func DemoCreate(ctx context.Context, opts *options.Options, deps sandbox.Deps, r
 // `sandbox exec` behaves.
 func DemoExec(ctx context.Context, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
 	w *invoke.DemoWiring, sandboxID string, argv []string, stdout, stderr io.Writer) (int, error) {
+	if w == nil || w.CmdDeps == nil {
+		return options.ExitFail, errors.New("aiboxd sandbox-dev exec has no command wiring bound")
+	}
 	depsCopy := deps
 	inv := &invoke.Invocation{
 		Options: opts,
@@ -65,13 +69,17 @@ func DemoExec(ctx context.Context, opts *options.Options, deps sandbox.Deps, rep
 	return verbs.RunExec(ctx, inv)
 }
 
-// DemoStop runs the `stop` verb body for sandboxID, discarding its confirmation
-// when quiet is set.
+// DemoStop runs the `stop` verb body for sandboxID, writing its confirmation to
+// stdout and stderr.
 //
-// quiet is what makes the demo's SECOND stop silent: the first proves the
-// transition, the second proves idempotence, and both go through the verb.
+// The demo silences its SECOND stop by passing io.Discard for both writers: the
+// first proves the transition, the second proves idempotence, and both go
+// through the verb.
 func DemoStop(ctx context.Context, opts *options.Options, deps sandbox.Deps, repo *sandbox.Repo,
 	w *invoke.DemoWiring, sandboxID string, stdout, stderr io.Writer) (int, error) {
+	if w == nil || w.Stop == nil {
+		return options.ExitFail, errors.New("aiboxd sandbox-dev stop has no use case bound")
+	}
 	depsCopy := deps
 	inv := &invoke.Invocation{
 		Options: opts,
