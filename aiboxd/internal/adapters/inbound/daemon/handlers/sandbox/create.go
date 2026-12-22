@@ -136,7 +136,7 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 	// through, and a configured target is never trusted past ParseImageRef.
 	image, err := d.Images.Resolve(req.Image)
 	if err != nil {
-		return err
+		return imageResolveError(err)
 	}
 
 	name := req.Name

@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"net/http"
 	"testing"
@@ -20,8 +20,8 @@ func TestFsWriteEmptyArchiveStillResolvesTheSession(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404; body = %s", rec.Code, rec.Body.String())
 		}
-		if code := errorCode(t, rec); code != daemon.CodeSandboxNotFound {
-			t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxNotFound)
+		if code := errorCode(t, rec); code != httpx.CodeSandboxNotFound {
+			t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxNotFound)
 		}
 	})
 
@@ -34,8 +34,8 @@ func TestFsWriteEmptyArchiveStillResolvesTheSession(t *testing.T) {
 		if rec.Code != http.StatusGone {
 			t.Fatalf("status = %d, want 410; body = %s", rec.Code, rec.Body.String())
 		}
-		if code := errorCode(t, rec); code != daemon.CodeSandboxStopped {
-			t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxStopped)
+		if code := errorCode(t, rec); code != httpx.CodeSandboxStopped {
+			t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxStopped)
 		}
 	})
 

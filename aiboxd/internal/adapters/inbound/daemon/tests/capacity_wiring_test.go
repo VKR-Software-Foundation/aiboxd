@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/sandbox"
 
@@ -34,12 +34,12 @@ func TestCapacityReachesTheHTTPHandlerFromParsedOptions(t *testing.T) {
 			"capacity, which is what a wiring point that passes the zero value looks like",
 			rec.Code, rec.Body.String())
 	}
-	var body daemon.APIError
+	var body httpx.APIError
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode error body: %v", err)
 	}
-	if body.Err.Code != daemon.CodeSandboxCapacityExhausted {
-		t.Errorf("error.code = %q, want %q", body.Err.Code, daemon.CodeSandboxCapacityExhausted)
+	if body.Err.Code != httpx.CodeSandboxCapacityExhausted {
+		t.Errorf("error.code = %q, want %q", body.Err.Code, httpx.CodeSandboxCapacityExhausted)
 	}
 }
 

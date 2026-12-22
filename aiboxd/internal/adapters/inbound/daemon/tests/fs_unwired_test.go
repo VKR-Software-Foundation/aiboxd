@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 )
 
 // TestFsWriteWithoutAChannelIsTyped501 pins the premise the composition root
@@ -40,13 +40,13 @@ func TestFsWriteWithoutAChannelIsTyped501(t *testing.T) {
 		t.Fatalf("POST fs/write with no channel: status = %d, want 501; body = %s",
 			rec.Code, rec.Body.String())
 	}
-	var env daemon.APIError
+	var env httpx.APIError
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("response is not the error envelope: %v (%s)", err, rec.Body.String())
 	}
-	if env.Err.Code != daemon.CodeNotImplemented {
+	if env.Err.Code != httpx.CodeNotImplemented {
 		t.Errorf("error.code = %q, want %q: a caller must be able to tell 'not wired' from "+
-			"'your archive was bad'", env.Err.Code, daemon.CodeNotImplemented)
+			"'your archive was bad'", env.Err.Code, httpx.CodeNotImplemented)
 	}
 	if !strings.Contains(env.Err.Message, "no guest file system is wired") {
 		t.Errorf("message = %q, want it to name the unset channel", env.Err.Message)
@@ -86,12 +86,12 @@ func TestReadAndMkdirAre501UnderTheFakeBackend(t *testing.T) {
 				t.Fatalf("POST %s with no file system: status = %d, want 501; body = %s",
 					tc.route, rec.Code, rec.Body.String())
 			}
-			var env daemon.APIError
+			var env httpx.APIError
 			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 				t.Fatalf("response is not the error envelope: %v (%s)", err, rec.Body.String())
 			}
-			if env.Err.Code != daemon.CodeNotImplemented {
-				t.Errorf("%s: error.code = %q, want %q", tc.route, env.Err.Code, daemon.CodeNotImplemented)
+			if env.Err.Code != httpx.CodeNotImplemented {
+				t.Errorf("%s: error.code = %q, want %q", tc.route, env.Err.Code, httpx.CodeNotImplemented)
 			}
 			if !strings.Contains(env.Err.Message, "no guest file system is wired") {
 				t.Errorf("%s: message = %q, want it to name the unset channel", tc.route, env.Err.Message)

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -29,8 +30,8 @@ func TestExpiredSnapshotIsGoneFromTheWire(t *testing.T) {
 	if rec.Code != http.StatusGone {
 		t.Fatalf("get expired: status = %d, want 410; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSnapshotNotFound {
-		t.Errorf("get expired: error.code = %q, want %q", code, daemon.CodeSnapshotNotFound)
+	if code := errorCode(t, rec); code != httpx.CodeSnapshotNotFound {
+		t.Errorf("get expired: error.code = %q, want %q", code, httpx.CodeSnapshotNotFound)
 	}
 
 	rec = h.get(t, "/v2/sandboxes/snapshots")
@@ -65,8 +66,8 @@ func TestDeleteExpiredSnapshotReclaimsDisk(t *testing.T) {
 	if rec.Code != http.StatusGone {
 		t.Fatalf("delete expired: status = %d, want 410; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSnapshotNotFound {
-		t.Errorf("delete expired: error.code = %q, want %q", code, daemon.CodeSnapshotNotFound)
+	if code := errorCode(t, rec); code != httpx.CodeSnapshotNotFound {
+		t.Errorf("delete expired: error.code = %q, want %q", code, httpx.CodeSnapshotNotFound)
 	}
 	if h.store.HasSnapshot(body.Snapshot.ID) {
 		t.Fatal("DELETE of an expired snapshot left its disk behind")

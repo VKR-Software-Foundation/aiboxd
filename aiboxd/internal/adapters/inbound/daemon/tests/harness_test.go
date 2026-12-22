@@ -473,6 +473,6 @@ func routeRequest(t *testing.T, srv *daemon.Server, method, pattern string) *htt
 func renderDisagreement(t *testing.T, method, pattern string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	httpx.WriteError(rec, &daemon.DisagreementError{Pattern: pattern, Registered: method, Request: http.MethodPatch})
+	httpx.WriteError(rec, &httpx.DisagreementError{Pattern: pattern, Registered: method, Request: http.MethodPatch})
 	return rec
 }

@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
@@ -205,8 +205,8 @@ func TestMkdirRejectsTraversal(t *testing.T) {
 				t.Fatalf("fs/mkdir %q: status = %d, want 400; body = %s",
 					path, rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodePathEscapesBase {
-				t.Errorf("fs/mkdir %q: error.code = %q, want %q", path, code, daemon.CodePathEscapesBase)
+			if code := errorCode(t, rec); code != httpx.CodePathEscapesBase {
+				t.Errorf("fs/mkdir %q: error.code = %q, want %q", path, code, httpx.CodePathEscapesBase)
 			}
 		})
 	}
@@ -264,8 +264,8 @@ func TestRelativePathWithoutACwdIsRefused(t *testing.T) {
 				t.Fatalf("%s with a relative path and no cwd: status = %d, want 400; body = %s",
 					route, rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodeBadRequest {
-				t.Errorf("%s: error.code = %q, want %q", route, code, daemon.CodeBadRequest)
+			if code := errorCode(t, rec); code != httpx.CodeBadRequest {
+				t.Errorf("%s: error.code = %q, want %q", route, code, httpx.CodeBadRequest)
 			}
 			if len(a.calls) != 0 {
 				t.Fatalf("%s reached the guest without a cwd: %v", route, a.argv())
@@ -394,7 +394,7 @@ func TestReadMissingFileIs404NotError(t *testing.T) {
 	}
 	// A client reading error.code must not be told the SANDBOX is missing: the
 	// sandbox was just created and answered.
-	if code := errorCode(t, rec); code == daemon.CodeSandboxNotFound {
+	if code := errorCode(t, rec); code == httpx.CodeSandboxNotFound {
 		t.Fatalf("fs/read of a missing file: error.code = %q; a client would conclude the "+
 			"sandbox is missing", code)
 	}
@@ -473,8 +473,8 @@ func TestReadRejectsTraversal(t *testing.T) {
 				t.Fatalf("fs/read %q: status = %d, want 400; body = %s",
 					path, rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodePathEscapesBase {
-				t.Errorf("fs/read %q: error.code = %q, want %q", path, code, daemon.CodePathEscapesBase)
+			if code := errorCode(t, rec); code != httpx.CodePathEscapesBase {
+				t.Errorf("fs/read %q: error.code = %q, want %q", path, code, httpx.CodePathEscapesBase)
 			}
 		})
 	}
@@ -501,8 +501,8 @@ func TestReadAndMkdirAre409OnAStoppedSandbox(t *testing.T) {
 				t.Fatalf("%s on a stopped sandbox: status = %d, want 410; body = %s",
 					route, rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodeSandboxStopped {
-				t.Errorf("%s: error.code = %q, want %q", route, code, daemon.CodeSandboxStopped)
+			if code := errorCode(t, rec); code != httpx.CodeSandboxStopped {
+				t.Errorf("%s: error.code = %q, want %q", route, code, httpx.CodeSandboxStopped)
 			}
 			if len(a.calls) != 0 {
 				t.Fatalf("%s reached the guest for a stopped sandbox: %v", route, a.argv())
@@ -526,8 +526,8 @@ func TestReadAndMkdirAre404ForAnUnknownSandbox(t *testing.T) {
 				t.Fatalf("%s for an unknown session: status = %d, want 404; body = %s",
 					route, rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodeSandboxNotFound {
-				t.Errorf("%s: error.code = %q, want %q", route, code, daemon.CodeSandboxNotFound)
+			if code := errorCode(t, rec); code != httpx.CodeSandboxNotFound {
+				t.Errorf("%s: error.code = %q, want %q", route, code, httpx.CodeSandboxNotFound)
 			}
 		})
 	}

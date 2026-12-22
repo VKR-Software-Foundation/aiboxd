@@ -39,14 +39,16 @@ const daemonDir = ".."
 // The invariants the individual lists encode:
 //
 //   - the ROOT may import its own subpackages (it is the composition seam) and
-//     the use cases it wires;
+//     the use cases it wires — never the HTTP envelope: httpx stays at the
+//     dispatcher/handler edge;
 //   - httpx is the floor: it imports only the two domain sentinel packages
 //     (domain/sandbox and domain/snapshot, used by status.go) and no adapter
 //     package, so the envelope and decoder cannot drag the adapter's wiring into
 //     anything;
 //   - dto may import only the aggregate whose lifecycle it translates;
-//   - views may import the aggregate, the image-reference validator and the
-//     error envelope it raises — but not the root, and not the handlers;
+//   - views may import the aggregate and the image-reference validator — but not
+//     the root, not the handlers, and not the HTTP envelope: a view returns a
+//     transport-neutral refusal and the handler maps it to a code;
 //   - handlers is the thin root over the feature subpackages: it forwards the
 //     wire exports and binds each route through a feature getter, and imports
 //     the feature packages plus the use cases it names — NOT the daemon root;
@@ -62,7 +64,6 @@ var allowedImports = map[string]map[string]bool{
 		"aiboxd/internal/domain/sandbox":                   true,
 		"aiboxd/internal/adapters/inbound/daemon/dto":      true,
 		"aiboxd/internal/adapters/inbound/daemon/handlers": true,
-		"aiboxd/internal/adapters/inbound/daemon/httpx":    true,
 		"aiboxd/internal/adapters/inbound/daemon/router":   true,
 		"aiboxd/internal/adapters/inbound/daemon/views":    true,
 	},
@@ -81,8 +82,7 @@ var allowedImports = map[string]map[string]bool{
 		"aiboxd/internal/domain/sandbox": true,
 	},
 	"views": {
-		"aiboxd/internal/shared/image":                  true,
-		"aiboxd/internal/adapters/inbound/daemon/httpx": true,
+		"aiboxd/internal/shared/image": true,
 	},
 	"handlers": {
 		"aiboxd/internal/domain/command":                            true,

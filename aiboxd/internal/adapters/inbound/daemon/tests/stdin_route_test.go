@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 )
 
 // TestStdinRouteGoneOrResumeCodeWalk: whatever the stdin route answers for its
@@ -154,8 +155,8 @@ func TestStdinWriteAfterCloseIsUnavailable(t *testing.T) {
 	if got.Code != http.StatusBadRequest {
 		t.Fatalf("write after close: status = %d, want 400; body %s", got.Code, got.Body.String())
 	}
-	if code := errorCode(t, got); code != daemon.CodeCommandStdinUnavailable {
-		t.Fatalf("error.code = %q, want %q", code, daemon.CodeCommandStdinUnavailable)
+	if code := errorCode(t, got); code != httpx.CodeCommandStdinUnavailable {
+		t.Fatalf("error.code = %q, want %q", code, httpx.CodeCommandStdinUnavailable)
 	}
 }
 
@@ -182,9 +183,9 @@ func TestStdinShortWriteIsReportedAndPoisonsThePipe(t *testing.T) {
 	// The next write can only start at 3, and the bytes at 3..8 are gone, so
 	// anything that needs to write is refused.
 	got = h.post(t, "/v2/sandboxes/sessions/sess_live/cmd/cmd_1/stdin", []byte(`{"data":"aGVsbG8=","offset":3}`))
-	if got.Code != http.StatusBadRequest || errorCode(t, got) != daemon.CodeCommandStdinUnavailable {
+	if got.Code != http.StatusBadRequest || errorCode(t, got) != httpx.CodeCommandStdinUnavailable {
 		t.Fatalf("write after a short write: status = %d, code = %q; want 400 %q",
-			got.Code, errorCode(t, got), daemon.CodeCommandStdinUnavailable)
+			got.Code, errorCode(t, got), httpx.CodeCommandStdinUnavailable)
 	}
 }
 

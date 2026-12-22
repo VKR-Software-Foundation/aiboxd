@@ -7,7 +7,6 @@ package tests
 // reached through its exported methods.
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon/httpx"
 	"aiboxd/internal/adapters/inbound/daemon/views"
 	imageref "aiboxd/internal/shared/image"
 	"encoding/json"
@@ -111,11 +110,13 @@ func TestImageMapIsTheOnePlaceAManagedNameResolves(t *testing.T) {
 	}
 	if _, err := m.Resolve(""); err == nil {
 		t.Fatal("Resolve(\"\") = nil error; an absent image must be refused by the map too")
+	} else if kind := kindOf(t, err); kind != views.ImageRequired {
+		t.Fatalf("Resolve(\"\") kind = %v, want %v", kind, views.ImageRequired)
 	}
 	if _, err := m.Resolve("vercel/sandbox/does-not-exist"); err == nil {
 		t.Fatal("Resolve(unknown managed name) = nil error")
-	} else if code := codeOf(t, err); code != httpx.CodeUnknownImage {
-		t.Fatalf("Resolve(unknown) code = %q, want %q", code, httpx.CodeUnknownImage)
+	} else if kind := kindOf(t, err); kind != views.UnknownImage {
+		t.Fatalf("Resolve(unknown) kind = %v, want %v", kind, views.UnknownImage)
 	}
 }
 
@@ -189,11 +190,8 @@ func TestUnknownManagedImageIs400(t *testing.T) {
 	if err == nil {
 		t.Fatal("vercel/sandbox/nope was accepted; a miss must not fall back")
 	}
-	if got := codeOf(t, err); got != httpx.CodeUnknownImage {
-		t.Errorf("code = %q, want %q", got, httpx.CodeUnknownImage)
-	}
-	if got := statusOf(t, err); got != 400 {
-		t.Errorf("status = %d, want 400", got)
+	if got := kindOf(t, err); got != views.UnknownImage {
+		t.Errorf("kind = %v, want %v", got, views.UnknownImage)
 	}
 	msg := messageOf(t, err)
 	for _, name := range managed {
@@ -213,11 +211,11 @@ func TestUnknownManagedImageIs400(t *testing.T) {
 	} {
 		_, err := m.Resolve(image)
 		if err == nil {
-			t.Errorf("%q was accepted, want %s", image, httpx.CodeUnknownImage)
+			t.Errorf("%q was accepted, want %v", image, views.UnknownImage)
 			continue
 		}
-		if got := codeOf(t, err); got != httpx.CodeUnknownImage {
-			t.Errorf("%q: code = %q, want %q", image, got, httpx.CodeUnknownImage)
+		if got := kindOf(t, err); got != views.UnknownImage {
+			t.Errorf("%q: kind = %v, want %v", image, got, views.UnknownImage)
 		}
 	}
 }
@@ -234,11 +232,8 @@ func TestArchIsRefused(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s was accepted; an arm64 image cannot run on this host", image)
 		}
-		if got := codeOf(t, err); got != httpx.CodeUnsupportedImageArch {
-			t.Errorf("%s: code = %q, want %q", image, got, httpx.CodeUnsupportedImageArch)
-		}
-		if got := statusOf(t, err); got != 400 {
-			t.Errorf("%s: status = %d, want 400", image, got)
+		if got := kindOf(t, err); got != views.UnsupportedImageArch {
+			t.Errorf("%s: kind = %v, want %v", image, got, views.UnsupportedImageArch)
 		}
 		msg := messageOf(t, err)
 		if !strings.Contains(msg, "arch") {
@@ -259,8 +254,8 @@ func TestArchIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("vercel/sandbox/arch resolved on an arm64 host; the table refuses it")
 	}
-	if got := codeOf(t, err); got != httpx.CodeUnsupportedImageArch {
-		t.Errorf("arm64 host: code = %q, want %q", got, httpx.CodeUnsupportedImageArch)
+	if got := kindOf(t, err); got != views.UnsupportedImageArch {
+		t.Errorf("arm64 host: kind = %v, want %v", got, views.UnsupportedImageArch)
 	}
 	if msg := messageOf(t, err); !strings.Contains(msg, "this host is arm64") {
 		t.Errorf("arm64 host: message %q does not name the host architecture arm64", msg)
@@ -331,8 +326,8 @@ func TestArbitraryOCIRefPassesThrough(t *testing.T) {
 	if err == nil {
 		t.Fatal("a URL-scheme reference was accepted")
 	}
-	if code := codeOf(t, err); code != httpx.CodeInvalidImage {
-		t.Errorf("code = %q, want %q", code, httpx.CodeInvalidImage)
+	if kind := kindOf(t, err); kind != views.InvalidImage {
+		t.Errorf("kind = %v, want %v", kind, views.InvalidImage)
 	}
 	if msg := messageOf(t, err); !strings.Contains(msg, "scheme") {
 		t.Errorf("message %q does not quote ParseImageRef's reason", msg)
@@ -352,7 +347,7 @@ func TestMappedRefIsRevalidated(t *testing.T) {
 		m := views.ImageMap{Source: "test", Images: map[string]string{"universal": target}}
 		if _, err := m.Resolve("vercel/sandbox/universal:latest"); err == nil {
 			t.Errorf("table target %q resolved; a mapped ref must still parse as an image reference", target)
-		} else if _, ok := err.(*httpx.APIError); ok {
+		} else if _, ok := err.(*views.ImageError); ok {
 			// A misconfigured target is the operator's mistake, not the
 			// caller's: it must not be rendered as a client 400.
 			t.Errorf("table target %q produced a client-facing error %v; a bad table is internal", target, err)
@@ -389,8 +384,8 @@ func TestImageMapShipsWithEmbeddedDefault(t *testing.T) {
 	if err == nil {
 		t.Fatalf("ubuntu resolved to %q from a one-entry table; the override merged instead of replacing", got)
 	}
-	if code := codeOf(t, err); code != httpx.CodeUnknownImage {
-		t.Errorf("code = %q, want %q", code, httpx.CodeUnknownImage)
+	if kind := kindOf(t, err); kind != views.UnknownImage {
+		t.Errorf("kind = %v, want %v", kind, views.UnknownImage)
 	}
 }
 
@@ -427,22 +422,22 @@ func TestNowMillisIsMilliseconds(t *testing.T) {
 	}
 }
 
-func codeOf(t *testing.T, err error) string {
+func kindOf(t *testing.T, err error) views.ImageErrorKind {
 	t.Helper()
-	var apiErr *httpx.APIError
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("error %v is not an *httpx.APIError", err)
+	var imgErr *views.ImageError
+	if !errors.As(err, &imgErr) {
+		t.Fatalf("error %v is not a *views.ImageError", err)
 	}
-	return apiErr.Err.Code
+	return imgErr.Kind
 }
 
 func messageOf(t *testing.T, err error) string {
 	t.Helper()
-	var apiErr *httpx.APIError
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("error %v is not an *httpx.APIError", err)
+	var imgErr *views.ImageError
+	if !errors.As(err, &imgErr) {
+		t.Fatalf("error %v is not a *views.ImageError", err)
 	}
-	return apiErr.Err.Message
+	return imgErr.Message
 }
 
 // defaultImageMap loads the shipped table, failing when the pinned SDK is
@@ -488,11 +483,4 @@ func sdkManagedNames(t *testing.T) []string {
 		t.Fatalf("%s declares an empty ManagedImage union", sdkConstants)
 	}
 	return names
-}
-
-// statusOf is the status the client would see, via the one mapping in
-// httpx.StatusForCode, not a second table in the test.
-func statusOf(t *testing.T, err error) int {
-	t.Helper()
-	return httpx.StatusForCode(codeOf(t, err))
 }

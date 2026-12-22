@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"encoding/json"
 	"io"
@@ -51,12 +51,12 @@ func TestStopUnknownSessionIs404(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status = %d, want 404; body %s", resp.StatusCode, body)
 	}
-	var env daemon.APIError
+	var env httpx.APIError
 	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
 		t.Fatalf("decode error envelope: %v", err)
 	}
-	if env.Err.Code != daemon.CodeSandboxNotFound {
-		t.Errorf("error.code = %q, want %q", env.Err.Code, daemon.CodeSandboxNotFound)
+	if env.Err.Code != httpx.CodeSandboxNotFound {
+		t.Errorf("error.code = %q, want %q", env.Err.Code, httpx.CodeSandboxNotFound)
 	}
 	if env.Err.Message == "" {
 		t.Error("error.message is empty; the SDK reads it (base-client.js:109-112)")
@@ -85,13 +85,13 @@ func TestStopMakesACommandReturn409SandboxStopped(t *testing.T) {
 		raw, _ := io.ReadAll(cmdResp.Body)
 		t.Fatalf("command after stop: status = %d, want 410; body %s", cmdResp.StatusCode, raw)
 	}
-	var env daemon.APIError
+	var env httpx.APIError
 	if err := json.NewDecoder(cmdResp.Body).Decode(&env); err != nil {
 		t.Fatalf("decode error envelope: %v", err)
 	}
-	if env.Err.Code != daemon.CodeSandboxStopped {
+	if env.Err.Code != httpx.CodeSandboxStopped {
 		t.Errorf("error.code = %q, want %q (the resume signal, never sandbox_stopping)",
-			env.Err.Code, daemon.CodeSandboxStopped)
+			env.Err.Code, httpx.CodeSandboxStopped)
 	}
 	if got := len(cs.h.stream.Starts()); got != 0 {
 		t.Errorf("a stopped sandbox started %d streams, want 0", got)

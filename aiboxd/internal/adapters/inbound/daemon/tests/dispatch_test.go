@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"aiboxd/internal/adapters/inbound/daemon"
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
 )
 
@@ -59,8 +58,8 @@ func TestDecodeJSONRejectsUnknownFields(t *testing.T) {
 		t.Fatal("unknown field accepted; a silently dropped parameter is the failure this guards")
 	}
 	var apiErr *httpx.APIError
-	if !errors.As(err, &apiErr) || apiErr.Err.Code != daemon.CodeBadRequest {
-		t.Errorf("unknown-field error = %v, want a %s envelope", err, daemon.CodeBadRequest)
+	if !errors.As(err, &apiErr) || apiErr.Err.Code != httpx.CodeBadRequest {
+		t.Errorf("unknown-field error = %v, want a %s envelope", err, httpx.CodeBadRequest)
 	}
 
 	// An empty body is valid: POST .../stop sends content-length 0

@@ -95,8 +95,8 @@ func TestCreateResourcesInvalidIs400WithNoSideEffect(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodeBadRequest {
-				t.Errorf("error.code = %q, want %q", code, daemon.CodeBadRequest)
+			if code := errorCode(t, rec); code != httpx.CodeBadRequest {
+				t.Errorf("error.code = %q, want %q", code, httpx.CodeBadRequest)
 			}
 			if !strings.Contains(strings.ToLower(rec.Body.String()), tt.wantInBody) {
 				t.Errorf("body %s does not name %q", rec.Body.String(), tt.wantInBody)

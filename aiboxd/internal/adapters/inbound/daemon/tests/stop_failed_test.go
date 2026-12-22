@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/sandbox"
 
@@ -68,8 +68,8 @@ func TestResumeOfAFailedSandboxIsNotResumable(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("resume of Failed: status = %d, want 409; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxNotResumable {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxNotResumable)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxNotResumable {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxNotResumable)
 	}
 }
 

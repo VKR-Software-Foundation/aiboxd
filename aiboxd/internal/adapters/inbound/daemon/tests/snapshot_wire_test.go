@@ -11,6 +11,7 @@ import (
 
 	"aiboxd/internal/adapters/inbound/daemon"
 	"aiboxd/internal/adapters/inbound/daemon/handlers"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
 )
@@ -225,7 +226,7 @@ func TestSnapshotDTOCarriesEveryZodField(t *testing.T) {
 // createError produces is an *APIError, so a sentinel that is not mapped would
 // still render as the generic 500 rather than reaching a client raw.
 func TestSnapshotHandleErrorsNeverLeakARawError(t *testing.T) {
-	var apiErr *daemon.APIError
+	var apiErr *httpx.APIError
 	for _, err := range []error{
 		sandbox.ErrImageAndSource,
 		snapshot.ErrSnapshotNotFound,
@@ -246,8 +247,8 @@ func TestStopErrorRefusesNoFailedState(t *testing.T) {
 	if err == nil {
 		t.Fatal("stopError returned nil for a surviving process")
 	}
-	apiErr, ok := err.(*daemon.APIError)
-	if !ok || apiErr.Err.Code == daemon.CodeSandboxNotResumable {
+	apiErr, ok := err.(*httpx.APIError)
+	if !ok || apiErr.Err.Code == httpx.CodeSandboxNotResumable {
 		t.Fatalf("stopError(ErrProcessSurvived) = %#v; a surviving VMM is cleanable, not terminal", err)
 	}
 }

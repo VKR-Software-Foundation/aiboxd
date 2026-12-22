@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"encoding/json"
 	"net/http"
@@ -68,12 +68,12 @@ func TestCreatePastCapacityIs503SandboxCapacityExhausted(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("create past capacity answered %d, want 503: %s", rec.Code, rec.Body.String())
 	}
-	var body daemon.APIError
+	var body httpx.APIError
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("the error body is not the SDK's envelope: %v (%s)", err, rec.Body.String())
 	}
-	if body.Err.Code != daemon.CodeSandboxCapacityExhausted {
-		t.Errorf("error.code = %q, want %q", body.Err.Code, daemon.CodeSandboxCapacityExhausted)
+	if body.Err.Code != httpx.CodeSandboxCapacityExhausted {
+		t.Errorf("error.code = %q, want %q", body.Err.Code, httpx.CodeSandboxCapacityExhausted)
 	}
 	if body.Err.Message == "" {
 		t.Error("error.message is empty; the SDK's validator requires it")

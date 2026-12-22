@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"aiboxd/internal/adapters/inbound/daemon"
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
 	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/adapters/outbound/runtime/kata"
@@ -261,8 +260,8 @@ func TestDetachedDrainRecordsAFailedWaitAsTheOutcome(t *testing.T) {
 	if failed == nil {
 		t.Fatal("the command finished with no failure recorded; a failed Wait leaves no exit code")
 	}
-	if failed.Code != daemon.CodeInternal {
-		t.Fatalf("failure code = %q, want %q", failed.Code, daemon.CodeInternal)
+	if failed.Code != httpx.CodeInternal {
+		t.Fatalf("failure code = %q, want %q", failed.Code, httpx.CodeInternal)
 	}
 	if !strings.Contains(failed.Message, "exit code could not be obtained") {
 		t.Fatalf("failure message = %q, want it to state that the exit code could not be "+
@@ -280,16 +279,16 @@ func TestDetachedDrainRecordsAFailedWaitAsTheOutcome(t *testing.T) {
 		t.Fatalf("the finish marker answered %d with no error body %q; a failed Wait has no "+
 			"exit code to give", mw.Code, mw.Body.String())
 	}
-	var apiErr2 *daemon.APIError
+	var apiErr2 *httpx.APIError
 	if !errors.As(err, &apiErr2) {
 		t.Fatalf("finish marker error = %v (%T), want *APIError", err, err)
 	}
-	if apiErr2.Err.Code == daemon.CodeCommandNotFinished {
+	if apiErr2.Err.Code == httpx.CodeCommandNotFinished {
 		t.Fatalf("the finish marker answered %q for a command that already failed; a client "+
 			"retries that until pollTimeout", apiErr2.Err.Code)
 	}
-	if apiErr2.Err.Code != daemon.CodeInternal {
-		t.Errorf("marker error code = %q, want %q", apiErr2.Err.Code, daemon.CodeInternal)
+	if apiErr2.Err.Code != httpx.CodeInternal {
+		t.Errorf("marker error code = %q, want %q", apiErr2.Err.Code, httpx.CodeInternal)
 	}
 	if !strings.Contains(apiErr2.Err.Message, cmdID) {
 		t.Errorf("marker message = %q, want it to name command %q", apiErr2.Err.Message, cmdID)

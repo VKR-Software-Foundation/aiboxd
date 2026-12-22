@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"archive/tar"
 	"bytes"
@@ -63,8 +63,8 @@ func TestFSWriteRejectsADecompressionBomb(t *testing.T) {
 	}
 	// The refusal must be typed, so the SDK/client can tell it from a transport
 	// problem: the envelope carries a code.
-	if got := errorCode(t, rec); got != daemon.CodeBadRequest {
-		t.Errorf("error.code = %q, want %q; body = %s", got, daemon.CodeBadRequest, rec.Body.String())
+	if got := errorCode(t, rec); got != httpx.CodeBadRequest {
+		t.Errorf("error.code = %q, want %q; body = %s", got, httpx.CodeBadRequest, rec.Body.String())
 	}
 	// Nothing may have reached the guest: a bomb refused halfway would have
 	// already written the entries before its payload.

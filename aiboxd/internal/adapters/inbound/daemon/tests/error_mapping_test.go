@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"aiboxd/internal/adapters/inbound/daemon"
 	"aiboxd/internal/adapters/inbound/daemon/dto"
 	"aiboxd/internal/adapters/inbound/daemon/handlers"
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
@@ -21,11 +20,11 @@ import (
 // set of statuses the SDK does not retry: it is a 400, and 400 is not a resume
 // code (sandbox.js:35-49).
 func TestPathEscapesBaseIsNotAResumeSignal(t *testing.T) {
-	if resumeSignalCodes[daemon.CodePathEscapesBase] {
-		t.Fatalf("%q is a resume signal; the traversal refusal must not be", daemon.CodePathEscapesBase)
+	if resumeSignalCodes[httpx.CodePathEscapesBase] {
+		t.Fatalf("%q is a resume signal; the traversal refusal must not be", httpx.CodePathEscapesBase)
 	}
-	if httpx.StatusForCode(daemon.CodePathEscapesBase) != http.StatusBadRequest {
-		t.Fatalf("statusForCode(%q) = %d, want 400", daemon.CodePathEscapesBase, httpx.StatusForCode(daemon.CodePathEscapesBase))
+	if httpx.StatusForCode(httpx.CodePathEscapesBase) != http.StatusBadRequest {
+		t.Fatalf("statusForCode(%q) = %d, want 400", httpx.CodePathEscapesBase, httpx.StatusForCode(httpx.CodePathEscapesBase))
 	}
 }
 
@@ -45,14 +44,14 @@ func TestPathEscapesBaseIsNotAResumeSignal(t *testing.T) {
 // stdin. This test is the one place that pair is asserted, because the handler
 // delegates the status to statusForCode rather than choosing it.
 func TestCommandStdinUnavailableIs400(t *testing.T) {
-	if got := httpx.StatusForCode(daemon.CodeCommandStdinUnavailable); got != http.StatusBadRequest {
+	if got := httpx.StatusForCode(httpx.CodeCommandStdinUnavailable); got != http.StatusBadRequest {
 		t.Fatalf("statusForCode(%q) = %d, want 400: pipe-stdin.js:93-97 matches "+
 			"`status === 400 && code === \"command_stdin_unavailable\"` and nothing else",
-			daemon.CodeCommandStdinUnavailable, got)
+			httpx.CodeCommandStdinUnavailable, got)
 	}
-	if daemon.CodeCommandStdinUnavailable != "command_stdin_unavailable" {
+	if httpx.CodeCommandStdinUnavailable != "command_stdin_unavailable" {
 		t.Fatalf("CodeCommandStdinUnavailable = %q, want the exact string pipe-stdin.js:96 compares",
-			daemon.CodeCommandStdinUnavailable)
+			httpx.CodeCommandStdinUnavailable)
 	}
 }
 
@@ -61,12 +60,12 @@ func TestCommandStdinUnavailableIs400(t *testing.T) {
 // (sandbox.js:35-49); this code must be none of them, and it must not acquire
 // one of those statuses either.
 func TestCommandStdinUnavailableIsNotAResumeCode(t *testing.T) {
-	if resumeSignalCodes[daemon.CodeCommandStdinUnavailable] {
-		t.Fatalf("%q is one of the SDK's resume codes (sandbox.js:35-49)", daemon.CodeCommandStdinUnavailable)
+	if resumeSignalCodes[httpx.CodeCommandStdinUnavailable] {
+		t.Fatalf("%q is one of the SDK's resume codes (sandbox.js:35-49)", httpx.CodeCommandStdinUnavailable)
 	}
-	switch got := httpx.StatusForCode(daemon.CodeCommandStdinUnavailable); got {
+	switch got := httpx.StatusForCode(httpx.CodeCommandStdinUnavailable); got {
 	case http.StatusGone, http.StatusUnprocessableEntity:
-		t.Fatalf("statusForCode(%q) = %d; 410 and 422 are the resume signals", daemon.CodeCommandStdinUnavailable, got)
+		t.Fatalf("statusForCode(%q) = %d; 410 and 422 are the resume signals", httpx.CodeCommandStdinUnavailable, got)
 	}
 }
 
@@ -77,11 +76,11 @@ func TestCommandStdinUnavailableIsNotAResumeCode(t *testing.T) {
 // first is a state to recover from at the sandbox level, the second is "your
 // stdin is gone, stop piping".
 func TestCommandStdinUnavailableIsNotAConflict(t *testing.T) {
-	if httpx.StatusForCode(daemon.CodeCommandStdinUnavailable) == httpx.StatusForCode(daemon.CodeSandboxStopped) {
+	if httpx.StatusForCode(httpx.CodeCommandStdinUnavailable) == httpx.StatusForCode(httpx.CodeSandboxStopped) {
 		t.Fatal("command_stdin_unavailable and sandbox_stopped share a status; the SDK treats " +
 			"them differently (pipe-stdin.js:93-97 vs sandbox.js:35-49)")
 	}
-	if daemon.CodeCommandStdinUnavailable == daemon.CodeCommandNotFound {
+	if httpx.CodeCommandStdinUnavailable == httpx.CodeCommandNotFound {
 		t.Fatal("an unwritable pipe and an unknown command share a code; the first is 400 and " +
 			"the second is 404 command_not_found")
 	}
@@ -92,12 +91,12 @@ func TestCommandStdinUnavailableIsNotAConflict(t *testing.T) {
 // written down.
 func TestCapacityExhaustedCodeIsNotAResumeSignal(t *testing.T) {
 	for _, reserved := range []string{"snapshot_not_found", "sandbox_stopping", "sandbox_snapshotting"} {
-		if daemon.CodeSandboxCapacityExhausted == reserved {
+		if httpx.CodeSandboxCapacityExhausted == reserved {
 			t.Fatalf("%q collides with a withResume control signal", reserved)
 		}
 	}
-	if got := httpx.StatusForCode(daemon.CodeSandboxCapacityExhausted); got != http.StatusServiceUnavailable {
-		t.Errorf("statusForCode(%q) = %d, want 503", daemon.CodeSandboxCapacityExhausted, got)
+	if got := httpx.StatusForCode(httpx.CodeSandboxCapacityExhausted); got != http.StatusServiceUnavailable {
+		t.Errorf("statusForCode(%q) = %d, want 503", httpx.CodeSandboxCapacityExhausted, got)
 	}
 }
 
@@ -118,8 +117,8 @@ func TestErrorStatusMapsTheLostHandle(t *testing.T) {
 	if status != http.StatusConflict {
 		t.Errorf("status = %d, want %d", status, http.StatusConflict)
 	}
-	if body.Err.Code != daemon.CodeSandboxNotReady {
-		t.Errorf("error.code = %q, want %q", body.Err.Code, daemon.CodeSandboxNotReady)
+	if body.Err.Code != httpx.CodeSandboxNotReady {
+		t.Errorf("error.code = %q, want %q", body.Err.Code, httpx.CodeSandboxNotReady)
 	}
 }
 
@@ -209,21 +208,21 @@ func TestStatusForCodeResumeSignals(t *testing.T) {
 		code string
 		want int
 	}{
-		{daemon.CodeSandboxStopped, http.StatusGone},
-		{daemon.CodeSnapshotNotFound, http.StatusGone},
-		{daemon.CodeSandboxStopping, http.StatusUnprocessableEntity},
-		{daemon.CodeSandboxSnapshotting, http.StatusUnprocessableEntity},
-		{daemon.CodeSandboxNotResumable, http.StatusConflict},
-		{daemon.CodeSandboxNotReady, http.StatusConflict},
-		{daemon.CodeSandboxExists, http.StatusConflict},
-		{daemon.CodeCommandNotFinished, http.StatusConflict},
-		{daemon.CodeGuestCommandFailed, http.StatusConflict},
+		{httpx.CodeSandboxStopped, http.StatusGone},
+		{httpx.CodeSnapshotNotFound, http.StatusGone},
+		{httpx.CodeSandboxStopping, http.StatusUnprocessableEntity},
+		{httpx.CodeSandboxSnapshotting, http.StatusUnprocessableEntity},
+		{httpx.CodeSandboxNotResumable, http.StatusConflict},
+		{httpx.CodeSandboxNotReady, http.StatusConflict},
+		{httpx.CodeSandboxExists, http.StatusConflict},
+		{httpx.CodeCommandNotFinished, http.StatusConflict},
+		{httpx.CodeGuestCommandFailed, http.StatusConflict},
 		// Unchanged neighbours, asserted so a re-shuffle of the switch cannot
 		// move them silently.
-		{daemon.CodeSandboxNotFound, http.StatusNotFound},
-		{daemon.CodeCommandStdinUnavailable, http.StatusBadRequest},
-		{daemon.CodeUnauthorized, http.StatusUnauthorized},
-		{daemon.CodeSandboxCapacityExhausted, http.StatusServiceUnavailable},
+		{httpx.CodeSandboxNotFound, http.StatusNotFound},
+		{httpx.CodeCommandStdinUnavailable, http.StatusBadRequest},
+		{httpx.CodeUnauthorized, http.StatusUnauthorized},
+		{httpx.CodeSandboxCapacityExhausted, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		if got := httpx.StatusForCode(tc.code); got != tc.want {
@@ -240,12 +239,12 @@ func TestErrorEnvelopeForGoneAnd422(t *testing.T) {
 		code string
 		want int
 	}{
-		{daemon.CodeSandboxStopped, http.StatusGone},
-		{daemon.CodeSnapshotNotFound, http.StatusGone},
-		{daemon.CodeSandboxStopping, http.StatusUnprocessableEntity},
-		{daemon.CodeSandboxSnapshotting, http.StatusUnprocessableEntity},
-		{daemon.CodeSandboxNotResumable, http.StatusConflict},
-		{daemon.CodeSandboxExists, http.StatusConflict},
+		{httpx.CodeSandboxStopped, http.StatusGone},
+		{httpx.CodeSnapshotNotFound, http.StatusGone},
+		{httpx.CodeSandboxStopping, http.StatusUnprocessableEntity},
+		{httpx.CodeSandboxSnapshotting, http.StatusUnprocessableEntity},
+		{httpx.CodeSandboxNotResumable, http.StatusConflict},
+		{httpx.CodeSandboxExists, http.StatusConflict},
 	}
 	for _, tc := range cases {
 		t.Run(tc.code, func(t *testing.T) {
@@ -269,7 +268,7 @@ func TestErrorEnvelopeForGoneAnd422(t *testing.T) {
 			if !ok {
 				t.Fatalf("body %s has no top-level \"error\" object", rec.Body.String())
 			}
-			var body daemon.ErrorBody
+			var body httpx.ErrorBody
 			if err := json.Unmarshal(inner, &body); err != nil {
 				t.Fatalf("error object %s: %v", inner, err)
 			}

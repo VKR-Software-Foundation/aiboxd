@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"archive/tar"
 	"net/http"
@@ -60,8 +60,8 @@ func TestFsWriteDirectoryRefusalIsA409WithoutCleanupExec(t *testing.T) {
 		t.Fatalf("status = %d for a refused directory entry, want 409; body = %s",
 			rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeGuestCommandFailed {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeGuestCommandFailed)
+	if code := errorCode(t, rec); code != httpx.CodeGuestCommandFailed {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeGuestCommandFailed)
 	}
 	if len(guest.calls) != 1 {
 		t.Fatalf("guest saw %d commands for a refused directory entry, want 1 (no rm cleanup "+

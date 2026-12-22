@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
@@ -19,10 +19,10 @@ import (
 // 422 codes it retries on. It is the allowed 410/422 set: any other code on a
 // 410/422 is a status the client cannot act on.
 var resumeSignalCodes = map[string]bool{
-	daemon.CodeSandboxStopped:      true,
-	daemon.CodeSnapshotNotFound:    true,
-	daemon.CodeSandboxStopping:     true,
-	daemon.CodeSandboxSnapshotting: true,
+	httpx.CodeSandboxStopped:      true,
+	httpx.CodeSnapshotNotFound:    true,
+	httpx.CodeSandboxStopping:     true,
+	httpx.CodeSandboxSnapshotting: true,
 }
 
 // fsWriteTrigger is a minimal VALID gzipped tar, so an fs/write request reaches
@@ -39,7 +39,7 @@ func checkControlSignalScoped(t *testing.T, where string, rec *httptest.Response
 	t.Helper()
 	switch rec.Code {
 	case http.StatusGone, http.StatusUnprocessableEntity:
-		var env daemon.APIError
+		var env httpx.APIError
 		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 			t.Fatalf("%s: %d body %s is not the error envelope: %v", where, rec.Code, rec.Body.String(), err)
 		}
@@ -49,7 +49,7 @@ func checkControlSignalScoped(t *testing.T, where string, rec *httptest.Response
 		}
 	}
 	if rec.Code == http.StatusConflict {
-		var env daemon.APIError
+		var env httpx.APIError
 		if err := json.Unmarshal(rec.Body.Bytes(), &env); err == nil && resumeSignalCodes[env.Err.Code] {
 			t.Fatalf("%s: 409 carries resume code %q; resume signals belong on 410/422", where, env.Err.Code)
 		}
@@ -61,7 +61,7 @@ func checkControlSignalScoped(t *testing.T, where string, rec *httptest.Response
 // resume must never answer 410, whatever the sandbox's state.
 //
 // This is stated separately because it is the one rule withResume depends on and
-// a misplaced sentinel mapping — sandbox.ErrSandboxNotResumable on daemon.CodeSandboxStopped
+// a misplaced sentinel mapping — sandbox.ErrSandboxNotResumable on httpx.CodeSandboxStopped
 // — would still satisfy "410 carries a resume code" in the walk while making
 // every refused resume retry forever.
 func TestResumeRouteEmitsNoGone(t *testing.T) {

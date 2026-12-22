@@ -10,6 +10,7 @@ import (
 
 	"aiboxd/internal/adapters/inbound/daemon"
 	"aiboxd/internal/adapters/inbound/daemon/handlers"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 	"aiboxd/internal/domain/sandbox"
 )
 
@@ -434,8 +435,8 @@ func TestStaleSessionIDOnStopIs410(t *testing.T) {
 	if rec.Code != http.StatusGone {
 		t.Fatalf("stale stop: status = %d, want 410; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxStopped {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxStopped)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxStopped {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxStopped)
 	}
 	// The live sandbox survived the stale stop.
 	if live := h.statusOf(t, "s"); live != wireRunning {

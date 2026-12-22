@@ -35,9 +35,9 @@ func TestEveryRouteRejectsAMissingToken(t *testing.T) {
 			rec := fresh.do(t, rt.Method, fillParams(rt.Pattern), bodyFor(rt.Method, rt.Pattern))
 
 			wantStatus(t, rec, http.StatusUnauthorized)
-			if got := errorCode(t, rec); got != daemon.CodeUnauthorized {
+			if got := errorCode(t, rec); got != httpx.CodeUnauthorized {
 				t.Fatalf("%s %s without a token: error.code = %q, want %q; body %s",
-					rt.Method, rt.Pattern, got, daemon.CodeUnauthorized, rec.Body.String())
+					rt.Method, rt.Pattern, got, httpx.CodeUnauthorized, rec.Body.String())
 			}
 			assertNoSideEffect(t, fresh, rt.Method+" "+rt.Pattern)
 		})
@@ -89,8 +89,8 @@ func TestWrongTokenIsRejected(t *testing.T) {
 			h.srv.ServeHTTP(rec, r)
 
 			wantStatus(t, rec, http.StatusUnauthorized)
-			if got := errorCode(t, rec); got != daemon.CodeUnauthorized {
-				t.Errorf("error.code = %q, want %q; body %s", got, daemon.CodeUnauthorized, rec.Body.String())
+			if got := errorCode(t, rec); got != httpx.CodeUnauthorized {
+				t.Errorf("error.code = %q, want %q; body %s", got, httpx.CodeUnauthorized, rec.Body.String())
 			}
 			if strings.Contains(rec.Body.String(), testToken) {
 				t.Errorf("the 401 body echoes the configured token: %s", rec.Body.String())
@@ -233,19 +233,19 @@ func TestUnauthenticatedCreateHasNoSideEffects(t *testing.T) {
 // string a client can match, and statusForCode is the single place it acquires
 // 401.
 func TestUnauthorizedCodeMapsTo401(t *testing.T) {
-	if daemon.CodeUnauthorized == "" {
+	if httpx.CodeUnauthorized == "" {
 		t.Fatal("CodeUnauthorized is empty")
 	}
-	if got := httpx.StatusForCode(daemon.CodeUnauthorized); got != http.StatusUnauthorized {
-		t.Fatalf("statusForCode(%q) = %d, want 401", daemon.CodeUnauthorized, got)
+	if got := httpx.StatusForCode(httpx.CodeUnauthorized); got != http.StatusUnauthorized {
+		t.Fatalf("statusForCode(%q) = %d, want 401", httpx.CodeUnauthorized, got)
 	}
 	// The 401 must not have become a control signal: the SDK's withResume
 	// retries only on 410 and the two 422 codes (sandbox.js:35-49), and a code
 	// outside resumeSignalCodes must never carry one of those statuses.
-	if resumeSignalCodes[daemon.CodeUnauthorized] {
-		t.Fatalf("CodeUnauthorized (%q) is one of the SDK's resume codes", daemon.CodeUnauthorized)
+	if resumeSignalCodes[httpx.CodeUnauthorized] {
+		t.Fatalf("CodeUnauthorized (%q) is one of the SDK's resume codes", httpx.CodeUnauthorized)
 	}
-	if got := httpx.StatusForCode(daemon.CodeUnauthorized); got == http.StatusGone || got == http.StatusUnprocessableEntity {
+	if got := httpx.StatusForCode(httpx.CodeUnauthorized); got == http.StatusGone || got == http.StatusUnprocessableEntity {
 		t.Fatalf("the 401 path maps to %d; 410 and 422 are the SDK's resume signals", got)
 	}
 }
@@ -285,9 +285,9 @@ func TestUnauthorizedBodyIsTheEnvelope(t *testing.T) {
 
 	assertEnvelope(t, "GET /v2/sandboxes without a token", rec)
 	var body struct {
-		Error   *daemon.ErrorBody `json:"error"`
-		Code    *json.RawMessage  `json:"code"`
-		Message *json.RawMessage  `json:"message"`
+		Error   *httpx.ErrorBody `json:"error"`
+		Code    *json.RawMessage `json:"code"`
+		Message *json.RawMessage `json:"message"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("401 body %s is not JSON: %v", rec.Body.String(), err)
@@ -296,7 +296,7 @@ func TestUnauthorizedBodyIsTheEnvelope(t *testing.T) {
 		t.Errorf("the 401 body has top-level code/message keys; the SDK reads them under error: %s",
 			rec.Body.String())
 	}
-	if body.Error == nil || body.Error.Code != daemon.CodeUnauthorized {
-		t.Errorf("error.code = %+v, want %q", body.Error, daemon.CodeUnauthorized)
+	if body.Error == nil || body.Error.Code != httpx.CodeUnauthorized {
+		t.Errorf("error.code = %+v, want %q", body.Error, httpx.CodeUnauthorized)
 	}
 }

@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"net/http"
 	"strings"
@@ -46,9 +46,9 @@ func TestEscapeRefusalsDistinguishAbsoluteFromResolvedPaths(t *testing.T) {
 					t.Fatalf("%s %q: status = %d, want 400; body = %s",
 						route, tc.path, rec.Code, rec.Body.String())
 				}
-				if code := errorCode(t, rec); code != daemon.CodePathEscapesBase {
+				if code := errorCode(t, rec); code != httpx.CodePathEscapesBase {
 					t.Errorf("%s %q: error.code = %q, want %q",
-						route, tc.path, code, daemon.CodePathEscapesBase)
+						route, tc.path, code, httpx.CodePathEscapesBase)
 				}
 				if msg := errorMessage(t, rec); !strings.Contains(msg, tc.wantMsg) {
 					t.Errorf("%s %q: message = %q, want it to contain %q",

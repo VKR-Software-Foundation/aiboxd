@@ -19,9 +19,9 @@
 //
 // # Compatibility names
 //
-// The names below are the ones the black-box suite in ./tests and the CLI still
-// spell. They are aliases and forwarders onto the subpackages, not second
-// implementations: there is exactly one envelope type, one code table, one DTO
-// family. A test that imports dto/httpx directly and one that says
-// daemon.ErrorBody see the same type.
+// The DTO aliases below are the names the black-box suite in ./tests and the
+// CLI still spell. They are aliases and forwarders onto the subpackages, not
+// second implementations: there is exactly one DTO family. The HTTP envelope
+// (httpx) is deliberately NOT re-exported here: it stays at the dispatcher and
+// handler edge.
 package daemon

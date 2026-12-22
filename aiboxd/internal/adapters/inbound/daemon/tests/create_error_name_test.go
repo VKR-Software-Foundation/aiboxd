@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"encoding/json"
 	"errors"
@@ -39,13 +39,13 @@ func TestUnnamedCreateFailureNamesTheMintedID(t *testing.T) {
 	}
 
 	var body struct {
-		Error daemon.ErrorBody `json:"error"`
+		Error httpx.ErrorBody `json:"error"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if body.Error.Code != daemon.CodeInternal {
-		t.Fatalf("error.code = %q, want %q", body.Error.Code, daemon.CodeInternal)
+	if body.Error.Code != httpx.CodeInternal {
+		t.Fatalf("error.code = %q, want %q", body.Error.Code, httpx.CodeInternal)
 	}
 	if !strings.Contains(body.Error.Message, `"sb-1"`) {
 		t.Fatalf("message %q does not name the sandbox the create actually tried to make "+
@@ -74,7 +74,7 @@ func TestNamedCreateFailureStillNamesTheRequestName(t *testing.T) {
 		t.Fatalf("status = %d, want 500; body %s", rec.Code, rec.Body.String())
 	}
 	var body struct {
-		Error daemon.ErrorBody `json:"error"`
+		Error httpx.ErrorBody `json:"error"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)

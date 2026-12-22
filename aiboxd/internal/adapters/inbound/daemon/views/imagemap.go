@@ -10,9 +10,33 @@ import (
 	"strings"
 
 	imageref "aiboxd/internal/shared/image"
-
-	"aiboxd/internal/adapters/inbound/daemon/httpx"
 )
+
+// ImageErrorKind names the refusal class of an ImageError. The image map is a
+// pure view over the table, so it names WHAT was refused; the HTTP handler owns
+// the wire code and status each kind maps to.
+type ImageErrorKind int
+
+const (
+	// ImageRequired: the request named no image.
+	ImageRequired ImageErrorKind = iota + 1
+	// UnknownImage: a managed name that is not in the table.
+	UnknownImage
+	// UnsupportedImageArch: a managed name mapped to another architecture.
+	UnsupportedImageArch
+	// InvalidImage: a string ParseImageRef refused.
+	InvalidImage
+)
+
+// ImageError is a client-facing refusal from the image map. Message is the
+// actionable sentence; Kind is what the handler maps to a wire code.
+type ImageError struct {
+	Kind    ImageErrorKind
+	Message string
+}
+
+// Error renders the refusal message.
+func (e *ImageError) Error() string { return e.Message }
 
 // The image map translates the Vercel-managed image names a client sends into
 // OCI references this host boots. Three cases, and no silent fallback:
@@ -152,7 +176,7 @@ func (m ImageMap) ResolveForArch(image, hostArch string) (string, error) {
 	// The handler enforces that image is present; an empty string reaching
 	// here is a programming error, not a client one.
 	if image == "" {
-		return "", httpx.Errorf(httpx.CodeBadRequest, "image is required")
+		return "", &ImageError{Kind: ImageRequired, Message: "image is required"}
 	}
 
 	if name, ok := strings.CutPrefix(image, managedPrefix); ok {
@@ -176,14 +200,14 @@ func (m ImageMap) ResolveForArch(image, hostArch string) (string, error) {
 func (m ImageMap) managed(name, hostArch string) (string, error) {
 	base, ok := m.lookup(name)
 	if !ok {
-		return "", httpx.Errorf(httpx.CodeUnknownImage,
-			"unknown image %q: accepted managed images are %s", managedPrefix+name, m.acceptedList())
+		return "", &ImageError{Kind: UnknownImage, Message: fmt.Sprintf(
+			"unknown image %q: accepted managed images are %s", managedPrefix+name, m.acceptedList())}
 	}
 	target := m.Images[base]
 	if arch, ok := strings.CutPrefix(target, refusalPrefix); ok {
-		return "", httpx.Errorf(httpx.CodeUnsupportedImageArch,
+		return "", &ImageError{Kind: UnsupportedImageArch, Message: fmt.Sprintf(
 			"image %q is an %s image and this host is %s; use one of %s",
-			managedPrefix+base, arch, hostArch, m.acceptedList())
+			managedPrefix+base, arch, hostArch, m.acceptedList())}
 	}
 	if _, err := imageref.ParseImageRef(target); err != nil {
 		// Unreachable through LoadImageMap, which validates every target; a
@@ -241,5 +265,5 @@ func invalidImage(image string, err error) error {
 	if i := strings.Index(reason, ": "); i >= 0 {
 		reason = reason[i+2:]
 	}
-	return httpx.Errorf(httpx.CodeInvalidImage, "invalid image %q: %s", image, reason)
+	return &ImageError{Kind: InvalidImage, Message: fmt.Sprintf("invalid image %q: %s", image, reason)}
 }

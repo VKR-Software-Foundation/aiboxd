@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 	"aiboxd/internal/domain/sandbox"
 
 	"bytes"
@@ -316,8 +316,8 @@ func TestCommandStdinConcurrentCloseSendsOneCloseRPC(t *testing.T) {
 	if after.Code != http.StatusBadRequest {
 		t.Fatalf("write after close: status = %d, want 400; body %s", after.Code, after.Body.String())
 	}
-	if code := errorCode(t, after); code != daemon.CodeCommandStdinUnavailable {
-		t.Fatalf("write after close: error.code = %q, want %q", code, daemon.CodeCommandStdinUnavailable)
+	if code := errorCode(t, after); code != httpx.CodeCommandStdinUnavailable {
+		t.Fatalf("write after close: error.code = %q, want %q", code, httpx.CodeCommandStdinUnavailable)
 	}
 	if writes, closes := w.snapshot(); len(writes) != 0 || closes != 1 {
 		t.Fatalf("write after close reached the guest: %d writes, %d closes", len(writes), closes)

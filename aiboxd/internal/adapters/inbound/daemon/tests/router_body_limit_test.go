@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"encoding/json"
 	"io"
@@ -67,12 +67,12 @@ func TestCreateBodyOverTheCapIsRefusedWithoutBufferingAll(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 for an over-cap body; envelope %s", rec.Code, rec.Body.String())
 	}
-	var env daemon.APIError
+	var env httpx.APIError
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("body %s is not the error envelope: %v", rec.Body.String(), err)
 	}
-	if env.Err.Code != daemon.CodeBadRequest {
-		t.Fatalf("error.code = %q, want %q", env.Err.Code, daemon.CodeBadRequest)
+	if env.Err.Code != httpx.CodeBadRequest {
+		t.Fatalf("error.code = %q, want %q", env.Err.Code, httpx.CodeBadRequest)
 	}
 	// The whole body must NOT have been consumed: a bound that reads everything
 	// and then rejects does not bound memory.

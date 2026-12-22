@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/sandbox"
 
@@ -39,8 +40,8 @@ func TestCreateRejectsAnUnderscoreInTheSandboxName(t *testing.T) {
 		t.Fatalf("status = %d, want 400 (a jailer-refused id is the client's, not ours); body %s",
 			rec.Code, rec.Body.String())
 	}
-	if got := errorCode(t, rec); got != daemon.CodeBadRequest {
-		t.Errorf("error.code = %q, want %q", got, daemon.CodeBadRequest)
+	if got := errorCode(t, rec); got != httpx.CodeBadRequest {
+		t.Errorf("error.code = %q, want %q", got, httpx.CodeBadRequest)
 	}
 	// The client must learn the rule, not the internal constant.
 	msg := errorMessage(t, rec)
@@ -86,8 +87,8 @@ func TestCreateBadNameBodyIsTheErrorEnvelope(t *testing.T) {
 	if body.Error == nil {
 		t.Fatalf("body %s has no nested error object; the SDK reads error.message", rec.Body.String())
 	}
-	if body.Error.Code != daemon.CodeBadRequest {
-		t.Errorf("error.code = %q, want %q", body.Error.Code, daemon.CodeBadRequest)
+	if body.Error.Code != httpx.CodeBadRequest {
+		t.Errorf("error.code = %q, want %q", body.Error.Code, httpx.CodeBadRequest)
 	}
 	if body.Error.Message == "" {
 		t.Error("error.message is empty; the SDK's validator requires a string and the client needs the reason")
@@ -141,8 +142,8 @@ func TestCreateRejectsPersistentTrue(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
 	}
-	if got := errorCode(t, rec); got != daemon.CodeUnsupportedParameter {
-		t.Errorf("error.code = %q, want %q", got, daemon.CodeUnsupportedParameter)
+	if got := errorCode(t, rec); got != httpx.CodeUnsupportedParameter {
+		t.Errorf("error.code = %q, want %q", got, httpx.CodeUnsupportedParameter)
 	}
 	if msg := errorMessage(t, rec); !strings.Contains(msg, "persistent") {
 		t.Errorf("error.message = %q, want it to name persistent", msg)
@@ -226,8 +227,8 @@ func TestCreateRequiresProjectIDAndImage(t *testing.T) {
 			t.Errorf("%s: status = %d, want 400; body %s", tc.name, rec.Code, rec.Body.String())
 			continue
 		}
-		if got := errorCode(t, rec); got != daemon.CodeBadRequest {
-			t.Errorf("%s: code = %q, want %q", tc.name, got, daemon.CodeBadRequest)
+		if got := errorCode(t, rec); got != httpx.CodeBadRequest {
+			t.Errorf("%s: code = %q, want %q", tc.name, got, httpx.CodeBadRequest)
 		}
 		if msg := errorMessage(t, rec); !strings.Contains(msg, tc.want) {
 			t.Errorf("%s: message %q does not name %s", tc.name, msg, tc.want)
@@ -260,10 +261,10 @@ func TestCreateSurfacesImageErrors(t *testing.T) {
 		image string
 		code  string
 	}{
-		{"vercel/sandbox/nope", daemon.CodeUnknownImage},
-		{"vercel/sandbox/arch", daemon.CodeUnsupportedImageArch},
-		{"http://alpine:3.20", daemon.CodeInvalidImage},
-		{"alpine", daemon.CodeInvalidImage},
+		{"vercel/sandbox/nope", httpx.CodeUnknownImage},
+		{"vercel/sandbox/arch", httpx.CodeUnsupportedImageArch},
+		{"http://alpine:3.20", httpx.CodeInvalidImage},
+		{"alpine", httpx.CodeInvalidImage},
 	} {
 		rec := h.post(t, "/v3/sandboxes", reqBody{ProjectID: "prj_x", Image: tc.image}.raw(t))
 		if rec.Code != http.StatusBadRequest {
@@ -290,8 +291,8 @@ func TestGetUnknownSandboxIs404(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404; body %s", rec.Code, rec.Body.String())
 	}
-	if got := errorCode(t, rec); got != daemon.CodeSandboxNotFound {
-		t.Errorf("code = %q, want %q", got, daemon.CodeSandboxNotFound)
+	if got := errorCode(t, rec); got != httpx.CodeSandboxNotFound {
+		t.Errorf("code = %q, want %q", got, httpx.CodeSandboxNotFound)
 	}
 	// The 404 must not be a control signal: no 410/422, no resume code.
 	checkControlSignalScoped(t, "GET unknown", rec)
@@ -487,9 +488,9 @@ func errorMessage(t *testing.T, rec *httptest.ResponseRecorder) string {
 	return errorBody(t, rec).Message
 }
 
-func errorBody(t *testing.T, rec *httptest.ResponseRecorder) daemon.ErrorBody {
+func errorBody(t *testing.T, rec *httptest.ResponseRecorder) httpx.ErrorBody {
 	t.Helper()
-	var body daemon.APIError
+	var body httpx.APIError
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("body %s is not the error envelope: %v", rec.Body.String(), err)
 	}

@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/guestfs"
@@ -220,12 +220,12 @@ func TestFsWriteGuestRefusalIsA409AndNotA500(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409 for a guest refusal; body = %s", rec.Code, rec.Body.String())
 	}
-	var env daemon.APIError
+	var env httpx.APIError
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatalf("response is not the error envelope: %v (%s)", err, rec.Body.String())
 	}
-	if env.Err.Code != daemon.CodeGuestCommandFailed {
-		t.Errorf("error.code = %q, want %q", env.Err.Code, daemon.CodeGuestCommandFailed)
+	if env.Err.Code != httpx.CodeGuestCommandFailed {
+		t.Errorf("error.code = %q, want %q", env.Err.Code, httpx.CodeGuestCommandFailed)
 	}
 	if !strings.Contains(env.Err.Message, "Read-only file system") {
 		t.Errorf("message = %q, want it to carry the guest's stderr", env.Err.Message)

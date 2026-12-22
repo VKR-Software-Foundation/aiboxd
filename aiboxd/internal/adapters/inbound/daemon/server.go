@@ -3,7 +3,6 @@ package daemon
 import (
 	"aiboxd/internal/adapters/inbound/daemon/dto"
 	"aiboxd/internal/adapters/inbound/daemon/handlers"
-	"aiboxd/internal/adapters/inbound/daemon/httpx"
 	"aiboxd/internal/adapters/inbound/daemon/router"
 	"aiboxd/internal/adapters/inbound/daemon/views"
 	"aiboxd/internal/domain/command"
@@ -104,57 +103,6 @@ func NewSandboxServerWithCommandRegistry(
 	s.deps.Commands = commands
 	return s
 }
-
-// Error envelope, re-exported from httpx so the wire tests can keep their
-// historical spelling.
-type (
-	// APIError is httpx.APIError.
-	APIError = httpx.APIError
-	// ErrorBody is httpx.ErrorBody.
-	ErrorBody = httpx.ErrorBody
-	// DisagreementError is httpx.DisagreementError.
-	DisagreementError = httpx.DisagreementError
-)
-
-// HandlerFunc is httpx.HandlerFunc: the signature every route is served by.
-type HandlerFunc = httpx.HandlerFunc
-
-// Params is httpx.Params: the matched path parameters.
-type Params = httpx.Params
-
-// The stable error codes, re-exported from httpx.
-const (
-	CodeNotFound         = httpx.CodeNotFound
-	CodeNotImplemented   = httpx.CodeNotImplemented
-	CodeBadRequest       = httpx.CodeBadRequest
-	CodeMethodNotAllowed = httpx.CodeMethodNotAllowed
-	CodeInternal         = httpx.CodeInternal
-
-	CodeSandboxNotFound          = httpx.CodeSandboxNotFound
-	CodeSandboxStopped           = httpx.CodeSandboxStopped
-	CodeSandboxStopping          = httpx.CodeSandboxStopping
-	CodeSandboxSnapshotting      = httpx.CodeSandboxSnapshotting
-	CodeSnapshotNotFound         = httpx.CodeSnapshotNotFound
-	CodeSandboxNotResumable      = httpx.CodeSandboxNotResumable
-	CodeSandboxNotReady          = httpx.CodeSandboxNotReady
-	CodeCommandNotFinished       = httpx.CodeCommandNotFinished
-	CodeUnsupportedParameter     = httpx.CodeUnsupportedParameter
-	CodeSandboxExists            = httpx.CodeSandboxExists
-	CodeCommandNotFound          = httpx.CodeCommandNotFound
-	CodePathEscapesBase          = httpx.CodePathEscapesBase
-	CodeUnauthorized             = httpx.CodeUnauthorized
-	CodeFileNotFound             = httpx.CodeFileNotFound
-	CodeGuestCommandFailed       = httpx.CodeGuestCommandFailed
-	CodeCommandStdinUnavailable  = httpx.CodeCommandStdinUnavailable
-	CodeSandboxCapacityExhausted = httpx.CodeSandboxCapacityExhausted
-
-	CodeUnknownImage         = httpx.CodeUnknownImage
-	CodeUnsupportedImageArch = httpx.CodeUnsupportedImageArch
-	CodeInvalidImage         = httpx.CodeInvalidImage
-)
-
-// StatusForCode is httpx.StatusForCode: the one place a code acquires a status.
-func StatusForCode(code string) int { return httpx.StatusForCode(code) }
 
 // LoadImageMap is views.LoadImageMap: the table the binary hands to its server.
 func LoadImageMap(path string) (views.ImageMapSource, error) {

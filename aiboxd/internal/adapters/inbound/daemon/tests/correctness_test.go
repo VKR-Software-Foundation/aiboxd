@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/sandbox"
 
@@ -34,8 +34,8 @@ func TestCreateRefusesNamesThatAreNotNames(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodeBadRequest {
-				t.Errorf("error.code = %q, want %q", code, daemon.CodeBadRequest)
+			if code := errorCode(t, rec); code != httpx.CodeBadRequest {
+				t.Errorf("error.code = %q, want %q", code, httpx.CodeBadRequest)
 			}
 			for _, call := range h.rec.Calls() {
 				if call == "runtime.Boot" || call == "artifact.Materialize" || call == "network.Attach" {
@@ -72,8 +72,8 @@ func TestCreateFromSnapshotRefusesABadName(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeBadRequest {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeBadRequest)
+	if code := errorCode(t, rec); code != httpx.CodeBadRequest {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeBadRequest)
 	}
 	if got := h.store.Restores(); len(got) != 0 {
 		t.Fatalf("the refused create restored %v", got)
@@ -96,8 +96,8 @@ func TestSnapshotExpirationOverflowIs400(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("expiration %d: status = %d, want 400; body %s", ms, rec.Code, rec.Body.String())
 		}
-		if code := errorCode(t, rec); code != daemon.CodeBadRequest {
-			t.Errorf("expiration %d: error.code = %q, want %q", ms, code, daemon.CodeBadRequest)
+		if code := errorCode(t, rec); code != httpx.CodeBadRequest {
+			t.Errorf("expiration %d: error.code = %q, want %q", ms, code, httpx.CodeBadRequest)
 		}
 		if got := len(h.runtimeStops()) - stopsBefore; got != 0 {
 			t.Fatalf("expiration %d: the VM was stopped for a request that cannot be served", ms)
@@ -139,8 +139,8 @@ func TestCommandOnASandboxWithNoMachineIsNotA500(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxNotReady {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxNotReady)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxNotReady {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxNotReady)
 	}
 	if msg := errorMessage(t, rec); !strings.Contains(msg, "ghostvm") {
 		t.Errorf("message %q does not name the sandbox", msg)
@@ -198,8 +198,8 @@ func TestCommandRaceWithAStopIsAStateCode(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxNotResumable {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxNotResumable)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxNotResumable {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxNotResumable)
 	}
 }
 
@@ -238,8 +238,8 @@ func TestStopWhileASnapshotHoldsTheSandboxIsRetried(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxSnapshotting {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxSnapshotting)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxSnapshotting {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxSnapshotting)
 	}
 }
 

@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/guestfs"
 	"archive/tar"
@@ -93,8 +93,8 @@ func TestFsWriteRefusesAnEntryOneByteOverTheAdmittedMaximum(t *testing.T) {
 		t.Fatalf("status = %d for an entry of guestfs.MaxEntry+1 bytes, want a typed 400 (never a "+
 			"500); body = %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeBadRequest {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeBadRequest)
+	if code := errorCode(t, rec); code != httpx.CodeBadRequest {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeBadRequest)
 	}
 	if len(guest.calls) != 0 {
 		t.Fatalf("the guest saw %d commands for a refused archive; want 0: %v", len(guest.calls), guest.calls)
@@ -177,8 +177,8 @@ func TestFsWriteInterruptionNeverLeavesAPartialFileAtTheTarget(t *testing.T) {
 		t.Fatalf("status = %d for a delivery the guest refused mid-file, want 409; body = %s",
 			rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeGuestCommandFailed {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeGuestCommandFailed)
+	if code := errorCode(t, rec); code != httpx.CodeGuestCommandFailed {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeGuestCommandFailed)
 	}
 	if guest.chunksStaged() == 0 {
 		t.Fatal("no chunk was staged before the failure, so this test did not exercise an " +

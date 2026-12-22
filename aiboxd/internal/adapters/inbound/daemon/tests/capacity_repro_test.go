@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"encoding/json"
 	"fmt"
@@ -34,12 +34,12 @@ func TestReproduction503Transcript(t *testing.T) {
 			if resp.Code != http.StatusServiceUnavailable {
 				t.Fatalf("the create past capacity must be 503, got %d", resp.Code)
 			}
-			var body daemon.APIError
+			var body httpx.APIError
 			if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
 				t.Fatalf("decode: %v", err)
 			}
 			fmt.Printf("transcript: HTTP %d %s\n", resp.Code, resp.Body.String())
-			if body.Err.Code != daemon.CodeSandboxCapacityExhausted {
+			if body.Err.Code != httpx.CodeSandboxCapacityExhausted {
 				t.Fatalf("code = %q", body.Err.Code)
 			}
 		}

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/sandbox"
 
@@ -176,8 +177,8 @@ func TestStaleSessionIDIs410OnEverySessionRoute(t *testing.T) {
 				t.Fatalf("%s with a stale id: status = %d, want 410; body %s",
 					rt.name, rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodeSandboxStopped {
-				t.Errorf("%s: error.code = %q, want %q", rt.name, code, daemon.CodeSandboxStopped)
+			if code := errorCode(t, rec); code != httpx.CodeSandboxStopped {
+				t.Errorf("%s: error.code = %q, want %q", rt.name, code, httpx.CodeSandboxStopped)
 			}
 			checkControlSignalScoped(t, rt.name+" stale id", rec)
 		})
@@ -212,7 +213,7 @@ func TestSessionRefusalsFollowTheStateTable(t *testing.T) {
 				}
 				return sb.CurrentSessionID()
 			},
-			want: refusal{http.StatusConflict, daemon.CodeSandboxNotResumable},
+			want: refusal{http.StatusConflict, httpx.CodeSandboxNotResumable},
 		},
 		{
 			name: "failed",
@@ -220,35 +221,35 @@ func TestSessionRefusalsFollowTheStateTable(t *testing.T) {
 				sb := parkedSandbox(t, h, "dead", sandbox.StateFailed)
 				return sb.CurrentSessionID()
 			},
-			want: refusal{http.StatusConflict, daemon.CodeSandboxNotResumable},
+			want: refusal{http.StatusConflict, httpx.CodeSandboxNotResumable},
 		},
 		{
 			name: "stopping",
 			arrange: func(t *testing.T, h *harness) string {
 				return parkedSandbox(t, h, "halting", sandbox.StateStopping).CurrentSessionID()
 			},
-			want: refusal{http.StatusUnprocessableEntity, daemon.CodeSandboxStopping},
+			want: refusal{http.StatusUnprocessableEntity, httpx.CodeSandboxStopping},
 		},
 		{
 			name: "snapshotting",
 			arrange: func(t *testing.T, h *harness) string {
 				return parkedSandbox(t, h, "capturing", sandbox.StateSnapshotting).CurrentSessionID()
 			},
-			want: refusal{http.StatusUnprocessableEntity, daemon.CodeSandboxSnapshotting},
+			want: refusal{http.StatusUnprocessableEntity, httpx.CodeSandboxSnapshotting},
 		},
 		{
 			name: "booting",
 			arrange: func(t *testing.T, h *harness) string {
 				return parkedSandbox(t, h, "starting", sandbox.StateBooting).CurrentSessionID()
 			},
-			want: refusal{http.StatusConflict, daemon.CodeSandboxNotReady},
+			want: refusal{http.StatusConflict, httpx.CodeSandboxNotReady},
 		},
 		{
 			name: "pending",
 			arrange: func(t *testing.T, h *harness) string {
 				return parkedSandbox(t, h, "waiting", sandbox.StatePending).CurrentSessionID()
 			},
-			want: refusal{http.StatusConflict, daemon.CodeSandboxNotReady},
+			want: refusal{http.StatusConflict, httpx.CodeSandboxNotReady},
 		},
 	}
 
@@ -286,8 +287,8 @@ func TestStoppedPreservedSessionRouteIs410(t *testing.T) {
 				t.Fatalf("%s on a preserved stop: status = %d, want 410; body %s",
 					rt.name, rec.Code, rec.Body.String())
 			}
-			if code := errorCode(t, rec); code != daemon.CodeSandboxStopped {
-				t.Errorf("%s: error.code = %q, want %q", rt.name, code, daemon.CodeSandboxStopped)
+			if code := errorCode(t, rec); code != httpx.CodeSandboxStopped {
+				t.Errorf("%s: error.code = %q, want %q", rt.name, code, httpx.CodeSandboxStopped)
 			}
 		})
 	}
@@ -307,8 +308,8 @@ func TestSessionIDParsingIsStrictOverTheWire(t *testing.T) {
 				if rec.Code != http.StatusNotFound {
 					t.Fatalf("%q: status = %d, want 404; body %s", bad, rec.Code, rec.Body.String())
 				}
-				if code := errorCode(t, rec); code != daemon.CodeSandboxNotFound {
-					t.Errorf("%q: error.code = %q, want %q", bad, code, daemon.CodeSandboxNotFound)
+				if code := errorCode(t, rec); code != httpx.CodeSandboxNotFound {
+					t.Errorf("%q: error.code = %q, want %q", bad, code, httpx.CodeSandboxNotFound)
 				}
 			})
 		}
@@ -329,8 +330,8 @@ func TestSessionIDNamingAnotherSandboxIsRefused(t *testing.T) {
 		t.Fatalf("sess_a_2 before any resume: status = %d, want 410 (the sandbox has not "+
 			"served that epoch); body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxStopped {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxStopped)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxStopped {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxStopped)
 	}
 }
 
@@ -380,7 +381,7 @@ func TestGetResumeOnReadyIsA200NoOp(t *testing.T) {
 // the resume, so no state may produce a 410 (withResume would retry its own
 // answer forever).
 //
-// MUTATION: map sandbox.ErrSandboxNotResumable to daemon.CodeSandboxStopped → the rows are
+// MUTATION: map sandbox.ErrSandboxNotResumable to httpx.CodeSandboxStopped → the rows are
 // red and the failure names the loop.
 func TestGetResumeNeverAnswers410(t *testing.T) {
 	cases := []struct {
@@ -397,35 +398,35 @@ func TestGetResumeNeverAnswers410(t *testing.T) {
 				}
 				return sb.ID()
 			},
-			want: refusal{http.StatusConflict, daemon.CodeSandboxNotResumable},
+			want: refusal{http.StatusConflict, httpx.CodeSandboxNotResumable},
 		},
 		{
 			name: "failed",
 			arrange: func(t *testing.T, h *harness) string {
 				return parkedSandbox(t, h, "dead", sandbox.StateFailed).ID()
 			},
-			want: refusal{http.StatusConflict, daemon.CodeSandboxNotResumable},
+			want: refusal{http.StatusConflict, httpx.CodeSandboxNotResumable},
 		},
 		{
 			name: "stopping",
 			arrange: func(t *testing.T, h *harness) string {
 				return parkedSandbox(t, h, "halting", sandbox.StateStopping).ID()
 			},
-			want: refusal{http.StatusUnprocessableEntity, daemon.CodeSandboxStopping},
+			want: refusal{http.StatusUnprocessableEntity, httpx.CodeSandboxStopping},
 		},
 		{
 			name: "snapshotting",
 			arrange: func(t *testing.T, h *harness) string {
 				return parkedSandbox(t, h, "capturing", sandbox.StateSnapshotting).ID()
 			},
-			want: refusal{http.StatusUnprocessableEntity, daemon.CodeSandboxSnapshotting},
+			want: refusal{http.StatusUnprocessableEntity, httpx.CodeSandboxSnapshotting},
 		},
 		{
 			name: "booting",
 			arrange: func(t *testing.T, h *harness) string {
 				return parkedSandbox(t, h, "starting", sandbox.StateBooting).ID()
 			},
-			want: refusal{http.StatusConflict, daemon.CodeSandboxNotReady},
+			want: refusal{http.StatusConflict, httpx.CodeSandboxNotReady},
 		},
 	}
 	for _, tc := range cases {
@@ -457,8 +458,8 @@ func TestGetResumeUnknownSandboxIs404(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxNotFound {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxNotFound)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxNotFound {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxNotFound)
 	}
 }
 
@@ -479,8 +480,8 @@ func TestGetResumeUnwiredIs501(t *testing.T) {
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("status = %d, want 501; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeNotImplemented {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeNotImplemented)
+	if code := errorCode(t, rec); code != httpx.CodeNotImplemented {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeNotImplemented)
 	}
 	// The plain read is unaffected: only the resume path needs the use case.
 	rec = doOn(t, bare, http.MethodGet, "/v2/sandboxes/u", nil)
@@ -498,8 +499,8 @@ func TestStopRefusalsFollowTheStateTable(t *testing.T) {
 		state sandbox.State
 		want  refusal
 	}{
-		{sandbox.StateStopping, refusal{http.StatusUnprocessableEntity, daemon.CodeSandboxStopping}},
-		{sandbox.StateSnapshotting, refusal{http.StatusUnprocessableEntity, daemon.CodeSandboxSnapshotting}},
+		{sandbox.StateStopping, refusal{http.StatusUnprocessableEntity, httpx.CodeSandboxStopping}},
+		{sandbox.StateSnapshotting, refusal{http.StatusUnprocessableEntity, httpx.CodeSandboxSnapshotting}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.state.String(), func(t *testing.T) {
@@ -535,8 +536,8 @@ func TestStopProcessSurvivedIsA409(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxNotReady {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxNotReady)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxNotReady {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxNotReady)
 	}
 	checkControlSignalScoped(t, "stop, process survived", rec)
 }
@@ -551,8 +552,8 @@ func TestCreateConflictAndNoResolver(t *testing.T) {
 		if rec.Code != http.StatusConflict {
 			t.Fatalf("duplicate: status = %d, want 409; body %s", rec.Code, rec.Body.String())
 		}
-		if code := errorCode(t, rec); code != daemon.CodeSandboxExists {
-			t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxExists)
+		if code := errorCode(t, rec); code != httpx.CodeSandboxExists {
+			t.Errorf("error.code = %q, want %q", code, httpx.CodeSandboxExists)
 		}
 	})
 	t.Run("no resolver", func(t *testing.T) {
@@ -565,8 +566,8 @@ func TestCreateConflictAndNoResolver(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("no resolver: status = %d, want 400; body %s", rec.Code, rec.Body.String())
 		}
-		if code := errorCode(t, rec); code != daemon.CodeBadRequest {
-			t.Errorf("error.code = %q, want %q", code, daemon.CodeBadRequest)
+		if code := errorCode(t, rec); code != httpx.CodeBadRequest {
+			t.Errorf("error.code = %q, want %q", code, httpx.CodeBadRequest)
 		}
 	})
 }

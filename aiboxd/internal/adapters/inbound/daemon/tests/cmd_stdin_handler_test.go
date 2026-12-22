@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/sandbox"
 
@@ -95,8 +95,8 @@ func TestStdinRouteIsBoundAndItsUnsetBranchIs501(t *testing.T) {
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("unwired stdin: status = %d, want 501; body %s", rec.Code, rec.Body.String())
 	}
-	if got := errorCode(t, rec); got != daemon.CodeNotImplemented {
-		t.Fatalf("unwired stdin: error.code = %q, want %q", got, daemon.CodeNotImplemented)
+	if got := errorCode(t, rec); got != httpx.CodeNotImplemented {
+		t.Fatalf("unwired stdin: error.code = %q, want %q", got, httpx.CodeNotImplemented)
 	}
 }
 
@@ -109,8 +109,8 @@ func TestStdinUnknownCommandIs404(t *testing.T) {
 	if got.Code != http.StatusNotFound {
 		t.Fatalf("unknown command: status = %d, want 404; body %s", got.Code, got.Body.String())
 	}
-	if code := errorCode(t, got); code != daemon.CodeCommandNotFound {
-		t.Fatalf("error.code = %q, want %q", code, daemon.CodeCommandNotFound)
+	if code := errorCode(t, got); code != httpx.CodeCommandNotFound {
+		t.Fatalf("error.code = %q, want %q", code, httpx.CodeCommandNotFound)
 	}
 	if writes, closes := w.snapshot(); len(writes) != 0 || closes != 0 {
 		t.Fatalf("unknown command reached the guest: %d writes, %d closes", len(writes), closes)
@@ -133,8 +133,8 @@ func TestStdinStoppedSandboxIs409(t *testing.T) {
 	if got.Code != http.StatusGone {
 		t.Fatalf("stopped sandbox: status = %d, want 410; body %s", got.Code, got.Body.String())
 	}
-	if code := errorCode(t, got); code != daemon.CodeSandboxStopped {
-		t.Fatalf("error.code = %q, want %q", code, daemon.CodeSandboxStopped)
+	if code := errorCode(t, got); code != httpx.CodeSandboxStopped {
+		t.Fatalf("error.code = %q, want %q", code, httpx.CodeSandboxStopped)
 	}
 }
 
@@ -146,8 +146,8 @@ func TestStdinUnknownSessionIs404(t *testing.T) {
 	if got.Code != http.StatusNotFound {
 		t.Fatalf("unknown session: status = %d, want 404; body %s", got.Code, got.Body.String())
 	}
-	if code := errorCode(t, got); code != daemon.CodeSandboxNotFound {
-		t.Fatalf("error.code = %q, want %q", code, daemon.CodeSandboxNotFound)
+	if code := errorCode(t, got); code != httpx.CodeSandboxNotFound {
+		t.Fatalf("error.code = %q, want %q", code, httpx.CodeSandboxNotFound)
 	}
 }
 

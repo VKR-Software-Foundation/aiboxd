@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
@@ -201,15 +202,15 @@ func TestSnapshotDeleteTwiceIs410(t *testing.T) {
 	if rec.Code != http.StatusGone {
 		t.Fatalf("second delete: status = %d, want 410; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSnapshotNotFound {
-		t.Errorf("second delete: error.code = %q, want %q", code, daemon.CodeSnapshotNotFound)
+	if code := errorCode(t, rec); code != httpx.CodeSnapshotNotFound {
+		t.Errorf("second delete: error.code = %q, want %q", code, httpx.CodeSnapshotNotFound)
 	}
 
 	// A GET of the deleted snapshot answers the same way.
 	rec = h.get(t, "/v2/sandboxes/snapshots/"+snap.ID)
-	if rec.Code != http.StatusGone || errorCode(t, rec) != daemon.CodeSnapshotNotFound {
+	if rec.Code != http.StatusGone || errorCode(t, rec) != httpx.CodeSnapshotNotFound {
 		t.Errorf("get after delete: status = %d code = %q, want 410 %q",
-			rec.Code, errorCode(t, rec), daemon.CodeSnapshotNotFound)
+			rec.Code, errorCode(t, rec), httpx.CodeSnapshotNotFound)
 	}
 }
 
@@ -268,8 +269,8 @@ func TestCreateFromSnapshotWithImageIs400(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeBadRequest {
-		t.Errorf("error.code = %q, want %q", code, daemon.CodeBadRequest)
+	if code := errorCode(t, rec); code != httpx.CodeBadRequest {
+		t.Errorf("error.code = %q, want %q", code, httpx.CodeBadRequest)
 	}
 	if restores := h.store.Restores(); len(restores) != 0 {
 		t.Errorf("the refused create restored %v; nothing may be touched", restores)
@@ -278,8 +279,8 @@ func TestCreateFromSnapshotWithImageIs400(t *testing.T) {
 	// An unknown source type is refused the same way, before any restore.
 	body = []byte(`{"projectId":"prj_x","name":"gitty","source":{"type":"git","snapshotId":"` + snap.ID + `"}}`)
 	rec = h.post(t, "/v3/sandboxes", body)
-	if rec.Code != http.StatusBadRequest || errorCode(t, rec) != daemon.CodeBadRequest {
-		t.Errorf("source type git: status = %d code = %q, want 400 %q", rec.Code, errorCode(t, rec), daemon.CodeBadRequest)
+	if rec.Code != http.StatusBadRequest || errorCode(t, rec) != httpx.CodeBadRequest {
+		t.Errorf("source type git: status = %d code = %q, want 400 %q", rec.Code, errorCode(t, rec), httpx.CodeBadRequest)
 	}
 }
 
@@ -303,8 +304,8 @@ func TestCreateFromMissingSnapshotIs410(t *testing.T) {
 		if rec.Code != http.StatusGone {
 			t.Fatalf("%s: status = %d, want 410; body %s", id, rec.Code, rec.Body.String())
 		}
-		if code := errorCode(t, rec); code != daemon.CodeSnapshotNotFound {
-			t.Errorf("%s: error.code = %q, want %q", id, code, daemon.CodeSnapshotNotFound)
+		if code := errorCode(t, rec); code != httpx.CodeSnapshotNotFound {
+			t.Errorf("%s: error.code = %q, want %q", id, code, httpx.CodeSnapshotNotFound)
 		}
 	}
 }
@@ -319,8 +320,8 @@ func TestCreateDuplicateNameIs409(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate create: status = %d, want 409; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != daemon.CodeSandboxExists {
-		t.Errorf("duplicate create: error.code = %q, want %q", code, daemon.CodeSandboxExists)
+	if code := errorCode(t, rec); code != httpx.CodeSandboxExists {
+		t.Errorf("duplicate create: error.code = %q, want %q", code, httpx.CodeSandboxExists)
 	}
 }
 
@@ -348,17 +349,17 @@ func TestSnapshotNotFound410NotOnWithResumeRoutes(t *testing.T) {
 	}{
 		// Session routes: sandbox_stopped, never snapshot_not_found.
 		{"cmd on stopped", http.MethodPost, "/v2/sandboxes/sessions/" + stopped.Session.ID + "/cmd",
-			[]byte(`{"command":"true","args":[]}`), http.StatusGone, daemon.CodeSandboxStopped},
+			[]byte(`{"command":"true","args":[]}`), http.StatusGone, httpx.CodeSandboxStopped},
 		{"stop stale epoch", http.MethodPost, "/v2/sandboxes/sessions/" + stopped.Session.ID + "_2/stop",
-			nil, http.StatusGone, daemon.CodeSandboxStopped},
+			nil, http.StatusGone, httpx.CodeSandboxStopped},
 		// Snapshotting a session that already ended is the resume signal.
 		{"snapshot on stopped", http.MethodPost, "/v2/sandboxes/sessions/" + stopped.Session.ID + "/snapshot",
-			nil, http.StatusGone, daemon.CodeSandboxStopped},
+			nil, http.StatusGone, httpx.CodeSandboxStopped},
 		// Snapshot-scoped routes: snapshot_not_found, never sandbox_stopped.
 		{"get missing snapshot", http.MethodGet, "/v2/sandboxes/snapshots/snap-ghost", nil,
-			http.StatusGone, daemon.CodeSnapshotNotFound},
+			http.StatusGone, httpx.CodeSnapshotNotFound},
 		{"delete missing snapshot", http.MethodDelete, "/v2/sandboxes/snapshots/snap-ghost", nil,
-			http.StatusGone, daemon.CodeSnapshotNotFound},
+			http.StatusGone, httpx.CodeSnapshotNotFound},
 		// The name route for a literal-looking name is the LIST, so it is 200;
 		// a sandbox named "snapshots" is unreachable by GET, which is the
 		// cost of the literal-before-{name} ordering and is recorded here.
@@ -444,8 +445,8 @@ func TestSnapshotRoutesUnwiredAre501(t *testing.T) {
 			t.Errorf("%s %s: status = %d, want 501; body %s", tc.method, tc.target, rec.Code, rec.Body.String())
 			continue
 		}
-		if code := errorCode(t, rec); code != daemon.CodeNotImplemented {
-			t.Errorf("%s %s: code = %q, want %q", tc.method, tc.target, code, daemon.CodeNotImplemented)
+		if code := errorCode(t, rec); code != httpx.CodeNotImplemented {
+			t.Errorf("%s %s: code = %q, want %q", tc.method, tc.target, code, httpx.CodeNotImplemented)
 		}
 	}
 }
@@ -465,7 +466,7 @@ func TestSnapshotSessionRefusalsFollowTheStateTable(t *testing.T) {
 				sb := parkedSandbox(t, h.harness, "halting", sandbox.StateStopping)
 				return sb.CurrentSessionID()
 			},
-			status: http.StatusUnprocessableEntity, code: daemon.CodeSandboxStopping,
+			status: http.StatusUnprocessableEntity, code: httpx.CodeSandboxStopping,
 		},
 		{
 			name: "snapshotting",
@@ -473,7 +474,7 @@ func TestSnapshotSessionRefusalsFollowTheStateTable(t *testing.T) {
 				sb := parkedSandbox(t, h.harness, "capturing", sandbox.StateSnapshotting)
 				return sb.CurrentSessionID()
 			},
-			status: http.StatusUnprocessableEntity, code: daemon.CodeSandboxSnapshotting,
+			status: http.StatusUnprocessableEntity, code: httpx.CodeSandboxSnapshotting,
 		},
 		{
 			name: "failed",
@@ -481,7 +482,7 @@ func TestSnapshotSessionRefusalsFollowTheStateTable(t *testing.T) {
 				sb := parkedSandbox(t, h.harness, "dead", sandbox.StateFailed)
 				return sb.CurrentSessionID()
 			},
-			status: http.StatusConflict, code: daemon.CodeSandboxNotResumable,
+			status: http.StatusConflict, code: httpx.CodeSandboxNotResumable,
 		},
 		{
 			name: "booting",
@@ -489,7 +490,7 @@ func TestSnapshotSessionRefusalsFollowTheStateTable(t *testing.T) {
 				sb := parkedSandbox(t, h.harness, "starting", sandbox.StateBooting)
 				return sb.CurrentSessionID()
 			},
-			status: http.StatusConflict, code: daemon.CodeSandboxNotReady,
+			status: http.StatusConflict, code: httpx.CodeSandboxNotReady,
 		},
 	}
 	for _, tc := range cases {

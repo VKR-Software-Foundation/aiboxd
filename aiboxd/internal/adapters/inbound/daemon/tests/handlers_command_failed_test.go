@@ -1,7 +1,7 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"context"
 	"encoding/json"
@@ -116,8 +116,8 @@ func TestCommandStreamEndsWithTheSDKErrorRecord(t *testing.T) {
 	if err := json.Unmarshal(data["message"], &message); err != nil {
 		t.Fatalf("data.message = %s, want a string", data["message"])
 	}
-	if code != daemon.CodeInternal {
-		t.Errorf("data.code = %q, want %q", code, daemon.CodeInternal)
+	if code != httpx.CodeInternal {
+		t.Errorf("data.code = %q, want %q", code, httpx.CodeInternal)
 	}
 	if !strings.Contains(message, "exit code could not be obtained") {
 		t.Errorf("data.message = %q, want it to state that the exit code could not be obtained",
@@ -172,12 +172,12 @@ func TestFinishMarkerAnswersTheFailureNot409(t *testing.T) {
 		t.Fatalf("finish marker status = %d, want 500 (the exit code could not be obtained); "+
 			"body: %s", got.StatusCode, body)
 	}
-	var env daemon.APIError
+	var env httpx.APIError
 	if err := json.Unmarshal(body, &env); err != nil {
 		t.Fatalf("decode marker error %q: %v", body, err)
 	}
-	if env.Err.Code != daemon.CodeInternal {
-		t.Errorf("marker error code = %q, want %q", env.Err.Code, daemon.CodeInternal)
+	if env.Err.Code != httpx.CodeInternal {
+		t.Errorf("marker error code = %q, want %q", env.Err.Code, httpx.CodeInternal)
 	}
 	if !strings.Contains(env.Err.Message, cmdID) {
 		t.Errorf("marker message = %q, want it to name command %q", env.Err.Message, cmdID)

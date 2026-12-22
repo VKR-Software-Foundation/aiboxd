@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	cmdp "aiboxd/internal/domain/command"
 	"bufio"
@@ -386,12 +387,12 @@ func TestCommandOnStoppedSandboxIs409(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status = %d, want 410; body %s", resp.StatusCode, body)
 	}
-	var env daemon.APIError
+	var env httpx.APIError
 	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
 		t.Fatalf("decode error envelope: %v", err)
 	}
-	if env.Err.Code != daemon.CodeSandboxStopped {
-		t.Errorf("error.code = %q, want %q", env.Err.Code, daemon.CodeSandboxStopped)
+	if env.Err.Code != httpx.CodeSandboxStopped {
+		t.Errorf("error.code = %q, want %q", env.Err.Code, httpx.CodeSandboxStopped)
 	}
 	if env.Err.Message == "" {
 		t.Error("error.message is empty; the SDK reads it (base-client.js:109-112)")
@@ -410,12 +411,12 @@ func TestCommandUnknownSessionIs404(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status = %d, want 404; body %s", resp.StatusCode, body)
 	}
-	var env daemon.APIError
+	var env httpx.APIError
 	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
 		t.Fatalf("decode error envelope: %v", err)
 	}
-	if env.Err.Code != daemon.CodeSandboxNotFound {
-		t.Errorf("error.code = %q, want %q", env.Err.Code, daemon.CodeSandboxNotFound)
+	if env.Err.Code != httpx.CodeSandboxNotFound {
+		t.Errorf("error.code = %q, want %q", env.Err.Code, httpx.CodeSandboxNotFound)
 	}
 }
 
@@ -513,13 +514,13 @@ func TestLogsForUnknownCommandIs404(t *testing.T) {
 			t.Errorf("%s: status = %d, want 404; body %s", target, resp.StatusCode, body)
 			continue
 		}
-		var env daemon.APIError
+		var env httpx.APIError
 		if err := json.Unmarshal(body, &env); err != nil {
 			t.Errorf("%s: body %s is not the error envelope: %v", target, body, err)
 			continue
 		}
-		if env.Err.Code != daemon.CodeCommandNotFound {
-			t.Errorf("%s: error.code = %q, want %q", target, env.Err.Code, daemon.CodeCommandNotFound)
+		if env.Err.Code != httpx.CodeCommandNotFound {
+			t.Errorf("%s: error.code = %q, want %q", target, env.Err.Code, httpx.CodeCommandNotFound)
 		}
 	}
 }
