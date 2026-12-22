@@ -121,6 +121,43 @@ func TestContribServiceUnitIsSimpleAndRunsThePrimitive(t *testing.T) {
 				"attribute needs it, so every materialize fails with EPERM", directive, line)
 		}
 	}
+	// The two capability sets are pinned EXACTLY and SEPARATELY. They are not
+	// the same set: CAP_KILL is in the bounding set and not in
+	// AmbientCapabilities. The daemon runs as root and SIGKILLs the VMM
+	// (proc.Kill -> syscall.Kill(pid, SIGKILL)); the jailer drops the VMM to the
+	// non-root RunUID (jail.CheckConfinement refuses uid 0), and kill(2) refuses
+	// a cross-uid signal unless the sender holds CAP_KILL. Dropping CAP_KILL from
+	// the bounding set makes every Stop and sweep fail with EPERM.
+	//
+	// MUTATION: remove CAP_KILL from CapabilityBoundingSet, or add it to
+	// AmbientCapabilities -> this reds.
+	for _, tc := range []struct{ directive, want string }{
+		{"AmbientCapabilities=", "AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP"},
+		{"CapabilityBoundingSet=", "CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_KILL"},
+	} {
+		line, ok := directiveLine(src, tc.directive)
+		if !ok {
+			t.Errorf("contrib/aiboxd.service has no %s directive", tc.directive)
+			continue
+		}
+		if line != tc.want {
+			t.Errorf("%s = %q, want %q", tc.directive, line, tc.want)
+		}
+	}
+	// The CAP_KILL entry must be EXPLAINED in the header, not left as a silent
+	// difference between the two sets. The header must name the capability and
+	// the non-root RunUID it is needed for.
+	header := src
+	if i := strings.Index(src, "[Unit]"); i >= 0 {
+		header = src[:i]
+	}
+	for _, want := range []string{"CAP_KILL", "RunUID"} {
+		if !strings.Contains(header, want) {
+			t.Errorf("the header does not explain why CAP_KILL is in CapabilityBoundingSet "+
+				"(missing %q): the daemon SIGKILLs a VMM dropped to the non-root RunUID, and "+
+				"kill(2) needs CAP_KILL for a cross-uid signal", want)
+		}
+	}
 	for _, forbidden := range []string{"nohup", "setsid", "PIDFile=", "StandardOutput=file", "StandardError=file"} {
 		// Only DIRECTIVES are refused: the header must be free to SAY that
 		// nohup/setsid are never needed, which is the whole point of the file.

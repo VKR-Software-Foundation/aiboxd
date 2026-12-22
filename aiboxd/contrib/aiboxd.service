@@ -52,6 +52,15 @@
 #     and the strip silently worked. A bounded process is a process whose missing
 #     capabilities are FOUND.
 #
+#     CAP_KILL is in `CapabilityBoundingSet` and deliberately NOT in
+#     `AmbientCapabilities`. `run` SIGKILLs the VMM through `proc.Kill`
+#     (internal/adapters/outbound/runtime/firecracker/proc/process.go,
+#     syscall.Kill(pid, SIGKILL)), and the jailer drops that process to the
+#     non-root RunUID (jail/check.go refuses uid 0). kill(2) refuses a cross-uid
+#     signal unless the sender holds CAP_KILL, so removing it from the bounding
+#     set makes every Stop and sweep fail with EPERM. It is not ambient because
+#     the unit runs as root and root already gets the bounded capabilities.
+#
 #     `CapabilityBoundingSet=` pre-empts the systemd default: without it a hardening
 #     policy on the host can silently remove one and the failure arrives as
 #     `EPERM` from `ip`, three layers down. Called `CapabilityBoundingSet`, not
