@@ -94,8 +94,12 @@ func (iptables) AddMasquerade(ctx context.Context, run ports.RunFunc, subnet, up
 // for the life of the host. The loop is bounded by masqueradeDeleteCap so a
 // frontend that never confirms the delete fails the stop rather than hanging it.
 //
-// A delete that fails because the rule is already gone ends the loop cleanly:
-// that is the end state being asked for.
+// A delete that fails because the rule is already gone is CONFIRMED against the
+// probe before it ends the loop: the message alone names no rule, and a host can
+// answer "Bad rule" while a copy survives. Only a probe that also reports the
+// rule gone is the end state being asked for; one that still finds it deletes
+// again within the bound, which is what makes a leaked NAT rule fail the stop
+// instead of passing for a clean one.
 func (iptables) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink string) error {
 	spec := masqueradeSpec(subnet, uplink)
 	check := append([]string{"iptables", "-w", "-t", "nat", "-C", "POSTROUTING"}, spec...)
@@ -103,13 +107,22 @@ func (iptables) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, up
 	return deleteUntilAbsent(ctx, run, check, del)
 }
 
-// deleteUntilAbsent is the shared convergence loop used by both backends.
+// deleteUntilAbsent is the MASQUERADE delete loop.
 //
 // present is one argv whose success means "at least one copy is still there";
-// remove is one argv that removes one copy. It stops when the check fails, when
-// the remove reports the rule is gone, or at masqueradeDeleteCap, and the cap
-// being reached is an error: the caller must be able to tell a converged delete
-// from a stuck one.
+// remove is one argv that removes one copy. It stops when the check reports the
+// rule gone, when a confirmed delete leaves nothing behind, or at
+// masqueradeDeleteCap, and the cap being reached is an error: the caller must be
+// able to tell a converged delete from a stuck one.
+//
+// "Gone" from the REMOVE is not enough. The probe ran BEFORE the delete, so it
+// says a copy WAS there, not that it is absent afterwards. A gone-classified
+// delete is therefore CONFIRMED by re-running present (confirmIptablesAbsent): a
+// probe that still finds the rule means a copy survived and the loop deletes
+// again; a probe that finds it gone is the end state; a probe that fails with a
+// real error is joined into the result. A gone classification on the PROBE is
+// host state already — it reads presence rather than claiming a write — and ends
+// the loop cleanly.
 func deleteUntilAbsent(ctx context.Context, run ports.RunFunc, present, remove []string) error {
 	var errs []error
 	for i := 0; i < masqueradeDeleteCap; i++ {
@@ -121,11 +134,20 @@ func deleteUntilAbsent(ctx context.Context, run ports.RunFunc, present, remove [
 			return errors.Join(errs...)
 		}
 		if _, err := run(ctx, remove); err != nil {
-			if IsRuleGone(err) {
+			if !IsRuleGone(err) {
+				errs = append(errs, err)
+				return errors.Join(errs...)
+			}
+			state, cerr := confirmIptablesAbsent(ctx, run, present)
+			if cerr != nil {
+				errs = append(errs, cerr)
+				return errors.Join(errs...)
+			}
+			if state == absentConfirmed {
 				return nil
 			}
-			errs = append(errs, err)
-			return errors.Join(errs...)
+			// Another copy survived: delete once more within the bound.
+			continue
 		}
 	}
 	return fmt.Errorf("the rule is still present after %d deletes: %w", masqueradeDeleteCap, ports.ErrEgress)
@@ -197,8 +219,9 @@ func (iptables) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet 
 // then probes: a missing rule is reported by `-D` itself as "Bad rule", and
 // probing first would emit no delete on a host whose FORWARD table the caller
 // knows carries the rule (including recorders that do not model the table).
-// The loop stops when the delete or the probe reports the rule gone, when the
-// probe reports a real error, or at masqueradeDeleteCap.
+// The loop stops when the probe reports the rule gone, when a delete's "gone"
+// has been confirmed by the probe, when either reports a real error, or at
+// masqueradeDeleteCap.
 //
 // "Gone" from the DELETE is not enough. `-D` reports "Bad rule" for a rule that
 // is not in the chain and has no handle to re-check, so the report is CONFIRMED
@@ -250,12 +273,18 @@ func defaultDev(out string) (string, error) {
 	return "", errors.New("no default route: the host has no uplink to masquerade on")
 }
 
-// IsRuleGone recognises a delete of a rule that is not there, which is the
-// expected outcome of a second Detach.
+// IsRuleGone classifies an error MESSAGE as saying the rule or chain is absent.
 //
-// It is exported because the egress teardown and the root Detach both have to
-// tell "already gone" from a real failure, and neither may import the other's
-// internals to do it.
+// It is a HINT, not proof. It is used on list, probe and delete errors alike, and
+// the three are not the same evidence: a gone LIST or PROBE is host state read
+// (a missing chain holds no rule), while a gone DELETE is a write whose effect
+// must be confirmed by re-reading the host before it is accepted. That is why the
+// two delete loops (deleteUntilAbsent and deleteForwardUntilAbsent) confirm a gone
+// delete through confirm.go rather than returning on the message.
+//
+// It is exported because the egress teardown, its root Detach and the confirm
+// helpers all have to tell "already gone" from a real failure, and none may import
+// another's internals to do it.
 func IsRuleGone(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "bad rule") ||

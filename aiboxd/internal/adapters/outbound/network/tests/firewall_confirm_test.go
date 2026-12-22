@@ -385,6 +385,10 @@ func TestNftForwardTeardownConfirmingAGoneBodyIsBounded(t *testing.T) {
 		t.Errorf("teardown emitted %d deletes, more than the bound %d: the two directions share "+
 			"ONE convergence loop", deleted.n, masqueradeDeleteCapForTest)
 	}
+	if deleted.n != masqueradeDeleteCapForTest {
+		t.Errorf("teardown emitted %d deletes, want the full bound %d: a still-present "+
+			"confirmation must retry, not shorten the loop", deleted.n, masqueradeDeleteCapForTest)
+	}
 }
 
 // errText joins the accumulated errors so an assertion can read them.

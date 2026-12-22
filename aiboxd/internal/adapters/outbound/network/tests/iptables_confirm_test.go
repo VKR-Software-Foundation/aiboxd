@@ -1,7 +1,10 @@
 package tests
 
 import (
+	"aiboxd/internal/adapters/outbound/network/firewall"
+	"aiboxd/internal/adapters/outbound/network/naming"
 	"aiboxd/internal/adapters/outbound/network/testkit"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -181,5 +184,275 @@ func TestIptablesForwardConfirmingAGoneBodyIsBounded(t *testing.T) {
 	if want := 2 * masqueradeDeleteCapForTest; f.deletes != want {
 		t.Errorf("teardown emitted %d deletes, want %d (two directions, each bounded by %d)",
 			f.deletes, want, masqueradeDeleteCapForTest)
+	}
+}
+
+// Mirror of the FORWARD cases for the MASQUERADE teardown, whose loop PROBES
+// first and then DELETES: the `-C` at the top of an iteration says a copy was
+// there BEFORE the delete, so it cannot stand in for the confirmation of a
+// delete that reported the rule gone.
+
+// masqueradeSubnet is the match the masquerade teardown names for the fixture
+// attachment, derived the way DetachRule derives it.
+func masqueradeSubnet(t *testing.T) string {
+	t.Helper()
+	return naming.GuestRoutePrefix(wantSubnetFor(t, egressAttachOK(t).NetworkID()))
+}
+
+// delIptablesMasquerade calls the TOOL rather than Egress.DetachRule on purpose:
+// DetachRule discards an IsRuleGone error from DelMasquerade, so an assertion
+// made through it cannot tell the tool's convergence from the caller's tolerance.
+func delIptablesMasquerade(t *testing.T, rec *testkit.Runner) error {
+	t.Helper()
+	run := func(c context.Context, argv []string) ([]byte, error) {
+		return rec.Run(c, argv[0], argv[1:]...)
+	}
+	return firewall.IPTables().DelMasquerade(ctx(), run, masqueradeSubnet(t), provenUplink)
+}
+
+// iptablesMasqueradeProbes answers the nat POSTROUTING `-C`/`-D` pair from tbl
+// and counts the deletes emitted.
+//
+// The table is keyed by natspec's own key, so the test states copies of the rule
+// the argv actually names rather than of a literal the test also wrote.
+func iptablesMasqueradeProbes(rec *testkit.Runner, tbl *forwardTable, want string) *forwardProbeFixture {
+	f := &forwardProbeFixture{table: tbl}
+	inner := rec.Respond
+	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
+		if inner != nil {
+			if out, err := inner(c, n); !errors.Is(err, errNoOpinion) {
+				return out, err
+			}
+		}
+		if c.Name != "iptables" || len(c.Args) < 4 || c.Args[3] != "-D" && c.Args[3] != "-C" {
+			return nil, errNoOpinion
+		}
+		key, ok := natspec(c.Args)
+		if !ok || key != want {
+			return nil, errNoOpinion
+		}
+		switch c.Args[3] {
+		case "-D":
+			f.deletes++
+			if f.deleteErr != nil {
+				return nil, f.deleteErr
+			}
+			if f.deletes <= f.goneOnDelete {
+				return nil, errors.New(iptablesGoneMessage)
+			}
+			if f.table.entries[key] > 0 {
+				f.table.entries[key]--
+				return nil, nil
+			}
+			return nil, errors.New(iptablesGoneMessage)
+		case "-C":
+			if f.table.entries[key] > 0 {
+				return nil, nil
+			}
+			return nil, errors.New(iptablesGoneMessage)
+		}
+		return nil, errNoOpinion
+	}
+	return f
+}
+
+// masqueradeRuleKey is the nat match teardown names, as natspec returns it.
+func masqueradeRuleKey(t *testing.T) string {
+	t.Helper()
+	return "-s " + masqueradeSubnet(t) + " -o " + provenUplink + " -j MASQUERADE"
+}
+
+// TestIptablesMasqueradeConfirmsAProbeThatVanished pins case 1 for the iptables
+// MASQUERADE loop.
+//
+// The first `-D` reports `Bad rule` — the message of a delete that removed
+// nothing — while a copy of the rule is still in POSTROUTING. The probe at the
+// TOP of the iteration already ran and said the rule was PRESENT, so it says
+// nothing about the state after the delete: the loop must re-probe and delete
+// again, not return nil.
+//
+// The second delete SUCCEEDS, so a loop that retries converges here: the result
+// is nil, no copy survives, and exactly two deletes were emitted.
+//
+// Mutation that reddens this: `if IsRuleGone(err) { return nil }` at the remove
+// step — nil after one delete with the surviving copy still installed, which is
+// the silent success this defect class is: `stop` reports a stopped sandbox whose
+// NAT rule is live.
+func TestIptablesMasqueradeConfirmsAProbeThatVanished(t *testing.T) {
+	rec := &testkit.Runner{}
+	key := masqueradeRuleKey(t)
+	f := iptablesMasqueradeProbes(rec, &forwardTable{entries: map[string]int{key: 1}}, key)
+	f.goneOnDelete = 1
+
+	if err := delIptablesMasquerade(t, rec); err != nil {
+		t.Fatalf("DelMasquerade = %v, want nil: the delete that reported \"Bad rule\" was "+
+			"followed by a probe that still found the rule, which the loop must retry", err)
+	}
+	if n := f.table.entries[key]; n != 0 {
+		t.Errorf("%d copy/copies of the MASQUERADE rule survived a delete that returned nil: a "+
+			"delete reporting \"Bad rule\" was accepted as proof the RULE was gone", n)
+	}
+	if f.deletes != 2 {
+		t.Errorf("DelMasquerade emitted %d deletes, want 2: the gone-classified delete removed "+
+			"nothing, so only a second one can converge", f.deletes)
+	}
+}
+
+// TestIptablesMasqueradeConfirmingAGoneBodyIsBounded pins case 2 for this loop:
+// a delete that keeps reporting `Bad rule` while the probe keeps finding the rule
+// must exhaust the bound and report an error, not return nil, and must spend the
+// WHOLE bound rather than cutting it short.
+//
+// Mutation that reddens this: accepting the gone message at the delete step — nil
+// on the first iteration with the rule still in POSTROUTING; a confirmation that
+// gives up early — fewer than masqueradeDeleteCapForTest deletes; or a retry
+// without the bound, which hangs the stop.
+func TestIptablesMasqueradeConfirmingAGoneBodyIsBounded(t *testing.T) {
+	rec := &testkit.Runner{}
+	key := masqueradeRuleKey(t)
+	f := iptablesMasqueradeProbes(rec, &forwardTable{entries: map[string]int{key: 1}}, key)
+	f.deleteErr = errors.New(iptablesGoneMessage)
+
+	if err := delIptablesMasquerade(t, rec); err == nil {
+		t.Fatal("DelMasquerade returned nil while the POSTROUTING probe kept finding the rule; a " +
+			"delete that reports \"Bad rule\" is not proof the rule went")
+	} else if !strings.Contains(err.Error(), "still present") {
+		t.Errorf("DelMasquerade error = %v, want the still-present report", err)
+	}
+	if f.deletes != masqueradeDeleteCapForTest {
+		t.Errorf("DelMasquerade emitted %d deletes, want the full bound %d: a still-present "+
+			"confirmation must retry, not shorten the loop", f.deletes, masqueradeDeleteCapForTest)
+	}
+}
+
+// TestIptablesMasqueradeConfirmingAnUnreadableProbeIsAnError pins the error half
+// of the confirmation: the delete reports the rule gone and the probe that would
+// confirm it FAILS for a reason that is not a gone classification — an unusable
+// nat table, a lock timeout — so the state was never established.
+//
+// The loop must report that error rather than either of the two silent answers:
+// nil (trusting the delete's message, so a live rule passes for a converged one)
+// or a retry (which would spin a probe that keeps failing to the bound and report
+// "still present" for a rule nobody read).
+//
+// Mutation that reddens this: returning nil on the confirmation's error, folding
+// the error into the bound's still-present report instead of returning it, or
+// treating a failed probe as a surviving copy and deleting again.
+func TestIptablesMasqueradeConfirmingAnUnreadableProbeIsAnError(t *testing.T) {
+	rec := &testkit.Runner{}
+	key := masqueradeRuleKey(t)
+	f := iptablesMasqueradeProbes(rec, &forwardTable{entries: map[string]int{key: 1}}, key)
+	f.deleteErr = errors.New(iptablesGoneMessage)
+	// After the first delete, the probe fails with a real error instead of
+	// answering present or gone.
+	inner := rec.Respond
+	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
+		if f.deletes > 0 && c.Name == "iptables" && len(c.Args) > 3 && c.Args[3] == "-C" {
+			return nil, errors.New("iptables: Could not fetch rule set generation id: Permission denied (you must be root)")
+		}
+		return inner(c, n)
+	}
+
+	err := delIptablesMasquerade(t, rec)
+	if err == nil {
+		t.Fatal("DelMasquerade returned nil when the confirmation probe failed: the rule's state " +
+			"was never read, so the delete's \"Bad rule\" message is the only evidence and it is not proof")
+	}
+	if !strings.Contains(err.Error(), "Permission denied") {
+		t.Errorf("DelMasquerade error = %v, want the probe's own failure: a confirmation error must "+
+			"reach the caller, not be folded into a bound report", err)
+	}
+	if strings.Contains(err.Error(), "still present") {
+		t.Errorf("DelMasquerade error = %v: a failed probe is not a surviving rule, and reporting it "+
+			"as still-present hides the real cause", err)
+	}
+	if f.deletes != 1 {
+		t.Errorf("DelMasquerade emitted %d deletes, want 1: a probe that cannot read the state must "+
+			"not drive further deletes", f.deletes)
+	}
+}
+
+// TestIptablesMasqueradeJoinsARealDeleteError pins the non-gone delete path,
+// which is NOT a confirmation question: an unusable nat table is reported at
+// once, after exactly one delete and with no confirmation probe, and the error is
+// the DELETE's own — errors.Join of one error preserves it for errors.Is.
+//
+// Mutation that reddens this: flattening the join into a bare return of the last
+// error (...), or spending the bound retrying a delete that failed for a reason
+// no retry can fix.
+func TestIptablesMasqueradeJoinsARealDeleteError(t *testing.T) {
+	rec := &testkit.Runner{}
+	key := masqueradeRuleKey(t)
+	f := iptablesMasqueradeProbes(rec, &forwardTable{entries: map[string]int{key: 1}}, key)
+	sentinel := errors.New("iptables: Could not fetch rule set generation id")
+	f.deleteErr = sentinel
+
+	err := delIptablesMasquerade(t, rec)
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("DelMasquerade = %v, want the delete's own error: the loop joins rather than "+
+			"replaces its errors", err)
+	}
+	if f.deletes != 1 {
+		t.Errorf("DelMasquerade emitted %d deletes, want 1: a non-gone delete error is final",
+			f.deletes)
+	}
+	if n := f.table.entries[key]; n != 1 {
+		t.Errorf("table = %v, want the single copy untouched", f.table.entries)
+	}
+}
+
+// TestIptablesMasqueradeReportsAProbeThatFailedForARealReason pins the OTHER
+// non-confirmation error path: the presence probe at the top of the loop fails
+// for a reason that is not "the rule is gone", so the loop never deletes and
+// reports the probe's error.
+//
+// The probe is a PRESENCE READ, and a read that failed is not absence: returning
+// nil here would report a teardown that never ran.
+//
+// Mutation that reddens this: treating any probe error as gone (`return nil`), or
+// proceeding to delete on a probe that could not read the state.
+func TestIptablesMasqueradeReportsAProbeThatFailedForARealReason(t *testing.T) {
+	rec := &testkit.Runner{}
+	rec.Respond = func(c testkit.Cmd, _ int) ([]byte, error) {
+		if c.Name == "iptables" && len(c.Args) > 3 && c.Args[3] == "-C" {
+			return nil, errors.New("iptables: Could not fetch rule set generation id")
+		}
+		return nil, errNoOpinion
+	}
+
+	err := delIptablesMasquerade(t, rec)
+	if err == nil {
+		t.Fatal("DelMasquerade returned nil when the presence probe itself failed; a probe that " +
+			"could not read the table is not evidence the rule is absent")
+	}
+	if !strings.Contains(err.Error(), "generation id") {
+		t.Errorf("DelMasquerade error = %v, want the probe's own failure", err)
+	}
+	if n := len(rec.Calls()); n != 1 {
+		t.Errorf("DelMasquerade emitted %d command(s), want only the failing probe:\n  %s",
+			n, strings.Join(rec.Lines(), "\n  "))
+	}
+}
+
+// TestIptablesMasqueradeConvergesOnAGenuineGone pins case 3 for this loop: a
+// delete that removes the last copy converges at once and returns nil.
+//
+// Mutation that reddens this: confirming a delete by the probe that ran BEFORE
+// it, so a genuine gone looks still-present and the loop spins to the bound; or
+// a confirmation that costs a second delete on the happy path.
+func TestIptablesMasqueradeConvergesOnAGenuineGone(t *testing.T) {
+	rec := &testkit.Runner{}
+	key := masqueradeRuleKey(t)
+	f := iptablesMasqueradeProbes(rec, &forwardTable{entries: map[string]int{key: 1}}, key)
+
+	if err := delIptablesMasquerade(t, rec); err != nil {
+		t.Fatalf("DelMasquerade = %v, want nil", err)
+	}
+	if n := f.table.entries[key]; n != 0 {
+		t.Errorf("%d copy/copies of the MASQUERADE rule survived: %v", n, f.table.entries)
+	}
+	if f.deletes != 1 {
+		t.Errorf("DelMasquerade emitted %d deletes, want exactly 1: one copy needs one delete, "+
+			"and the probe after it is the confirmation", f.deletes)
 	}
 }

@@ -38,6 +38,11 @@ const (
 // and reported as still present, and a matching body listed with no readable
 // handle is returned as an error rather than as absence. A missing chain is
 // absence: a chain that does not exist cannot hold the rule.
+//
+// CONTRACT: a non-nil error carries stillPresentConfirmed — "unknown", not "still
+// present". IsRuleGone was not satisfied AND the re-read did not succeed, so the
+// state was never established. Callers must check the error FIRST; checking the
+// state first would read every failure as a surviving rule.
 func confirmNftAbsent(ctx context.Context, run ports.RunFunc, chain string, want [][]string) (confirmedAbsent, error) {
 	out, err := listChain(ctx, run, chain)
 	if err != nil {
@@ -64,6 +69,11 @@ func confirmNftAbsent(ctx context.Context, run ports.RunFunc, chain string, want
 // A probe that SUCCEEDS means at least one copy is still present; only a probe
 // that reports the rule gone confirms absence, and any other failure is returned
 // as an error rather than read as convergence.
+//
+// CONTRACT: a non-nil error carries stillPresentConfirmed — "unknown", not "still
+// present", since the probe failed for a reason other than a gone classification.
+// Callers must check the error FIRST; checking the state first would read every
+// failure as a surviving rule.
 func confirmIptablesAbsent(ctx context.Context, run ports.RunFunc, check []string) (confirmedAbsent, error) {
 	if _, err := run(ctx, check); err != nil {
 		if IsRuleGone(err) {
