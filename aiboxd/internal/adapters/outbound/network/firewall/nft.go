@@ -68,13 +68,8 @@ func (nft) AddMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 	return err
 }
 
-// DelMasquerade removes every copy of the rule for subnet on uplink.
-//
-// nft deletes by HANDLE, not by body: `nft delete rule ip aiboxd postrouting
-// <body>` is rejected by nft 1.x with "syntax error, unexpected ip, expecting
-// handle", so the chain is listed with `-a` and the `# handle N` printed beside
-// the matching body is what the delete names. A chain that does not exist is the
-// converged end state, not an error.
+// DelMasquerade removes every copy of the rule for subnet on uplink. A chain that
+// does not exist is the converged end state, not an error.
 func (nft) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink string) error {
 	return deleteNftRuleUntilAbsent(ctx, run, "postrouting", [][]string{masqueradeRuleBody(subnet, uplink)})
 }
@@ -82,12 +77,8 @@ func (nft) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 // deleteNftRuleUntilAbsent removes every copy of every wanted rule body from
 // chain, one handle per iteration, bounded by masqueradeDeleteCap.
 //
-// The listing `nft -a list chain` prints carries a `# handle N` comment after
-// each rule, and `nft delete rule ip aiboxd <chain> handle <N>` is the only form
-// nft 1.x accepts; a body match is a syntax error, which is why the previous
-// body-match delete removed nothing and the loop burned its bound. One handle
-// removes one rule and a repeated identical body has its own handle each time,
-// so the loop re-lists after every delete until no wanted body is left.
+// One handle removes one rule, and a repeated identical body has its own handle
+// each time, so the loop re-lists after every delete until no wanted body is left.
 //
 // A missing chain is the converged end state; any other list or exec error is
 // propagated rather than mistaken for absence. A matching body whose handle
@@ -164,25 +155,41 @@ func matchedBody(body []string, want [][]string) (bool, []string) {
 }
 
 // nftRuleLine splits one `nft -a list chain` line into its rule BODY fields and
-// its handle: everything before the `# handle N` comment, and N itself. A line
-// with no comment, or a comment that is not a handle (nft also prints
-// `# Warning: ...` banners), yields an empty handle.
+// its handle: everything before the `# handle N` comment, and N itself. A line with
+// no comment, or one whose comment is not a handle, yields an empty handle.
 //
 // WHICH `#` starts the comment is the whole point, and it is neither the first
 // nor simply the last. A rule argument may be a quoted string containing a `#` —
 // an operator's `comment "sb-1 # handle 12"` — and nft prints the handle comment
-// AFTER it. A body cut at the first `#` loses everything from `comment` on, so a
-// matching rule is reported unreadable and the teardown aborts with it still
-// live. The last `#` is not the answer either: when the tail after it is not a
-// handle, the hash was body text inside a quote.
+// AFTER it; a body cut at the first `#` makes a matching rule unreadable and the
+// teardown aborts with it live. The comment is therefore the LAST `#` outside
+// quotes, where nft prints it: the listing's own comment never sits inside a
+// string argument.
 //
-// The comment is therefore the LAST `#` that is outside quotes, which is where
-// nft prints it: the listing's own comment never sits inside a string argument.
+// Inside a quoted region a backslash escapes the next character, so
+// `comment "x \" # handle 12"` keeps its `# handle 12` inside the region and
+// cannot name a handle. Outside a quoted region a backslash is ordinary.
+//
+// When the tail after the comment is not a handle the whole line comes back with
+// an empty handle. That covers a genuine non-handle comment (a `# Warning: ...`
+// banner, an operator's description) and an unterminated quote, never a `#`
+// inside a closed quoted string, which the scan already skips.
+//
+// The scan assumes, for the bodies this code writes and reads back: one quoted
+// region per argument, no newline inside it, and the listing's own `# handle N`
+// never inside one. Violating one desynchronises the quote state: no comment is
+// recorded, the handle is empty, and the rule is reported unreadable rather than
+// deleted.
 func nftRuleLine(line string) (body []string, handle string) {
 	comment := -1
 	var quote byte
+	escape := false
 	for i := 0; i < len(line); i++ {
 		switch c := line[i]; {
+		case escape:
+			escape = false
+		case quote != 0 && c == '\\':
+			escape = true
 		case quote != 0 && c == quote:
 			quote = 0
 		case quote == 0 && (c == '"' || c == '\''):
