@@ -66,11 +66,17 @@ func TestJailerNoFileCrossCheckAllowsEqual(t *testing.T) {
 // defaultResourceLimit ("no-file=4096") appears instead -> red.
 func TestFirecrackerConfigCarriesTheDerivedLimit(t *testing.T) {
 	o := options.NewFlagSetOptions()
-	o.SetAssetPaths("/usr/bin/firecracker", "/usr/bin/jailer", "", "")
-	o.SetChrootBase("/var/lib/aiboxd/jail")
-	o.SetNetNSDir("/var/run/netns")
-	o.SetVMMNoFile(0, 2048)
-	cfg := o.FirecrackerConfig(options.NewVMIDsFor(1000, 1000), 99)
+	o.Options.ExecPath.Value = "/usr/bin/firecracker"
+	o.Options.JailerPath.Value = "/usr/bin/jailer"
+	o.Options.KernelPath.Value = ""
+	o.Options.RootFSPath.Value = ""
+	o.Options.ChrootBase = "/var/lib/aiboxd/jail"
+	o.Options.NetNSDir = "/var/run/netns"
+	o.Options.VMMNoFile = 0
+	o.Options.VMMNoFileCeiling = 2048
+	o.Options.VMMUID = 1000
+	o.Options.VMMGID = 1000
+	cfg := o.FirecrackerConfig(o.NewVMIDs(), 99)
 	if got, want := cfg.ResourceLimit, "no-file=99"; got != want {
 		t.Errorf("ResourceLimit = %q, want %q", got, want)
 	}

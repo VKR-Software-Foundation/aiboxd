@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,12 +30,11 @@ import (
 func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	clearDaemonEnv(t)
-	if token := options.DefaultTokenPath(); token == "" {
-		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
-	}
+	t.Setenv(options.TokenFileEnvName(), filepath.Join(t.TempDir(), "token"))
 	for name, value := range env {
 		t.Setenv(name, value)
 	}
+	args = append([]string{"-config", ""}, args...)
 	var out, errb bytes.Buffer
 	code = rootcli.Run(args, &out, &errb)
 	return code, out.String(), errb.String()
@@ -45,7 +45,6 @@ func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout,
 // AIBOXD_DNS would be green for the wrong rung.
 func clearDaemonEnv(t *testing.T) {
 	t.Helper()
-	t.Cleanup(options.SetTestDefaultConfigPath(""))
 	for _, name := range []string{options.HTTPEnvName(), options.AuthTokenEnvName(), options.TokenFileEnvName(), options.DNSEnvName(), options.GIDPolicyEnvName(), options.ConfigEnvName()} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
@@ -156,15 +155,27 @@ func TestRunRefusesADuplicateChrootBase(t *testing.T) {
 }
 
 // lockedBuffer is a bytes.Buffer safe to read while a daemon goroutine writes.
+// changed receives a signal after each write so a test can wait for output
+// without polling.
 type lockedBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+	mu   sync.Mutex
+	b    bytes.Buffer
+	wake chan struct{}
 }
+
+func newLockedBuffer() *lockedBuffer { return &lockedBuffer{wake: make(chan struct{}, 1)} }
 
 func (w *lockedBuffer) Write(p []byte) (int, error) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.b.Write(p)
+	n, err := w.b.Write(p)
+	w.mu.Unlock()
+	if w.wake != nil {
+		select {
+		case w.wake <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
 }
 
 func (w *lockedBuffer) String() string {
@@ -173,11 +184,15 @@ func (w *lockedBuffer) String() string {
 	return w.b.String()
 }
 
-// waitForRunOutput polls snapshot until it contains every want, or fails if the
-// daemon exits first or the deadline passes.
-func waitForRunOutput(t *testing.T, done <-chan int, snapshot func() string, wants ...string) {
+func (w *lockedBuffer) changed() <-chan struct{} { return w.wake }
+
+// waitForRunOutput blocks until snapshot contains every want, or fails if the
+// daemon exits first or the hang guard expires. wake is signalled whenever the
+// observed output changes.
+func waitForRunOutput(t *testing.T, done <-chan int, snapshot func() string, wake <-chan struct{}, wants ...string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 	for {
 		got := snapshot()
 		all := true
@@ -191,16 +206,14 @@ func waitForRunOutput(t *testing.T, done <-chan int, snapshot func() string, wan
 			return
 		}
 		select {
+		case <-wake:
 		case code := <-done:
 			t.Fatalf("run exited %d before writing %v; output was %q", code, wants, got)
-		default:
-		}
-		if time.Now().After(deadline) {
+		case <-timer.C:
 			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 			<-done
 			t.Fatalf("run did not write %v within 5s; output was %q", wants, snapshot())
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -227,10 +240,16 @@ func stopRun(t *testing.T, done <-chan int) int {
 // does nothing.
 func TestRunWritesItsStartupReportToTheConfiguredLog(t *testing.T) {
 	clearDaemonEnv(t)
-	t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
+	t.Setenv(options.TokenFileEnvName(), filepath.Join(t.TempDir(), "token"))
 
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "logs", "aiboxd.log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		t.Fatalf("create log dir: %v", err)
+	}
+	if err := syscall.Mkfifo(logPath, 0o600); err != nil {
+		t.Fatalf("create log fifo: %v", err)
+	}
 	cfg := testhelp.ConfigFile(t, "backend = \"fake\"\n[log]\nfile = \""+logPath+"\"\n")
 
 	var out, errb bytes.Buffer
@@ -245,20 +264,50 @@ func TestRunWritesItsStartupReportToTheConfiguredLog(t *testing.T) {
 		}, &out, &errb)
 	}()
 
-	waitForRunOutput(t, done, func() string {
-		b, _ := os.ReadFile(logPath)
-		return string(b)
-	}, "backend=fake", "serving the Vercel-compatible API")
+	// The daemon opens [log] file for writing; opening the FIFO's read end
+	// turns the log into an event stream the test can wait on without polling.
+	type openResult struct {
+		f   *os.File
+		err error
+	}
+	opened := make(chan openResult, 1)
+	go func() {
+		f, err := os.OpenFile(logPath, os.O_RDONLY, 0)
+		opened <- openResult{f, err}
+	}()
+	var logr *os.File
+	select {
+	case o := <-opened:
+		if o.err != nil {
+			t.Fatalf("open the log fifo: %v", o.err)
+		}
+		logr = o.f
+	case code := <-done:
+		t.Fatalf("run exited %d before opening its log", code)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the daemon never opened its configured log file")
+	}
+	t.Cleanup(func() { _ = logr.Close() })
+	logBuf := newLockedBuffer()
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		_, _ = io.Copy(logBuf, logr)
+	}()
+
+	waitForRunOutput(t, done, logBuf.String, logBuf.changed(),
+		"backend=fake", "serving the Vercel-compatible API")
 
 	if code := stopRun(t, done); code != options.ExitOK {
 		t.Fatalf("run exited %d after SIGTERM, want 0 (stdout %q stderr %q)", code, out.String(), errb.String())
 	}
-
-	got, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatalf("read the log: %v", err)
+	select {
+	case <-copied:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the log fifo never reached EOF after the daemon exited")
 	}
-	logged := string(got)
+
+	logged := logBuf.String()
 	for _, want := range []string{
 		"backend=fake",
 		"dns=203.0.113.9",
@@ -286,11 +335,11 @@ func TestRunWritesItsStartupReportToTheConfiguredLog(t *testing.T) {
 // file falls back to the inherited stderr writer, and not to stdout.
 func TestRunWritesItsStartupReportToStderrWithoutALogFile(t *testing.T) {
 	clearDaemonEnv(t)
-	t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
+	t.Setenv(options.TokenFileEnvName(), filepath.Join(t.TempDir(), "token"))
 
 	cfg := testhelp.ConfigFile(t, "backend = \"fake\"\n")
 	var out bytes.Buffer
-	var errb lockedBuffer
+	errb := newLockedBuffer()
 	done := make(chan int, 1)
 	go func() {
 		done <- daemonrun.Run([]string{
@@ -299,10 +348,11 @@ func TestRunWritesItsStartupReportToStderrWithoutALogFile(t *testing.T) {
 			"-http=127.0.0.1:0",
 			"-dns=203.0.113.9",
 			"-auth-token=test-token",
-		}, &out, &errb)
+		}, &out, errb)
 	}()
 
-	waitForRunOutput(t, done, errb.String, "backend=fake", "serving the Vercel-compatible API")
+	waitForRunOutput(t, done, errb.String, errb.changed(),
+		"backend=fake", "serving the Vercel-compatible API")
 	if code := stopRun(t, done); code != options.ExitOK {
 		t.Fatalf("run exited %d after SIGTERM, want 0 (stdout %q stderr %q)", code, out.String(), errb.String())
 	}

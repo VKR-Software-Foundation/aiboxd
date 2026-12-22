@@ -9,9 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
-	_ "unsafe"
 
-	"aiboxd/internal/adapters/inbound/cli/backend"
+	"aiboxd/internal/adapters/inbound/cli/daemonrun"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/adapters/outbound/state"
@@ -20,14 +19,11 @@ import (
 	"aiboxd/internal/shared/image"
 )
 
-//go:linkname restoreAndSweep aiboxd/internal/adapters/inbound/cli/daemonrun.restoreAndSweep
-func restoreAndSweep(ctx context.Context, opts *options.Options, repo *sandbox.Repo, reg *snapshot.SnapshotRegistry, sweepStore backend.SweepRecorder, log func(string, ...any)) error
-
 func persistedOptions(t *testing.T, backendName, cacheDir string) *options.Options {
 	t.Helper()
 	o := &options.Options{}
-	o.SetBackend(backendName)
-	o.SetCacheDir(cacheDir)
+	o.Options.Backend = backendName
+	o.Options.CacheDir = cacheDir
 	return o
 }
 
@@ -100,7 +96,7 @@ func TestRestoreAndSweepPassesLoadedRecordsAsLiveSets(t *testing.T) {
 	repo := sandbox.NewRepo()
 	reg := snapshot.NewSnapshotRegistry()
 	artifacts := fake.NewArtifactStore(fake.NewRecorder())
-	if err := restoreAndSweep(context.Background(), persistedOptions(t, options.BackendReal, cacheDir), repo, reg, artifacts, nil); err != nil {
+	if err := daemonrun.RestoreAndSweep(context.Background(), persistedOptions(t, options.BackendReal, cacheDir), repo, reg, artifacts, nil); err != nil {
 		t.Fatalf("restoreAndSweep: %v", err)
 	}
 
@@ -180,7 +176,7 @@ func TestRestoreAndSweepFailsClosedOnCorruptManifest(t *testing.T) {
 			repo := sandbox.NewRepo()
 			reg := snapshot.NewSnapshotRegistry()
 			artifacts := fake.NewArtifactStore(fake.NewRecorder())
-			err := restoreAndSweep(context.Background(), persistedOptions(t, options.BackendReal, cacheDir), repo, reg, artifacts, nil)
+			err := daemonrun.RestoreAndSweep(context.Background(), persistedOptions(t, options.BackendReal, cacheDir), repo, reg, artifacts, nil)
 			if err == nil {
 				t.Fatalf("restoreAndSweep with corrupt %s = nil, want startup error", name)
 			}
@@ -201,7 +197,7 @@ func TestRestoreAndSweepRealBackendNilRegistryFailsClosed(t *testing.T) {
 	cacheDir := t.TempDir()
 	repo := sandbox.NewRepo()
 	artifacts := fake.NewArtifactStore(fake.NewRecorder())
-	err := restoreAndSweep(context.Background(), persistedOptions(t, options.BackendReal, cacheDir), repo, nil, artifacts, nil)
+	err := daemonrun.RestoreAndSweep(context.Background(), persistedOptions(t, options.BackendReal, cacheDir), repo, nil, artifacts, nil)
 	if err == nil {
 		t.Fatal("restoreAndSweep with a nil registry = nil, want startup error")
 	}
@@ -228,7 +224,7 @@ func TestRestoreAndSweepFakeBackendIsEphemeral(t *testing.T) {
 	repo := sandbox.NewRepo()
 	reg := snapshot.NewSnapshotRegistry()
 	artifacts := fake.NewArtifactStore(fake.NewRecorder())
-	if err := restoreAndSweep(context.Background(), persistedOptions(t, options.BackendFake, cacheDir), repo, reg, artifacts, nil); err != nil {
+	if err := daemonrun.RestoreAndSweep(context.Background(), persistedOptions(t, options.BackendFake, cacheDir), repo, reg, artifacts, nil); err != nil {
 		t.Fatalf("fake backend restoreAndSweep: %v (the fake backend must stay ephemeral)", err)
 	}
 	sweeps := artifacts.Sweeps()

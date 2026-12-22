@@ -103,7 +103,7 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// startup failure rather than a sweep on a partial view. The fake backend
 	// stays ephemeral. A sweep failure is logged, never fatal.
 	sweepStore, _ := deps.Artifacts.(backend.SweepRecorder)
-	if err := restoreAndSweep(ctx, opts, repo, snapDeps.Registry, sweepStore, func(f string, a ...any) {
+	if err := RestoreAndSweep(ctx, opts, repo, snapDeps.Registry, sweepStore, func(f string, a ...any) {
 		fmt.Fprintf(writerOr(d.logw, os.Stderr), f+"\n", a...)
 	}); err != nil {
 		return err

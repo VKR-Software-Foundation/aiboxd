@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -26,6 +27,8 @@ import (
 // post-Shutdown Drain observable.
 type drainGateStream struct {
 	release <-chan struct{}
+	closed  chan struct{}
+	once    sync.Once
 
 	mu     sync.Mutex
 	closes int
@@ -59,6 +62,7 @@ func (s *drainGateStream) Close() error {
 	s.mu.Lock()
 	s.closes++
 	s.mu.Unlock()
+	s.once.Do(func() { close(s.closed) })
 	return nil
 }
 
@@ -97,7 +101,7 @@ func TestServeHTTPShutdownWaitsForDetachedDrain(t *testing.T) {
 		Sandboxes:  repo,
 	}
 	release := make(chan struct{})
-	stream := &drainGateStream{release: release}
+	stream := &drainGateStream{release: release, closed: make(chan struct{})}
 	cmdDeps := command.Deps{
 		Deps:    sbDeps,
 		Control: agent,
@@ -115,35 +119,44 @@ func TestServeHTTPShutdownWaitsForDetachedDrain(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var logs syncBuffer
+	logs := make(chan string, 16)
 	const token = "test-token"
 	serveDone := make(chan error, 1)
 	go func() {
 		serveDone <- daemonrun.ServeHTTP(ctx, daemonrun.ServeConfig{
-			Addr:        "127.0.0.1:0",
-			Create:      sandbox.NewCreateSandbox(sbDeps),
-			Run:         command.NewRunCommand(cmdDeps, repo),
-			Stop:        sandbox.NewStopSandbox(sbDeps, repo),
-			Repo:        repo,
-			Images:      images,
-			Deps:        sbDeps,
-			CmdDeps:     cmdDeps,
-			SnapDeps:    snapDeps,
-			BackendName: options.BackendFake,
-			GIDPolicy:   kernel.GIDRoot,
-			AuthToken:   token,
-			ChrootBase:  t.TempDir(),
-			DNS:         []string{"203.0.113.9"},
-			Logw:        &logs,
+			Addr:            "127.0.0.1:0",
+			Create:          sandbox.NewCreateSandbox(sbDeps),
+			Run:             command.NewRunCommand(cmdDeps, repo),
+			Stop:            sandbox.NewStopSandbox(sbDeps, repo),
+			Repo:            repo,
+			Images:          images,
+			Deps:            sbDeps,
+			CmdDeps:         cmdDeps,
+			SnapDeps:        snapDeps,
+			BackendName:     options.BackendFake,
+			GIDPolicy:       kernel.GIDRoot,
+			AuthToken:       token,
+			ChrootBase:      t.TempDir(),
+			DNS:             []string{"203.0.113.9"},
+			Logw:            channelWriter{ch: logs},
+			ShutdownTimeout: 200 * time.Millisecond,
 		})
 	}()
 
-	waitUntil(t, 3*time.Second, "the daemon to log its serving address", func() bool {
-		return strings.Contains(logs.String(), "http://")
-	})
-	text := logs.String()
-	idx := strings.Index(text, "http://")
-	base := strings.Fields(text[idx:])[0]
+	var servingLine string
+	deadline := time.After(3 * time.Second)
+	for servingLine == "" {
+		select {
+		case line := <-logs:
+			if strings.Contains(line, "http://") {
+				servingLine = line
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for the daemon to log its serving address")
+		}
+	}
+	idx := strings.Index(servingLine, "http://")
+	base := strings.Fields(servingLine[idx:])[0]
 
 	do := func(method, path, body string) *http.Response {
 		t.Helper()
@@ -189,18 +202,25 @@ func TestServeHTTPShutdownWaitsForDetachedDrain(t *testing.T) {
 	cancel()
 	select {
 	case err := <-serveDone:
-		t.Fatalf("ServeHTTP returned %v while the detached stream was still draining", err)
-	case <-time.After(150 * time.Millisecond):
+		if err == nil {
+			t.Fatal("ServeHTTP returned nil while the detached stream was still draining")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) ||
+			!strings.Contains(err.Error(), "wait for detached command streams to drain") {
+			t.Fatalf("ServeHTTP returned %v, want the detached-drain deadline exceeded", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("ServeHTTP did not return after the shutdown timeout while the detached stream was still blocked")
+	}
+	if got := stream.closeCount(); got != 0 {
+		t.Fatalf("Close called %d times while Wait was still blocked, want 0", got)
 	}
 
 	close(release)
 	select {
-	case err := <-serveDone:
-		if err != nil {
-			t.Fatalf("ServeHTTP returned %v after the detached stream drained", err)
-		}
+	case <-stream.closed:
 	case <-time.After(3 * time.Second):
-		t.Fatal("ServeHTTP did not return after the detached stream drained")
+		t.Fatal("the detached drain did not close the stream after Wait was released")
 	}
 	if got := stream.closeCount(); got != 1 {
 		t.Fatalf("Close called %d times, want exactly once", got)

@@ -48,12 +48,12 @@ func loadPersistedState(cacheDir string, repo *sandbox.Repo, reg *snapshot.Snaps
 	return nil
 }
 
-// restoreAndSweep restores persisted state on the real backend and then runs
+// RestoreAndSweep restores persisted state on the real backend and then runs
 // the startup artifact sweep with the live sets this process now holds. On the
 // fake backend persistence is skipped: the fake stays ephemeral. A restore
 // error is returned BEFORE the sweep runs, because sweeping on a partial or
 // corrupt view could delete disks a live record still names.
-func restoreAndSweep(ctx context.Context, opts *options.Options, repo *sandbox.Repo, reg *snapshot.SnapshotRegistry, sweepStore backend.SweepRecorder, log func(string, ...any)) error {
+func RestoreAndSweep(ctx context.Context, opts *options.Options, repo *sandbox.Repo, reg *snapshot.SnapshotRegistry, sweepStore backend.SweepRecorder, log func(string, ...any)) error {
 	if opts.Backend() == options.BackendReal {
 		if err := loadPersistedState(opts.CacheDir(), repo, reg, log); err != nil {
 			return err

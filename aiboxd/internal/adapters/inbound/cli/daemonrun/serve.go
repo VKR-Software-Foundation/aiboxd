@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"aiboxd/internal/adapters/inbound/daemon"
@@ -34,6 +33,10 @@ import (
 // sweep already handles a restart.
 const snapshotReapInterval = time.Minute
 
+// defaultShutdownTimeout is how long ServeHTTP waits for in-flight requests and
+// detached command streams to drain before reporting a timeout.
+const defaultShutdownTimeout = 10 * time.Second
+
 // ServeConfig is the named parameter bundle for ServeHTTP. A struct keeps the
 // call sites readable at this many dependencies and lets a caller state only
 // what it has; zero values preserve the existing "unwired" degradation.
@@ -53,6 +56,9 @@ type ServeConfig struct {
 	ChrootBase  string
 	DNS         []string
 	Logw        io.Writer
+	// ShutdownTimeout bounds the post-cancel shutdown wait for in-flight
+	// requests and detached command drains. Zero uses defaultShutdownTimeout.
+	ShutdownTimeout time.Duration
 }
 
 // ServeHTTP runs the Vercel-compatible API until ctx is cancelled.
@@ -186,8 +192,12 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	// the process runs; it starts only after every refusal path, the startup
 	// sweep and the listener are behind us, and it is stopped and waited for
 	// before ServeHTTP returns.
-	stopReaper := startSnapshotReaper(ctx, snapSvc, cfg.Logw, snapshotReapInterval)
-	defer stopReaper()
+	reaper := StartSnapshotReaper(ctx, SnapshotReaperConfig{
+		Service:  snapSvc,
+		Logw:     cfg.Logw,
+		Interval: snapshotReapInterval,
+	})
+	defer reaper.Stop()
 
 	server := &http.Server{
 		Handler: srv,
@@ -216,7 +226,11 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	case <-ctx.Done():
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownTimeout := cfg.ShutdownTimeout
+	if shutdownTimeout <= 0 {
+		shutdownTimeout = defaultShutdownTimeout
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shut down the HTTP server: %w", err)
@@ -233,29 +247,62 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	return nil
 }
 
-// startSnapshotReaper starts the daemon-lifetime snapshot reaper and returns
-// the stop closure that cancels it and waits for its goroutine to exit.
-func startSnapshotReaper(ctx context.Context, svc *snapshot.SnapshotService, logw io.Writer, interval time.Duration) (stop func()) {
+// SnapshotReaperService is the reaping operation the daemon-lifetime reaper
+// loop drives.
+type SnapshotReaperService interface {
+	ReapExpired(ctx context.Context) (int, error)
+}
+
+// SnapshotReaperConfig is the named parameter bundle for StartSnapshotReaper.
+type SnapshotReaperConfig struct {
+	Service  SnapshotReaperService
+	Logw     io.Writer
+	Interval time.Duration
+	// Ticks optionally supplies the tick source; nil uses a time.Ticker at
+	// Interval.
+	Ticks <-chan time.Time
+}
+
+// SnapshotReaper is a running snapshot reaper loop.
+type SnapshotReaper struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// StartSnapshotReaper starts the daemon-lifetime snapshot reaper. Stop cancels
+// it and waits for its goroutine to exit; Done is closed once it has.
+func StartSnapshotReaper(ctx context.Context, cfg SnapshotReaperConfig) *SnapshotReaper {
 	reapCtx, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	wg.Add(1)
+	r := &SnapshotReaper{cancel: cancel, done: make(chan struct{})}
 	go func() {
-		defer wg.Done()
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
+		defer close(r.done)
+		ticks := cfg.Ticks
+		if ticks == nil {
+			ticker := time.NewTicker(cfg.Interval)
+			defer ticker.Stop()
+			ticks = ticker.C
+		}
 		for {
 			select {
 			case <-reapCtx.Done():
 				return
-			case <-ticker.C:
-				if _, err := svc.ReapExpired(reapCtx); err != nil {
-					fmt.Fprintf(writerOr(logw, os.Stderr), "snapshot reaper: %v\n", err)
+			case <-ticks:
+				if _, err := cfg.Service.ReapExpired(reapCtx); err != nil {
+					fmt.Fprintf(writerOr(cfg.Logw, os.Stderr), "snapshot reaper: %v\n", err)
 				}
 			}
 		}
 	}()
-	return func() {
-		cancel()
-		wg.Wait()
-	}
+	return r
+}
+
+// Done is closed once the reaper goroutine has exited.
+func (r *SnapshotReaper) Done() <-chan struct{} {
+	return r.done
+}
+
+// Stop cancels the reaper loop and waits for its goroutine to exit.
+func (r *SnapshotReaper) Stop() {
+	r.cancel()
+	<-r.done
 }

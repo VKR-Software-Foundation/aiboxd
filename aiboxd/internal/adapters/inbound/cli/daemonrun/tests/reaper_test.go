@@ -4,21 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-	_ "unsafe"
 
+	"aiboxd/internal/adapters/inbound/cli/daemonrun"
 	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
 )
-
-//go:linkname startSnapshotReaper aiboxd/internal/adapters/inbound/cli/daemonrun.startSnapshotReaper
-func startSnapshotReaper(ctx context.Context, svc *snapshot.SnapshotService, logw io.Writer, interval time.Duration) func()
 
 // syncBuffer is an io.Writer the reaper goroutine can log into while the test
 // reads it: bytes.Buffer is not safe for concurrent use.
@@ -37,6 +33,31 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+// channelWriter delivers each Write on a channel so a test can wait for the
+// log line deterministically instead of polling a shared buffer.
+type channelWriter struct {
+	ch chan<- string
+}
+
+func (w channelWriter) Write(p []byte) (int, error) {
+	w.ch <- string(p)
+	return len(p), nil
+}
+
+// signalingReaper delegates ReapExpired to the real service and signals on
+// done once it returns, so a test can gate its assertions on the tick having
+// actually been processed.
+type signalingReaper struct {
+	svc  *snapshot.SnapshotService
+	done chan<- struct{}
+}
+
+func (s *signalingReaper) ReapExpired(ctx context.Context) (int, error) {
+	n, err := s.svc.ReapExpired(ctx)
+	s.done <- struct{}{}
+	return n, err
 }
 
 func newReaperFixture(t *testing.T) (*snapshot.SnapshotService, *fake.SnapshotStore, *snapshot.SnapshotRegistry) {
@@ -71,24 +92,10 @@ func seedExpiredSnapshot(store *fake.SnapshotStore, registry *snapshot.SnapshotR
 	store.Seed(id, []byte("{}"))
 }
 
-func waitUntil(t *testing.T, timeout time.Duration, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for {
-		if cond() {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 // TestStartSnapshotReaperReclaimsOnTickAndStops pins the daemon-lifetime
 // reclamation: a seeded expired snapshot's disk is deleted on a tick, and the
-// returned stop closure actually stops the goroutine so a snapshot seeded after
-// stop is never reclaimed.
+// reaper's Stop joins its goroutine so a snapshot seeded after Stop is never
+// reclaimed.
 func TestStartSnapshotReaperReclaimsOnTickAndStops(t *testing.T) {
 	svc, store, registry := newReaperFixture(t)
 	const id = "snap-expired"
@@ -97,28 +104,43 @@ func TestStartSnapshotReaperReclaimsOnTickAndStops(t *testing.T) {
 		t.Fatalf("setup: the store does not hold %q before the reaper starts", id)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var logs syncBuffer
-	stop := startSnapshotReaper(ctx, svc, &logs, 5*time.Millisecond)
-
-	waitUntil(t, time.Second, "the expired snapshot's disk to be reclaimed", func() bool {
-		return !store.HasSnapshot(id)
+	ticks := make(chan time.Time, 1)
+	reaped := make(chan struct{}, 1)
+	reaper := daemonrun.StartSnapshotReaper(context.Background(), daemonrun.SnapshotReaperConfig{
+		Service: &signalingReaper{svc: svc, done: reaped},
+		Logw:    &syncBuffer{},
+		Ticks:   ticks,
 	})
+
+	ticks <- time.Now()
+	select {
+	case <-reaped:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for the reaper tick to run")
+	}
+	if store.HasSnapshot(id) {
+		t.Fatalf("expired snapshot %q still present after the reaper tick", id)
+	}
 	if got := store.Deleted(); !reflect.DeepEqual(got, []string{id}) {
 		t.Fatalf("store Delete calls = %v, want [%s]", got, id)
 	}
 
-	stop()
+	reaper.Stop()
+	select {
+	case <-reaper.Done():
+	default:
+		t.Fatal("reaper Stop returned before its goroutine exited")
+	}
 
 	const second = "snap-after-stop"
 	seedExpiredSnapshot(store, registry, second)
-	time.Sleep(50 * time.Millisecond)
+	ticks <- time.Now()
+	// Stop joined the goroutine, so nothing consumes the tick and no reap runs.
 	if !store.HasSnapshot(second) {
-		t.Fatal("the reaper reclaimed a snapshot after stop() returned: the goroutine was not stopped")
+		t.Fatal("the reaper reclaimed a snapshot after Stop returned: the goroutine was not stopped")
 	}
 	if got := store.Deleted(); !reflect.DeepEqual(got, []string{id}) {
-		t.Fatalf("store Delete calls after stop = %v, want only [%s]", got, id)
+		t.Fatalf("store Delete calls after Stop = %v, want only [%s]", got, id)
 	}
 }
 
@@ -129,14 +151,22 @@ func TestStartSnapshotReaperLogsReapErrors(t *testing.T) {
 	seedExpiredSnapshot(store, registry, "snap-failing")
 	store.DeleteErr = errors.New("disk busy")
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var logs syncBuffer
-	stop := startSnapshotReaper(ctx, svc, &logs, 5*time.Millisecond)
-	defer stop()
-
-	waitUntil(t, time.Second, "the reaper to log its ReapExpired error", func() bool {
-		return strings.Contains(logs.String(), "snapshot reaper:") &&
-			strings.Contains(logs.String(), "disk busy")
+	ticks := make(chan time.Time, 1)
+	logs := make(chan string, 2)
+	reaper := daemonrun.StartSnapshotReaper(context.Background(), daemonrun.SnapshotReaperConfig{
+		Service: svc,
+		Logw:    channelWriter{ch: logs},
+		Ticks:   ticks,
 	})
+	defer reaper.Stop()
+
+	ticks <- time.Now()
+	select {
+	case got := <-logs:
+		if !strings.Contains(got, "snapshot reaper:") || !strings.Contains(got, "disk busy") {
+			t.Fatalf("reaper log = %q, want snapshot reaper error naming disk busy", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for the reaper to log its ReapExpired error")
+	}
 }

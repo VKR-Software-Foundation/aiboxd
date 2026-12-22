@@ -112,7 +112,7 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 
 	ids := opts.NewVMIDs()
 
-	dns, err := opts.DNSServerList(options.ResolvConfPathVar)
+	dns, err := opts.DNSServerList(options.DefaultResolvConfPath(), options.SystemdResolvedUpstreamPath())
 	if err != nil {
 		return err
 	}
