@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -72,15 +73,37 @@ func TestRunCommandWhileTheOperationLockIsHeld(t *testing.T) {
 func TestStopCompletesWhileALongExecIsInFlight(t *testing.T) {
 	h := newSupport()
 	sb := h.readySandbox(t)
-	h.stream.SetWaitDelay(2 * time.Second)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := command.NewRunCommand(h.cmdDeps(), repoWith(sb)).RunCommand(ctx, sb.ID(), command.Command{Path: "/bin/cat"})
+	waitEntered := make(chan struct{})
+	releaseWait := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseWait) }) }
+
+	deps := h.cmdDeps()
+	deps.Stream = &waitGatedStreamer{
+		inner:   h.stream,
+		entered: waitEntered,
+		release: releaseWait,
+	}
+	st, err := command.NewRunCommand(deps, repoWith(sb)).RunCommand(ctx, sb.ID(), command.Command{Path: "/bin/cat"})
 	if err != nil {
 		t.Fatalf("command.RunCommand: %v", err)
 	}
 	defer st.Close()
+	defer release()
+
+	waitDone := make(chan error, 1)
+	go func() {
+		_, err := st.Wait(context.Background())
+		waitDone <- err
+	}()
+	select {
+	case <-waitEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the command's Wait never started")
+	}
 
 	done := make(chan error, 1)
 	go func() {
@@ -92,9 +115,47 @@ func TestStopCompletesWhileALongExecIsInFlight(t *testing.T) {
 		if err != nil {
 			t.Fatalf("stop during a live command: %v", err)
 		}
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(5 * time.Second):
 		t.Fatal("the stop parked behind an in-flight command: a command must not hold the sandbox lock")
 	}
+	release()
+	if err := <-waitDone; err != nil {
+		t.Fatalf("Wait after the stop: %v", err)
+	}
+}
+
+// waitGatedStreamer wraps an ExecStreamer so Wait blocks on release after
+// signalling entered. It holds a command in flight deterministically, without
+// a sleep, while a stop is proved not to wait for it.
+type waitGatedStreamer struct {
+	inner   command.ExecStreamer
+	entered chan struct{}
+	release <-chan struct{}
+}
+
+func (s *waitGatedStreamer) Start(ctx context.Context, m sandbox.Machine, c command.Command) (command.ExecStream, error) {
+	st, err := s.inner.Start(ctx, m, c)
+	if err != nil {
+		return nil, err
+	}
+	return &waitGatedStream{ExecStream: st, entered: s.entered, release: s.release}, nil
+}
+
+type waitGatedStream struct {
+	command.ExecStream
+	entered chan struct{}
+	release <-chan struct{}
+	once    sync.Once
+}
+
+func (s *waitGatedStream) Wait(ctx context.Context) (command.ExecResult, error) {
+	s.once.Do(func() { close(s.entered) })
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return command.ExecResult{}, ctx.Err()
+	}
+	return s.ExecStream.Wait(ctx)
 }
 
 // TestExecLostHandleDuringStartAnswersWithTheState: the handle can vanish between

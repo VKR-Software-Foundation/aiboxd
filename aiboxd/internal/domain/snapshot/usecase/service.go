@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot/model"
@@ -73,6 +74,15 @@ func NewSnapshotService(deps ports.Deps, repo *sandbox.Repo) *SnapshotService {
 		panic(err)
 	}
 	return &SnapshotService{deps: deps, repo: repo}
+}
+
+// now is the service's time source: the injected clock when present, else the
+// wall clock.
+func (u *SnapshotService) now() time.Time {
+	if u.deps.Now != nil {
+		return u.deps.Now()
+	}
+	return time.Now()
 }
 
 // snapshotLockKey namespaces a snapshot id in the shared lock table.

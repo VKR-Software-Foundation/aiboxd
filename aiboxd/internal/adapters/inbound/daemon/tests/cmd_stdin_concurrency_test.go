@@ -10,9 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
-	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -153,98 +150,19 @@ func awaitStdinRecorder(t *testing.T, ch <-chan *httptest.ResponseRecorder, what
 	}
 }
 
-// goroutineID returns the current goroutine's id from the first line of its
-// stack trace ("goroutine 123 [running]:"). Zero means the trace could not be
-// parsed.
-func goroutineID() uint64 {
-	var buf [64]byte
-	n := runtime.Stack(buf[:], false)
-	line := strings.TrimPrefix(string(buf[:n]), "goroutine ")
-	id, _, ok := strings.Cut(line, " ")
-	if !ok {
-		return 0
-	}
-	v, err := strconv.ParseUint(id, 10, 64)
-	if err != nil {
-		return 0
-	}
-	return v
-}
-
-// goroutineState returns one goroutine's current state and stack frames from a
-// full stack snapshot, or empty strings when the goroutine is gone.
-func goroutineState(gid uint64) (state, frames string) {
-	buf := make([]byte, 64<<10)
-	for {
-		n := runtime.Stack(buf, true)
-		if n < len(buf) || len(buf) >= 8<<20 {
-			buf = buf[:n]
-			break
+// watchStdinContention installs a hook that fires when a stdin request finds a
+// command's per-command operation lock held, so a test can observe contention
+// deterministically instead of polling goroutine stacks. It must be installed
+// before the command record is created, because Put copies the hook.
+func (h *harness) watchStdinContention() <-chan struct{} {
+	contended := make(chan struct{}, 1)
+	h.srv.SetStdinOpWaitHook(func() {
+		select {
+		case contended <- struct{}{}:
+		default:
 		}
-		buf = make([]byte, len(buf)*2)
-	}
-	prefix := "goroutine " + strconv.FormatUint(gid, 10) + " "
-	for _, block := range strings.Split(string(buf), "\n\n") {
-		if !strings.HasPrefix(block, prefix) {
-			continue
-		}
-		rest := strings.TrimPrefix(block, prefix)
-		if !strings.HasPrefix(rest, "[") {
-			return "", ""
-		}
-		end := strings.Index(rest, "]:")
-		if end < 0 {
-			return "", ""
-		}
-		return rest[1:end], rest[end+2:]
-	}
-	return "", ""
-}
-
-// awaitSecondStdinParked waits until the second stdin request goroutine has
-// parked on the per-command stdin operation lock (the serialized path) or in
-// the guest writer's gate (the unguarded path, if the lock is missing). The
-// first request's guest gate is released only after this observed state, so the
-// ordering does not depend on the scheduler running the second handler before
-// the first commits.
-func awaitSecondStdinParked(t *testing.T, gid uint64, what string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		state, frames := goroutineState(gid)
-		parked := state != "" && state != "running" && state != "runnable"
-		if parked && (strings.Contains(state, "Mutex") || strings.Contains(state, "semacquire")) &&
-			(strings.Contains(frames, "WithStdinOp") || strings.Contains(frames, "handleCommandStdin")) {
-			return
-		}
-		if parked && strings.Contains(state, "chan receive") &&
-			(strings.Contains(frames, "stdinGateWriter).WriteStdin") || strings.Contains(frames, "stdinGateWriter).CloseStdin")) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: second request goroutine %d did not park on the stdin op lock or guest call within 5s (state %q)",
-				what, gid, state)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
-// startSecondStdinRequest issues the gated second stdin POST on its own
-// goroutine and returns that goroutine's id and completion channel, so the test
-// can wait for the goroutine to park before releasing the first request.
-func startSecondStdinRequest(t *testing.T, h *harness, target string, body *stdinGateBody) (uint64, <-chan *httptest.ResponseRecorder) {
-	t.Helper()
-	done := make(chan *httptest.ResponseRecorder, 1)
-	gidCh := make(chan uint64, 1)
-	go func() {
-		gidCh <- goroutineID()
-		done <- postStdinRaw(h, target, body)
-	}()
-	gid := <-gidCh
-	if gid == 0 {
-		t.Fatal("could not determine the second stdin request goroutine id")
-	}
-	return gid, done
+	})
+	return contended
 }
 
 // startStdinCommand starts a detached command through the route and returns the
@@ -293,6 +211,7 @@ func TestCommandStdinConcurrentWritesDoNotDuplicate(t *testing.T) {
 	h := newHarness(t)
 	w := newStdinGateWriter()
 	h.srv.SetStdinWriter(w, h.machines)
+	contended := h.watchStdinContention()
 	t.Cleanup(func() {
 		w.releaseWrites()
 		w.releaseCloses()
@@ -310,13 +229,13 @@ func TestCommandStdinConcurrentWritesDoNotDuplicate(t *testing.T) {
 
 	secondBody := newStdinGateBody(body)
 	t.Cleanup(secondBody.allowEOF)
-	secondGID, secondDone := startSecondStdinRequest(t, h, target, secondBody)
+	secondDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() { secondDone <- postStdinRaw(h, target, secondBody) }()
 	awaitStdinSignal(t, secondBody.atEOF, "second request body read")
 	secondBody.allowEOF()
-	// Wait until the woken second handler is parked on the per-command op lock
-	// (or, without the lock, the guest write gate) while the first is still
-	// parked inside WriteStdin.
-	awaitSecondStdinParked(t, secondGID, "second write request")
+	// Wait until the woken second handler has found the per-command op lock
+	// held while the first is still parked inside WriteStdin.
+	awaitStdinSignal(t, contended, "second write request contending on the stdin op lock")
 	w.releaseWrites()
 
 	first := awaitStdinRecorder(t, firstDone, "first stdin request")
@@ -355,6 +274,7 @@ func TestCommandStdinConcurrentCloseSendsOneCloseRPC(t *testing.T) {
 	h := newHarness(t)
 	w := newStdinGateWriter()
 	h.srv.SetStdinWriter(w, h.machines)
+	contended := h.watchStdinContention()
 	t.Cleanup(func() {
 		w.releaseWrites()
 		w.releaseCloses()
@@ -371,13 +291,13 @@ func TestCommandStdinConcurrentCloseSendsOneCloseRPC(t *testing.T) {
 
 	secondBody := newStdinGateBody(body)
 	t.Cleanup(secondBody.allowEOF)
-	secondGID, secondDone := startSecondStdinRequest(t, h, target, secondBody)
+	secondDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() { secondDone <- postStdinRaw(h, target, secondBody) }()
 	awaitStdinSignal(t, secondBody.atEOF, "second request body read")
 	secondBody.allowEOF()
-	// Wait until the woken second handler is parked on the per-command op lock
-	// (or, without the lock, the guest close gate) while the first is still
-	// parked inside CloseStdin.
-	awaitSecondStdinParked(t, secondGID, "second close request")
+	// Wait until the woken second handler has found the per-command op lock
+	// held while the first is still parked inside CloseStdin.
+	awaitStdinSignal(t, contended, "second close request contending on the stdin op lock")
 	w.releaseCloses()
 
 	first := awaitStdinRecorder(t, firstDone, "first close request")

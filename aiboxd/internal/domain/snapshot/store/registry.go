@@ -35,6 +35,7 @@ type SnapshotRegistry struct {
 	mu       sync.RWMutex
 	byID     map[string]model.Snapshot
 	onChange func()
+	nowFn    func() time.Time
 }
 
 // NewSnapshotRegistry returns an empty registry.
@@ -48,6 +49,25 @@ func (r *SnapshotRegistry) SetOnChange(fn func()) {
 	r.mu.Lock()
 	r.onChange = fn
 	r.mu.Unlock()
+}
+
+// SetNow installs the clock used for expiry checks and MarkDeleted timestamps.
+// A nil function (the default) means time.Now.
+func (r *SnapshotRegistry) SetNow(fn func() time.Time) {
+	r.mu.Lock()
+	r.nowFn = fn
+	r.mu.Unlock()
+}
+
+// now reads the registry's clock.
+func (r *SnapshotRegistry) now() time.Time {
+	r.mu.RLock()
+	fn := r.nowFn
+	r.mu.RUnlock()
+	if fn == nil {
+		return time.Now()
+	}
+	return fn()
 }
 
 // Put stores s under its id, overwriting any previous record. A value, not a
@@ -123,7 +143,7 @@ func (r *SnapshotRegistry) Expired(now time.Time) []string {
 // no longer matches or that its retention deadline has passed.
 func (r *SnapshotRegistry) Get(id string) (model.Snapshot, error) {
 	s, ok := r.get(id)
-	if !ok || s.Status != model.SnapshotStatusCreated || expired(s, time.Now()) {
+	if !ok || s.Status != model.SnapshotStatusCreated || expired(s, r.now()) {
 		return model.Snapshot{}, fmt.Errorf("%w: %q", ErrSnapshotNotFound, id)
 	}
 	return s, nil
@@ -153,7 +173,7 @@ func (r *SnapshotRegistry) get(id string) (model.Snapshot, bool) {
 // calls and across map iteration, and an insertion order would need a sequence
 // nobody reads.
 func (r *SnapshotRegistry) List() ([]model.Snapshot, error) {
-	now := time.Now()
+	now := r.now()
 	r.mu.RLock()
 	out := make([]model.Snapshot, 0, len(r.byID))
 	for _, s := range r.byID {
@@ -184,6 +204,7 @@ func (r *SnapshotRegistry) Live() ([]string, error) {
 // MarkDeleted moves id to the deleted status and returns the record as it now
 // stands. A missing id is ErrSnapshotNotFound.
 func (r *SnapshotRegistry) MarkDeleted(id string) (model.Snapshot, error) {
+	now := r.now()
 	r.mu.Lock()
 	s, ok := r.byID[id]
 	if !ok {
@@ -191,7 +212,7 @@ func (r *SnapshotRegistry) MarkDeleted(id string) (model.Snapshot, error) {
 		return model.Snapshot{}, fmt.Errorf("%w: %q", ErrSnapshotNotFound, id)
 	}
 	s.Status = model.SnapshotStatusDeleted
-	s.UpdatedAt = time.Now().UTC()
+	s.UpdatedAt = now.UTC()
 	r.byID[id] = s
 	hook := r.onChange
 	r.mu.Unlock()

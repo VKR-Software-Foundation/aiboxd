@@ -2,7 +2,6 @@ package tests
 
 import (
 	"errors"
-	"runtime"
 	"testing"
 	"time"
 
@@ -31,6 +30,13 @@ func TestStdinOpSerializesPerCommand(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	firstDone := make(chan struct{})
+	contended := make(chan struct{}, 1)
+	rec1.OnStdinOpWait = func() {
+		select {
+		case contended <- struct{}{}:
+		default:
+		}
+	}
 	go func() {
 		_ = rec1.WithStdinOp(func() error {
 			close(entered)
@@ -57,10 +63,9 @@ func TestStdinOpSerializesPerCommand(t *testing.T) {
 		close(secondDone)
 	}()
 	awaitStdinOpChan(t, started, "second stdin op starting")
-	// The first operation is parked on release; yield so the only other
-	// request goroutine runs up to the op lock (or through it, if the lock is
-	// missing) before asserting it has not completed.
-	runtime.Gosched()
+	// The first operation is parked on release; the hook fires only once the
+	// second has found the op lock held, so it cannot have completed yet.
+	awaitStdinOpChan(t, contended, "second stdin op contending on the op lock")
 	select {
 	case <-secondDone:
 		t.Fatal("a second stdin operation on the same command completed while the first still held the op lock")

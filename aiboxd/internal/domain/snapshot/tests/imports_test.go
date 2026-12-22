@@ -64,7 +64,7 @@ var allowed = map[string]dirGuard{
 		),
 	},
 	"ports": {
-		stdlib: set("context", "errors", "fmt"),
+		stdlib: set("context", "errors", "fmt", "time"),
 		slices: set(
 			"aiboxd/internal/domain/sandbox",
 			"aiboxd/internal/domain/snapshot/store",

@@ -218,17 +218,36 @@ func (h *flakyHealth) Version(context.Context, *agentgrpc.CheckRequest) (*agentg
 
 var _ agentgrpc.HealthService = (*flakyHealth)(nil)
 
-// gateClock is a real clock whose sleep call opens the muxer gate first. It is
-// the deterministic stand-in for "the agent came up while we were waiting": the
-// gate opens when the adapter decides to retry, never after a wall-clock delay.
-type gateClock struct{ open func() }
+// gateClock is a virtual clock whose sleep call opens the muxer gate first. It
+// is the deterministic stand-in for "the agent came up while we were waiting":
+// the gate opens when the adapter decides to retry, never after a wall-clock
+// delay, and each sleep advances virtual time so the wait budget still expires
+// without any real sleep.
+type gateClock struct {
+	open func()
+	mu   sync.Mutex
+	t    time.Time
+}
+
+func newGateClock(open func()) *gateClock {
+	// Seeded at the real instant because ready.Wait measures elapsed time from
+	// the time.Now() at its entry; a virtual time in the past would report a
+	// negative elapsed and never reach the budget.
+	return &gateClock{open: open, t: time.Now()}
+}
 
 func (c *gateClock) Sleep(d time.Duration) {
 	c.open()
-	time.Sleep(d)
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
 }
 
-func (c *gateClock) Since(start time.Time) time.Duration { return time.Since(start) }
+func (c *gateClock) Since(start time.Time) time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t.Sub(start)
+}
 
 // startGatedMuxer listens on a UDS, refuses every connection UNTIL open is
 // called (accepting it then immediately closing it, which is the muxer's real

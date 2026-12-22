@@ -2,6 +2,7 @@ package tests
 
 import (
 	boot "aiboxd/internal/adapters/outbound/runtime/firecracker/boot"
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/boot/launch"
 	"aiboxd/internal/domain/sandbox/model"
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -90,14 +92,40 @@ func TestBootWaitsForAnEmptyPidFileToBeCompleted(t *testing.T) {
 // file but never fills it before the wait budget expires, the error must say
 // the file exists but is empty, not that it never appeared.
 func TestBootReportsAnEmptyPidFileAtTheDeadline(t *testing.T) {
-	h := newHarness(t, map[string]string{
-		"FAKE_PID":             "",
-		"FAKE_EMPTY_PID_FIRST": "1",
-		"FAKE_EMPTY_PID_DELAY": "11",
+	h := newHarness(t, nil)
+	pidPath := h.rt.Config().PidFilePath(h.spec.SandboxID)
+	if err := os.MkdirAll(filepath.Dir(pidPath), 0o755); err != nil {
+		t.Fatalf("mkdir pid dir: %v", err)
+	}
+	if err := os.WriteFile(pidPath, nil, 0o644); err != nil {
+		t.Fatalf("write empty pid file: %v", err)
+	}
+
+	// A writer completes the file well after the shortened budget but well
+	// before the production 10s budget: if WaitOptions were ignored, the file
+	// would be filled and AwaitPidFile would succeed instead of reporting the
+	// empty file.
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		select {
+		case <-time.After(2 * time.Second):
+			_ = os.WriteFile(pidPath, []byte("4321\n"), 0o644)
+		case <-release:
+		}
+	}()
+	t.Cleanup(func() {
+		close(release)
+		wg.Wait()
 	})
-	_, err := h.rt.Boot(context.Background(), h.spec)
+
+	launcher := launch.New(h.rt.Config())
+	_, err := launcher.AwaitPidFile(context.Background(), h.spec.SandboxID, &launch.Watch{},
+		launch.WaitOptions{Budget: 100 * time.Millisecond, PollInterval: 2 * time.Millisecond})
 	if !errors.Is(err, boot.ErrPidFileMissing) {
-		t.Fatalf("Boot err = %v, want ErrPidFileMissing", err)
+		t.Fatalf("AwaitPidFile err = %v, want ErrPidFileMissing", err)
 	}
 	msg := err.Error()
 	if !strings.Contains(msg, "exists but is empty") {

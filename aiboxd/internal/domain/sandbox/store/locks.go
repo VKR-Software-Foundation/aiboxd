@@ -23,6 +23,11 @@ var _ ports.LockTable = (*Locks)(nil)
 type Locks struct {
 	mu   sync.Mutex
 	held map[string]*idLock
+
+	// OnWait, when non-nil, is called by Acquire immediately before it blocks
+	// on a contended id. It must not block. Tests use it to observe contention
+	// deterministically instead of sleeping.
+	OnWait func(sandboxID string)
 }
 
 // idLock is one id's mutex plus the number of holders that have a reference to
@@ -51,11 +56,18 @@ func (l *Locks) Acquire(ctx context.Context, sandboxID string) (func(), error) {
 
 	select {
 	case entry.sem <- struct{}{}:
-	case <-ctx.Done():
-		// The waiter gave up before it got in: it never put a token in the
-		// channel, so it owes only the reference.
-		l.drop(sandboxID, entry)
-		return nil, ctx.Err()
+	default:
+		if l.OnWait != nil {
+			l.OnWait(sandboxID)
+		}
+		select {
+		case entry.sem <- struct{}{}:
+		case <-ctx.Done():
+			// The waiter gave up before it got in: it never put a token in the
+			// channel, so it owes only the reference.
+			l.drop(sandboxID, entry)
+			return nil, ctx.Err()
+		}
 	}
 
 	var once sync.Once

@@ -23,7 +23,7 @@ func TestExpiredSnapshotIsGoneFromTheWire(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	h.clock.Advance(time.Second)
 
 	rec = h.get(t, "/v2/sandboxes/snapshots/"+body.Snapshot.ID)
 	if rec.Code != http.StatusGone {
@@ -56,7 +56,7 @@ func TestDeleteExpiredSnapshotReclaimsDisk(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	h.clock.Advance(time.Second)
 	if !h.store.HasSnapshot(body.Snapshot.ID) {
 		t.Fatal("setup: the expired snapshot's disk is missing before DELETE")
 	}

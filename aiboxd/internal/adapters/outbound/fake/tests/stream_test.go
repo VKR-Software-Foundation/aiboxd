@@ -6,7 +6,6 @@ import (
 	"context"
 	"reflect"
 	"testing"
-	"time"
 
 	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/shared/kernel"
@@ -27,7 +26,6 @@ func TestFakeStreamerRecordsLifecycle(t *testing.T) {
 	rec := fake.NewRecorder()
 	s := fake.NewStreamer(rec)
 	s.SetChunks([]byte("first\n"), []byte("second\n"))
-	s.SetChunkDelay(5 * time.Millisecond)
 
 	m, err := fake.NewRuntime(rec).Boot(context.Background(), sandbox.BootSpec{SandboxID: "sb-1"})
 	if err != nil {

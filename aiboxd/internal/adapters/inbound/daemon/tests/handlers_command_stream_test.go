@@ -31,11 +31,23 @@ func TestCommandLogLinesArriveBeforeTheExitCode(t *testing.T) {
 	cs := newCommandServer(t)
 	sessionID := cs.running(t, "ordered")
 
-	// Two chunks on stdout, delivered with a pause so they cannot be coalesced
-	// into one read. The exit code is available immediately: the exit code
-	// racing the output is the normal case, not a contrived one.
-	cs.h.stream.SetChunks([]byte("one\n"), []byte("two\n"))
-	cs.h.stream.SetChunkDelay(5 * time.Millisecond)
+	// Both chunks are queued and both output channels are closed, so the waiter
+	// can report the exit code before the readers have drained them. The exit
+	// code racing the output is the normal case, not a contrived one.
+	outCh := make(chan []byte, 2)
+	outCh <- []byte("one\n")
+	outCh <- []byte("two\n")
+	close(outCh)
+	errCh := make(chan []byte)
+	close(errCh)
+	release := make(chan struct{})
+	close(release)
+	stream := &gatedStream{
+		stdout:      outCh,
+		stderr:      errCh,
+		waitRelease: release,
+	}
+	cs.h.wireOneStream(stream)
 
 	resp := cs.postCommand(t, sessionID, waitingCommandBody)
 	defer func() { _ = resp.Body.Close() }()
@@ -43,7 +55,7 @@ func TestCommandLogLinesArriveBeforeTheExitCode(t *testing.T) {
 	br := bufio.NewReader(resp.Body)
 	// Line 1 is the metadata record; the SDK reads it as daemon.CommandResponse before
 	// it starts looking for logs (api-client.js:256-258).
-	if line, err := readLineWithin(t, br, 2*time.Second); err != nil {
+	if line, err := readLineWithin(t, br, 5*time.Second); err != nil {
 		t.Fatalf("metadata line: %v", err)
 	} else if !strings.Contains(string(line), `"command"`) {
 		t.Fatalf("first line = %q, want the metadata record", line)
@@ -52,7 +64,7 @@ func TestCommandLogLinesArriveBeforeTheExitCode(t *testing.T) {
 	var stdout []string
 	sawFinish := false
 	for i := 0; i < 10; i++ {
-		line, err := readLineWithin(t, br, 2*time.Second)
+		line, err := readLineWithin(t, br, 5*time.Second)
 		if err != nil {
 			t.Fatalf("line %d after metadata: %v (records seen: %q)", i+2, err, stdout)
 		}

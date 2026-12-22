@@ -138,7 +138,7 @@ func (u *SnapshotService) snapshotReady(ctx context.Context, sb *sandbox.Sandbox
 	// on the success path (below) and on the failure path (the failed copy), each
 	// as ONE update.
 	snapshotID := u.deps.IDs.NewSnapshotID()
-	now := time.Now().UTC()
+	now := u.now().UTC()
 	snap := model.Snapshot{
 		ID:              snapshotID,
 		SourceSessionID: sessionID,

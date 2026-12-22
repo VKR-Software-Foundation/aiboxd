@@ -368,16 +368,26 @@ func TestStopWaitsForOperationLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
+	waiting := h.waitSignal()
 	done := make(chan error, 1)
 	go func() {
 		done <- sandbox.NewStopSandbox(h.deps(), repo).StopSandbox(context.Background(), sb.ID())
 	}()
 
 	select {
+	case got := <-waiting:
+		if got != sb.ID() {
+			t.Fatalf("stop waited on lock %q, want %q", got, sb.ID())
+		}
 	case err := <-done:
 		t.Fatalf("sandbox.StopSandbox returned %v while the lock was held by another operation", err)
-	case <-time.After(50 * time.Millisecond):
-		// Still parked on the lock: that is the contract.
+	case <-time.After(5 * time.Second):
+		t.Fatal("sandbox.StopSandbox never contended for the operation lock")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("sandbox.StopSandbox returned %v while the lock was held by another operation", err)
+	default:
 	}
 	if got := h.runtime.Stops(); len(got) != 0 {
 		t.Fatalf("the stop TORE DOWN %v while another operation held the lock", h.calls())
@@ -460,15 +470,26 @@ func TestStopParkedBehindAStoppingSandboxIsRetried(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
+	waiting := h.waitSignal()
 	done := make(chan error, 1)
 	go func() {
 		done <- sandbox.NewStopSandbox(h.deps(), repo).StopSandbox(context.Background(), sb.ID())
 	}()
 
 	select {
+	case got := <-waiting:
+		if got != sb.ID() {
+			t.Fatalf("stop waited on lock %q, want %q", got, sb.ID())
+		}
 	case err := <-done:
 		t.Fatalf("sandbox.StopSandbox returned %v without waiting for the lock", err)
-	case <-time.After(50 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		t.Fatal("sandbox.StopSandbox never contended for the operation lock")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("sandbox.StopSandbox returned %v without waiting for the lock", err)
+	default:
 	}
 	release()
 
@@ -489,15 +510,26 @@ func TestStopParkedBehindASnapshotIsRetried(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
+	waiting := h.waitSignal()
 	done := make(chan error, 1)
 	go func() {
 		done <- sandbox.NewStopSandbox(h.deps(), repo).StopSandbox(context.Background(), sb.ID())
 	}()
 
 	select {
+	case got := <-waiting:
+		if got != sb.ID() {
+			t.Fatalf("stop waited on lock %q, want %q", got, sb.ID())
+		}
 	case err := <-done:
 		t.Fatalf("sandbox.StopSandbox returned %v without waiting for the lock", err)
-	case <-time.After(50 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		t.Fatal("sandbox.StopSandbox never contended for the operation lock")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("sandbox.StopSandbox returned %v without waiting for the lock", err)
+	default:
 	}
 	release()
 
@@ -518,14 +550,25 @@ func TestStopParkedBehindAResumeActsOnThePostResumeState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
+	waiting := h.waitSignal()
 	done := make(chan error, 1)
 	go func() {
 		done <- sandbox.NewStopSandbox(h.deps(), repo).StopSandbox(context.Background(), sb.ID())
 	}()
 	select {
+	case got := <-waiting:
+		if got != sb.ID() {
+			t.Fatalf("stop waited on lock %q, want %q", got, sb.ID())
+		}
 	case err := <-done:
 		t.Fatalf("sandbox.StopSandbox returned %v without waiting for the lock", err)
-	case <-time.After(50 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		t.Fatal("sandbox.StopSandbox never contended for the operation lock")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("sandbox.StopSandbox returned %v without waiting for the lock", err)
+	default:
 	}
 
 	// The "resume" between: the sandbox is Ready again when the stop resumes.
@@ -568,9 +611,10 @@ func TestStopCancelledWhileWaitingReturnsContextError(t *testing.T) {
 	}
 	defer release()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
+	ctx := newDeadlineContext()
+	h.locks.OnWait = func(string) { ctx.cancel() }
 	err = sandbox.NewStopSandbox(h.deps(), repoWith(sb)).StopSandbox(ctx, sb.ID())
+	h.locks.OnWait = nil
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
 	}

@@ -1,7 +1,9 @@
 package tests
 
 import (
+	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -298,6 +300,46 @@ func mustTime(t *testing.T) time.Time {
 // locksHeld is how many entries the harness's lock table currently holds, which
 // is how a test asserts that a create released the lock it took.
 func (h *support) locksHeld() int { return h.locks.Held() }
+
+// waitSignal returns a channel that receives the lock key when the harness's
+// lock table next blocks a waiter. The hook is installed before the waiter is
+// launched and never blocks Acquire itself.
+func (h *support) waitSignal() <-chan string {
+	waiting := make(chan string, 1)
+	h.locks.OnWait = func(id string) {
+		select {
+		case waiting <- id:
+		default:
+		}
+	}
+	return waiting
+}
+
+// deadlineContext is a context whose Done channel the test closes, reporting
+// DeadlineExceeded so a waiter-cancellation test keeps its deadline assertion
+// without a wall-clock deadline.
+type deadlineContext struct {
+	context.Context
+	done chan struct{}
+	once sync.Once
+}
+
+func newDeadlineContext() *deadlineContext {
+	return &deadlineContext{Context: context.Background(), done: make(chan struct{})}
+}
+
+func (c *deadlineContext) Done() <-chan struct{} { return c.done }
+
+func (c *deadlineContext) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func (c *deadlineContext) cancel() { c.once.Do(func() { close(c.done) }) }
 
 // validCreateCommand is the command every create test starts from.
 func validCreateCommand() sandbox.CreateCommand {

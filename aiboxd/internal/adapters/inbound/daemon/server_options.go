@@ -119,3 +119,10 @@ func (s *Server) SetDNS(servers []string) {
 func (s *Server) SetStdinWriter(stdin command.StdinWriter, machines *sandbox.Machines) {
 	s.deps.SetStdinWriter(stdin, machines)
 }
+
+// SetStdinOpWaitHook installs a hook invoked immediately before a stdin request
+// blocks on a command's per-command operation lock. It must not block; tests
+// use it to observe contention deterministically instead of polling.
+func (s *Server) SetStdinOpWaitHook(fn func()) {
+	s.deps.Commands.SetOnStdinOpWait(fn)
+}

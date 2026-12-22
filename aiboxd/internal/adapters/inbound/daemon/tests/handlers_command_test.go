@@ -109,12 +109,11 @@ func TestCommandStreamsStdoutBeforeTheCommandExits(t *testing.T) {
 	cs := newCommandServer(t)
 	sessionID := cs.running(t, "streaming")
 
-	// One chunk, and the output channel is left OPEN: the fake's script ends, but
-	// a long-running command emits a chunk and then keeps running. The test below
-	// drives the handler with a writer that only shows its bytes after Flush, so
-	// "the record arrived before the command exited" is decided by the handler,
-	// not by the kernel's socket buffer.
-	cs.h.stream.SetChunks([]byte("first\n"))
+	// The output channel and Wait stay open until the test releases them, so the
+	// command is still running while the client reads the streamed record.
+	stream := newGatedStream()
+	cs.h.wireOneStream(stream)
+	t.Cleanup(stream.closeAll)
 
 	resp := cs.postCommand(t, sessionID, waitingCommandBody)
 	defer func() { _ = resp.Body.Close() }()
@@ -140,34 +139,30 @@ func TestCommandStreamsStdoutBeforeTheCommandExits(t *testing.T) {
 		t.Fatalf("metadata exitCode = %v, want null while the command runs", *meta.Command.ExitCode)
 	}
 
-	// The assertion: the stdout record arrives BEFORE the command exits. If the
-	// handler buffered, this read blocks until the body is closed below — which
-	// is after the failure.
-	type readResult struct {
-		line []byte
-		err  error
-	}
-	gotc := make(chan readResult, 1)
-	go func() {
-		line, err := br.ReadBytes('\n')
-		gotc <- readResult{line, err}
-	}()
-
-	select {
-	case got := <-gotc:
-		if got.err != nil {
-			t.Fatalf("read first log line: %v", got.err)
-		}
-		var logRec logLine
-		if err := json.Unmarshal(got.line, &logRec); err != nil {
-			t.Fatalf("log line %q: %v", got.line, err)
-		}
-		if logRec.Stream != "stdout" || logRec.Data == nil || *logRec.Data != "first\n" {
-			t.Fatalf("first log line = %q, want the streamed stdout chunk", got.line)
-		}
-	case <-time.After(2 * time.Second):
+	// Deliver one chunk while Wait is still blocked: the assertion is that the
+	// stdout record arrives BEFORE the command exits. If the handler buffered,
+	// this read blocks until the hang guard fires.
+	stream.stdout <- []byte("first\n")
+	line, err := readLineWithin(t, br, 5*time.Second)
+	if err != nil {
 		t.Fatal("no NDJSON line arrived while the command was still running: " +
 			"the handler must Flush after every line, or the response is buffered until exit")
+	}
+	var logRec logLine
+	if err := json.Unmarshal(line, &logRec); err != nil {
+		t.Fatalf("log line %q: %v", line, err)
+	}
+	if logRec.Stream != "stdout" || logRec.Data == nil || *logRec.Data != "first\n" {
+		t.Fatalf("first log line = %q, want the streamed stdout chunk", line)
+	}
+
+	stream.closeAll()
+	finishLine, err := readLineWithin(t, br, 5*time.Second)
+	if err != nil {
+		t.Fatalf("finish line: %v", err)
+	}
+	if !strings.Contains(string(finishLine), `"command"`) {
+		t.Fatalf("finish line = %q, want the command record", finishLine)
 	}
 }
 

@@ -3,6 +3,7 @@ package ports
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot/store"
@@ -44,6 +45,9 @@ type Deps struct {
 	// and create-from-snapshot reads it to decide whether an id names anything.
 	// A value copy per use case would be three tables and no agreement.
 	Registry *store.SnapshotRegistry
+	// Now supplies the clock used for snapshot timestamps and expiry checks.
+	// A nil function (the default) means time.Now.
+	Now func() time.Time
 }
 
 // Validate rejects a half-wired Deps at construction time rather than at the

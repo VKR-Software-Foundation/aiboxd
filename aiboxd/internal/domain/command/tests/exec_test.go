@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,15 +68,37 @@ func TestRunCommandWhileTheOperationLockIsHeld(t *testing.T) {
 func TestStopCompletesWhileALongExecIsInFlight(t *testing.T) {
 	h := newHarness()
 	sb := h.readySandbox(t)
-	h.stream.SetWaitDelay(2 * time.Second)
+	waitStarted := make(chan struct{})
+	waitRelease := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(waitRelease) }) }
+	t.Cleanup(release)
+
+	deps := h.deps()
+	deps.Stream = &gatedWaitStreamer{
+		inner:       h.stream,
+		waitStarted: waitStarted,
+		waitRelease: waitRelease,
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	st, err := command.NewRunCommand(h.deps(), h.repo).RunCommand(ctx, sb.ID(), command.Command{Path: "/bin/cat"})
+	st, err := command.NewRunCommand(deps, h.repo).RunCommand(ctx, sb.ID(), command.Command{Path: "/bin/cat"})
 	if err != nil {
 		t.Fatalf("RunCommand: %v", err)
 	}
 	defer st.Close()
+
+	waitDone := make(chan error, 1)
+	go func() {
+		_, err := st.Wait(context.Background())
+		waitDone <- err
+	}()
+	select {
+	case <-waitStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait never started: the command was not in flight")
+	}
 
 	done := make(chan error, 1)
 	go func() {
@@ -87,8 +110,13 @@ func TestStopCompletesWhileALongExecIsInFlight(t *testing.T) {
 		if err != nil {
 			t.Fatalf("stop during a live command: %v", err)
 		}
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(5 * time.Second):
 		t.Fatal("the stop parked behind an in-flight command: a command must not hold the sandbox lock")
+	}
+
+	release()
+	if err := <-waitDone; err != nil {
+		t.Fatalf("Wait after release: %v", err)
 	}
 }
 

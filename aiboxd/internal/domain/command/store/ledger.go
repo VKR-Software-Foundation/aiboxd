@@ -260,7 +260,12 @@ func (r *CommandRecord) PoisonStdin() {
 // eviction's g.mu -> recMu order is never inverted and eviction never waits on
 // guest I/O.
 func (r *CommandRecord) WithStdinOp(fn func() error) error {
-	r.stdinOpMu.Lock()
+	if !r.stdinOpMu.TryLock() {
+		if r.OnStdinOpWait != nil {
+			r.OnStdinOpWait()
+		}
+		r.stdinOpMu.Lock()
+	}
 	defer r.stdinOpMu.Unlock()
 	return fn()
 }

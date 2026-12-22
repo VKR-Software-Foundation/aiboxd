@@ -315,7 +315,7 @@ func TestWaitReadyRetriesThroughTheRealTransport(t *testing.T) {
 
 	// Release the gate from the sleeper: the adapter has been refused (it is
 	// about to sleep), so opening the gate now makes the next attempt succeed.
-	a := guest.NewAgentWithOptions(agentTestGuestPort, guest.Options{Clock: &gateClock{open: released}})
+	a := guest.NewAgentWithOptions(agentTestGuestPort, guest.Options{Clock: newGateClock(released)})
 	a.WaitBudget = 5 * time.Second
 	m := &testMachine{vsockPath: path, network: testAttachment()}
 

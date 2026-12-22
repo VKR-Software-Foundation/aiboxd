@@ -143,6 +143,20 @@ func (h *harness) validCreateCommand() sandbox.CreateCommand {
 
 func (h *harness) calls() []string { return h.rec.Calls() }
 
+// waitSignal returns a channel that receives the lock key when the harness's
+// lock table next blocks a waiter. The hook is installed before the waiter is
+// launched and never blocks Acquire itself.
+func (h *harness) waitSignal() <-chan string {
+	waiting := make(chan string, 1)
+	h.locks.OnWait = func(id string) {
+		select {
+		case waiting <- id:
+		default:
+		}
+	}
+	return waiting
+}
+
 // readySandbox creates a sandbox through the real use case.
 func (h *harness) readySandbox(t *testing.T) *sandbox.Sandbox {
 	t.Helper()

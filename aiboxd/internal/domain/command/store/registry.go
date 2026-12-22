@@ -140,6 +140,17 @@ type CommandRegistry struct {
 	// not have to sort or scan the whole map.
 	order map[string][]string
 	m     map[commandKey]*CommandRecord
+	// onStdinOpWait is copied into every record Put from now on, so a
+	// contention hook installed before a command starts reaches its record.
+	onStdinOpWait func()
+}
+
+// SetOnStdinOpWait installs the hook copied into records Put after this call.
+// It must not block; tests use it to observe stdin-lock contention.
+func (g *CommandRegistry) SetOnStdinOpWait(fn func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.onStdinOpWait = fn
 }
 
 // NewCommandRegistry returns an empty registry.
@@ -152,6 +163,7 @@ func (g *CommandRegistry) Put(sandboxID string, meta Meta) *CommandRecord {
 	rec := &CommandRecord{dto: meta, sandboxID: sandboxID}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	rec.OnStdinOpWait = g.onStdinOpWait
 	g.m[commandKey{sandboxID, meta.ID}] = rec
 	g.order[sandboxID] = append(g.order[sandboxID], meta.ID)
 	g.evictLocked(sandboxID)

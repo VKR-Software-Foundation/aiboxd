@@ -9,9 +9,46 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// signalDeadlineContext reports DeadlineExceeded from a channel the test closes
+// only after Drain has begun waiting, keeping the deadline assertion without a
+// wall-clock timeout. entered closes when Drain evaluates ctx.Done() in its
+// select.
+type signalDeadlineContext struct {
+	context.Context
+	done      chan struct{}
+	entered   chan struct{}
+	doneOnce  sync.Once
+	enterOnce sync.Once
+}
+
+func newSignalDeadlineContext() *signalDeadlineContext {
+	return &signalDeadlineContext{
+		Context: context.Background(),
+		done:    make(chan struct{}),
+		entered: make(chan struct{}),
+	}
+}
+
+func (c *signalDeadlineContext) Done() <-chan struct{} {
+	c.enterOnce.Do(func() { close(c.entered) })
+	return c.done
+}
+
+func (c *signalDeadlineContext) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func (c *signalDeadlineContext) expire() { c.doneOnce.Do(func() { close(c.done) }) }
 
 // TestDetachedDrainRecordsAFailedWaitAsTheOutcome: a Wait that fails while the
 // handler is collecting a stream whose client is gone must still give the record
@@ -288,10 +325,18 @@ func TestCommandStreamDisconnectDuringDrainDoesNotPinHandler(t *testing.T) {
 		t.Fatal("the command record vanished")
 	}
 
-	shortCtx, cancelShort := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancelShort()
-	if err := h.srv.Drain(shortCtx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Drain with readers still open = %v, want deadline exceeded", err)
+	shortCtx := newSignalDeadlineContext()
+	drainDone := make(chan error, 1)
+	go func() { drainDone <- h.srv.Drain(shortCtx) }()
+	waitForSignal(t, shortCtx.entered, "Drain never began waiting for the open readers")
+	shortCtx.expire()
+	select {
+	case err := <-drainDone:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Drain with readers still open = %v, want deadline exceeded", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Drain did not return after its context expired")
 	}
 
 	stdout <- []byte("late\n")
@@ -357,10 +402,18 @@ func TestDetachedCommandIsTrackedByServerDrain(t *testing.T) {
 		t.Fatal("the command record vanished")
 	}
 
-	shortCtx, cancelShort := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancelShort()
-	if err := h.srv.Drain(shortCtx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Drain while the detached Wait is blocked = %v, want deadline exceeded", err)
+	shortCtx := newSignalDeadlineContext()
+	drainDone := make(chan error, 1)
+	go func() { drainDone <- h.srv.Drain(shortCtx) }()
+	waitForSignal(t, shortCtx.entered, "Drain never began waiting for the detached Wait")
+	shortCtx.expire()
+	select {
+	case err := <-drainDone:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Drain while the detached Wait is blocked = %v, want deadline exceeded", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Drain did not return after its context expired")
 	}
 	if _, _, finished := record.Snapshot(); finished {
 		t.Fatal("the detached command finished before Wait returned")

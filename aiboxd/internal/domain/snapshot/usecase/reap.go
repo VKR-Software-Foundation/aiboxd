@@ -24,7 +24,7 @@ import (
 // continues to the remaining ids. Every failure is joined into the returned
 // error, alongside the count of the ids that DID succeed.
 func (u *SnapshotService) ReapExpired(ctx context.Context) (int, error) {
-	ids := u.deps.Registry.Expired(time.Now())
+	ids := u.deps.Registry.Expired(u.now())
 	reaped := 0
 	var errs []error
 	for _, id := range ids {
@@ -38,7 +38,7 @@ func (u *SnapshotService) ReapExpired(ctx context.Context) (int, error) {
 			release()
 			continue
 		}
-		if raw.Status != model.SnapshotStatusCreated || !snapshotExpired(raw, time.Now()) {
+		if raw.Status != model.SnapshotStatusCreated || !snapshotExpired(raw, u.now()) {
 			release()
 			continue
 		}

@@ -11,22 +11,48 @@ import (
 	"time"
 )
 
-// streamScript feeds one stub stream. It returns the next read for stream with
-// the given name, and hands out the data chunks with a small delay so a
-// concurrent reader has to actually be concurrent to see the first one.
+// streamScript feeds one stub stream. Its first read on EITHER stream waits
+// until the other stream's first read has arrived too: the rendezvous is what
+// makes concurrent reading observable without any timing. A reader that drains
+// one stream to completion before touching the other blocks on its very first
+// read, while two concurrent readers pass and receive the scripted chunks.
 type streamScript struct {
-	mu   sync.Mutex
-	used map[string]int
+	mu          sync.Mutex
+	used        map[string]int
+	firstStdout chan struct{}
+	firstStderr chan struct{}
 }
 
-func newStreamScript() *streamScript { return &streamScript{used: map[string]int{}} }
+func newStreamScript() *streamScript {
+	return &streamScript{
+		used:        map[string]int{},
+		firstStdout: make(chan struct{}),
+		firstStderr: make(chan struct{}),
+	}
+}
 
 // next returns the read number n for stream (0-based), data or EOF.
-func (s *streamScript) next(stream string) ([]byte, bool) {
+func (s *streamScript) next(ctx context.Context, stream string) ([]byte, bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	n := s.used[stream]
 	s.used[stream] = n + 1
+	s.mu.Unlock()
+
+	if n == 0 {
+		var mine, peer chan struct{}
+		if stream == "stdout" {
+			mine, peer = s.firstStdout, s.firstStderr
+		} else {
+			mine, peer = s.firstStderr, s.firstStdout
+		}
+		close(mine)
+		select {
+		case <-peer:
+		case <-ctx.Done():
+			return nil, false
+		}
+	}
+
 	if stream == "stdout" && n < 2 {
 		return []byte(fmt.Sprintf("out-%d\n", n)), true
 	}
@@ -39,21 +65,20 @@ func (s *streamScript) next(stream string) ([]byte, bool) {
 // streamedAgent wires a stub agent that serves s and a stream over it.
 //
 // The stub's onStdout/onStderr return the next scripted read. There is no sleep
-// inside the handler: the point of the ordering tests is that the adapter reads
-// the two streams concurrently, which is observable without an artificial wait
-// because stderr is only allowed to finish after stdout has produced a chunk.
+// inside the handler: the first reads of the two streams rendezvous inside the
+// script, so the adapter's concurrent readers are what unblock the streams.
 func streamedAgent(t *testing.T, s *streamScript) (*guest.Agent, *testMachine, *testAgent) {
 	t.Helper()
 	stub := newTestAgent()
-	stub.onStdout = func(context.Context, *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
-		data, ok := s.next("stdout")
+	stub.onStdout = func(ctx context.Context, _ *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
+		data, ok := s.next(ctx, "stdout")
 		if !ok {
 			return &agentgrpc.ReadStreamResponse{}, nil
 		}
 		return &agentgrpc.ReadStreamResponse{Data: data}, nil
 	}
-	stub.onStderr = func(context.Context, *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
-		data, ok := s.next("stderr")
+	stub.onStderr = func(ctx context.Context, _ *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
+		data, ok := s.next(ctx, "stderr")
 		if !ok {
 			return &agentgrpc.ReadStreamResponse{}, nil
 		}

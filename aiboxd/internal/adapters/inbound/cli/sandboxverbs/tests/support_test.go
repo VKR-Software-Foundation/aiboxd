@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,72 +75,86 @@ func decodeRecord(t *testing.T, out string) jsonRecord {
 
 // --- 4b. exec streams, and it does not reorder the two streams ------------
 
-// timedWriter is an io.Writer that records WHEN each write happened, relative to
-// a start time, and what it carried.
-//
-// The timestamp is the assertion: "the output arrived before the verb returned"
-// cannot be read off the final string, only off the ordering of the write against
-// the call. A plain bytes.Buffer cannot tell a writer that flushed per chunk from
-// one that wrote everything once the stream had ended.
-type timedWriter struct {
+// chunkLog records the order in which chunks reach the CLI's writers across
+// BOTH streams. Ordering is read from the shared log, not from timestamps: the
+// scripted stream produces its next chunk only after the previous write is
+// observed, so the order is fixed by the gates rather than by the scheduler.
+type chunkLog struct {
 	mu     sync.Mutex
-	start  time.Time
-	writes []timedWrite
-	buf    bytes.Buffer
+	chunks []string
 }
 
-// timedWrite is one Write: how long after the test's start it happened.
-type timedWrite struct {
-	after time.Duration
-	data  string
+func (l *chunkLog) add(chunk string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.chunks = append(l.chunks, chunk)
 }
 
-func newTimedWriter(start time.Time) *timedWriter {
-	return &timedWriter{start: start}
+func (l *chunkLog) snapshot() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.chunks...)
 }
 
-func (w *timedWriter) Write(p []byte) (int, error) {
+// recordingWriter is an io.Writer that records what was written to one stream
+// and reports each chunk to onWrite, which lets a scripted producer gate the
+// next chunk on the verb actually having forwarded this one.
+type recordingWriter struct {
+	log     *chunkLog
+	mu      sync.Mutex
+	buf     bytes.Buffer
+	writes  int
+	onWrite func(string)
+}
+
+func newRecordingWriter(log *chunkLog, onWrite func(string)) *recordingWriter {
+	return &recordingWriter{log: log, onWrite: onWrite}
+}
+
+func (w *recordingWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.writes = append(w.writes, timedWrite{after: time.Since(w.start), data: string(p)})
-	return w.buf.Write(p)
+	n, err := w.buf.Write(p)
+	w.writes++
+	w.mu.Unlock()
+	if w.log != nil {
+		w.log.add(string(p))
+	}
+	if w.onWrite != nil {
+		w.onWrite(string(p))
+	}
+	return n, err
 }
 
 // all is everything written, in order.
-func (w *timedWriter) all() string {
+func (w *recordingWriter) all() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.buf.String()
 }
 
 // count is how many separate Writes arrived.
-func (w *timedWriter) count() int {
+func (w *recordingWriter) count() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return len(w.writes)
+	return w.writes
 }
 
-// mergeTimeline interleaves two timed writers by write timestamp and returns the
-// data each write carried, in that order.
-func mergeTimeline(ws ...*timedWriter) []string {
-	type stamp struct {
-		after time.Duration
-		data  string
+// hangGuard bounds a wait in a scripted producer so a broken verb fails the
+// suite instead of hanging it. It never decides a pass: a correct verb unblocks
+// the gate immediately, and the producer records its own failure flag when the
+// guard fires.
+const hangGuard = 5 * time.Second
+
+// awaitWrite waits until the writer reports that the chunk was forwarded.
+func awaitWrite(ctx context.Context, gate <-chan struct{}) bool {
+	select {
+	case <-gate:
+		return true
+	case <-ctx.Done():
+		return false
+	case <-time.After(hangGuard):
+		return false
 	}
-	var all []stamp
-	for _, w := range ws {
-		w.mu.Lock()
-		for _, tw := range w.writes {
-			all = append(all, stamp{tw.after, tw.data})
-		}
-		w.mu.Unlock()
-	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].after < all[j].after })
-	out := make([]string, 0, len(all))
-	for _, s := range all {
-		out = append(out, s.data)
-	}
-	return out
 }
 
 // --- S4: list/get render through ui.Table, and -q prints bare ids ------
@@ -404,48 +417,94 @@ func sandboxInvocationFor(t *testing.T, verb string, after []string) (*svinvoke.
 	return inv, nil
 }
 
-// timedChunk is one chunk a test's streamer delivers on stderr, after a delay.
-type timedChunk struct {
-	after time.Duration
-	data  []byte
+// gatedStreamer returns one gatedStream per Start whose script runs in its own
+// goroutine. Chunks are delivered on unbuffered channels, and the script waits
+// for the test's gates between chunks, so delivery order is fixed by observed
+// writes rather than by delays.
+type gatedStreamer struct {
+	script func(ctx context.Context, st *gatedStream)
 }
 
-// interleavingStreamer decorates a cmdp.ExecStreamer so the streams it hands out
-// carry a scripted stderr transcript as well as the inner stdout one.
-//
-// It exists because the fake's stderr channel is empty by design: the only way to
-// write something to stderr BETWEEN two stdout chunks — the case that proves the
-// verb is not serialising the streams — is to deliver it from a decorator the test
-// controls. The delay is what places it.
-type interleavingStreamer struct {
+func (g *gatedStreamer) Start(ctx context.Context, _ sandbox.Machine, _ cmdp.Command) (cmdp.ExecStream, error) {
+	st := &gatedStream{
+		stdout: make(chan []byte),
+		stderr: make(chan []byte),
+		done:   make(chan struct{}),
+	}
+	go func() {
+		defer close(st.done)
+		defer close(st.stdout)
+		defer close(st.stderr)
+		g.script(ctx, st)
+	}()
+	return st, nil
+}
+
+// gatedStream is one scripted cmdp.ExecStream. Wait reports the scripted exit
+// code once the script has delivered its last chunk and closed both channels.
+type gatedStream struct {
+	stdout chan []byte
+	stderr chan []byte
+	done   chan struct{}
+	exit   kernel.ExitCode
+}
+
+// send delivers one chunk, reporting false when the verb stopped reading or the
+// hang guard fired.
+func (s *gatedStream) send(ctx context.Context, ch chan<- []byte, data string) bool {
+	select {
+	case ch <- []byte(data):
+		return true
+	case <-ctx.Done():
+		return false
+	case <-time.After(hangGuard):
+		return false
+	}
+}
+
+func (s *gatedStream) Stdout() <-chan []byte { return s.stdout }
+func (s *gatedStream) Stderr() <-chan []byte { return s.stderr }
+func (s *gatedStream) ContainerID() string   { return "ctr-1" }
+func (s *gatedStream) ExecID() string        { return "exec-1" }
+func (s *gatedStream) Wait(ctx context.Context) (cmdp.ExecResult, error) {
+	select {
+	case <-s.done:
+		return cmdp.ExecResult{ExitCode: s.exit}, nil
+	case <-ctx.Done():
+		return cmdp.ExecResult{}, ctx.Err()
+	}
+}
+func (s *gatedStream) Close() error { return nil }
+
+// stderrStreamer decorates a cmdp.ExecStreamer so the stream it returns also
+// carries a fixed stderr transcript (the fake's stderr channel is empty by
+// design).
+type stderrStreamer struct {
 	cmdp.ExecStreamer
-	stderr []timedChunk
+	stderr [][]byte
 }
 
-func (s *interleavingStreamer) Start(ctx context.Context, m sandbox.Machine, cmd cmdp.Command) (cmdp.ExecStream, error) {
+func (s *stderrStreamer) Start(ctx context.Context, m sandbox.Machine, cmd cmdp.Command) (cmdp.ExecStream, error) {
 	inner, err := s.ExecStreamer.Start(ctx, m, cmd)
 	if err != nil {
 		return nil, err
 	}
 	ch := make(chan []byte, len(s.stderr))
-	go func() {
-		defer close(ch)
-		for _, c := range s.stderr {
-			time.Sleep(c.after)
-			ch <- c.data
-		}
-	}()
-	return &interleavedStream{ExecStream: inner, stderr: ch}, nil
+	for _, chunk := range s.stderr {
+		ch <- chunk
+	}
+	close(ch)
+	return &stderrOverride{ExecStream: inner, stderr: ch}, nil
 }
 
-// interleavedStream is one decorated ExecStream: the inner stdout, and the
+// stderrOverride is one decorated ExecStream: the inner stdout, and the
 // scripted stderr.
-type interleavedStream struct {
+type stderrOverride struct {
 	cmdp.ExecStream
 	stderr <-chan []byte
 }
 
-func (s *interleavedStream) Stderr() <-chan []byte { return s.stderr }
+func (s *stderrOverride) Stderr() <-chan []byte { return s.stderr }
 
 // scriptableStreamer returns the fake backend's streamer reset to CHUNK mode.
 //

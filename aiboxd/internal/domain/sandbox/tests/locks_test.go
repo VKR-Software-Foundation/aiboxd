@@ -26,6 +26,13 @@ func TestLocksSerializeSameID(t *testing.T) {
 	var held atomic.Bool
 	holding := make(chan struct{})
 	otherDone := make(chan struct{})
+	waiting := make(chan string, 1)
+	locks.OnWait = func(id string) {
+		select {
+		case waiting <- id:
+		default:
+		}
+	}
 	go func() {
 		release2, err := locks.Acquire(ctx, "sb-1")
 		if err != nil {
@@ -40,9 +47,19 @@ func TestLocksSerializeSameID(t *testing.T) {
 
 	// The second holder must NOT get in while the first holds it.
 	select {
+	case got := <-waiting:
+		if got != "sb-1" {
+			t.Fatalf("second holder waited on lock %q, want sb-1", got)
+		}
 	case <-holding:
 		t.Fatal("two holders of the same sandbox id overlapped")
-	case <-time.After(50 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second holder never contended for sb-1")
+	}
+	select {
+	case <-holding:
+		t.Fatal("two holders of the same sandbox id overlapped")
+	default:
 	}
 
 	// A different id is independent, so the daemon does not serialize every
@@ -64,11 +81,12 @@ func TestLocksSerializeSameID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cctx, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
-	defer cancel()
+	cctx := newDeadlineContext()
+	locks.OnWait = func(string) { cctx.cancel() }
 	if _, err := locks.Acquire(cctx, "sb-3"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Acquire under an expired context = %v, want DeadlineExceeded", err)
 	}
+	locks.OnWait = nil
 	release3()
 
 	// After every holder left, the entry is refcounted away rather than

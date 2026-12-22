@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"time"
 
 	"aiboxd/internal/domain/snapshot/model"
 )
@@ -37,7 +36,7 @@ func (u *SnapshotService) DeleteSnapshot(ctx context.Context, id string) (model.
 		// (the wire stays 410). A deleted or never-created id has no raw record
 		// in the created state and never reaches the store.
 		raw, gerr := u.deps.Registry.GetIncludingDeleted(id)
-		if gerr == nil && raw.Status == model.SnapshotStatusCreated && snapshotExpired(raw, time.Now()) {
+		if gerr == nil && raw.Status == model.SnapshotStatusCreated && snapshotExpired(raw, u.now()) {
 			if _, rerr := u.reclaim(ctx, id); rerr != nil {
 				if u.deps.Logf != nil {
 					u.deps.Logf("delete expired snapshot %q: %v (the reaper will retry)", id, rerr)

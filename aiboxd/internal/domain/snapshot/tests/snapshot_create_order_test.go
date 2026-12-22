@@ -70,6 +70,7 @@ func TestDeleteSnapshotWaitsForACreateHoldingTheSnapshot(t *testing.T) {
 		t.Fatal("the create never reached Restore")
 	}
 
+	waiting := h.waitSignal()
 	deleteDone := make(chan error, 1)
 	go func() {
 		_, err := svc.DeleteSnapshot(context.Background(), src.ID)
@@ -81,10 +82,31 @@ func TestDeleteSnapshotWaitsForACreateHoldingTheSnapshot(t *testing.T) {
 	// lock-order inversion — fails here as a timeout rather than a wrong final
 	// state.)
 	select {
+	case got := <-waiting:
+		if got != "snapshot:"+src.ID {
+			close(releaseRestore)
+			<-createDone
+			<-deleteDone
+			t.Fatalf("delete waited on lock %q, want the snapshot lock for %q", got, src.ID)
+		}
 	case err := <-deleteDone:
+		close(releaseRestore)
+		<-createDone
 		t.Fatalf("DeleteSnapshot completed (%v) while a create was restoring the snapshot: "+
 			"the delete removes the tree under a live Restore", err)
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		close(releaseRestore)
+		<-createDone
+		<-deleteDone
+		t.Fatal("DeleteSnapshot never contended for the snapshot lock")
+	}
+	select {
+	case err := <-deleteDone:
+		close(releaseRestore)
+		<-createDone
+		t.Fatalf("DeleteSnapshot completed (%v) while a create was restoring the snapshot: "+
+			"the delete removes the tree under a live Restore", err)
+	default:
 	}
 
 	close(releaseRestore)
@@ -142,6 +164,7 @@ func TestCreateFromSnapshotObservesADeletionCleanly(t *testing.T) {
 		t.Fatal("the delete never reached the store")
 	}
 
+	waiting := h.waitSignal()
 	createDone := make(chan error, 1)
 	go func() {
 		cmd := createFromSnapshotCommand(snap.ID)
@@ -155,10 +178,31 @@ func TestCreateFromSnapshotObservesADeletionCleanly(t *testing.T) {
 	// the delete taking the sandbox lock the create now holds — fails here as a
 	// timeout.)
 	select {
+	case got := <-waiting:
+		if got != "snapshot:"+snap.ID {
+			close(releaseDelete)
+			<-deleteDone
+			<-createDone
+			t.Fatalf("create waited on lock %q, want the snapshot lock for %q", got, snap.ID)
+		}
 	case err := <-createDone:
+		close(releaseDelete)
+		<-deleteDone
 		t.Fatalf("the create returned (%v) while the delete held the snapshot: it did not "+
 			"serialize on the snapshot lock", err)
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		close(releaseDelete)
+		<-deleteDone
+		<-createDone
+		t.Fatal("the create never contended for the snapshot lock")
+	}
+	select {
+	case err := <-createDone:
+		close(releaseDelete)
+		<-deleteDone
+		t.Fatalf("the create returned (%v) while the delete held the snapshot: it did not "+
+			"serialize on the snapshot lock", err)
+	default:
 	}
 
 	close(releaseDelete)

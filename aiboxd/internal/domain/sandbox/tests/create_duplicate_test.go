@@ -67,6 +67,7 @@ func TestCreateWithASuppliedIDLocksAndStoresIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
+	waiting := h.waitSignal()
 	done := make(chan error, 1)
 	go func() {
 		cmd := validCreateCommand()
@@ -75,10 +76,19 @@ func TestCreateWithASuppliedIDLocksAndStoresIt(t *testing.T) {
 		done <- err
 	}()
 	select {
+	case got := <-waiting:
+		if got != "sb-fixed" {
+			t.Fatalf("create waited on lock %q, want sb-fixed", got)
+		}
 	case err := <-done:
 		t.Fatalf("sandbox.CreateSandbox returned %v while the lock for its id was held", err)
-	case <-time.After(50 * time.Millisecond):
-		// Parked on the lock: that is the contract.
+	case <-time.After(5 * time.Second):
+		t.Fatal("sandbox.CreateSandbox never contended for its id lock")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("sandbox.CreateSandbox returned %v while the lock for its id was held", err)
+	default:
 	}
 	release()
 	if err := <-done; err != nil {

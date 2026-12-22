@@ -72,6 +72,7 @@ func TestSnapshotDeleteWaitsForCreateThroughBoot(t *testing.T) {
 		t.Fatal("the create never reached Boot")
 	}
 
+	waiting := h.waitSignal()
 	deleteDone := make(chan error, 1)
 	go func() {
 		_, err := svc.DeleteSnapshot(context.Background(), srcID)
@@ -79,12 +80,31 @@ func TestSnapshotDeleteWaitsForCreateThroughBoot(t *testing.T) {
 	}()
 
 	select {
+	case got := <-waiting:
+		if got != "snapshot:"+srcID {
+			close(releaseBoot)
+			<-createDone
+			<-deleteDone
+			t.Fatalf("delete waited on lock %q, want the source snapshot lock", got)
+		}
 	case err := <-deleteDone:
 		close(releaseBoot)
 		<-createDone
 		t.Fatalf("DeleteSnapshot completed (%v) while a create from it was still booting: "+
 			"clearReferences can miss a sandbox that is not stored yet", err)
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		close(releaseBoot)
+		<-createDone
+		<-deleteDone
+		t.Fatal("DeleteSnapshot never contended for the source snapshot lock")
+	}
+	select {
+	case err := <-deleteDone:
+		close(releaseBoot)
+		<-createDone
+		t.Fatalf("DeleteSnapshot completed (%v) while a create from it was still booting: "+
+			"clearReferences can miss a sandbox that is not stored yet", err)
+	default:
 	}
 
 	close(releaseBoot)
@@ -138,16 +158,36 @@ func TestSnapshotDeleteBeforeRestoreStillRefuses(t *testing.T) {
 		t.Fatal("the create never reached Restore")
 	}
 
+	waiting := h.waitSignal()
 	deleteDone := make(chan error, 1)
 	go func() {
 		_, err := svc.DeleteSnapshot(context.Background(), srcID)
 		deleteDone <- err
 	}()
 	select {
+	case got := <-waiting:
+		if got != "snapshot:"+srcID {
+			close(releaseRestore)
+			<-createDone
+			<-deleteDone
+			t.Fatalf("delete waited on lock %q, want the source snapshot lock", got)
+		}
+	case err := <-deleteDone:
+		close(releaseRestore)
+		<-createDone
+		t.Fatalf("DeleteSnapshot completed (%v) while the create was inside Restore: the tree was "+
+			"removed under a live copy", err)
+	case <-time.After(5 * time.Second):
+		close(releaseRestore)
+		<-createDone
+		<-deleteDone
+		t.Fatal("DeleteSnapshot never contended for the source snapshot lock")
+	}
+	select {
 	case err := <-deleteDone:
 		t.Fatalf("DeleteSnapshot completed (%v) while the create was inside Restore: the tree was "+
 			"removed under a live copy", err)
-	case <-time.After(150 * time.Millisecond):
+	default:
 	}
 
 	close(releaseRestore)

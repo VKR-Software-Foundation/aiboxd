@@ -15,17 +15,13 @@ import (
 
 // TestStreamDeliversStdoutAndStderrConcurrently is the anti-starvation test.
 //
-// The script makes stdout write TWO chunks and stderr ONE, and the stderr chunk
-// is never final while stdout still has data pending: the stub only hands stderr
-// its EOF after stdout has delivered its first chunk. If the adapter drained one
-// stream to completion before starting the other — the mistake a buffered Exec
-// gets away with only because readBoth happens to run both readers — then either
-// stdout would never finish (waiting for stderr that nobody reads) or the test
-// would only see one stream.
-//
-// The assertion is about ARRIVAL ORDER, not presence: the first chunk must be
-// observed on stdout before the stderr stream has closed, so both streams were
-// live at the same time.
+// The script makes stdout write TWO chunks and stderr ONE, and its FIRST read on
+// each stream waits until the other stream's first read has arrived. If the
+// adapter drained one stream to completion before starting the other, that very
+// first read would block forever; only concurrent readers unblock the
+// rendezvous and finish. The assertion is therefore about completion and
+// content, not about the scheduler-dependent order in which consumer goroutines
+// happen to observe the chunks.
 func TestStreamDeliversStdoutAndStderrConcurrently(t *testing.T) {
 	script := newStreamScript()
 	a, m, _ := streamedAgent(t, script)
@@ -37,84 +33,29 @@ func TestStreamDeliversStdoutAndStderrConcurrently(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 
-	var (
-		mu     sync.Mutex
-		stdout []byte
-		stderr []byte
-		events []string
-	)
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		for chunk := range st.Stdout() {
-			mu.Lock()
-			stdout = append(stdout, chunk...)
-			events = append(events, "stdout:"+string(chunk))
-			mu.Unlock()
-		}
-		mu.Lock()
-		events = append(events, "stdout:EOF")
-		mu.Unlock()
-	}()
-	go func() {
-		defer wg.Done()
-		for chunk := range st.Stderr() {
-			mu.Lock()
-			stderr = append(stderr, chunk...)
-			events = append(events, "stderr:"+string(chunk))
-			mu.Unlock()
-		}
-		mu.Lock()
-		events = append(events, "stderr:EOF")
-		mu.Unlock()
-	}()
+	outDone := make(chan []byte, 1)
+	errDone := make(chan []byte, 1)
+	go func() { outDone <- drain(st.Stdout()) }()
+	go func() { errDone <- drain(st.Stderr()) }()
 
-	waitDone := make(chan struct{})
-	go func() {
-		defer close(waitDone)
-		wg.Wait()
-	}()
-	select {
-	case <-waitDone:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("streams did not reach EOF; starved one of the readers? events=%v", events)
+	var stdout, stderr []byte
+	for i := 0; i < 2; i++ {
+		select {
+		case stdout = <-outDone:
+			outDone = nil
+		case stderr = <-errDone:
+			errDone = nil
+		case <-time.After(10 * time.Second):
+			t.Fatal("streams did not reach EOF; the stub's first reads rendezvous, so one " +
+				"stream was drained instead of both being read concurrently")
+		}
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
 	if string(stdout) != "out-0\nout-1\n" {
 		t.Fatalf("stdout = %q, want both chunks %q", stdout, "out-0\nout-1\n")
 	}
 	if string(stderr) != "err-0\n" {
 		t.Fatalf("stderr = %q, want %q", stderr, "err-0\n")
-	}
-	// Both streams must have produced output before either reached EOF, which is
-	// only possible if they were read concurrently. Find the EOF position of each
-	// and assert the other stream's data precedes it.
-	var stdoutEOF, stderrEOF, stderrData, stdoutData = -1, -1, -1, -1
-	for i, e := range events {
-		switch {
-		case e == "stdout:EOF" && stdoutEOF < 0:
-			stdoutEOF = i
-		case e == "stderr:EOF" && stderrEOF < 0:
-			stderrEOF = i
-		case len(e) > 6 && e[:6] == "stderr" && stderrData < 0:
-			stderrData = i
-		case len(e) > 6 && e[:6] == "stdout" && stdoutData < 0:
-			stdoutData = i
-		}
-	}
-	if stdoutData < 0 || stderrData < 0 {
-		t.Fatalf("one stream produced nothing; events=%v", events)
-	}
-	if stderrData > stdoutEOF {
-		t.Fatalf("stderr data arrived only after stdout reached EOF (%v): the streams were "+
-			"drained one after the other, not concurrently", events)
-	}
-	if stdoutData > stderrEOF {
-		t.Fatalf("stdout data arrived only after stderr reached EOF (%v): the streams were "+
-			"drained one after the other, not concurrently", events)
 	}
 }
 
@@ -200,40 +141,79 @@ func TestStreamWaitReturnsTheExitCodeUnchanged(t *testing.T) {
 // as a failure rather than as a nicely formatted NDJSON stream over a process
 // that no longer exists.
 func TestStreamCloseDoesNotKillTheGuestProcess(t *testing.T) {
-	script := newStreamScript()
-	a, m, stub := streamedAgent(t, script)
+	stub := newTestAgent()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var (
+		arrivedMu sync.Mutex
+		arrived   int
+	)
+	bothReading := make(chan struct{})
+	park := func(ctx context.Context, _ *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
+		arrivedMu.Lock()
+		arrived++
+		if arrived == 2 {
+			close(bothReading)
+		}
+		arrivedMu.Unlock()
+		select {
+		case <-release:
+			return &agentgrpc.ReadStreamResponse{}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	stub.onStdout = park
+	stub.onStderr = park
+
+	udsPath, _ := startAgentMuxer(t, stub)
+	a := guest.NewAgentWithOptions(agentTestGuestPort, guest.Options{})
+	m := &testMachine{vsockPath: udsPath}
 
 	ctx := withAgentTimeout(t)
 	st, err := a.Start(ctx, m, command.Command{Path: "/bin/sleep"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+
+	// Wait until both readers are parked inside the stub, so Close happens while
+	// both reads are in flight. No sleep is needed to reach that state.
+	awaitOrFail(t, bothReading, "both stream readers never reached the stub")
+
 	if err := st.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
-	// Give a mis-implementation one scheduler round to issue anything it was
-	// going to issue. This is a lower bound, not a proof of absence on its own;
-	// the assertion is over the recorded RPC set, which is the whole of the
-	// adapter's vocabulary.
-	time.Sleep(20 * time.Millisecond)
+	// Draining to closure is the deterministic point at which both readers have
+	// stopped; the recorded RPC set is final after it.
+	outDone := make(chan struct{})
+	errDone := make(chan struct{})
+	go func() { drain(st.Stdout()); close(outDone) }()
+	go func() { drain(st.Stderr()); close(errDone) }()
+	awaitOrFail(t, outDone, "stdout did not close after Close")
+	awaitOrFail(t, errDone, "stderr did not close after Close")
 
+	methods := stub.methods()
+	if len(methods) == 0 || methods[0] != "ExecProcess" {
+		t.Fatalf("RPCs after Start+Close = %v, want ExecProcess first", methods)
+	}
 	forbidden := map[string]bool{
 		"SignalProcess":    true,
 		"DestroySandbox":   true,
 		"RemoveContainer":  true,
 		"DestroyContainer": true,
 	}
-	for _, method := range stub.methods() {
+	for _, method := range methods {
 		if forbidden[method] {
 			t.Fatalf("Close sent %s; cancelling a reader must not kill the guest process (calls=%v)",
-				method, stub.methods())
+				method, methods)
 		}
-	}
-	// The only calls Close may have made are none at all: the connection is
-	// dropped, which is transport-level, not a guest RPC.
-	if got := stub.methods(); len(got) != 1 || got[0] != "ExecProcess" {
-		t.Fatalf("RPCs after Start+Close = %v, want only ExecProcess", got)
+		switch method {
+		case "ExecProcess", "ReadStdout", "ReadStderr":
+		default:
+			t.Fatalf("Close sent %s; closing a stream may only drop the connection, not issue "+
+				"another guest RPC (calls=%v)", method, methods)
+		}
 	}
 }
 
@@ -250,6 +230,33 @@ func TestStreamCancelAfterStartDoesNotKillTheCommand(t *testing.T) {
 	stub.onWait = func(context.Context, *agentgrpc.WaitProcessRequest) (*agentgrpc.WaitProcessResponse, error) {
 		return &agentgrpc.WaitProcessResponse{Status: 7}, nil
 	}
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseReads := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseReads)
+
+	var (
+		arrivedMu sync.Mutex
+		arrived   int
+	)
+	bothReading := make(chan struct{})
+	park := func(ctx context.Context, _ *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
+		arrivedMu.Lock()
+		arrived++
+		if arrived == 2 {
+			close(bothReading)
+		}
+		arrivedMu.Unlock()
+		select {
+		case <-release:
+			return &agentgrpc.ReadStreamResponse{}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	stub.onStdout = park
+	stub.onStderr = park
+
 	udsPath, _ := startAgentMuxer(t, stub)
 	a := guest.NewAgentWithOptions(agentTestGuestPort, guest.Options{})
 	m := &testMachine{vsockPath: udsPath}
@@ -261,13 +268,21 @@ func TestStreamCancelAfterStartDoesNotKillTheCommand(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 
-	// The disconnect happens now, after the command is running.
+	// Wait until both readers are live inside the stub, then disconnect. The
+	// rendezvous replaces the old sleep: the cancellation happens while the
+	// reads are definitely in flight.
+	awaitOrFail(t, bothReading, "the stream readers never reached the stub")
 	cancelStart()
-	// A cancellation is asynchronous: without this, Wait can win the race and the
-	// test would pass against an adapter that DOES kill on cancel (observed while
-	// developing this file). Waiting for the kill to be attempted makes the
-	// assertion meaningful rather than lucky.
-	time.Sleep(150 * time.Millisecond)
+	releaseReads()
+
+	// Draining to closure finishes the readers, so any wrong implementation that
+	// derived them from Start's context has already surfaced its failure.
+	outDone := make(chan struct{})
+	errDone := make(chan struct{})
+	go func() { drain(st.Stdout()); close(outDone) }()
+	go func() { drain(st.Stderr()); close(errDone) }()
+	awaitOrFail(t, outDone, "stdout did not close after the reads were released")
+	awaitOrFail(t, errDone, "stderr did not close after the reads were released")
 
 	waitCtx := withAgentTimeout(t)
 	res, err := st.Wait(waitCtx)
@@ -381,7 +396,10 @@ func TestStreamConcurrentCloseIsRaceFree(t *testing.T) {
 func TestStreamWaitAfterCloseDoesNotHang(t *testing.T) {
 	stub := newTestAgent()
 	release := make(chan struct{})
+	waitArrived := make(chan struct{})
+	var waitOnce sync.Once
 	stub.onWait = func(ctx context.Context, _ *agentgrpc.WaitProcessRequest) (*agentgrpc.WaitProcessResponse, error) {
+		waitOnce.Do(func() { close(waitArrived) })
 		select {
 		case <-release:
 			return &agentgrpc.WaitProcessResponse{Status: 3}, nil
@@ -407,8 +425,8 @@ func TestStreamWaitAfterCloseDoesNotHang(t *testing.T) {
 		_, werr := st.Wait(context.Background())
 		waitDone <- werr
 	}()
-	// Let Wait reach the stub, then close underneath it.
-	time.Sleep(50 * time.Millisecond)
+	// Wait until Wait is actually parked in the stub, then close underneath it.
+	awaitOrFail(t, waitArrived, "Wait never reached the stub")
 	_ = st.Close()
 
 	select {
@@ -426,8 +444,15 @@ func TestStreamWaitAfterCloseDoesNotHang(t *testing.T) {
 func TestStreamStartDialsPerCall(t *testing.T) {
 	script := newStreamScript()
 	stub := newTestAgent()
-	stub.onStdout = func(context.Context, *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
-		data, ok := script.next("stdout")
+	stub.onStdout = func(ctx context.Context, _ *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
+		data, ok := script.next(ctx, "stdout")
+		if !ok {
+			return &agentgrpc.ReadStreamResponse{}, nil
+		}
+		return &agentgrpc.ReadStreamResponse{Data: data}, nil
+	}
+	stub.onStderr = func(ctx context.Context, _ *agentgrpc.ReadStreamRequest) (*agentgrpc.ReadStreamResponse, error) {
+		data, ok := script.next(ctx, "stderr")
 		if !ok {
 			return &agentgrpc.ReadStreamResponse{}, nil
 		}

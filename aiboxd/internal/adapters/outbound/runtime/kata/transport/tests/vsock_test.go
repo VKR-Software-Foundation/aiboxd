@@ -55,6 +55,11 @@ type muxer struct {
 	conns     int
 	closeOnce sync.Once
 	done      chan struct{}
+
+	// requested closes once the first request line has been recorded, so
+	// waitRequest can block on the event instead of polling.
+	requested   chan struct{}
+	requestOnce sync.Once
 }
 
 // startMuxer listens on a UDS inside t.TempDir and serves connections until the
@@ -67,7 +72,7 @@ func startMuxer(t *testing.T, handle func(t *testing.T, conn net.Conn)) (string,
 	if err != nil {
 		t.Fatalf("listen %s: %v", udsPath, err)
 	}
-	m := &muxer{handle: handle, done: make(chan struct{})}
+	m := &muxer{handle: handle, done: make(chan struct{}), requested: make(chan struct{})}
 	t.Cleanup(func() {
 		_ = ln.Close()
 		m.closeOnce.Do(func() { close(m.done) })
@@ -125,6 +130,7 @@ func (m *muxer) serve(t *testing.T, conn net.Conn) {
 	m.written = append(m.written, string(line))
 	silent := m.silent
 	m.mu.Unlock()
+	m.requestOnce.Do(func() { close(m.requested) })
 
 	if silent {
 		// Hold the connection open without answering; the test's cleanup ends
@@ -172,15 +178,12 @@ func (m *muxer) requests() []string {
 // waitRequest blocks until the muxer has recorded at least one request line.
 func (m *muxer) waitRequest(t *testing.T) string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if got := m.requests(); len(got) > 0 {
-			return got[0]
-		}
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case <-m.requested:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the muxer never received a request line")
 	}
-	t.Fatal("the muxer never received a request line")
-	return ""
+	return m.requests()[0]
 }
 
 // serveTTRPCOn hands conn to a real ttrpc.Server with the health service

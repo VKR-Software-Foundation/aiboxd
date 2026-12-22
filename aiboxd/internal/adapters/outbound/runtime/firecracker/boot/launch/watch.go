@@ -118,6 +118,30 @@ func (l *Launcher) PendingCount() int {
 	return len(l.pending)
 }
 
+// WaitOptions tunes the pid-file wait. It is real configuration, not a test
+// seam: a deployment may choose a different budget or poll cadence for its
+// host, and the zero value selects the production defaults.
+type WaitOptions struct {
+	// Budget bounds how long AwaitPidFile waits for the jailer to write its
+	// pid file. Zero uses DefaultPidWaitBudget.
+	Budget time.Duration
+	// PollInterval is how often AwaitPidFile re-reads the pid file. Zero uses
+	// DefaultPidPollInterval.
+	PollInterval time.Duration
+}
+
+const (
+	// DefaultPidWaitBudget bounds how long Boot waits for the jailer to write
+	// its pid file. The jailer re-execs, so the witnessed process exits while
+	// the VMM keeps running; the pid file is what survives. The demo waited 10s
+	// for the socket (run.sh's vsock-socket poll); the pid file appears before
+	// the socket, so the same budget is generous rather than tight.
+	DefaultPidWaitBudget = 10 * time.Second
+	// DefaultPidPollInterval is how often Boot looks for the jailer's pid file
+	// while waiting for it.
+	DefaultPidPollInterval = 5 * time.Millisecond
+)
+
 // AwaitPidFile polls for the jailer's pid file and returns the pid it names.
 //
 // This is the ONLY source of a machine ref (README constraint 1). The jailer
@@ -130,10 +154,24 @@ func (l *Launcher) PendingCount() int {
 //
 // The watch, not the sandbox id, names the launch being waited on: two boots of
 // one id must not answer for each other's process.
-func (l *Launcher) AwaitPidFile(ctx context.Context, sandboxID string, w *Watch) (model.MachineRef, error) {
+//
+// At most one WaitOptions may be passed; none uses the production defaults.
+func (l *Launcher) AwaitPidFile(ctx context.Context, sandboxID string, w *Watch, opts ...WaitOptions) (model.MachineRef, error) {
+	var opt WaitOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	budget := opt.Budget
+	if budget <= 0 {
+		budget = DefaultPidWaitBudget
+	}
+	poll := opt.PollInterval
+	if poll <= 0 {
+		poll = DefaultPidPollInterval
+	}
 	path := l.cfg.PidFilePath(sandboxID)
-	deadline := time.Now().Add(jailerWaitBudgetDuration())
-	tick := time.NewTicker(pidPollInterval)
+	deadline := time.Now().Add(budget)
+	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	emptyObserved := false
 	for {
@@ -164,9 +202,9 @@ func (l *Launcher) AwaitPidFile(ctx context.Context, sandboxID string, w *Watch)
 		if time.Now().After(deadline) {
 			if emptyObserved {
 				return 0, fmt.Errorf("%w: %s exists but is empty after %v",
-					config.ErrPidFileMissing, path, jailerWaitBudgetDuration())
+					config.ErrPidFileMissing, path, budget)
 			}
-			return 0, fmt.Errorf("%w: %s did not appear within %v", config.ErrPidFileMissing, path, jailerWaitBudgetDuration())
+			return 0, fmt.Errorf("%w: %s did not appear within %v", config.ErrPidFileMissing, path, budget)
 		}
 		select {
 		case <-ctx.Done():
@@ -207,26 +245,6 @@ func (l *Launcher) JailerExited(sandboxID string, w *Watch) error {
 		// gone by the time an operator looks.
 		Diagnosis: bootDiagnosis(l.cfg.StderrLogPath(sandboxID), l.cfg.SerialLogPath(sandboxID)),
 	}
-}
-
-// pidPollInterval is how often Boot looks for the pid file. It is a variable
-// only so a test can shorten it; production uses the constant.
-var pidPollInterval = 5 * time.Millisecond
-
-// jailerWaitBudget bounds how long Boot waits for the jailer to write its pid
-// file. The jailer re-execs, so the witnessed process exits while the VMM keeps
-// running; the pid file is what survives. The demo waited 10s for the socket
-// (run.sh's vsock-socket poll); the pid file appears before the socket, so the same budget
-// is generous rather than tight.
-const jailerWaitBudget = "10s"
-
-// jailerWaitBudgetDuration is jailerWaitBudget as a duration.
-func jailerWaitBudgetDuration() time.Duration {
-	d, err := time.ParseDuration(jailerWaitBudget)
-	if err != nil {
-		panic("firecracker: bad jailerWaitBudget: " + err.Error())
-	}
-	return d
 }
 
 // AwaitFailed is Boot's cleanup for a launch that never produced a pid file.

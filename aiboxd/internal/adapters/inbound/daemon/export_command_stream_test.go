@@ -2,12 +2,14 @@ package daemon
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon/handlers"
-	"bufio"
+	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -112,67 +114,106 @@ func TestCommandFlushesEveryRecordBeforeTheFinishRecord(t *testing.T) {
 // read inside a single Close, which this handler performs exactly once per
 // stream.
 func TestCommandWaitOverlapsCloseOnDisconnect(t *testing.T) {
-	cs := newCommandServer(t)
-	sessionID := cs.running(t, "overlap")
+	h := newHarness(t)
+	sb := h.create(t, "overlap")
+	sessionID := sb.Session.ID
 
-	// The chunk arrives immediately so the client can read it and hang up while
-	// Wait is still sleeping; the long Wait delay is what guarantees the overlap
-	// rather than a race the test happens to win.
-	cs.h.stream.SetChunks([]byte("first\n"))
-	cs.h.stream.SetWaitDelay(300 * time.Millisecond)
+	stdout := make(chan []byte, 1)
+	stdout <- []byte("first\n")
+	stderr := make(chan []byte)
+	waitStarted := make(chan struct{})
+	waitRelease := make(chan struct{})
+	stream := &gatedStream{
+		stdout:      stdout,
+		stderr:      stderr,
+		waitRelease: waitRelease,
+		waitStarted: waitStarted,
+	}
+	h.wireStreamer(streamerFunc(func(context.Context, sandbox.Machine, command.Command) (command.ExecStream, error) {
+		return stream, nil
+	}))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL+cmdPath(sessionID), strings.NewReader(waitingCommandBody))
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	authed(req)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("POST cmd: %v", err)
-	}
+	defer cancel()
+	req := authed(httptest.NewRequest(http.MethodPost, cmdPath(sessionID), strings.NewReader(waitingCommandBody)))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(ctx)
+	w := newWriteSignalRecorder(2) // metadata, then the first chunk
 
-	br := bufio.NewReader(resp.Body)
-	_ = readLine(t, br) // metadata
-	_ = readLine(t, br) // the first chunk: the writer is live, and Wait is still asleep
+	returned := make(chan struct{})
+	go func() {
+		h.srv.ServeHTTP(w, req)
+		close(returned)
+	}()
+	waitForSignal(t, waitStarted, "the handler never called Wait")
+	waitForSignal(t, w.wrote, "the handler never wrote the first chunk")
 
-	// Hang up now. The handler detects the dead client on its next write (or on
-	// the response ending) and takes the detach path, whose tail is Close — while
-	// Wait is STILL inside stream.Wait, because of the 300ms delay.
+	// Hang up now, while Wait is still blocked on waitRelease.
 	cancel()
-	_ = resp.Body.Close()
-
-	// The command must still complete: the disconnect stops the write, not the
-	// command, and the handler must have survived closing the stream underneath
-	// an outstanding Wait. This is where a real Wait/Close race would show up
-	// under -race, and where a deadlock from a wrong serialisation would hang.
-	deadline := time.Now().Add(3 * time.Second)
-	var cmdID string
-	for time.Now().Before(deadline) {
-		if cmdID = cs.h.onlyCommandID(); cmdID != "" {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case <-returned:
+	case <-time.After(3 * time.Second):
+		t.Fatal("ServeHTTP did not return after the client disconnected while Wait was blocked")
 	}
+
+	cmdID := h.onlyCommandID()
 	if cmdID == "" {
 		t.Fatal("no command recorded after the disconnect")
 	}
 
+	// End the stream and release Wait; the tracked drain records the exit code.
+	close(stdout)
+	close(stderr)
+	close(waitRelease)
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelDrain()
+	if err := h.srv.Drain(drainCtx); err != nil {
+		t.Fatalf("tracked drain did not finish: %v", err)
+	}
+
 	// The finish marker answering with a number is the proof that Wait completed
-	// despite Close having run: a Close that killed Wait would leave the record
-	// unfinished and this permanently 409.
+	// despite the client disconnect: a Close that killed Wait would leave the
+	// record unfinished and this permanently 409.
+	rec := h.get(t, cmdPath(sessionID)+"/"+cmdID+"?wait=true")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("finish marker status = %d, want 200; body %s", rec.Code, rec.Body.String())
+	}
 	var got CommandResponse
-	for time.Now().Before(deadline) {
-		got = getJSON[CommandResponse](t, cs, cmdPath(sessionID)+"/"+cmdID+"?wait=true")
-		if got.Command.ExitCode != nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode finish marker: %v", err)
 	}
 	if got.Command.ExitCode == nil {
 		t.Fatal("the command never finished after its stream was closed underneath an " +
 			"outstanding Wait; Close must not lose the exit code")
 	}
+}
+
+// writeSignalRecorder is an httptest.ResponseRecorder that closes wrote after
+// the want-th Write, so a test can wait for a specific NDJSON record to have
+// been written before it disconnects the client.
+type writeSignalRecorder struct {
+	*httptest.ResponseRecorder
+	writes int
+	want   int
+	wrote  chan struct{}
+	once   sync.Once
+}
+
+func newWriteSignalRecorder(want int) *writeSignalRecorder {
+	return &writeSignalRecorder{
+		ResponseRecorder: httptest.NewRecorder(),
+		want:             want,
+		wrote:            make(chan struct{}),
+	}
+}
+
+func (w *writeSignalRecorder) Write(p []byte) (int, error) {
+	n, err := w.ResponseRecorder.Write(p)
+	w.writes++
+	if w.writes == w.want {
+		w.once.Do(func() { close(w.wrote) })
+	}
+	return n, err
 }
 
 // TestCommandClientDisconnectDoesNotCloseTheStream: a client that hangs up stops
@@ -193,84 +234,82 @@ func TestCommandWaitOverlapsCloseOnDisconnect(t *testing.T) {
 // it could be read here, but a call label would only restate the wiring; the
 // observable contract is the one asserted below.
 func TestCommandClientDisconnectDoesNotCloseTheStream(t *testing.T) {
-	cs := newCommandServer(t)
-	sessionID := cs.running(t, "disconnect")
+	h := newHarness(t)
+	sb := h.create(t, "disconnect")
+	sessionID := sb.Session.ID
 
-	// Two chunks with a pause: the disconnect happens after the first is written
-	// and while the command is idle, so the second is only ever seen by the
-	// drain the handler detaches to. The delay is what makes that window real
-	// rather than a race the test happens to win.
-	cs.h.stream.SetChunks([]byte("before\n"), []byte("after\n"))
-	cs.h.stream.SetChunkDelay(40 * time.Millisecond)
+	stdout := make(chan []byte, 1)
+	stdout <- []byte("before\n")
+	stderr := make(chan []byte)
+	waitRelease := make(chan struct{})
+	stream := &gatedStream{
+		stdout:      stdout,
+		stderr:      stderr,
+		waitRelease: waitRelease,
+	}
+	h.wireStreamer(streamerFunc(func(context.Context, sandbox.Machine, command.Command) (command.ExecStream, error) {
+		return stream, nil
+	}))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL+cmdPath(sessionID), strings.NewReader(waitingCommandBody))
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	authed(req)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("POST cmd: %v", err)
-	}
+	defer cancel()
+	req := authed(httptest.NewRequest(http.MethodPost, cmdPath(sessionID), strings.NewReader(waitingCommandBody)))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(ctx)
+	w := newWriteSignalRecorder(2) // metadata, then "before\n"
 
-	br := bufio.NewReader(resp.Body)
-	_ = readLine(t, br) // metadata
-	_ = readLine(t, br) // the first chunk: the handler is live
+	returned := make(chan struct{})
+	go func() {
+		h.srv.ServeHTTP(w, req)
+		close(returned)
+	}()
+	waitForSignal(t, w.wrote, "the handler never wrote the first chunk")
 
 	// Hang up mid-stream, before the second chunk exists.
 	cancel()
-	_ = resp.Body.Close()
-
-	// The command must still run to completion. The registry is the backend's
-	// own record, so asking it is asking the server, not the fake.
-	var cmdID string
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if cmdID = cs.h.onlyCommandID(); cmdID != "" {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case <-returned:
+	case <-time.After(3 * time.Second):
+		t.Fatal("ServeHTTP did not return after the client disconnected")
 	}
+
+	// The command must still run to completion: the output produced after the
+	// hang-up is recorded by the detached drain.
+	stdout <- []byte("after\n")
+	close(stdout)
+	close(stderr)
+	close(waitRelease)
+
+	cmdID := h.onlyCommandID()
 	if cmdID == "" {
 		t.Fatal("the registry has no command for the session after the disconnect")
 	}
 
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelDrain()
+	if err := h.srv.Drain(drainCtx); err != nil {
+		t.Fatalf("tracked drain did not finish: %v", err)
+	}
+
 	// The finish marker answers it, which is the SDK's recovery path. A kill or
 	// an abandoned stream would leave this a 404 or a permanent 409 instead.
+	marker := h.get(t, cmdPath(sessionID)+"/"+cmdID+"?wait=true")
+	if marker.Code != http.StatusOK {
+		t.Fatalf("finish marker status = %d, want 200; body %s", marker.Code, marker.Body.String())
+	}
 	var got CommandResponse
-	for time.Now().Before(deadline) {
-		got = getJSON[CommandResponse](t, cs, cmdPath(sessionID)+"/"+cmdID+"?wait=true")
-		if got.Command.ExitCode != nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := json.Unmarshal(marker.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode finish marker: %v", err)
 	}
 	if got.Command.ExitCode == nil {
 		t.Fatal("the command never reported an exit code after its client disconnected; " +
 			"a disconnect must stop the write, not the command")
 	}
-	_ = got
 
 	// And the output produced AFTER the hang-up is still replayable: that is
-	// what the SDK's recovery reads (api-client.js:280-284). The second chunk is
-	// produced on the guest's own schedule (SetChunkDelay), so the replay is
-	// polled rather than read once: the drain may still be recording.
-	deadline = time.Now().Add(3 * time.Second)
-	var replay string
-	for time.Now().Before(deadline) {
-		logResp := getRaw(t, cs, cmdPath(sessionID)+"/"+cmdID+"/logs")
-		body, err := io.ReadAll(logResp.Body)
-		_ = logResp.Body.Close()
-		if err != nil {
-			t.Fatalf("read replay: %v", err)
-		}
-		replay = string(body)
-		if strings.Contains(replay, "after") {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	// what the SDK's recovery reads (api-client.js:280-284).
+	logResp := h.get(t, cmdPath(sessionID)+"/"+cmdID+"/logs")
+	replay := logResp.Body.String()
 	if !strings.Contains(replay, "after") {
 		t.Errorf("replay %q lost output produced after the disconnect; "+
 			"the handler must detach rather than abandon the stream", replay)

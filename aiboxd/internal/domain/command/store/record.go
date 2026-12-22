@@ -107,7 +107,11 @@ type CommandRecord struct {
 	// stdinOpMu before its post-guest StdinHeld identity check, which takes
 	// g.mu alone.
 	stdinOpMu sync.Mutex
-	stdinMu   sync.Mutex
+	// OnStdinOpWait, when non-nil, is called by WithStdinOp immediately before
+	// it blocks on a contended stdinOpMu. It must not block. Tests use it to
+	// observe contention deterministically instead of polling.
+	OnStdinOpWait func()
+	stdinMu       sync.Mutex
 	// execID and ledger are written ONCE by BindStdin, before any writer can
 	// exist (the command is recorded, then bound, then answered), and read
 	// under stdinMu afterwards.

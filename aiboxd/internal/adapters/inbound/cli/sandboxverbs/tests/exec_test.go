@@ -43,9 +43,9 @@ func TestSandboxExecPropagatesTheGuestExitCode(t *testing.T) {
 			streamer.SetExitCode(guest)
 			prevStream := svdeps.GroupStream
 			svdeps.GroupStream = func(string, *sandbox.Deps) cmdp.ExecStreamer {
-				return &interleavingStreamer{
+				return &stderrStreamer{
 					ExecStreamer: streamer,
-					stderr:       []timedChunk{{data: []byte("to stderr\n")}},
+					stderr:       [][]byte{[]byte("to stderr\n")},
 				}
 			}
 			t.Cleanup(func() { svdeps.GroupStream = prevStream })
@@ -67,28 +67,52 @@ func TestSandboxExecPropagatesTheGuestExitCode(t *testing.T) {
 // TestSandboxExecStreamsBeforeItReturns is S3's first claim: exec forwards the
 // guest's output AS IT ARRIVES, not once the command has finished.
 //
-// The delay is what makes the claim observable. The fake delivers its first chunk
-// after chunkDelay from Start; the verb must have WRITTEN that chunk before the
-// verb returns, because Wait happens after the drain. If the verb buffered — the
-// previous implementation called NewExecProcess and wrote []byte at exit — the
-// single Write would land at the END of the call, after both delays, so the
-// elapsed time at the first write would be at least two delays and the write count
-// would be 1.
+// The claim is observed through gates, not a clock: the scripted stream delivers
+// "first\n" and then waits until the CLI's writer has actually received that
+// write before it produces "second\n". A verb that buffered until the stream
+// ended would never write "first\n" before the stream tried to finish, so the
+// script records a failure flag and the test fails on that fact rather than on
+// elapsed time.
 //
 // MUTATION: revert svverbs.RunExec to cmdp.NewExecProcess and write res.Stdout once
-// -> red on both the write count (1, not 2) and the first-write timing. Collect the
-// chunks and write them after Wait returns -> red on the timing, which is the whole
-// point: bytes that exist are not bytes that streamed.
+// -> red on the write count (1, not 2) and on the gate ordering. Collect the
+// chunks and write them after Wait returns -> red on the gate ordering, which is
+// the whole point: bytes that exist are not bytes that streamed.
 func TestSandboxExecStreamsBeforeItReturns(t *testing.T) {
-	deps, sb := seededSandbox(t)
-	streamer := scriptableStreamer(t, deps)
-	const delay = 40 * time.Millisecond
-	streamer.SetChunks([]byte("first\n"), []byte("second\n"))
-	streamer.SetChunkDelay(delay)
+	_, sb := seededSandbox(t)
+	log := &chunkLog{}
+	firstWritten := make(chan struct{})
+	var firstOnce sync.Once
+	out := newRecordingWriter(log, func(chunk string) {
+		if chunk == "first\n" {
+			firstOnce.Do(func() { close(firstWritten) })
+		}
+	})
+	errb := newRecordingWriter(log, nil)
 
-	start := time.Now()
-	out := newTimedWriter(start)
-	errb := newTimedWriter(start)
+	var (
+		firstBeforeSecond atomic.Bool
+		scriptFailed      atomic.Bool
+	)
+	prevStream := svdeps.GroupStream
+	svdeps.GroupStream = func(string, *sandbox.Deps) cmdp.ExecStreamer {
+		return &gatedStreamer{script: func(ctx context.Context, st *gatedStream) {
+			if !st.send(ctx, st.stdout, "first\n") {
+				scriptFailed.Store(true)
+				return
+			}
+			if !awaitWrite(ctx, firstWritten) {
+				scriptFailed.Store(true)
+				return
+			}
+			firstBeforeSecond.Store(true)
+			if !st.send(ctx, st.stdout, "second\n") {
+				scriptFailed.Store(true)
+				return
+			}
+		}}
+	}
+	t.Cleanup(func() { svdeps.GroupStream = prevStream })
 
 	inv, err := sandboxInvocationFor(t, "exec", []string{sb.ID(), "--", "/bin/sh", "-c", "true"})
 	if err != nil {
@@ -96,7 +120,6 @@ func TestSandboxExecStreamsBeforeItReturns(t *testing.T) {
 	}
 	inv.Stdout, inv.Stderr = out, errb
 	code, runErr := svverbs.RunExec(t.Context(), inv)
-	elapsed := time.Since(start)
 	if runErr != nil {
 		t.Fatalf("exec: %v", runErr)
 	}
@@ -104,29 +127,19 @@ func TestSandboxExecStreamsBeforeItReturns(t *testing.T) {
 		t.Fatalf("exec exited %d, want %d", code, options.ExitOK)
 	}
 
+	if scriptFailed.Load() {
+		t.Fatal("the first chunk was not written before the stream produced its second chunk: " +
+			"the verb collected the output instead of forwarding each chunk as it arrived")
+	}
+	if !firstBeforeSecond.Load() {
+		t.Fatal("the stream never observed the first write before producing the second chunk")
+	}
 	if got := out.all(); got != "first\nsecond\n" {
 		t.Fatalf("the guest's stdout reached the CLI as %q, want %q", got, "first\nsecond\n")
 	}
-	if n := out.count(); n < 2 {
+	if n := out.count(); n != 2 {
 		t.Errorf("the guest's two chunks arrived as %d write(s): the verb buffered the stream "+
 			"instead of forwarding each chunk as it arrived", n)
-	}
-	out.mu.Lock()
-	first := out.writes[0].after
-	second := out.writes[len(out.writes)-1].after
-	out.mu.Unlock()
-	// The gap between the two writes is the second signal, and the stronger one: a
-	// buffered writer wrote both in one instant, so its gap is ~0 and its two writes
-	// happen at ~2*delay.
-	if gap := second - first; gap < delay/2 {
-		t.Errorf("the two chunks were written %v apart after a %v call: they arrived "+
-			"together, so the verb collected them instead of forwarding each one",
-			gap, elapsed)
-	}
-	if first >= delay+delay/2 {
-		t.Errorf("the first chunk was written %v into a %v call, so it did not arrive "+
-			"before the verb returned: the output was buffered until the command exited",
-			first, elapsed)
 	}
 }
 
@@ -138,43 +151,62 @@ func TestSandboxExecStreamsBeforeItReturns(t *testing.T) {
 // chunk, then a stderr chunk, then a final stdout chunk, and asserts exactly that
 // order.
 //
-// WHAT IS ASSERTED, and nothing more: the cmdp.ExecStream carries TWO channels
-// (internal/domain/command/ports/exec_stream.go:56-67), not one ordered channel, so a consumer can
-// preserve each stream's own order and the order chunks were HANDED to it across
-// the two channels — nothing stronger. The chunks are separated by a delay and the
-// stderr one is injected between them, so each is alone on its channel when the
-// verb selects; that is what makes this expected order a fact about the port
-// rather than a guess about the adapter's scheduling.
+// The script produces each chunk only after the previous chunk has been observed
+// at the CLI's writers, so only one chunk is outstanding at a time and the order
+// across the two channels is fixed by the gates, not by scheduler timing. That is
+// the strongest observation a two-channel cmdp.ExecStream port allows.
 //
 // MUTATION: write all of stdout and only then all of stderr (the buffered body, or
 // a streaming body that collects and re-emits per stream) -> red on the order
 // "o1\n" then "e\n". Drain one channel to completion before touching the other ->
-// red, because the second channel's chunk would come last.
+// red, because the script blocks on the gated chunk that the serialised verb never
+// forwards.
 func TestSandboxExecDoesNotReorderTheStreams(t *testing.T) {
-	if testing.Short() {
-		t.Skip("ordering assertion depends on the scripted delay between chunks")
-	}
-	deps, sb := seededSandbox(t)
+	_, sb := seededSandbox(t)
 
-	const delay = 40 * time.Millisecond
-	// The guest's transcript: o1 to stdout, e to stderr, o2 to stdout, each one
-	// delay apart. A test-local actor delivers them through the real
-	// cmdp.ExecStream seam, so the verb reads an ordinary stream.
-	inner := scriptableStreamer(t, deps)
-	inner.SetChunks([]byte("o1\n"), []byte("o2\n"))
-	inner.SetChunkDelay(delay)
-	prevStream := svdeps.GroupStream
-	svdeps.GroupStream = func(string, *sandbox.Deps) cmdp.ExecStreamer {
-		return &interleavingStreamer{
-			ExecStreamer: inner,
-			stderr:       []timedChunk{{after: delay + delay/2, data: []byte("e\n")}},
+	log := &chunkLog{}
+	gates := map[string]chan struct{}{
+		"o1\n": make(chan struct{}),
+		"e\n":  make(chan struct{}),
+		"o2\n": make(chan struct{}),
+	}
+	var (
+		gateMu sync.Mutex
+		closed = map[string]bool{}
+	)
+	markWritten := func(chunk string) {
+		gateMu.Lock()
+		defer gateMu.Unlock()
+		if gate, ok := gates[chunk]; ok && !closed[chunk] {
+			closed[chunk] = true
+			close(gate)
 		}
 	}
-	t.Cleanup(func() { svdeps.GroupStream = prevStream })
+	out := newRecordingWriter(log, markWritten)
+	errb := newRecordingWriter(log, markWritten)
 
-	start := time.Now()
-	out := newTimedWriter(start)
-	errb := newTimedWriter(start)
+	var scriptFailed atomic.Bool
+	prevStream := svdeps.GroupStream
+	svdeps.GroupStream = func(string, *sandbox.Deps) cmdp.ExecStreamer {
+		return &gatedStreamer{script: func(ctx context.Context, st *gatedStream) {
+			// The guest's transcript: o1 to stdout, e to stderr, o2 to stdout.
+			steps := []struct {
+				ch   chan []byte
+				data string
+			}{
+				{st.stdout, "o1\n"},
+				{st.stderr, "e\n"},
+				{st.stdout, "o2\n"},
+			}
+			for _, step := range steps {
+				if !st.send(ctx, step.ch, step.data) || !awaitWrite(ctx, gates[step.data]) {
+					scriptFailed.Store(true)
+					return
+				}
+			}
+		}}
+	}
+	t.Cleanup(func() { svdeps.GroupStream = prevStream })
 
 	inv, err := sandboxInvocationFor(t, "exec", []string{sb.ID(), "--", "/bin/sh", "-c", "true"})
 	if err != nil {
@@ -190,9 +222,11 @@ func TestSandboxExecDoesNotReorderTheStreams(t *testing.T) {
 		t.Fatalf("exec exited %d, want %d", code, options.ExitOK)
 	}
 
-	// The order the writer saw, across BOTH streams, reconstructed from the
-	// write timestamps: that is the only observation a two-channel port allows.
-	timeline := mergeTimeline(out, errb)
+	if scriptFailed.Load() {
+		t.Fatal("a scripted chunk was not forwarded before the next was produced: the two " +
+			"streams were serialised, so arrival order was lost")
+	}
+	timeline := log.snapshot()
 	want := []string{"o1\n", "e\n", "o2\n"}
 	if len(timeline) != len(want) {
 		t.Fatalf("the writer saw %d chunk(s) %q, want the guest's %d in arrival order %q",

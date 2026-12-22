@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"aiboxd/internal/adapters/outbound/fake"
 )
@@ -32,11 +34,37 @@ type snapshotHarness struct {
 	*harness
 	snapshots *snapshot.SnapshotService
 	store     *fake.SnapshotStore
+	clock     *snapshotClock
+}
+
+// snapshotClock is the injected time source shared by the snapshot service and
+// its registry, so retention deadlines are crossed by advancing it instead of
+// sleeping.
+type snapshotClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newSnapshotClock() *snapshotClock {
+	return &snapshotClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+}
+
+func (c *snapshotClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *snapshotClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	c.mu.Unlock()
 }
 
 func newSnapshotHarness(t *testing.T) *snapshotHarness {
 	t.Helper()
 	h := wiredHarness(t)
+	clock := newSnapshotClock()
 	// One lifecycle Deps value backs every slice, so the store the snapshot
 	// service writes into is the store the harness's create use case already
 	// holds, and a create-from-snapshot resolves the same registry.
@@ -50,10 +78,13 @@ func newSnapshotHarness(t *testing.T) *snapshotHarness {
 		Locks:      h.locks,
 		Sandboxes:  h.repo,
 	}
+	registry := snapshot.NewSnapshotRegistry()
+	registry.SetNow(clock.Now)
 	deps := snapshot.Deps{
 		Deps:      sbDeps,
 		Snapshots: fake.NewSnapshotStore(h.rec),
-		Registry:  snapshot.NewSnapshotRegistry(),
+		Registry:  registry,
+		Now:       clock.Now,
 	}
 	store := deps.Snapshots.(*fake.SnapshotStore)
 	// The service is built against THIS Deps (the harness's own create use
@@ -70,7 +101,7 @@ func newSnapshotHarness(t *testing.T) *snapshotHarness {
 	h.srv.SetDNS([]string{"203.0.113.9"})
 	svc := snapshot.NewSnapshotService(deps, h.repo)
 	h.srv.SetSnapshots(svc)
-	return &snapshotHarness{harness: h, snapshots: svc, store: store}
+	return &snapshotHarness{harness: h, snapshots: svc, store: store, clock: clock}
 }
 
 // snapshotSession POSTs the snapshot route for sessionID, optionally with a

@@ -261,11 +261,27 @@ func TestStopWhileAVerbHoldsTheLockPicksUpTheState(t *testing.T) {
 	}
 	defer release()
 
+	waited := make(chan string, 1)
+	h.locks.OnWait = func(id string) {
+		select {
+		case waited <- id:
+		default:
+		}
+	}
+
 	done := make(chan int, 1)
 	go func() {
 		rec := h.post(t, "/v2/sandboxes/sessions/"+created.Session.ID+"/stop", nil)
 		done <- rec.Code
 	}()
+	select {
+	case id := <-waited:
+		if id != "busystop" {
+			t.Fatalf("the stop contended on lock %q, want %q", id, "busystop")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop never contended for the sandbox lock")
+	}
 	// The other verb moves the sandbox while the stop waits, then lets it in.
 	if err := sb.Advance(sandbox.StateSnapshotting); err != nil {
 		t.Fatalf("setup: %v", err)
