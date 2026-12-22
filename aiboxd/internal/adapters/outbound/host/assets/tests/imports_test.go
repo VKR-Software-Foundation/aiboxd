@@ -60,7 +60,7 @@ var assetsAllowed = map[string]map[string]bool{
 	"fetch": {
 		"crypto/sha256": true, "encoding/hex": true, "errors": true, "fmt": true,
 		"io": true, "net/http": true, "os": true, "path/filepath": true,
-		"runtime": true, "strings": true, "syscall": true, "time": true,
+		"runtime": true, "strings": true, "sync/atomic": true, "syscall": true, "time": true,
 		"aiboxd/internal/adapters/outbound/host/assets/cli":       true,
 		"aiboxd/internal/adapters/outbound/host/assets/extract":   true,
 		"aiboxd/internal/adapters/outbound/host/assets/partition": true,

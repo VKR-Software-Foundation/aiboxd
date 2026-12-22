@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -146,9 +147,23 @@ func InstallTmp(tmp, dest, want string, mode os.FileMode) error {
 	return Deps{}.InstallTmp(tmp, dest, want, mode)
 }
 
+// symlinkTempSeq makes temp link names unique within this process; the pid
+// keeps concurrent processes apart.
+var symlinkTempSeq atomic.Uint64
+
+func tempLinkPath(linkPath string) string {
+	n := symlinkTempSeq.Add(1)
+	return filepath.Join(filepath.Dir(linkPath),
+		fmt.Sprintf(".%s.link-%d-%d", filepath.Base(linkPath), os.Getpid(), n))
+}
+
 // InstallSymlink creates linkPath -> target atomically (temp name, then rename)
 // or leaves an existing correct link alone. The directory is fsync'd after the
 // rename so the new NAME is durable, not only the target it points at.
+//
+// The temp link is created directly with symlink(2) at a unique non-existent
+// name, retrying on EEXIST; an unrelated entry at any other name is never
+// removed, and only this call's own temp link is cleaned up on failure.
 func (d Deps) InstallSymlink(linkPath, target string, force bool) error {
 	if !force {
 		if got, err := os.Readlink(linkPath); err == nil && got == target {
@@ -159,9 +174,20 @@ func (d Deps) InstallSymlink(linkPath, target string, force bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
-	tmp := filepath.Join(dir, "."+filepath.Base(linkPath)+".link")
-	os.Remove(tmp)
-	if err := os.Symlink(target, tmp); err != nil {
+	var tmp string
+	var err error
+	const maxAttempts = 100
+	for i := 0; i < maxAttempts; i++ {
+		tmp = tempLinkPath(linkPath)
+		err = os.Symlink(target, tmp)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("create symlink %s: %w", linkPath, err)
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("create symlink %s: %w", linkPath, err)
 	}
 	fs := d.fs()
