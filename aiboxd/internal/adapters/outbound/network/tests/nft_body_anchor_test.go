@@ -158,6 +158,126 @@ func TestNftMatchToleratesTrailingFields(t *testing.T) {
 	}
 }
 
+// TestNftTeardownParsesAHandleAfterAQuotedHash pins the ORDER of the two
+// transformations a listed line gets: nft's `# handle N` comment is found on the
+// line with its string arguments UNQUOTED.
+//
+// A rule argument may itself contain a `#`, because a quoted string in a rule
+// body is free text: an operator's `comment "sb-1 # handle 12"` is a legal rule,
+// and nft prints it as
+//
+//	ip saddr ... masquerade comment "sb-1 # handle 12" # handle 4
+//
+// With the comment searched for on the RAW line, the first `#` is the one INSIDE
+// the quotes. The body is cut at `comment`, the text handed to the handle parser
+// is `sb-1 ` rather than `handle 4`, and the handle comes back empty — so a
+// VALID listing makes the teardown declare the handle unreadable and abort with
+// the rule still live.
+//
+// MUTATION: splitting on the first `#` before the quotes are stripped — that is,
+// restoring `if i := strings.IndexByte(line, '#'); i >= 0` ahead of the unquote —
+// red, because the handle of the rule that starts with the wanted body vanishes
+// and the matching rule survives.
+func TestNftTeardownParsesAHandleAfterAQuotedHash(t *testing.T) {
+	rec := &testkit.Runner{}
+	// The listing is spelled directly rather than through the modelled chain:
+	// the point is the SHAPE of one printed line, and the fixture's own body
+	// renderer would have to reproduce it.
+	testkit.UplinkTo(rec)
+	egress := egressSliceAdapter(rec, nftBackendOnly)
+
+	att := egressAttachOK(t)
+	s := wantSubnetFor(t, att.NetworkID())
+	want := "ip saddr " + guestNetworkOf(t, s.GuestIP) + " oifname " + provenUplink + " masquerade"
+	const wantHandle = 4
+	// The comment carries what looks like a handle, so a quote-blind split does
+	// not merely miss the real one — it would take the quoted digits instead.
+	listSays(rec, want+` comment "sb-1 # handle 12" # handle `+strconv.Itoa(wantHandle))
+
+	var errs []error
+	egress.DetachRule(ctx(), attWithPeer(t, att, vethHostName(att.NetworkID()), s.HostIP), &errs)
+	if len(errs) != 0 {
+		t.Fatalf("DetachRule reported an error for a listing that names the handle: %v; the "+
+			"`#` inside a quoted rule argument is not the start of the handle comment", errs)
+	}
+	wantDelete := "nft delete rule ip aiboxd postrouting handle " + strconv.Itoa(wantHandle)
+	if findIndex(rec.Lines(), wantDelete) < 0 {
+		t.Errorf("teardown never emitted %q; a `#` inside a quoted comment must not be mistaken "+
+			"for the handle comment. Emitted:\n  %s", wantDelete, strings.Join(rec.Lines(), "\n  "))
+	}
+}
+
+// TestNftHandleCommentToleratesTrailingContent pins how much of a handle comment
+// must be understood, in both directions.
+//
+// nft 1.1.6 prints one rule per line, so `handle 12` is the whole comment today.
+// Anything printed AFTER the digits — an nft that joined a batch onto one line, a
+// build that annotates the handle — must not make a handle the listing plainly
+// names unreadable: a rule whose handle cannot be read is a hard failure for the
+// teardown, so rejecting the line turns every removal into one.
+//
+// The leniency stops at the two things that are NOT a handle: a builder's banner
+// (`# Warning: ...`) and a first word other than `handle`. Those still yield "".
+//
+// The listed line is handed to the teardown through the runner, which is the only
+// seam the slice's tests may use: the production parser is what must read the
+// handle, so asserting on it here is asserting on the delete that follows.
+//
+// MUTATION: restoring `len(words) != 2` — red on the trailing-content case,
+// because the teardown then reports the matching rule unreadable and the delete
+// never happens. MUTATION: accepting any first word or a non-digit second word —
+// red on the banner and non-digit cases, because an operator's `# sb-1` description
+// becomes a handle and the delete names it.
+func TestNftHandleCommentToleratesTrailingContent(t *testing.T) {
+	// suffix is everything after the rule's `masquerade`, which is where a
+	// listing carries its handle comment.
+	for _, tc := range []struct {
+		name   string
+		suffix string
+		want   string
+	}{
+		{"handle", " # handle 12", "12"},
+		{"trailing content after the digits", " # handle 12 counter packets 0", "12"},
+		{"builder banner", " # Warning: listing may be stale", ""},
+		{"description comment", " # sb-1 egress", ""},
+		{"non-digit handle", " # handle twelve", ""},
+		{"no comment", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &testkit.Runner{}
+			testkit.UplinkTo(rec)
+			egress := egressSliceAdapter(rec, nftBackendOnly)
+
+			att := egressAttachOK(t)
+			s := wantSubnetFor(t, att.NetworkID())
+			listed := "ip saddr " + guestNetworkOf(t, s.GuestIP) + " oifname \"" + provenUplink +
+				"\" masquerade" + tc.suffix
+			listSays(rec, listed)
+
+			var errs []error
+			egress.DetachRule(ctx(), attWithPeer(t, att, vethHostName(att.NetworkID()), s.HostIP), &errs)
+			if tc.want == "" {
+				if len(errs) == 0 {
+					t.Fatalf("teardown accepted the line %q; a comment that is not `# handle N` "+
+						"must be reported as an unreadable handle, not acted on", listed)
+				}
+				if findIndex(rec.Lines(), "nft delete rule ip aiboxd postrouting handle") >= 0 {
+					t.Errorf("teardown deleted a rule named by the non-handle comment in %q", listed)
+				}
+				return
+			}
+			if len(errs) != 0 {
+				t.Fatalf("teardown of the line %q failed: %v; a handle the listing names, with "+
+					"anything printed after the digits, must still be read", listed, errs)
+			}
+			wantDelete := "nft delete rule ip aiboxd postrouting handle " + tc.want
+			if findIndex(rec.Lines(), wantDelete) < 0 {
+				t.Errorf("teardown did not emit %q for the line %q", wantDelete, listed)
+			}
+		})
+	}
+}
+
 // TestNftDeleteOfAnUnreadableHandleIsStillAnError keeps the existing contract
 // visible next to the anchor: once a prefix match has been found, a listing with
 // no parseable handle is an error rather than a silent "nothing to do".

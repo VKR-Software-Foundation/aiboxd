@@ -138,6 +138,10 @@ func findIndex(lines []string, want ...string) int {
 	return testkit.FindIndex(lines, want...)
 }
 
+// listSays makes the runner answer the postrouting listing with one rule line and
+// accept the handle delete that follows; see testkit.ListSays.
+func listSays(rec *testkit.Runner, rule string) { testkit.ListSays(rec, rule) }
+
 // ctx is a plain background context, named short because these tests take no
 // cancellation.
 func ctx() context.Context { return context.Background() }

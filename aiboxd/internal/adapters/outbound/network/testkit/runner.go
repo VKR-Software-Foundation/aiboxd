@@ -208,6 +208,40 @@ func FindIndex(lines []string, want ...string) int {
 	return -1
 }
 
+// ListSays answers every `nft -a list chain ip aiboxd postrouting` with one rule
+// line — the rule line WITHOUT its indentation and trailing newline — and makes a
+// handle delete succeed so the teardown converges after it.
+//
+// It is for the cases whose point is the SHAPE of one listed line (a comment
+// carrying a `#`, content trailing a handle), where a modelled chain would only
+// restate the line the test already spells.
+func ListSays(rec *Runner, rule string) {
+	inner := rec.Respond
+	// present models the chain: once the handle-naming delete is accepted the
+	// rule is gone, so the teardown's next listing finds nothing and converges
+	// instead of spending its bound on a rule the fixture keeps printing.
+	present := true
+	rec.Respond = func(c Cmd, n int) ([]byte, error) {
+		if c.Name == "nft" {
+			joined := strings.Join(c.Args, " ")
+			if strings.HasPrefix(joined, "-a list chain ip aiboxd postrouting") {
+				if !present {
+					return []byte("table ip aiboxd {\n\tchain postrouting {\n\t}\n}\n"), nil
+				}
+				return []byte("table ip aiboxd {\n\tchain postrouting {\n\t\t" + rule + "\n\t}\n}\n"), nil
+			}
+			if strings.HasPrefix(joined, "delete rule ip aiboxd postrouting handle ") {
+				present = false
+				return nil, nil
+			}
+		}
+		if inner != nil {
+			return inner(c, n)
+		}
+		return nil, ErrNoOpinion
+	}
+}
+
 // LinkShowLine is the exact shape `ip -o link show dev tap0` prints, with the
 // flag list as the demo's own parser reads it: everything between '<' and '>'
 // (run.sh's TAP flag parser).

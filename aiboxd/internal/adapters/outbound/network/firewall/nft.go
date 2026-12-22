@@ -167,19 +167,52 @@ func matchedBody(body []string, want [][]string) (bool, []string) {
 // its handle: everything before the `# handle N` comment, and N itself. A line
 // with no comment, or a comment that is not a handle (nft also prints
 // `# Warning: ...` banners), yields an empty handle.
+//
+// WHICH `#` starts the comment is the whole point, and it is neither the first
+// nor simply the last. A rule argument may be a quoted string containing a `#` —
+// an operator's `comment "sb-1 # handle 12"` — and nft prints the handle comment
+// AFTER it. A body cut at the first `#` loses everything from `comment` on, so a
+// matching rule is reported unreadable and the teardown aborts with it still
+// live. The last `#` is not the answer either: when the tail after it is not a
+// handle, the hash was body text inside a quote.
+//
+// The comment is therefore the LAST `#` that is outside quotes, which is where
+// nft prints it: the listing's own comment never sits inside a string argument.
 func nftRuleLine(line string) (body []string, handle string) {
-	if i := strings.IndexByte(line, '#'); i >= 0 {
-		line, handle = line[:i], parseNftHandleComment(line[i+1:])
+	comment := -1
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote == 0 && (c == '"' || c == '\''):
+			quote = c
+		case c == '#' && quote == 0:
+			comment = i
+		}
 	}
-	return unquoteFields(line), handle
+	if comment < 0 {
+		return unquoteFields(line), ""
+	}
+	handle = parseNftHandleComment(line[comment+1:])
+	if handle == "" {
+		return unquoteFields(line), ""
+	}
+	return unquoteFields(line[:comment]), handle
 }
 
-// parseNftHandleComment extracts N from the text of an `-a` comment, which is
-// exactly `handle <N>`. Anything else — a warning banner, a description — is not
-// a handle and yields "".
+// parseNftHandleComment extracts N from the text of an `-a` comment, which
+// begins `handle <N>`. Anything else — a warning banner, a description — is not a
+// handle and yields "".
+//
+// Content AFTER the digits is ignored rather than rejected: nft 1.1.6 prints one
+// rule per line, but a build or a batching nft that appended to the comment would
+// otherwise make a handle the listing plainly names unreadable — and an
+// unreadable handle is a hard failure for the teardown, so every removal would
+// become one.
 func parseNftHandleComment(comment string) string {
 	words := unquoteFields(comment)
-	if len(words) != 2 || words[0] != "handle" {
+	if len(words) < 2 || words[0] != "handle" {
 		return ""
 	}
 	for _, r := range words[1] {
