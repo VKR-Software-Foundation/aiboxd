@@ -553,11 +553,9 @@ flags) and `ports.Network.Carrier` (post-boot `LOWER_UP`).
 `demo/jailer-net/run.sh` states it outright: "Firecracker opens vdb read-write
 as `$RUN_UID` inside the jail, so the artifact must be owned by that uid --
 root:root 0644 cannot be opened for writing." The VMM opens a non-read-only
-drive READ+WRITE **while parsing its config**: Firecracker's
-`vmm/src/devices/virtio/block/virtio/device.rs:70-76` sets
-`.write(!is_read_only)`, reached from `main.rs:597-599` → `drive.rs:159-161`. A
-`root:root 0644` staged `vdb` is therefore `EACCES` for the VMM, which exits
-before it ever attaches the NIC.
+drive READ+WRITE **while parsing its config**: Firecracker's block-device setup
+configures the drive with `.write(!is_read_only)`. A `root:root 0644` staged `vdb`
+is therefore `EACCES` for the VMM, which exits before it ever attaches the NIC.
 
 That last clause is the load-bearing part, and the reason this is written down:
 **the symptom is a TAP carrier timeout, not `EACCES`.** The carrier wait is the
@@ -918,9 +916,17 @@ and 2 on a usage or config failure; `exec -detach` exits 0 started, 1 failure,
 `501 not_implemented` and exit 1 — they need `-backend=real`; `create`, `list`,
 `get`, `exec`, `stop`, `start`, `logs` and `exec -detach` work against `fake`.
 
-`aiboxd completion bash|zsh|fish` prints a static shell completion script for
-bash, zsh or fish, generated from the command, verb and flag tables the binary
-parses. Load it in the current shell with:
+`aiboxd completion bash|zsh|fish` prints a dynamic shell completion script for
+bash, zsh or fish. Each script is a thin wrapper around the hidden `aiboxd
+__complete` helper: commands, group verbs, aliases, flags and closed value lists
+(`bash|zsh|fish`, `-backend=fake|real`) come from the same tables the binary
+parses, and file/directory flags emit `:file`/`:dir` directives. Sandbox names
+are queried lazily from the running daemon for the verbs that take one (`get`,
+`exec`, `stop`, `start`, `stdin`, `logs`, `sandbox inspect`/`exec`/`stop`/
+`start`/`stdin`/`logs`, and `fs write`/`read`/`mkdir`) using the normal
+`-http`/token/config chain with a short timeout; an unreachable daemon or a
+missing token yields no candidates and exit 0. `__complete` is hidden from help
+and never renders a help page. Load a script in the current shell with:
 
 ```sh
 source <(aiboxd completion bash)

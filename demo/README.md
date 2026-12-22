@@ -159,7 +159,7 @@ authoritative claim is the marker-content check, not the size figure.
   came out identical, same values and same inode numbers.
   One caveat keeps this root-only: containerd's `pkg/archive` **silently
   skips** block/char entries when `RunningInUserNS()`
-  (`tar_unix.go:99-107`), so a user-namespace ingestion loses device nodes
+  (`tar_unix.go`), so a user-namespace ingestion loses device nodes
   with no error — only real root exercises the mknod path. Also,
   `mkfs.ext4 -d <tarball>` is unavailable on this host (e2fsprogs is built
   `--without-libarchive`), so a source directory is required.

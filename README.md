@@ -25,6 +25,7 @@ Valentin Kostuykovskiy Ramanovich.
 * [Usage](#usage)
   * [Run the daemon](#run-the-daemon)
   * [First sandbox from the CLI](#first-sandbox-from-the-cli)
+  * [Shell completion](#shell-completion)
   * [First sandbox from the SDK](#first-sandbox-from-the-sdk)
   * [Gates](#gates)
 * [HTTP API](#http-api)
@@ -480,6 +481,24 @@ page without a suggestion block, and exits 2. Daemon-client command help pages
 `-auth-token`, `-token-file`, `-config`) plus the command's own flags; `run -h`
 shows the daemon's `RUN OPTIONS`, and the root page shows `GLOBAL OPTIONS` and
 `RUN OPTIONS`. `(required)` markers appear only on the root page and `run -h`.
+
+### Shell completion
+
+`aiboxd completion bash|zsh|fish` prints a completion script that wraps the
+hidden `aiboxd __complete` helper. Commands, group verbs, aliases, flags and
+closed value lists come from the same tables the binary parses; sandbox names
+are queried lazily from the running daemon for the verbs that take one. If the
+daemon is unreachable or no token is available, `__complete` returns no
+candidates and exits 0.
+
+```sh
+source <(aiboxd completion bash)
+source <(aiboxd completion zsh)     # or write it to $fpath as _aiboxd
+aiboxd completion fish | source
+```
+
+A missing or invalid shell exits 2. `aiboxd install` and packaging do not
+install completion files.
 
 ### First sandbox from the SDK
 

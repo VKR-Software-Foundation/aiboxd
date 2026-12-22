@@ -228,7 +228,7 @@ why, is now readable in the log via the exit codes and merged stderr.
 Firecracker has **no DHCP**. `kata-agent` configures `eth0` only when told to,
 and the addressing is **not** carried by `CreateSandbox`.
 
-`CreateSandboxRequest` (vendored `agent.pb.go:2015-2037`, grpc 1.32.0) has
+`CreateSandboxRequest` (vendored `agent.pb.go`, grpc 1.32.0) has
 exactly these fields:
 
 ```go
@@ -256,7 +256,7 @@ aborts before routes are attempted.
 Field names actually sent (quoted from `types.pb.go`):
 
 ```go
-type Interface struct {           // types.pb.go:189-209
+type Interface struct {           // types.pb.go
     Device      string            // "eth0"
     Name        string            // "eth0"
     IPAddresses []*IPAddress      // one entry, below
@@ -264,13 +264,13 @@ type Interface struct {           // types.pb.go:189-209
     ...
 }
 
-type IPAddress struct {           // types.pb.go:126-134
+type IPAddress struct {           // types.pb.go
     Family  IPFamily              // IPFamily_v4
     Address string                // "10.0.0.2"  (bare IP; the prefix travels in Mask)
     Mask    string                // "30"
 }
 
-type Route struct {               // types.pb.go:299-312
+type Route struct {               // types.pb.go
     Dest    string                // "0.0.0.0/0"
     Gateway string                // "10.0.0.1"
     Device  string                // "eth0"
@@ -281,7 +281,7 @@ type Route struct {               // types.pb.go:299-312
 Two traps:
 
 - **`Family` is not `AF_INET`.** The proto only defines `IPFamily_v4 = 0` and
-  `IPFamily_v6 = 1` (`types.pb.go:33-34`). There is no `AF_INET`. Because v4 is
+  `IPFamily_v6 = 1` (`types.pb.go`). There is no `AF_INET`. Because v4 is
   the zero value, omitting the field happens to work — which is exactly why
   getting the constant name wrong is easy to miss.
 - **`HwAddr` must be the guest MAC, not the host TAP name.** `kata-agent` locates

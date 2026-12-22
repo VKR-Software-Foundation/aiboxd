@@ -32,16 +32,13 @@ the default. An unknown value is a usage error and exits `2`.
 |---|---|---|
 | `run_in_sandbox` | `Sandbox.runCommand({cmd, args, timeoutMs})` | Run a program with argv, no shell. |
 | `write_file` | `Sandbox.fs.writeFile(path, content)` | Write a file at an absolute guest path. |
-| `read_file` | `Sandbox.fs.readFile(path, "utf8")` | Read a file back as text. Offered in the `lorem` toolset; the SDK's `fs.readFile` is guest-verified by `make conformance-fs`, though the 2026-12-18 `lorem` run did not call this tool — see below. |
+| `read_file` | `Sandbox.fs.readFile(path, "utf8")` | Read a file back as text. |
 
-`read_file` is **restored** to the `lorem` toolset. It was withdrawn on the stated
-premise that `fs/read` **has no handler** in `aiboxd` — that premise is false.
-`fs/read` is implemented (`aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go:113-155`)
-and bound in the route table (`internal/adapters/inbound/daemon/router_routes.go:116`), wired for `-backend=real`
-via `SetFileSystem` (`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:98-108`); its typed `501` is
-only the fake-backend symptom, where no guest file system is wired. The tool is
-therefore offered again, and the `501`-diagnosis branch that existed to explain
-its absence is gone.
+`read_file` is offered in the `lorem` toolset. `fs/read` is implemented in
+`aiboxd`, bound in the route table, and wired for `-backend=real` through
+`SetFileSystem`; its typed `501` is only the fake-backend symptom, where no
+guest filesystem is wired. The SDK's `fs.readFile` is guest-verified by
+`make conformance-fs`.
 
 What is **not** claimed: the `read_file` **tool** has not been chosen by a model
 in a recorded run (the 2026-12-18 `lorem` run offered it and did not call it).
@@ -49,17 +46,11 @@ The underlying SDK call is exercised on a live guest by `make conformance-fs`
 (13/13, `fs.readFile` returned the 1040-character text and the 200,000-byte
 Buffer byte-identically).
 
-The filesystem methods and their signatures were read from the installed
-`.d.ts`, not remembered: `readonly fs: FileSystem` (`sandbox.d.ts:401`),
-`readFile(path, options?)` (`filesystem.d.ts:52-59`), and
-`writeFile(path, data, options?)` (`filesystem.d.ts:67-70`). The write is not a
-raw path POST — it goes through `sandbox.writeFiles` with `extractDir: "/"` and
-the session cwd (`session.js:448-456`), so an absolute path is taken as written.
-`writeFile` sends one tar entry with no parent directories, and `fs/write` runs
-`mkdir -p` for the entry's parent before staging it
-(`aiboxd/internal/domain/guestfs/write_argv.go` `FileWriteCommands`), so a write into a
-missing directory lands; the 2026-12-18 run did exactly that without a separate
-`mkdir` (see below).
+`writeFile` goes through `sandbox.writeFiles` with `extractDir: "/"` and the
+session cwd, so an absolute path is taken as written. `writeFile` sends one tar
+entry with no parent directories, and `fs/write` runs `mkdir -p` for the entry's
+parent before staging it (`FileWriteCommands`), so a write into a missing
+directory lands. The 2026-12-18 run did exactly that without a separate `mkdir`.
 
 `stopWhen` is `stepCountIs(8)`, and the run prints the step count it actually
 used. The model is not told how many steps to take.
@@ -116,9 +107,9 @@ guest-verifies `fs.writeFile`, `fs.readFile` and `fs.mkdir` directly — 13/13 o
 2026-12-18, including a 1040-byte write and a 200,000-byte 3-chunk write whose
 guest `md5sum`/`wc -c` matched. This `lorem` run is consistent with that: the
 first `write_file` landed with no separate `mkdir`, and `fs/write` runs
-`mkdir -p` for the entry's parent before staging
-(`aiboxd/internal/domain/guestfs/write_argv.go` `FileWriteCommands`). The 2026-12-17 run
-(8 steps, 835 bytes) predates the `Exec` delivery and is superseded history.
+`mkdir -p` for the entry's parent before staging (`FileWriteCommands`). The
+2026-12-17 run (8 steps, 835 bytes) predates the `Exec` delivery and is
+superseded history.
 
 It cannot pass against the doubles: `fs/write` answers `501` unless
 `-backend=real` wires the guest file system, so no file exists to `cat` back.
@@ -160,27 +151,16 @@ the output.
    the demo fails. A description of a sandbox is not a result from one.
 2. **The backend is the fake.** `aiboxd`'s fake backend never reads the
    command; it pops a two-step queue — `hello\n`/exit 0, then empty/exit 7
-   (`aiboxd/internal/composition/wiring/wiring.go:223-230`). When a result is exactly that
-   script and the command could not plausibly have produced it, the demo fails.
-   A real guest that legitimately prints `hello\n` or exits 7 is not rejected.
+   (`wiring.go`). When a result is exactly that script and the command could not
+   plausibly have produced it, the demo fails. A real guest that legitimately
+   prints `hello\n` or exits 7 is not rejected.
 3. **The fake backend cannot serve the filesystem routes.** All three are wired
-   only for `-backend=real`, through one `SetFileSystem` call
-   (`aiboxd/internal/adapters/inbound/cli/daemonrun/serve.go:98-108`; `aiboxd/internal/composition/wiring/wiring.go:158-163` returns nil for any
-   other backend), so under the doubles each one's registered handler answers a
-   typed `501` — not a nil route, and not a backend-independent refusal. All
-   three are implemented (`aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go:77-105`
-   and `aiboxd/internal/adapters/inbound/daemon/handlers/fs_read_mkdir.go:113-155` for `fs/mkdir` and `fs/read`) and guest-verified by
+   only for `-backend=real`, through one `SetFileSystem` call (`serve.go`;
+   `wiring.go` returns nil for any other backend), so under the doubles each
+   one's registered handler answers a typed `501` — not a nil route, and not a
+   backend-independent refusal. All three are implemented and guest-verified by
    `make conformance-fs` (13/13). The `lorem` scenario can therefore never
    succeed against the doubles, and the demo says so by name.
-
-   The `read_file` withdrawal was justified here on the claim that a `501` from
-   `fs/read` was the missing handler rather than a fake backend. That claim is
-   false: `fs/read` is implemented and bound (`internal/adapters/inbound/daemon/router_routes.go:116`), and its
-   `501` is precisely the fake-backend symptom. The tool has been restored to the
-   `lorem` toolset and the code branches that explained its absence are removed.
-   The SDK's `fs.readFile` is guest-verified by `make conformance-fs`; the
-   `read_file` tool has not been chosen by a model in a recorded run (it was
-   offered and unused in the 2026-12-18 `lorem` run).
 
 ## Environment variables
 

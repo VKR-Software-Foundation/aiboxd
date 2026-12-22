@@ -143,7 +143,7 @@ above do not need a VM.
 | `zod-demands.jsonl` | 8 staged probes |
 | `steps.jsonl` | per-step outcome of the driver run |
 | `run.log` | generated local driver log (gitignored via `*.log`) |
-| `FINDINGS.md` | the observed contract, with citations |
+| `FINDINGS.md` | the observed contract and the fixtures that prove it |
 
 ## Known fixture instability
 
@@ -155,7 +155,7 @@ checksum differ after gunzip). Golden comparisons must normalize tar
 
 ## Headline results
 
-- The `baseUrl` seam **works** (`capture.jsonl:1`, `host: 127.0.0.1:3999`).
+- The `baseUrl` seam **works**: the first captured request goes to the local listener (`127.0.0.1:3999`).
 - `token` **+ `teamId` + `projectId`** are all mandatory with a custom baseUrl.
 - Only *create* is `/v3`; every other call is `/v2`.
 - Waiting `runCommand` requires `application/x-ndjson` with a structurally

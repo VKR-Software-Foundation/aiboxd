@@ -45,7 +45,7 @@ aiboxd/internal/
    per-sandbox wire state in `views`.
 2. A create handler calls the domain facade `domain/sandbox` (`facade.go`):
    `NewCreateSandbox(deps)` returns a `*CreateSandbox`; its `CreateSandbox` method
-   (`domain/sandbox/usecase/create.go:27`) is the use case.
+   (`domain/sandbox/usecase/create.go`) is the use case.
 3. The use case talks only to the ports declared in `domain/sandbox/ports`:
    `Deps`, `Runtime`, `Network`, `ArtifactStore` and `GuestAgent`.
 4. The concrete implementations live under `adapters/outbound/`:

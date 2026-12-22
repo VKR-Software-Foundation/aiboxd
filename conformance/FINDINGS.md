@@ -1,15 +1,15 @@
 # Observed wire contract — `@vercel/sandbox@5.4.0`
 
 Derived **only** from running the real SDK against the local recorder in this
-directory. Every claim cites either a `capture.jsonl` / `negatives.jsonl` /
-`zod-demands.jsonl` line, or a quoted error.
+directory. Every claim is backed by a fixture in this directory or by a quoted
+error.
 
 | artefact | what it is |
 |---|---|
 | `recorder.mjs` | plain Node `http` server; logs every request+response to JSONL, replies from `stubs/responses.json` |
 | `driver.mjs` | exercises 10 SDK operations against the recorder; each step isolated |
 | `stubs/responses.json` | shaped responses; every leaf traceable to a zod error |
-| `capture.jsonl` | full successful run — 26 lines (13 request / 13 response pairs) |
+| `capture.jsonl` | full successful run — 13 request / 13 response pairs |
 | `negatives.mjs` / `negatives.jsonl` | deliberate violations; proves which orderings/content-types are required |
 | `zod-demands.mjs` / `zod-demands.jsonl` | staged minimal bodies; proves which response fields are genuinely required |
 | `steps.jsonl` / `run.log` | per-step outcome of the driver run (`run.log` is a generated local log, gitignored via `*.log`) |
@@ -21,7 +21,7 @@ Pinned to `@vercel/sandbox@5.4.0` (`package.json`, `package-lock.json`).
 
 ## 1. Does the `baseUrl` seam work? — YES (verified)
 
-`capture.jsonl:1` is the first request the SDK ever made in the run:
+The first request the SDK ever made in the run:
 
 ```
 method=POST  path=/v3/sandboxes  query=?teamId=team_dummy
@@ -40,7 +40,7 @@ Two corrections to the initial reading:
 1. **`teamId` and `projectId` are mandatory even with a custom `baseUrl`.**
    `{ baseUrl, token }` alone fails before any request:
    `Error: Missing credentials parameters to access the Vercel API: teamId, projectId`.
-   Source of the demand: `get-credentials.js:110-120`.
+   Source of the demand: `get-credentials.js`.
 2. **The env-var seam also works**, independently of the param:
    `negatives.jsonl` case `env-var-baseurl-seam` → `ACCEPTED` with
    `VERCEL_SANDBOX_API_URL` set and no `baseUrl` passed.
@@ -48,7 +48,7 @@ Two corrections to the initial reading:
    `negatives.jsonl` case `no-baseurl-uses-env-default` →
    `REJECTED: Status code 403 is not ok: Not authorized`.
 
-A dummy non-JWT token is inert — `api-client.js:121-123` returns from
+A dummy non-JWT token is inert — `api-client.js` returns from
 `ensureValidToken()` before consulting `@vercel/oidc` when `isJwtToken` is false.
 No token file is read.
 
@@ -56,23 +56,23 @@ No token file is read.
 
 ## 2. Observed request table
 
-From `capture.jsonl` (line numbers are JSONL lines; request lines are odd).
+From `capture.jsonl` (one request/response pair per step).
 
-| # | method | path | notable body / headers | line |
-|---|--------|------|------------------------|------|
-| 1 | POST | `/v3/sandboxes` | `projectId,ports,timeout,image,env`; q=`teamId` | 1 |
-| 2 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command,args,env:{},sudo:false,wait:true,logs:true}` (waiting form) | 3 |
-| 3 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command,args,env:{},sudo:false}` (detached form — **no** `wait`/`logs`) | 5 |
-| 4 | POST | `/v2/sandboxes/sessions/{sid}/fs/write` | `content-type: application/gzip`, gzip(tar) body, 114–115 B | 7 |
-| 5 | POST | `/v2/sandboxes/sessions/{sid}/fs/read` | `{path}` | 9 |
-| 6 | POST | `/v2/sandboxes/sessions/{sid}/fs/mkdir` | `{path}` | 11 |
-| 7 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command:"cat",args:[],env:{},sudo:false,attachStdin:true}` | 13 |
-| 8 | POST | `/v2/sandboxes/sessions/{sid}/cmd/{cmdid}/stdin` | `{}` — offset probe | 15 |
-| 9 | POST | `…/cmd/{cmdid}/stdin` | `{"data":"cGluZy1mcm9tLWNvbmZvcm1hbmNlCg==","offset":0}` | 17 |
-| 10 | POST | `…/cmd/{cmdid}/stdin` | `{"offset":0,"close":true}` | 19 |
-| 11 | POST | `/v2/sandboxes/sessions/{sid}/stop` | **empty body, 0 bytes** | 21 |
-| 12 | GET | `/v2/sandboxes/{name}` | q=`teamId&projectId` | 23 |
-| 13 | GET | `/v2/sandboxes` | q=`teamId&project` ← note: **`project`**, not `projectId` | 25 |
+| # | method | path | notable body / headers |
+|---|--------|------|------------------------|
+| 1 | POST | `/v3/sandboxes` | `projectId,ports,timeout,image,env`; q=`teamId` |
+| 2 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command,args,env:{},sudo:false,wait:true,logs:true}` (waiting form) |
+| 3 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command,args,env:{},sudo:false}` (detached form — **no** `wait`/`logs`) |
+| 4 | POST | `/v2/sandboxes/sessions/{sid}/fs/write` | `content-type: application/gzip`, gzip(tar) body, 114–115 B |
+| 5 | POST | `/v2/sandboxes/sessions/{sid}/fs/read` | `{path}` |
+| 6 | POST | `/v2/sandboxes/sessions/{sid}/fs/mkdir` | `{path}` |
+| 7 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command:"cat",args:[],env:{},sudo:false,attachStdin:true}` |
+| 8 | POST | `/v2/sandboxes/sessions/{sid}/cmd/{cmdid}/stdin` | `{}` — offset probe |
+| 9 | POST | `…/cmd/{cmdid}/stdin` | `{"data":"cGluZy1mcm9tLWNvbmZvcm1hbmNlCg==","offset":0}` |
+| 10 | POST | `…/cmd/{cmdid}/stdin` | `{"offset":0,"close":true}` |
+| 11 | POST | `/v2/sandboxes/sessions/{sid}/stop` | **empty body, 0 bytes** |
+| 12 | GET | `/v2/sandboxes/{name}` | q=`teamId&projectId` |
+| 13 | GET | `/v2/sandboxes` | q=`teamId&project` ← note: **`project`**, not `projectId` |
 
 The reported `/v3` vs `/v2` split is **confirmed, with a sharper boundary**:
 only *create* is `/v3`; every session/fs/stop/list call is `/v2`.
@@ -185,15 +185,16 @@ Ordering is therefore **structurally enforced**, not merely conventional.
 
 **Detached form is a different media type.** `detached-answered-with-ndjson` →
 `REJECTED: Can't parse JSON: SyntaxError: Unexpected non-whitespace character after JSON`.
-Detached returns plain JSON `{"command":{…}}` (`capture.jsonl:4`).
+Detached returns plain JSON `{"command":{…}}` (the detached capture in
+`capture.jsonl`).
 
 ---
 
 ## 5. Streaming / transport facts proven from the bytes
 
-**Write body is a real tar.gz** (`capture.jsonl:7`): gzip magic `1f8b`, gunzips
-to a 2048-byte POSIX tar, header `name="tmp/hello.txt"`, `mode="000644"`,
-`size=12`, typeflag `0`, payload `"hello world\n"`.
+**Write body is a real tar.gz** (the write capture in `capture.jsonl`): gzip
+magic `1f8b`, gunzips to a 2048-byte POSIX tar, header `name="tmp/hello.txt"`,
+`mode="000644"`, `size=12`, typeflag `0`, payload `"hello world\n"`.
 
 > **Fixture-stability warning.** The tar `mtime` field (bytes 136–147, octal
 > epoch seconds) is the **live clock**, and it changes the header checksum
@@ -203,7 +204,7 @@ to a 2048-byte POSIX tar, header `name="tmp/hello.txt"`, `mode="000644"`,
 > (verified by offset diff). A golden comparison must normalize tar
 > `mtime`+`checksum`, or compare the decompressed tar with those fields zeroed.
 
-**Stdin protocol** (`capture.jsonl:15,17,19`) — three requests, in order:
+**Stdin protocol** (the three stdin captures) — three requests, in order:
 
 1. `{}` — an offset **probe**; server must reply `bytesWritten`.
 2. `{data:"<base64>", offset:0}` — base64 of `ping-from-conformance\n` (23 B).
@@ -211,8 +212,8 @@ to a 2048-byte POSIX tar, header `name="tmp/hello.txt"`, `mode="000644"`,
 
 The reported "base64 + offset" is **confirmed**, with the nuance that the very
 first stdin POST is empty and exists only to learn the current offset
-(`command.js:350-359`). `offset` stayed `0` because the stub answered
-`bytesWritten: 0`; answering `5` silently swallowed the data write.
+(`command.js`). `offset` stayed `0` because the stub answered `bytesWritten: 0`;
+answering `5` silently swallowed the data write.
 
 **Stream recovery is a real fallback path** (not described in the report):
 when the `POST …/cmd` NDJSON ends before the final line, the SDK does *not*
@@ -228,8 +229,8 @@ raw 501. The common reading that the SDK is lenient about truncation is
 therefore half-right: it recovers, but only via these two extra endpoints —
 **a self-hosted backend must implement them or the SDK hangs/retries**.
 
-**Stop is bodyless**: `capture.jsonl:21`, `content-length: 0`, empty body —
-the backend must accept a POST with no body.
+**Stop is bodyless**: the stop capture carries `content-length: 0` and an empty
+body — the backend must accept a POST with no body.
 
 ---
 
@@ -277,10 +278,9 @@ session route on a stopped sandbox answered `409 sandbox_stopped`, which is
 **not** a resume signal. That is no longer true. `stop` now preserves the sandbox's
 writable rootfs and a stopped-with-preserved sandbox is resumable in-process, so
 the session routes answer **410 `sandbox_stopped`** — the SDK's
-`isSandboxStoppedError` (`sandbox.js:35-36`) — and `withResume`
-(`sandbox.js:649-660`) resumes and retries once. `live.mjs` step 7 is rewritten
-to prove exactly this against the real SDK and the scripted fake backend; run
-`make conformance`.
+`isSandboxStoppedError` (`sandbox.js`) — and `withResume` (`sandbox.js`)
+resumes and retries once. `live.mjs` step 7 is rewritten to prove exactly this
+against the real SDK and the scripted fake backend; run `make conformance`.
 
 ### 8.1 The status/code matrix (as implemented)
 
@@ -303,12 +303,12 @@ there would make `withResume` retry its own answer forever
 
 **Snapshot-scoped 410 `snapshot_not_found`** is now served, on the routes and only
 the routes listed below. The SDK distinguishes it from the resume signal by the
-code (`sandbox.js:41-43`), which is why the scoping rule matters: a `410` on a
+code (`sandbox.js`), which is why the scoping rule matters: a `410` on a
 `withResume`-wrapped sandbox route must stay `sandbox_stopped`.
 
 ### 8.1.1 The snapshot status/code matrix (as implemented)
 
-The explicit-snapshot surface is four routes (`api-client.js:586-605`) plus the
+The explicit-snapshot surface is four routes (`api-client.js`) plus the
 create-from-snapshot form. The 410 on a snapshot-scoped route is
 `snapshot_not_found`, and it is **scoped to those routes and to the
 create-from-snapshot form** — never to a `withResume`-wrapped sandbox route,
@@ -317,7 +317,7 @@ where 410 means `sandbox_stopped` (the resume signal).
 | situation | route | status + code |
 |---|---|---|
 | capture a **running** session | `POST …/sessions/{id}/snapshot` | **200** `{snapshot, session}` — `session` is the one the capture ended: `status:"stopped"`, `stopReason:"snapshot"`, `stoppedAt`, `snapshottedAt`; snapshot `status:"created"` |
-| capture on a **stopped-with-preserved** sandbox | `POST …/snapshot` | **410 `sandbox_stopped`** — this route **is** `withResume`-wrapped (`sandbox.js:1092-1095`), so it resumes and retries once; the 410 is the signal, not `snapshot_not_found` |
+| capture on a **stopped-with-preserved** sandbox | `POST …/snapshot` | **410 `sandbox_stopped`** — this route **is** `withResume`-wrapped (`sandbox.js`), so it resumes and retries once; the 410 is the signal, not `snapshot_not_found` |
 | capture while `stopping` / `snapshotting` | `POST …/snapshot` | **422 `sandbox_stopping`** / **422 `sandbox_snapshotting`** (retried by `withResume`) |
 | capture on a `failed` sandbox | `POST …/snapshot` | **409 `sandbox_not_resumable`** |
 | capture on a pending/booting sandbox | `POST …/snapshot` | **409 `sandbox_not_ready`** |
@@ -328,7 +328,7 @@ where 410 means `sandbox_stopped` (the resume signal).
 | delete a live snapshot | `DELETE …/snapshots/{id}` | **200** `{snapshot}` with `status:"deleted"` — clears `currentSnapshotId` on sandboxes that named it |
 | delete a deleted/unknown snapshot | `DELETE …/snapshots/{id}` | **410 `snapshot_not_found`** |
 | create from a live snapshot | `POST /v3/sandboxes` `source:{type:"snapshot",snapshotId}` | **200** (no `image`; the snapshot's own image is used; `currentSnapshotId` set, `sourceSnapshotId` on the session) |
-| create from a deleted/unknown snapshot | `POST /v3/sandboxes` `source:{…}` | **410 `snapshot_not_found`** — the ONE sandbox-level route that emits it (it is what `getOrCreate` deletes-and-recreates on, `sandbox.js:565-590`) |
+| create from a deleted/unknown snapshot | `POST /v3/sandboxes` `source:{…}` | **410 `snapshot_not_found`** — the ONE sandbox-level route that emits it (it is what `getOrCreate` deletes-and-recreates on, `sandbox.js`) |
 | create naming both `image` and `source` | `POST /v3/sandboxes` | **400** |
 | create naming a snapshot whose sandbox name collides | `POST /v3/sandboxes` | **409 `sandbox_exists`** |
 
@@ -356,8 +356,8 @@ get ?resume=true runs`) asserts, through the SDK's own parser:
 2. `runCommand` on the **same handle** succeeds — the SDK catches the 410,
    calls `GET ?resume=true`, installs the new session and retries once. The
    `onResume` spy fires **exactly once** (the hook fires only on a truthy
-   `response.json.resumed`, `sandbox.js:644`), and the session id changed from
-   `sess_<id>` to `sess_<id>_2` (epoch 2 — `aiboxd/internal/domain/sandbox/model/session.go:24-29`).
+   `response.json.resumed`, `sandbox.js`), and the session id changed from
+   `sess_<id>` to `sess_<id>_2` (epoch 2 — `aiboxd/internal/domain/sandbox/model/session.go`).
 3. `Sandbox.get({ resume: true })` on a stopped sandbox returns a **running**
    session, `resumed:true`, at epoch 3 (`sess_<id>_3`), without a command.
 4. A command on the handle's now-stale epoch-2 session gets a 410, resumes onto
@@ -392,12 +392,12 @@ snapshot_not_found, source stays resumable)`) asserts, through the SDK's parser:
 
 **Two SDK quirks this step encodes (verified by running it):**
 
-- `Snapshot` has **no** `region` accessor — only `regions` (`snapshot.d.ts:40-57`,
-  `snapshot.js:46-48`). The required wire `region` is seen through `regions`.
+- `Snapshot` has **no** `region` accessor — only `regions` (`snapshot.d.ts`,
+  `snapshot.js`). The required wire `region` is seen through `regions`.
 - `Snapshot.list().toArray()` yields the **raw** snapshot records (plain objects
   with `id`), not `Snapshot` instances; the id is matched as `.id` there while
   `Snapshot.get`/`delete` use the instance accessor.
-- `session.snapshot` replaces only `session` (`session.js:577`), not the sandbox
+- `session.snapshot` replaces only `session` (`session.js`), not the sandbox
   half, so the handle's `currentSnapshotId` still reads the create-time value;
   the backend's answer is read with a `GET`.
 
@@ -504,8 +504,8 @@ golden body) is **byte-identical** to before — the field appears only on a
 `?resume=true` response whose resume did work.
 
 Snapshots add the optional snapshot fields (all `omitempty`): on the **sandbox**
-`currentSnapshotId` (`validators.js:219`); on the **session** `stopReason`,
-`stoppedAt`, `sourceSnapshotId`, `snapshottedAt` (`validators.js:94-101`). A plain
+`currentSnapshotId` (`validators.js`); on the **session** `stopReason`,
+`stoppedAt`, `sourceSnapshotId`, `snapshottedAt` (`validators.js`). A plain
 running session still renders exactly its ten required keys, so every pre-snapshot
 body — and every golden — is byte-identical. The `Snapshot` DTO's seven required
 fields (`id, sourceSessionId, region, status, sizeBytes, createdAt, updatedAt`)
