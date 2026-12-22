@@ -241,7 +241,10 @@ stderr.
 `status=stopped`. Verify the host is clean: there is no network namespace left
 for the sandbox, nftables holds only the empty base chains, and the jail
 directory is empty. If any of those linger, the teardown did not complete and
-you should investigate before trusting the next sandbox's isolation.
+you should investigate before trusting the next sandbox's isolation. This run
+was performed at commit `e65ec3a`; teardown removes the masquerade rule by the
+handle nft reports, so on an older build a rule that stays behind may be the
+known behaviour of that build rather than a regression here.
 
 ### 7. Resume: aiboxd start
 
