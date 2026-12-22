@@ -77,13 +77,12 @@ func (nft) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 // deleteNftRuleUntilAbsent removes every copy of every wanted rule body from
 // chain, one handle per iteration, bounded by masqueradeDeleteCap.
 //
-// One handle removes one rule, and a repeated identical body has its own handle
-// each time, so the loop re-lists after every delete until no wanted body is left.
+// nft 1.x has no body-match delete, so the handle is a rule's only identifier:
+// one handle removes one rule, a repeated identical body carries its own handle
+// each time, and the loop re-lists until no wanted body is left.
 //
 // A missing chain is the converged end state; any other list or exec error is
-// propagated rather than mistaken for absence. A matching body whose handle
-// cannot be read is an error, not something to retry: there is no command that
-// could remove what the listing did not identify.
+// propagated rather than mistaken for absence.
 func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain string, want [][]string) error {
 	for i := 0; i < masqueradeDeleteCap; i++ {
 		out, err := listChain(ctx, run, chain)
@@ -115,10 +114,13 @@ func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain stri
 // with one of want (a prefix match anchored at field 0, exactly as chainHasRule
 // matches it — see fieldsContain for why the anchor matters to a DELETE).
 //
+// It is the only identifier this code has for a rule: nft 1.x rejects
+// `nft delete rule ip aiboxd <chain> <body>` with "syntax error, unexpected ip,
+// expecting handle", so there is no body-match delete to fall back on.
+//
 // found is false when no listed rule matches, which is the converged end state.
-// An error is returned when a rule DOES match but its `# handle N` cannot be
-// read: the call cannot proceed and the caller must be told why, rather than the
-// bounded loop retrying a delete it cannot build.
+// An error is returned when a rule DOES match but its handle cannot be read:
+// without one there is no identifier the delete could name.
 func nftRuleHandle(out []byte, chain string, want [][]string) (handle string, found bool, err error) {
 	for _, line := range strings.Split(string(out), "\n") {
 		body, h := nftRuleLine(line)
@@ -137,14 +139,10 @@ func nftRuleHandle(out []byte, chain string, want [][]string) (handle string, fo
 }
 
 // matchedBody reports whether any want body is the PREFIX of body — that is,
-// whether body BEGINS with want at field 0 — and which one matched.
-//
-// The anchor is the whole point. A rule body is matched against a want that is a
-// SHORT run of fields, and a listed rule may be longer; a containment test would
-// therefore match a rule whose body merely CONTAINS that run after some other
-// fields (a counter, a match this code never writes). Teardown would then delete
-// the HANDLE of the wrong rule — one sandbox's teardown removing another's —
-// and the presence check would answer "already installed" off a neighbour.
+// whether body BEGINS with want at field 0 — and which one matched. A longer
+// listed rule still matches; one that only CONTAINS want after other fields (a
+// counter, a match this code never writes) does not, or teardown would delete a
+// neighbour's handle and the presence check would answer "already installed".
 func matchedBody(body []string, want [][]string) (bool, []string) {
 	for _, w := range want {
 		if len(w) > 0 && fieldsContain(body, w) {
@@ -158,13 +156,10 @@ func matchedBody(body []string, want [][]string) (bool, []string) {
 // its handle: everything before the `# handle N` comment, and N itself. A line with
 // no comment, or one whose comment is not a handle, yields an empty handle.
 //
-// WHICH `#` starts the comment is the whole point, and it is neither the first
-// nor simply the last. A rule argument may be a quoted string containing a `#` —
-// an operator's `comment "sb-1 # handle 12"` — and nft prints the handle comment
-// AFTER it; a body cut at the first `#` makes a matching rule unreadable and the
-// teardown aborts with it live. The comment is therefore the LAST `#` outside
-// quotes, where nft prints it: the listing's own comment never sits inside a
-// string argument.
+// WHICH `#` starts the comment is the whole point, and it is not the first. A
+// quoted string argument may contain one — an operator's `comment "sb-1 #
+// handle 12"` — and nft prints the handle comment AFTER it, so the comment is the
+// LAST `#` outside quotes: the listing's own never sits inside a string argument.
 //
 // Inside a quoted region a backslash escapes the next character, so
 // `comment "x \" # handle 12"` keeps its `# handle 12` inside the region and
@@ -175,11 +170,20 @@ func matchedBody(body []string, want [][]string) (bool, []string) {
 // banner, an operator's description) and an unterminated quote, never a `#`
 // inside a closed quoted string, which the scan already skips.
 //
+// A desynchronised quote state fails safely in only ONE direction. An UNCLOSED
+// region leaves the quote open to end of line, so every later `#` is ineligible,
+// no comment is recorded, the handle is empty and the teardown errors instead of
+// deleting. A PREMATURELY CLOSED region is the dangerous direction: a `#` inside
+// the argument then qualifies as the comment mark and the teardown can name the
+// WRONG rule. The escape rule closes that path — which is why the escape handling
+// must stay exact, and why the anchored body match is no defence: a decoy handle
+// can sit behind a body that still begins with the wanted fields.
+//
 // The scan assumes, for the bodies this code writes and reads back: one quoted
-// region per argument, no newline inside it, and the listing's own `# handle N`
-// never inside one. Violating one desynchronises the quote state: no comment is
-// recorded, the handle is empty, and the rule is reported unreadable rather than
-// deleted.
+// region per argument, no newline inside it, the listing's own `# handle N` never
+// inside one, no escaped quote in a single-quoted region, and no argument ending
+// in a backslash just before its closing quote (nft emits none; one would leave
+// the region open and yield the fail-safe error, not a wrong handle).
 func nftRuleLine(line string) (body []string, handle string) {
 	comment := -1
 	var quote byte
@@ -240,17 +244,9 @@ func unquoteFields(line string) []string {
 
 // fieldsContain reports whether fields BEGINS with want — the wanted run
 // anchored at field 0 — which is how a listed rule body is compared against the
-// body this code would have written.
-//
-// It is a PREFIX match and not a search. If want could match at any offset, a
-// longer, unrelated rule that happens to contain those fields after others
-// (nft prints a counter or another match ahead of `ip saddr`) would be taken for
-// this sandbox's rule: teardown would delete that rule's handle, and the
-// presence check would skip installing a rule this sandbox does not have.
-//
-// Trailing fields past want stay acceptable: nft prints extra tokens after the
-// match it was given (a trailing comment, for one), and the rule is still the one
-// this code wrote.
+// body this code would have written. Trailing fields past want stay acceptable:
+// nft prints extra tokens after the match it was given (a trailing comment, for
+// one), and the rule is still the one this code wrote.
 func fieldsContain(fields, want []string) bool {
 	if len(want) == 0 || len(fields) < len(want) {
 		return false

@@ -158,9 +158,8 @@ func TestNftMatchToleratesTrailingFields(t *testing.T) {
 	}
 }
 
-// TestNftTeardownParsesAHandleAfterAQuotedHash pins the ORDER of the two
-// transformations a listed line gets: nft's `# handle N` comment is found on the
-// line with its string arguments UNQUOTED.
+// TestNftTeardownParsesAHandleAfterAQuotedHash pins which `#` counts as the start
+// of nft's `# handle N` comment when a rule argument is a quoted string.
 //
 // A rule argument may itself contain a `#`, because a quoted string in a rule
 // body is free text: an operator's `comment "sb-1 # handle 12"` is a legal rule,
@@ -168,16 +167,14 @@ func TestNftMatchToleratesTrailingFields(t *testing.T) {
 //
 //	ip saddr ... masquerade comment "sb-1 # handle 12" # handle 4
 //
-// With the comment searched for on the RAW line, the first `#` is the one INSIDE
-// the quotes. The body is cut at `comment`, the text handed to the handle parser
-// is `sb-1 ` rather than `handle 4`, and the handle comes back empty — so a
-// VALID listing makes the teardown declare the handle unreadable and abort with
-// the rule still live.
+// The `#` inside the quotes is not the comment mark; the listing's own, after the
+// quoted argument, is. A scan that records EVERY `#` takes the inner one, reads
+// its text as `handle 12`, cuts the body at `comment`, and the teardown then
+// names a rule it does not own — while the matching rule survives.
 //
-// MUTATION: splitting on the first `#` before the quotes are stripped — that is,
-// restoring `if i := strings.IndexByte(line, '#'); i >= 0` ahead of the unquote —
-// red, because the handle of the rule that starts with the wanted body vanishes
-// and the matching rule survives.
+// MUTATION: dropping the quote tracking entirely (so every `#` qualifies at any
+// position) — red, because the comment is then recorded at the `#` INSIDE the
+// argument, the handle parses as 12, and the delete names that wrong rule.
 func TestNftTeardownParsesAHandleAfterAQuotedHash(t *testing.T) {
 	rec := &testkit.Runner{}
 	// The listing is spelled directly rather than through the modelled chain:
@@ -219,7 +216,8 @@ func TestNftTeardownParsesAHandleAfterAQuotedHash(t *testing.T) {
 // quote character as opening or closing a region and gave a backslash no meaning.
 // That left the region open across `\"`, so no `#` was ever recorded and the
 // handle came back empty: the teardown reported the matching rule unreadable
-// instead of naming it (fail-safe, but a rule that can never be removed).
+// instead of naming it (the fail-safe direction, but a rule that can never be
+// removed).
 //
 // The invariant now enforced: the escaped quote does not close the region, so the
 // scan reaches the listing's own `# handle 4` and the teardown deletes exactly
