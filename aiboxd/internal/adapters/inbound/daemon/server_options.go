@@ -5,6 +5,8 @@ import (
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/kernel"
+
+	"aiboxd/internal/adapters/inbound/daemon/views"
 )
 
 // SetCommandRunner wires the command use case into a built server.
@@ -120,9 +122,21 @@ func (s *Server) SetStdinWriter(stdin command.StdinWriter, machines *sandbox.Mac
 	s.deps.SetStdinWriter(stdin, machines)
 }
 
-// SetStdinOpWaitHook installs a hook invoked immediately before a stdin request
-// blocks on a command's per-command operation lock. It must not block; tests
-// use it to observe contention deterministically instead of polling.
-func (s *Server) SetStdinOpWaitHook(fn func()) {
-	s.deps.Commands.SetOnStdinOpWait(fn)
+// NewSandboxServerWithCommandRegistry builds a Server over an existing command
+// registry instead of minting one inside the constructor. Callers that need a
+// registry configured at construction (for example with a stdin contention
+// observer) use this entry point.
+func NewSandboxServerWithCommandRegistry(
+	create *sandbox.CreateSandbox,
+	repo *sandbox.Repo,
+	images views.ImageMapSource,
+	opts ServerOptions,
+	commands *command.CommandRegistry,
+) *Server {
+	if commands == nil {
+		panic("daemon: NewSandboxServerWithCommandRegistry needs a command registry")
+	}
+	s := NewSandboxServer(create, repo, images, opts)
+	s.deps.Commands = commands
+	return s
 }

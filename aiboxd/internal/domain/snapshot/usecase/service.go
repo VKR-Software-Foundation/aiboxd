@@ -76,13 +76,9 @@ func NewSnapshotService(deps ports.Deps, repo *sandbox.Repo) *SnapshotService {
 	return &SnapshotService{deps: deps, repo: repo}
 }
 
-// now is the service's time source: the injected clock when present, else the
-// wall clock.
+// now is the service's time source: the clock owned by the shared registry.
 func (u *SnapshotService) now() time.Time {
-	if u.deps.Now != nil {
-		return u.deps.Now()
-	}
-	return time.Now()
+	return u.deps.Registry.Now()
 }
 
 // snapshotLockKey namespaces a snapshot id in the shared lock table.

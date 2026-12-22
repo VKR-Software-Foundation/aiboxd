@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/command/store"
 )
 
 // awaitStdinOpChan fails the test if ch does not close within the deadlock
@@ -23,20 +24,19 @@ func awaitStdinOpChan(t *testing.T, ch <-chan struct{}, what string) {
 // one operation at a time for a record, independent across records, and the
 // lock is released when the callback returns.
 func TestStdinOpSerializesPerCommand(t *testing.T) {
-	g := command.NewCommandRegistry()
+	contended := make(chan struct{}, 1)
+	g := store.NewCommandRegistry(store.WithStdinOpWait(func() {
+		select {
+		case contended <- struct{}{}:
+		default:
+		}
+	}))
 	rec1 := g.Put("sb", command.Meta{ID: "cmd_1"})
 	rec2 := g.Put("sb", command.Meta{ID: "cmd_2"})
 
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	firstDone := make(chan struct{})
-	contended := make(chan struct{}, 1)
-	rec1.OnStdinOpWait = func() {
-		select {
-		case contended <- struct{}{}:
-		default:
-		}
-	}
 	go func() {
 		_ = rec1.WithStdinOp(func() error {
 			close(entered)

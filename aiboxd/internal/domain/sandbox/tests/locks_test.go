@@ -9,13 +9,28 @@ import (
 	"time"
 
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/sandbox/store"
 )
 
 // TestLocksSerializeSameID: two holders of the same id never overlap, a
 // different id is never blocked by it, and Acquire honours context
 // cancellation so a client that hangs up is not wedged behind a lock.
 func TestLocksSerializeSameID(t *testing.T) {
-	locks := sandbox.NewLocks()
+	var waitMu sync.Mutex
+	var waitFn func(string)
+	locks := store.NewLocks(store.WithWaitObserver(func(id string) {
+		waitMu.Lock()
+		fn := waitFn
+		waitMu.Unlock()
+		if fn != nil {
+			fn(id)
+		}
+	}))
+	setWait := func(fn func(string)) {
+		waitMu.Lock()
+		waitFn = fn
+		waitMu.Unlock()
+	}
 	ctx := context.Background()
 
 	release1, err := locks.Acquire(ctx, "sb-1")
@@ -27,12 +42,12 @@ func TestLocksSerializeSameID(t *testing.T) {
 	holding := make(chan struct{})
 	otherDone := make(chan struct{})
 	waiting := make(chan string, 1)
-	locks.OnWait = func(id string) {
+	setWait(func(id string) {
 		select {
 		case waiting <- id:
 		default:
 		}
-	}
+	})
 	go func() {
 		release2, err := locks.Acquire(ctx, "sb-1")
 		if err != nil {
@@ -82,11 +97,11 @@ func TestLocksSerializeSameID(t *testing.T) {
 		t.Fatal(err)
 	}
 	cctx := newDeadlineContext()
-	locks.OnWait = func(string) { cctx.cancel() }
+	setWait(func(string) { cctx.cancel() })
 	if _, err := locks.Acquire(cctx, "sb-3"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Acquire under an expired context = %v, want DeadlineExceeded", err)
 	}
-	locks.OnWait = nil
+	setWait(nil)
 	release3()
 
 	// After every holder left, the entry is refcounted away rather than

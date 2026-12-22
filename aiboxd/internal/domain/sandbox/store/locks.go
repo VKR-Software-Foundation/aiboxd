@@ -24,10 +24,9 @@ type Locks struct {
 	mu   sync.Mutex
 	held map[string]*idLock
 
-	// OnWait, when non-nil, is called by Acquire immediately before it blocks
-	// on a contended id. It must not block. Tests use it to observe contention
-	// deterministically instead of sleeping.
-	OnWait func(sandboxID string)
+	// onWait, when non-nil, is called by Acquire immediately before it blocks
+	// on a contended id. It must not block.
+	onWait func(sandboxID string)
 }
 
 // idLock is one id's mutex plus the number of holders that have a reference to
@@ -38,8 +37,23 @@ type idLock struct {
 	refs int
 }
 
+// LocksOption configures a Locks table at construction time.
+type LocksOption func(*Locks)
+
+// WithWaitObserver installs an observer invoked immediately before Acquire
+// blocks on a contended id. It must not block.
+func WithWaitObserver(fn func(sandboxID string)) LocksOption {
+	return func(l *Locks) { l.onWait = fn }
+}
+
 // NewLocks returns an empty lock table.
-func NewLocks() *Locks { return &Locks{held: map[string]*idLock{}} }
+func NewLocks(opts ...LocksOption) *Locks {
+	l := &Locks{held: map[string]*idLock{}}
+	for _, opt := range opts {
+		opt(l)
+	}
+	return l
+}
 
 // Acquire takes the lock for sandboxID and returns its release. The returned
 // function is idempotent — a caller that defers it AND releases early does not
@@ -57,8 +71,8 @@ func (l *Locks) Acquire(ctx context.Context, sandboxID string) (func(), error) {
 	select {
 	case entry.sem <- struct{}{}:
 	default:
-		if l.OnWait != nil {
-			l.OnWait(sandboxID)
+		if l.onWait != nil {
+			l.onWait(sandboxID)
 		}
 		select {
 		case entry.sem <- struct{}{}:

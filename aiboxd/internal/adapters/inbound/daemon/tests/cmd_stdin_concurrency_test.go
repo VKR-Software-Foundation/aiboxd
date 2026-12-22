@@ -150,19 +150,12 @@ func awaitStdinRecorder(t *testing.T, ch <-chan *httptest.ResponseRecorder, what
 	}
 }
 
-// watchStdinContention installs a hook that fires when a stdin request finds a
-// command's per-command operation lock held, so a test can observe contention
-// deterministically instead of polling goroutine stacks. It must be installed
-// before the command record is created, because Put copies the hook.
+// watchStdinContention returns the signal that fires when a stdin request finds
+// a command's per-command operation lock held, so a test can observe contention
+// deterministically instead of polling goroutine stacks. The observer is wired
+// into the harness's command registry at construction.
 func (h *harness) watchStdinContention() <-chan struct{} {
-	contended := make(chan struct{}, 1)
-	h.srv.SetStdinOpWaitHook(func() {
-		select {
-		case contended <- struct{}{}:
-		default:
-		}
-	})
-	return contended
+	return h.stdinContended
 }
 
 // startStdinCommand starts a detached command through the route and returns the

@@ -11,6 +11,7 @@ import (
 	faketestsupport "aiboxd/internal/adapters/outbound/fake/tests/support"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/sandbox/store"
 	"aiboxd/internal/shared/image"
 )
 
@@ -70,6 +71,11 @@ type support struct {
 	// logs is what logf was called with, appended under the same lock, so a test
 	// asserting the non-fatal sync log does not race a stop goroutine.
 	logs []string
+	// waitMu guards waitFn, the test-side callback the lock table's observer
+	// dispatches to. The observer is installed once at construction; tests route
+	// it here instead of mutating the table.
+	waitMu sync.Mutex
+	waitFn func(string)
 }
 
 func newSupport() *support {
@@ -83,10 +89,10 @@ func newSupport() *support {
 		artifacts: fake.NewArtifactStore(rec),
 		ids:       fake.NewIDs(),
 		machines:  sandbox.NewMachines(),
-		locks:     sandbox.NewLocks(),
 		snapshots: fake.NewSnapshotStore(rec),
 		repo:      sandbox.NewRepo(),
 	}
+	h.locks = store.NewLocks(store.WithWaitObserver(h.signalWait))
 	// The logger appends to the harness's own log under the recorder's mutex: one
 	// lock for both logs, since a stop goroutine may write while the test reads. A
 	// test that wants silence simply never reads logLines.
@@ -94,6 +100,21 @@ func newSupport() *support {
 		h.rec.RecordInto(fmt.Sprintf(format, args...), &h.logs)
 	}
 	return h
+}
+
+func (h *support) signalWait(id string) {
+	h.waitMu.Lock()
+	fn := h.waitFn
+	h.waitMu.Unlock()
+	if fn != nil {
+		fn(id)
+	}
+}
+
+func (h *support) onWait(fn func(string)) {
+	h.waitMu.Lock()
+	h.waitFn = fn
+	h.waitMu.Unlock()
 }
 
 // deps returns the wiring shared by every use case under test, so they all
@@ -306,12 +327,12 @@ func (h *support) locksHeld() int { return h.locks.Held() }
 // launched and never blocks Acquire itself.
 func (h *support) waitSignal() <-chan string {
 	waiting := make(chan string, 1)
-	h.locks.OnWait = func(id string) {
+	h.onWait(func(id string) {
 		select {
 		case waiting <- id:
 		default:
 		}
-	}
+	})
 	return waiting
 }
 

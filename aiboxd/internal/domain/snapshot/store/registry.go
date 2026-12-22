@@ -38,9 +38,22 @@ type SnapshotRegistry struct {
 	nowFn    func() time.Time
 }
 
+// RegistryOption configures a SnapshotRegistry at construction time.
+type RegistryOption func(*SnapshotRegistry)
+
+// WithClock installs the clock used for expiry checks and MarkDeleted
+// timestamps. A nil function means time.Now.
+func WithClock(fn func() time.Time) RegistryOption {
+	return func(r *SnapshotRegistry) { r.nowFn = fn }
+}
+
 // NewSnapshotRegistry returns an empty registry.
-func NewSnapshotRegistry() *SnapshotRegistry {
-	return &SnapshotRegistry{byID: map[string]model.Snapshot{}}
+func NewSnapshotRegistry(opts ...RegistryOption) *SnapshotRegistry {
+	r := &SnapshotRegistry{byID: map[string]model.Snapshot{}}
+	for _, opt := range opts {
+		opt(r)
+	}
+	return r
 }
 
 // SetOnChange installs the hook run after each successful Put and MarkDeleted.
@@ -51,16 +64,9 @@ func (r *SnapshotRegistry) SetOnChange(fn func()) {
 	r.mu.Unlock()
 }
 
-// SetNow installs the clock used for expiry checks and MarkDeleted timestamps.
-// A nil function (the default) means time.Now.
-func (r *SnapshotRegistry) SetNow(fn func() time.Time) {
-	r.mu.Lock()
-	r.nowFn = fn
-	r.mu.Unlock()
-}
-
-// now reads the registry's clock.
-func (r *SnapshotRegistry) now() time.Time {
+// Now reads the registry's clock. It is the one time source the snapshot
+// slice uses for timestamps and expiry checks.
+func (r *SnapshotRegistry) Now() time.Time {
 	r.mu.RLock()
 	fn := r.nowFn
 	r.mu.RUnlock()
@@ -69,6 +75,9 @@ func (r *SnapshotRegistry) now() time.Time {
 	}
 	return fn()
 }
+
+// now is the package-internal alias for Now.
+func (r *SnapshotRegistry) now() time.Time { return r.Now() }
 
 // Put stores s under its id, overwriting any previous record. A value, not a
 // pointer: the map is the shared state and a caller holding a reference to a

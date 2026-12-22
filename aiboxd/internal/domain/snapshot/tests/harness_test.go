@@ -2,11 +2,13 @@ package tests
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"aiboxd/internal/adapters/outbound/fake"
 	"aiboxd/internal/adapters/outbound/fake/tests/support"
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/sandbox/store"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/image"
 )
@@ -39,11 +41,16 @@ type harness struct {
 	// service must be handed: deps() prefers it so the parked call is the one the
 	// use case actually makes.
 	blocking *support.BlockingSnapshotStore
+	// waitMu guards waitFn, the test-side callback the lock table's observer
+	// dispatches to. The observer is installed once at construction; tests route
+	// it here instead of mutating the table.
+	waitMu sync.Mutex
+	waitFn func(string)
 }
 
 func newHarness() *harness {
 	rec := fake.NewRecorder()
-	return &harness{
+	h := &harness{
 		rec:       rec,
 		runtime:   fake.NewRuntime(rec),
 		network:   fake.NewNetwork(rec),
@@ -51,10 +58,20 @@ func newHarness() *harness {
 		artifacts: fake.NewArtifactStore(rec),
 		ids:       fake.NewIDs(),
 		machines:  sandbox.NewMachines(),
-		locks:     sandbox.NewLocks(),
 		snapshots: fake.NewSnapshotStore(rec),
 		registry:  snapshot.NewSnapshotRegistry(),
 		repo:      sandbox.NewRepo(),
+	}
+	h.locks = store.NewLocks(store.WithWaitObserver(h.signalWait))
+	return h
+}
+
+func (h *harness) signalWait(id string) {
+	h.waitMu.Lock()
+	fn := h.waitFn
+	h.waitMu.Unlock()
+	if fn != nil {
+		fn(id)
 	}
 }
 
@@ -148,12 +165,14 @@ func (h *harness) calls() []string { return h.rec.Calls() }
 // launched and never blocks Acquire itself.
 func (h *harness) waitSignal() <-chan string {
 	waiting := make(chan string, 1)
-	h.locks.OnWait = func(id string) {
+	h.waitMu.Lock()
+	h.waitFn = func(id string) {
 		select {
 		case waiting <- id:
 		default:
 		}
 	}
+	h.waitMu.Unlock()
 	return waiting
 }
 

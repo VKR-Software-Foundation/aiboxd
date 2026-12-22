@@ -5,6 +5,7 @@ import (
 
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
+	snapshotstore "aiboxd/internal/domain/snapshot/store"
 
 	"encoding/json"
 	"net/http"
@@ -78,13 +79,11 @@ func newSnapshotHarness(t *testing.T) *snapshotHarness {
 		Locks:      h.locks,
 		Sandboxes:  h.repo,
 	}
-	registry := snapshot.NewSnapshotRegistry()
-	registry.SetNow(clock.Now)
+	registry := snapshotstore.NewSnapshotRegistry(snapshotstore.WithClock(clock.Now))
 	deps := snapshot.Deps{
 		Deps:      sbDeps,
 		Snapshots: fake.NewSnapshotStore(h.rec),
 		Registry:  registry,
-		Now:       clock.Now,
 	}
 	store := deps.Snapshots.(*fake.SnapshotStore)
 	// The service is built against THIS Deps (the harness's own create use
@@ -94,11 +93,7 @@ func newSnapshotHarness(t *testing.T) *snapshotHarness {
 	// binary's single wiring — through the slice constructor, which is what
 	// joins the create-from-snapshot seam to this registry and this store.
 	h.createUC = snapshot.NewCreateSandbox(deps)
-	h.srv = daemon.NewSandboxServer(h.createUC, h.repo, h.imageMap, daemon.ServerOptions{AuthToken: testToken})
-	h.srv.SetCommandRunner(h.runUC)
-	h.srv.SetStopRunner(h.stopUC)
-	h.srv.SetResumeRunner(h.resumeUC)
-	h.srv.SetDNS([]string{"203.0.113.9"})
+	h.srv = h.newServer()
 	svc := snapshot.NewSnapshotService(deps, h.repo)
 	h.srv.SetSnapshots(svc)
 	return &snapshotHarness{harness: h, snapshots: svc, store: store, clock: clock}

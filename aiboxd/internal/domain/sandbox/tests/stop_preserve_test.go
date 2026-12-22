@@ -612,9 +612,9 @@ func TestStopCancelledWhileWaitingReturnsContextError(t *testing.T) {
 	defer release()
 
 	ctx := newDeadlineContext()
-	h.locks.OnWait = func(string) { ctx.cancel() }
+	h.onWait(func(string) { ctx.cancel() })
 	err = sandbox.NewStopSandbox(h.deps(), repoWith(sb)).StopSandbox(ctx, sb.ID())
-	h.locks.OnWait = nil
+	h.onWait(nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
 	}

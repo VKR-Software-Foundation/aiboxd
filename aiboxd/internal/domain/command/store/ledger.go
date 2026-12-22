@@ -261,8 +261,8 @@ func (r *CommandRecord) PoisonStdin() {
 // guest I/O.
 func (r *CommandRecord) WithStdinOp(fn func() error) error {
 	if !r.stdinOpMu.TryLock() {
-		if r.OnStdinOpWait != nil {
-			r.OnStdinOpWait()
+		if r.onStdinOpWait != nil {
+			r.onStdinOpWait()
 		}
 		r.stdinOpMu.Lock()
 	}

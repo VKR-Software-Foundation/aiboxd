@@ -4,13 +4,16 @@ import (
 	"aiboxd/internal/adapters/inbound/daemon"
 
 	"aiboxd/internal/domain/command"
+	commandstore "aiboxd/internal/domain/command/store"
 	"aiboxd/internal/domain/sandbox"
+	sandboxstore "aiboxd/internal/domain/sandbox/store"
 
 	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"aiboxd/internal/adapters/outbound/fake"
@@ -56,6 +59,16 @@ type harness struct {
 	// imageMap is what the server was built with, so capSandboxes can rebuild the
 	// server without reading the server's unexported field.
 	imageMap daemon.ImageMapSource
+	// commands is the server's command registry, created once with the stdin
+	// contention observer so a rebuilt server keeps the same wiring.
+	commands *command.CommandRegistry
+	// stdinContended receives when a stdin request contends on a command's
+	// per-command operation lock.
+	stdinContended chan struct{}
+	// waitMu guards waitFn, the test-side callback the lock table's observer
+	// dispatches to.
+	waitMu sync.Mutex
+	waitFn func(string)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -67,6 +80,10 @@ func newHarness(t *testing.T) *harness {
 	// snapshot each add their own fields on top of the same value, so a create
 	// and a command address the same Machines, Locks and Sandboxes table.
 	var control command.GuestAgent = fake.NewAgent(rec)
+	var h *harness
+	locks := sandboxstore.NewLocks(sandboxstore.WithWaitObserver(func(id string) {
+		h.signalWait(id)
+	}))
 	sbDeps := sandbox.Deps{
 		Runtime:    fake.NewRuntime(rec),
 		Network:    netAdapter,
@@ -74,7 +91,7 @@ func newHarness(t *testing.T) *harness {
 		Artifacts:  fake.NewArtifactStore(rec),
 		IDs:        fake.NewIDs(),
 		Machines:   sandbox.NewMachines(),
-		Locks:      sandbox.NewLocks(),
+		Locks:      locks,
 		// The repo IS the counter, so the admission rule reads the same
 		// collection the list route serves. Capacity is left unconfigured
 		// here; capSandboxes sets it on a rebuilt use case.
@@ -85,38 +102,67 @@ func newHarness(t *testing.T) *harness {
 		Control: control,
 		Stream:  fake.NewStreamer(rec),
 	}
-	h := &harness{
-		createUC:  sandbox.NewCreateSandbox(sbDeps),
-		stopUC:    sandbox.NewStopSandbox(sbDeps, repo),
-		resumeUC:  sandbox.NewResumeSandbox(sbDeps, repo),
-		runUC:     command.NewRunCommand(deps, repo),
-		repo:      repo,
-		rec:       rec,
-		artifacts: sbDeps.Artifacts.(*fake.ArtifactStore),
-		runtime:   sbDeps.Runtime.(*fake.Runtime),
-		stream:    deps.Stream.(*fake.Streamer),
-		net:       netAdapter,
-		agent:     deps.Control.(*fake.Agent),
-		machines:  sbDeps.Machines.(*sandbox.Machines),
-		locks:     sbDeps.Locks.(*sandbox.Locks),
-		auth:      true,
+	stdinContended := make(chan struct{}, 1)
+	commands := commandstore.NewCommandRegistry(commandstore.WithStdinOpWait(func() {
+		select {
+		case stdinContended <- struct{}{}:
+		default:
+		}
+	}))
+	h = &harness{
+		createUC:       sandbox.NewCreateSandbox(sbDeps),
+		stopUC:         sandbox.NewStopSandbox(sbDeps, repo),
+		resumeUC:       sandbox.NewResumeSandbox(sbDeps, repo),
+		runUC:          command.NewRunCommand(deps, repo),
+		repo:           repo,
+		rec:            rec,
+		artifacts:      sbDeps.Artifacts.(*fake.ArtifactStore),
+		runtime:        sbDeps.Runtime.(*fake.Runtime),
+		stream:         deps.Stream.(*fake.Streamer),
+		net:            netAdapter,
+		agent:          deps.Control.(*fake.Agent),
+		machines:       sbDeps.Machines.(*sandbox.Machines),
+		locks:          sbDeps.Locks.(*sandbox.Locks),
+		commands:       commands,
+		stdinContended: stdinContended,
+		auth:           true,
 	}
 	imageMap, err := daemon.LoadImageMap("")
 	if err != nil {
 		t.Fatalf("LoadImageMap: %v", err)
 	}
 	h.imageMap = imageMap
-	h.srv = daemon.NewSandboxServer(h.createUC, repo, imageMap, daemon.ServerOptions{AuthToken: testToken})
-	h.srv.SetCommandRunner(h.runUC)
-	h.srv.SetStopRunner(h.stopUC)
-	h.srv.SetResumeRunner(h.resumeUC)
+	h.srv = h.newServer()
+	return h
+}
+
+func (h *harness) newServer() *daemon.Server {
+	srv := daemon.NewSandboxServerWithCommandRegistry(h.createUC, h.repo, h.imageMap, daemon.ServerOptions{AuthToken: testToken}, h.commands)
+	srv.SetCommandRunner(h.runUC)
+	srv.SetStopRunner(h.stopUC)
+	srv.SetResumeRunner(h.resumeUC)
 	// The resolved guest resolvers, as the composition root installs them. The
 	// use case REFUSES a create with none (a guest that cannot resolve boots
 	// Ready and then fails every name lookup), so a harness without this could
 	// not create a sandbox at all. The value is a documentation address: the
 	// fakes only record it.
-	h.srv.SetDNS([]string{"203.0.113.9"})
-	return h
+	srv.SetDNS([]string{"203.0.113.9"})
+	return srv
+}
+
+func (h *harness) signalWait(id string) {
+	h.waitMu.Lock()
+	fn := h.waitFn
+	h.waitMu.Unlock()
+	if fn != nil {
+		fn(id)
+	}
+}
+
+func (h *harness) onWait(fn func(string)) {
+	h.waitMu.Lock()
+	h.waitFn = fn
+	h.waitMu.Unlock()
 }
 
 // attachFails makes the harness's network adapter fail every Attach. Attach is
@@ -150,11 +196,7 @@ func (h *harness) capSandboxes(t *testing.T, n int) {
 		Capacity:   max,
 	}
 	h.createUC = sandbox.NewCreateSandbox(deps)
-	h.srv = daemon.NewSandboxServer(h.createUC, h.repo, h.imageMap, daemon.ServerOptions{AuthToken: testToken})
-	h.srv.SetCommandRunner(h.runUC)
-	h.srv.SetStopRunner(h.stopUC)
-	h.srv.SetResumeRunner(h.resumeUC)
-	h.srv.SetDNS([]string{"203.0.113.9"})
+	h.srv = h.newServer()
 }
 
 // do issues one request and returns the recorded response.

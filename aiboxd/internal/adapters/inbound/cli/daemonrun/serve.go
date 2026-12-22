@@ -192,11 +192,15 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	// the process runs; it starts only after every refusal path, the startup
 	// sweep and the listener are behind us, and it is stopped and waited for
 	// before ServeHTTP returns.
-	reaper := StartSnapshotReaper(ctx, SnapshotReaperConfig{
+	reaper, rerr := StartSnapshotReaper(ctx, SnapshotReaperConfig{
 		Service:  snapSvc,
 		Logw:     cfg.Logw,
 		Interval: snapshotReapInterval,
 	})
+	if rerr != nil {
+		_ = ln.Close()
+		return rerr
+	}
 	defer reaper.Stop()
 
 	server := &http.Server{
@@ -255,12 +259,14 @@ type SnapshotReaperService interface {
 
 // SnapshotReaperConfig is the named parameter bundle for StartSnapshotReaper.
 type SnapshotReaperConfig struct {
-	Service  SnapshotReaperService
-	Logw     io.Writer
+	Service SnapshotReaperService
+	Logw    io.Writer
+	// Interval is how often the reaper runs. A non-positive value uses the
+	// production default (snapshotReapInterval).
 	Interval time.Duration
-	// Ticks optionally supplies the tick source; nil uses a time.Ticker at
-	// Interval.
-	Ticks <-chan time.Time
+	// NewTicker builds the tick source for Interval and returns the tick
+	// channel plus its stop function. Nil uses time.NewTicker(Interval).
+	NewTicker func(time.Duration) (<-chan time.Time, func())
 }
 
 // SnapshotReaper is a running snapshot reaper loop.
@@ -270,17 +276,32 @@ type SnapshotReaper struct {
 }
 
 // StartSnapshotReaper starts the daemon-lifetime snapshot reaper. Stop cancels
-// it and waits for its goroutine to exit; Done is closed once it has.
-func StartSnapshotReaper(ctx context.Context, cfg SnapshotReaperConfig) *SnapshotReaper {
+// it and waits for its goroutine to exit; Done is closed once it has. A nil
+// Service is refused with an error; a non-positive Interval uses the production
+// default.
+func StartSnapshotReaper(ctx context.Context, cfg SnapshotReaperConfig) (*SnapshotReaper, error) {
+	if cfg.Service == nil {
+		return nil, fmt.Errorf("snapshot reaper: Service is nil")
+	}
+	interval := cfg.Interval
+	if interval <= 0 {
+		interval = snapshotReapInterval
+	}
+	var ticks <-chan time.Time
+	var stopTicker func()
+	if cfg.NewTicker != nil {
+		ticks, stopTicker = cfg.NewTicker(interval)
+	} else {
+		ticker := time.NewTicker(interval)
+		ticks = ticker.C
+		stopTicker = ticker.Stop
+	}
 	reapCtx, cancel := context.WithCancel(ctx)
 	r := &SnapshotReaper{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(r.done)
-		ticks := cfg.Ticks
-		if ticks == nil {
-			ticker := time.NewTicker(cfg.Interval)
-			defer ticker.Stop()
-			ticks = ticker.C
+		if stopTicker != nil {
+			defer stopTicker()
 		}
 		for {
 			select {
@@ -293,7 +314,7 @@ func StartSnapshotReaper(ctx context.Context, cfg SnapshotReaperConfig) *Snapsho
 			}
 		}
 	}()
-	return r
+	return r, nil
 }
 
 // Done is closed once the reaper goroutine has exited.

@@ -262,12 +262,12 @@ func TestStopWhileAVerbHoldsTheLockPicksUpTheState(t *testing.T) {
 	defer release()
 
 	waited := make(chan string, 1)
-	h.locks.OnWait = func(id string) {
+	h.onWait(func(id string) {
 		select {
 		case waited <- id:
 		default:
 		}
-	}
+	})
 
 	done := make(chan int, 1)
 	go func() {
