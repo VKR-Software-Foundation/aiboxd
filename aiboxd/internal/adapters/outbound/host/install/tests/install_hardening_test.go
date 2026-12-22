@@ -187,7 +187,7 @@ func seedInstallAssetsFor(t *testing.T, goarch string) (string, []string) {
 // On an amd64 host an arm64 install must still copy the aarch64/arm64 plan.
 //
 // Mutation that makes it red: iterating the package Assets in Run/preflight/
-// UninstallPaths instead of deriving from opts.FetchDeps.
+// uninstallPathsFor instead of deriving from opts.FetchDeps.
 func TestInstallAndUninstallFollowFetchDepsArch(t *testing.T) {
 	assets, rels := seedInstallAssetsFor(t, "arm64")
 	bin := writeStandInBinary(t)

@@ -71,9 +71,9 @@ func assertAssetsGone(t *testing.T, dest, prefix string) {
 // writable, which is what a changed /usr looks like to resolvedAssetsPrefix. It
 // must still remove the assets from the recorded fallback.
 //
-// MUTATION: recomputing resolvedAssetsPrefix in UninstallPaths and ignoring the
-// recorded unit value — red, because the removals go to the default root, which
-// holds none of these assets, and the fallback tree survives.
+// MUTATION: recomputing resolvedAssetsPrefix inside uninstallAssetsPrefix and
+// ignoring the recorded unit value — red, because the removals go to the default
+// root, which holds none of these assets, and the fallback tree survives.
 func TestUninstallUsesTheRecordedAssetsPrefixNotTheProbe(t *testing.T) {
 	dest, _ := installWithFallback(t)
 	const fallback = "/var/lib/aiboxd/assets"
@@ -173,8 +173,19 @@ func TestUninstallFallsBackToTheProbeWhenNoRecordExists(t *testing.T) {
 // it is a value an attacker who can write the unit controls. A `..` segment or a
 // relative path in the record must be refused rather than fed to a removal.
 //
-// MUTATION: using the parsed value straight from the unit without validatePath —
-// red, because the removals are built from `..`-bearing paths.
+// MUTATION: dropping the rec.err propagation in validateUninstallPaths, so an
+// unusable record falls through to the reported value — red, because the failure
+// no longer names the record (and the removals are then built from it).
+//
+// Removing validatePath alone is a DIFFERENT mutation and does not move the exit
+// status: the record is still returned, Uninstall rewrites the prefix,
+// filepath.Join cleans the `..` away, and a layout check catches the path a second
+// time, so a test that only asks "did it fail?" passes while the removal target
+// has moved somewhere the record never named. That is why the assertion below is
+// on the failure CLASS: the exit status must be the refusal's ExitFail, the
+// RECORD must be named as the cause, no removal may have been attempted, and a
+// file under the prefix must be untouched. A sentinel-and-continue guard, or one
+// that failed only later at a removal, cannot satisfy this.
 func TestUninstallRefusesAnUnsafeRecordedPrefix(t *testing.T) {
 	for _, recorded := range []string{
 		"/var/lib/aiboxd/assets/../../../etc",
@@ -190,6 +201,17 @@ func TestUninstallRefusesAnUnsafeRecordedPrefix(t *testing.T) {
 			if err := os.WriteFile(unit, []byte(body), 0o644); err != nil {
 				t.Fatalf("seed unit: %v", err)
 			}
+			// A tree the record's `..` would reach, so a removal that went ahead
+			// is visible rather than vacuously absent.
+			etc := filepath.Join(stage, "etc")
+			if err := os.MkdirAll(etc, 0o755); err != nil {
+				t.Fatalf("mkdir etc: %v", err)
+			}
+			const canary = "must-survive"
+			canaryPath := filepath.Join(etc, canary)
+			if err := os.WriteFile(canaryPath, []byte(canary), 0o644); err != nil {
+				t.Fatalf("seed canary: %v", err)
+			}
 
 			uopts := uninstallOptions(stage)
 			var out, errb bytes.Buffer
@@ -199,6 +221,17 @@ func TestUninstallRefusesAnUnsafeRecordedPrefix(t *testing.T) {
 			}
 			if !strings.Contains(errb.String(), "assets prefix recorded in") {
 				t.Errorf("refusal does not name the recorded prefix as the cause:\n%s", errb.String())
+			}
+			// A refusal happens BEFORE any removal: a report of "removing the
+			// files", or of a failed removal, is a different failure class.
+			if strings.Contains(out.String(), "removing the files") ||
+				strings.Contains(errb.String(), "remove ") {
+				t.Errorf("uninstall started removing after an unusable record; the record must be "+
+					"refused before any removal:\nstdout:\n%s\nstderr:\n%s", out.String(), errb.String())
+			}
+			if got, err := os.ReadFile(canaryPath); err != nil || string(got) != canary {
+				t.Errorf("uninstall removed a file under the recorded prefix despite refusing it: "+
+					"%v/%q; a refusal must not have touched the tree", err, got)
 			}
 		})
 	}

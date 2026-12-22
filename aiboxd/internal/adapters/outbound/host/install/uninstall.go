@@ -113,18 +113,14 @@ func (o *Opts) purgeTarget(p string) (string, error) {
 	return full, nil
 }
 
-// UninstallPaths is what install wrote (the asset ROOT is excluded); Uninstall checks CheckArch.
+// uninstallPathsFor is what install wrote (the asset ROOT is excluded), with the
+// asset prefix resolved by the CALLER so validation and removal act on one value.
 //
-// The asset paths are derived from the prefix install RECORDED (see
-// uninstallAssetsPrefix), not from a fresh writability probe: a /usr that became
-// read-only or writable since the install would otherwise move every removal to
-// a tree install never wrote.
-func UninstallPaths(opts *Opts) []string {
-	return uninstallPathsFor(opts, uninstallAssetsPrefix(opts))
-}
-
-// uninstallPathsFor is UninstallPaths with the asset prefix resolved by the
-// caller, so validation and removal act on one value.
+// The prefix is the one install RECORDED (see uninstallAssetsPrefix), never a
+// fresh writability probe: a /usr that became read-only or writable since the
+// install would otherwise move every removal to a tree install never wrote. There
+// is deliberately no wrapper that re-reads the record — reading it once in
+// Uninstall is what keeps the check and the removals from disagreeing.
 func uninstallPathsFor(opts *Opts, assetsPrefix string) []string {
 	paths := []string{
 		filepath.Join(opts.Prefix, "bin", "aiboxd"),
