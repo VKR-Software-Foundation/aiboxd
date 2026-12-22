@@ -119,13 +119,23 @@ func TestServeHTTPShutdownWaitsForDetachedDrain(t *testing.T) {
 	const token = "test-token"
 	serveDone := make(chan error, 1)
 	go func() {
-		serveDone <- daemonrun.ServeHTTP(ctx, "127.0.0.1:0",
-			sandbox.NewCreateSandbox(sbDeps),
-			command.NewRunCommand(cmdDeps, repo),
-			sandbox.NewStopSandbox(sbDeps, repo),
-			repo, images, sbDeps, cmdDeps, snapDeps,
-			options.BackendFake, kernel.GIDRoot, token, t.TempDir(),
-			[]string{"203.0.113.9"}, &logs)
+		serveDone <- daemonrun.ServeHTTP(ctx, daemonrun.ServeConfig{
+			Addr:        "127.0.0.1:0",
+			Create:      sandbox.NewCreateSandbox(sbDeps),
+			Run:         command.NewRunCommand(cmdDeps, repo),
+			Stop:        sandbox.NewStopSandbox(sbDeps, repo),
+			Repo:        repo,
+			Images:      images,
+			Deps:        sbDeps,
+			CmdDeps:     cmdDeps,
+			SnapDeps:    snapDeps,
+			BackendName: options.BackendFake,
+			GIDPolicy:   kernel.GIDRoot,
+			AuthToken:   token,
+			ChrootBase:  t.TempDir(),
+			DNS:         []string{"203.0.113.9"},
+			Logw:        &logs,
+		})
 	}()
 
 	waitUntil(t, 3*time.Second, "the daemon to log its serving address", func() bool {

@@ -34,6 +34,27 @@ import (
 // sweep already handles a restart.
 const snapshotReapInterval = time.Minute
 
+// ServeConfig is the named parameter bundle for ServeHTTP. A struct keeps the
+// call sites readable at this many dependencies and lets a caller state only
+// what it has; zero values preserve the existing "unwired" degradation.
+type ServeConfig struct {
+	Addr        string
+	Create      *sandbox.CreateSandbox
+	Run         *cmdp.RunCommand
+	Stop        *sandbox.StopSandbox
+	Repo        *sandbox.Repo
+	Images      daemon.ImageMapSource
+	Deps        sandbox.Deps
+	CmdDeps     cmdp.Deps
+	SnapDeps    snapshot.Deps
+	BackendName string
+	GIDPolicy   kernel.UserGroupPolicy
+	AuthToken   string
+	ChrootBase  string
+	DNS         []string
+	Logw        io.Writer
+}
+
 // ServeHTTP runs the Vercel-compatible API until ctx is cancelled.
 //
 // It is exported for the test that asserts the auth refusal fires BEFORE the
@@ -49,7 +70,7 @@ const snapshotReapInterval = time.Minute
 // Shutdown waits for in-flight requests: a create that is halfway through
 // materialising an image is a real VM on a real host, and abandoning it on
 // Ctrl-C would leak it. The timeout is the backstop for a wedged request.
-func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, run *cmdp.RunCommand, stop *sandbox.StopSandbox, repo *sandbox.Repo, images daemon.ImageMapSource, deps sandbox.Deps, cmdDeps cmdp.Deps, snapDeps snapshot.Deps, backendName string, gidPolicy kernel.UserGroupPolicy, authToken, chrootBase string, dns []string, logw io.Writer) error {
+func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	// The token is checked HERE, before the server is built and before
 	// net.Listen, not inside the handler. main already refused to get this far
 	// without one; the repeat is because serveHTTP is a seam a test (or a
@@ -59,59 +80,72 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	//
 	// An empty token is refused here rather than left to SetAuthToken's panic:
 	// a startup failure is an error with a message, not a stack trace.
-	if strings.TrimSpace(authToken) == "" {
+	if strings.TrimSpace(cfg.AuthToken) == "" {
 		return fmt.Errorf("-auth-token is required (or set %s): this API creates and "+
 			"drives sandboxes as root, so the daemon will not start without a shared bearer "+
 			"token", options.AuthTokenEnvName())
 	}
 
-	srv := daemon.NewSandboxServer(create, repo, images, daemon.ServerOptions{AuthToken: authToken})
-	srv.SetCommandRunner(run)
-	srv.SetStopRunner(stop)
+	// Guest fs/stdin wiring is resolved BEFORE the server is built and before
+	// the lock/listener: the concrete machine registry is a precondition of
+	// SetFileSystem/SetStdinWriter (both panic on nil), so a missing registry is
+	// a startup error naming it rather than a panic or a silent drop. The fake
+	// backend leaves the guest wiring unset, so both routes keep answering their
+	// typed 501 there.
+	fsAgent := wiring.FileSystem(cfg.BackendName, cfg.CmdDeps.Control)
+	stdinWriter := wiring.StdinWriter(cfg.BackendName, cfg.CmdDeps.Control)
+	var machines *sandbox.Machines
+	if fsAgent != nil || stdinWriter != nil {
+		m, ok := cfg.Deps.Machines.(*sandbox.Machines)
+		if !ok || m == nil {
+			return fmt.Errorf("daemon: guest filesystem/stdin wiring requires a non-nil *sandbox.Machines machine registry in Deps.Machines (got %T)", cfg.Deps.Machines)
+		}
+		machines = m
+	}
+
+	srv := daemon.NewSandboxServer(cfg.Create, cfg.Repo, cfg.Images, daemon.ServerOptions{AuthToken: cfg.AuthToken})
+	srv.SetCommandRunner(cfg.Run)
+	srv.SetStopRunner(cfg.Stop)
 	// The resume use case is built from the same Deps and repo as create, stop
 	// and run: it is constructed HERE rather than passed in so serveHTTP's
 	// signature stays the one the tests and runDaemon already depend on. It is
 	// wired, not optional: GET ?resume=true is how a client answers the 410
 	// sandbox_stopped the session routes emit, and an unwired server would answer
 	// that 410 forever.
-	srv.SetResumeRunner(sandbox.NewResumeSandbox(deps, repo))
+	srv.SetResumeRunner(sandbox.NewResumeSandbox(cfg.Deps, cfg.Repo))
 	// The explicit-snapshot service is wired from the same Deps and repo, and
 	// for the same reason: the four snapshot routes are the surface an SDK
 	// client takes to capture a session and then boot a new sandbox from it, and
 	// an unwired server would answer every one of them 501 while the use cases
 	// underneath were perfectly capable.
-	snapSvc := snapshot.NewSnapshotService(snapDeps, repo)
+	snapSvc := snapshot.NewSnapshotService(cfg.SnapDeps, cfg.Repo)
 	srv.SetSnapshots(snapSvc)
 	// The -gid-policy the process was started with reaches every sandbox created
 	// through the API. This is the path `make conformance` and every SDK client
 	// take, so without it the flag would be observable only in run()'s demo and
 	// the setting would be inert where it actually matters.
-	srv.SetGIDPolicy(gidPolicy)
+	srv.SetGIDPolicy(cfg.GIDPolicy)
 	// The resolved guest resolvers reach every sandbox created through the API
 	// for the same reason: this is the path `make conformance` and every SDK
 	// client take, so without it -dns would be observable only in run()'s demo
 	// and the setting would be inert exactly where it matters. There is no
 	// default filled in here: an empty list is refused by the use case before
 	// anything boots.
-	srv.SetDNS(dns)
+	srv.SetDNS(cfg.DNS)
 	// fs/write, fs/read and fs/mkdir all run their commands on the agent
 	// channel inside the container. The real backend wires it; the fake leaves it
 	// unset so all three routes answer a typed 501 instead of reporting bytes and
 	// directories that do not exist. fs/write used to be wired separately, to a
 	// CopyFile writer whose bytes no container could see.
-	// deps.Machines is the port; the server's guard wants the concrete registry
-	// the real backend wires. The fake never sets either, so a failed assertion
-	// stays nil and the routes keep answering their typed 501.
-	machines, _ := deps.Machines.(*sandbox.Machines)
-	if a := wiring.FileSystem(backendName, cmdDeps.Control); a != nil {
-		srv.SetFileSystem(a, machines)
+	if fsAgent != nil {
+		srv.SetFileSystem(fsAgent, machines)
 	}
 	// The stdin route writes into a command started earlier, so it needs the
 	// guest channel and the machine registry — same rule again: the real backend
 	// wires it, the fake leaves it unset and the route answers a typed 501
 	// instead of reporting bytesWritten for a pipe that does not exist.
-	if w := wiring.StdinWriter(backendName, cmdDeps.Control); w != nil {
-		srv.SetStdinWriter(w, machines)
+	if stdinWriter != nil {
+		srv.SetStdinWriter(stdinWriter, machines)
 	}
 
 	// The chroot base is claimed BEFORE a listener exists, for the same reason
@@ -123,16 +157,16 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	// logged, never returned: a jail the sweep could not tidy must not stop the
 	// control plane. A LOCK error is returned: two owners of one chroot base
 	// would sweep each other's live jails.
-	sweeper, _ := deps.Runtime.(backend.OrphanSweeper)
+	sweeper, _ := cfg.Deps.Runtime.(backend.OrphanSweeper)
 	// The netns reconcile is the sibling assertion, for the same reason: the
 	// fake network adapter has no namespaces, so the concept stays out of the
 	// port. The fake backend IDs restart at sb-1 each process (deterministic
 	// fake.NewIDs()), while the real backend mints random IDs (wiring.RandomIDs);
 	// the reconcile still runs because a surviving <NetNSDir> from a previous
 	// daemon and user-chosen sandbox names can collide.
-	netnsRec, _ := deps.Network.(backend.NetNSReconciler)
-	lock, lerr := backend.StartupSweepLogged(ctx, backendName, chrootBase, sweeper, func(f string, a ...any) {
-		fmt.Fprintf(writerOr(logw, os.Stderr), f+"\n", a...)
+	netnsRec, _ := cfg.Deps.Network.(backend.NetNSReconciler)
+	lock, lerr := backend.StartupSweepLogged(ctx, cfg.BackendName, cfg.ChrootBase, sweeper, func(f string, a ...any) {
+		fmt.Fprintf(writerOr(cfg.Logw, os.Stderr), f+"\n", a...)
 	}, netnsRec)
 	if lerr != nil {
 		return lerr
@@ -143,9 +177,9 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 		defer lock.Close()
 	}
 
-	ln, err := net.Listen("tcp", addr)
+	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
-		return fmt.Errorf("listen on %s: %w", addr, err)
+		return fmt.Errorf("listen on %s: %w", cfg.Addr, err)
 	}
 
 	// Expired snapshots are hidden from every client-facing reader, but hiding
@@ -153,7 +187,7 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	// the process runs; it starts only after every refusal path, the startup
 	// sweep and the listener are behind us, and it is stopped and waited for
 	// before ServeHTTP returns.
-	stopReaper := startSnapshotReaper(ctx, snapSvc, logw, snapshotReapInterval)
+	stopReaper := startSnapshotReaper(ctx, snapSvc, cfg.Logw, snapshotReapInterval)
 	defer stopReaper()
 
 	server := &http.Server{
@@ -171,7 +205,7 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 
 	errc := make(chan error, 1)
 	go func() {
-		fmt.Fprintf(writerOr(logw, os.Stdout), "serving the Vercel-compatible API on http://%s (image map: %s)\n", ln.Addr(), images.Source)
+		fmt.Fprintf(writerOr(cfg.Logw, os.Stdout), "serving the Vercel-compatible API on http://%s (image map: %s)\n", ln.Addr(), cfg.Images.Source)
 		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
@@ -196,7 +230,7 @@ func ServeHTTP(ctx context.Context, addr string, create *sandbox.CreateSandbox, 
 	if err := srv.Drain(shutdownCtx); err != nil {
 		return fmt.Errorf("wait for detached command streams to drain: %w", err)
 	}
-	fmt.Fprintln(writerOr(logw, os.Stdout), "HTTP server stopped")
+	fmt.Fprintln(writerOr(cfg.Logw, os.Stdout), "HTTP server stopped")
 	return nil
 }
 

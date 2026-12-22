@@ -114,7 +114,23 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// lists depend on whether the demo ran. A served process is a control
 	// plane; the demo stays the CLI it has always been.
 	if httpAddr != "" {
-		return ServeHTTP(ctx, httpAddr, create, cmdp.NewRunCommand(cmdDeps, repo), stop, repo, images, deps, cmdDeps, snapDeps, opts.Backend(), gidPolicy, authToken, opts.ChrootBase(), dns, d.logw)
+		return ServeHTTP(ctx, ServeConfig{
+			Addr:        httpAddr,
+			Create:      create,
+			Run:         cmdp.NewRunCommand(cmdDeps, repo),
+			Stop:        stop,
+			Repo:        repo,
+			Images:      images,
+			Deps:        deps,
+			CmdDeps:     cmdDeps,
+			SnapDeps:    snapDeps,
+			BackendName: opts.Backend(),
+			GIDPolicy:   gidPolicy,
+			AuthToken:   authToken,
+			ChrootBase:  opts.ChrootBase(),
+			DNS:         dns,
+			Logw:        d.logw,
+		})
 	}
 
 	// No -http is the DEMO, and it is the same four verbs a person would type:
@@ -145,6 +161,10 @@ func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Opt
 	demoWiring *sandboxverbs.DemoWiring, cmd sandbox.CreateCommand, execLine string, w io.Writer) error {
 	out := writerOr(w, os.Stdout)
 	errw := writerOr(w, os.Stderr)
+	execArgv, err := options.SplitExecLine(execLine)
+	if err != nil {
+		return fmt.Errorf("-exec: %w", err)
+	}
 	// create: the same body `aiboxd sandbox create` runs. The command's DNS and
 	// GIDPolicy are carried exactly as the daemon resolved them, and its
 	// confirmation is discarded — the `created ...` line below is this function's.
@@ -168,7 +188,7 @@ func runSandboxDemo(ctx context.Context, calls wiring.CallLog, opts *options.Opt
 
 	// exec: the verb's body, so the guest's streams go to the CLI's and the
 	// exit code is the guest's.
-	code, err = sandboxverbs.DemoExec(ctx, opts, deps, repo, demoWiring, sb.ID(), strings.Fields(execLine), out, errw)
+	code, err = sandboxverbs.DemoExec(ctx, opts, deps, repo, demoWiring, sb.ID(), execArgv, out, errw)
 	if err != nil {
 		return err
 	}
