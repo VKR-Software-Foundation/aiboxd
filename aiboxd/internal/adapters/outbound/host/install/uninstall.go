@@ -69,8 +69,8 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 func purgePaths(opts *Opts) []string {
 	return []string{
 		filepath.Join(opts.ConfigDir, "config.toml"),
-		"/var/lib/aiboxd",
-		"/var/log/aiboxd.log",
+		resolvedStateDir(opts),
+		resolvedLogFile(opts),
 	}
 }
 
@@ -162,6 +162,12 @@ func removeInRoot(root *os.Root, name string) (bool, error) {
 // ConfigExample is the generated /etc/aiboxd/config.toml.example. It names the
 // assets prefix the install used, so the staged tree and the file agree.
 func ConfigExample(assetsPrefix string) string {
+	return configExampleWithPaths(assetsPrefix, defaultStateDir, defaultLogFile)
+}
+
+// configExampleWithPaths generates the config example naming the given state
+// directory and log file, so a relocated install writes a config that agrees.
+func configExampleWithPaths(assetsPrefix, stateDir, logFile string) string {
 	return `# aiboxd configuration. Installed by ` + "`aiboxd install`" + `; see ` + "`aiboxd help`" + ` and
 # ` + "`aiboxd run -h`" + ` for every key. Precedence: flag > environment > this file >
 # default.
@@ -192,14 +198,14 @@ http = "127.0.0.1:8081"
 # auth-token is NOT set here on purpose: run generates 32 random bytes on first
 # start and persists them 0600 under StateDirectory=, printing only the path.
 # Setting it in this file is supported but puts the secret in /etc; prefer the
-# generated file at /var/lib/aiboxd/token (moved with token-file).
+# generated file at ` + stateDir + `/token (moved with token-file).
 
 # -backend=real only. Each is required before anything is constructed.
-# chroot-base = "/var/lib/aiboxd/jail"
-# cache-dir   = "/var/lib/aiboxd/cache"
+# chroot-base = "` + stateDir + `/jail"
+# cache-dir   = "` + stateDir + `/cache"
 # assets-dir  = "` + assetsPrefix + `"
 
 [log]
-file = "/var/log/aiboxd.log"
+file = "` + logFile + `"
 `
 }

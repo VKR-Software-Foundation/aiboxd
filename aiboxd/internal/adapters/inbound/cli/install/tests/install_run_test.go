@@ -92,7 +92,7 @@ func TestInstallUsageDocumentsEveryAcceptedFlag(t *testing.T) {
 			page: inboundinstall.Usage(),
 			flags: []string{
 				"prefix", "destdir", "assets-prefix", "assets-dir", "unitdir",
-				"configdir", "binary", "config", "h", "help",
+				"configdir", "binary", "state-dir", "log-file", "config", "h", "help",
 			},
 		},
 		{
@@ -100,7 +100,7 @@ func TestInstallUsageDocumentsEveryAcceptedFlag(t *testing.T) {
 			page: inboundinstall.UninstallUsage(),
 			flags: []string{
 				"prefix", "destdir", "assets-prefix", "unitdir", "configdir",
-				"config", "purge", "h", "help",
+				"state-dir", "log-file", "config", "purge", "h", "help",
 			},
 		},
 	} {
@@ -155,6 +155,67 @@ func TestUninstallRunPurgeRemovesStagedConfigStateAndLog(t *testing.T) {
 		_, err := os.Lstat(p)
 		if (err == nil) != before[i] {
 			t.Errorf("uninstall -destdir ... -purge changed host path %s", p)
+		}
+	}
+}
+
+// TestUninstallRunPurgeRemovesConfiguredStateAndLog: the CLI flags -state-dir
+// and -log-file route through to the purge, so custom state and log paths under
+// the DESTDIR are removed while the default paths staged beside them survive.
+func TestUninstallRunPurgeRemovesConfiguredStateAndLog(t *testing.T) {
+	dest := t.TempDir()
+	custom := []string{
+		"srv/aiboxd-state/token",
+		"srv/aiboxd-state/jail/rootfs.img",
+		"var/log/aiboxd-custom.log",
+	}
+	for _, rel := range custom {
+		p := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte("custom"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+	defaults := []string{
+		"var/lib/aiboxd/token",
+		"var/log/aiboxd.log",
+	}
+	for _, rel := range defaults {
+		p := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte("default"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+
+	var out, errb bytes.Buffer
+	code := inboundinstall.UninstallRun([]string{
+		"-destdir", dest,
+		"-purge",
+		"-state-dir", "/srv/aiboxd-state",
+		"-log-file", "/var/log/aiboxd-custom.log",
+	}, &out, &errb)
+	if code != 0 {
+		t.Fatalf("uninstall -destdir ... -purge -state-dir ... -log-file ... exited %d, want 0 (stdout %q stderr %q)",
+			code, out.String(), errb.String())
+	}
+	for _, rel := range custom {
+		if _, err := os.Lstat(filepath.Join(dest, rel)); err == nil {
+			t.Errorf("uninstall -purge left configured %s behind", rel)
+		}
+	}
+	for _, rel := range defaults {
+		got, err := os.ReadFile(filepath.Join(dest, rel))
+		if err != nil {
+			t.Errorf("uninstall -purge removed default path %s: %v", rel, err)
+			continue
+		}
+		if string(got) != "default" {
+			t.Errorf("uninstall -purge changed default path %s: %q", rel, got)
 		}
 	}
 }

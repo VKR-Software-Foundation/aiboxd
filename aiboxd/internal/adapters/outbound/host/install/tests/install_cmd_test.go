@@ -376,6 +376,43 @@ func TestInstallWritesRealConfigTomlWhenAbsent(t *testing.T) {
 	}
 }
 
+// TestInstallConfigUsesConfiguredStateDirAndLogFile: the generated config names
+// the state directory and log file the options carry, so a relocated install
+// writes a config that agrees with -purge.
+func TestInstallConfigUsesConfiguredStateDirAndLogFile(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.StateDir = "/srv/aiboxd-state"
+	opts.LogFile = "/var/log/aiboxd-custom.log"
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	got := string(readFile(t, filepath.Join(dest, "etc/aiboxd/config.toml")))
+	for _, want := range []string{
+		`file = "/var/log/aiboxd-custom.log"`,
+		"/srv/aiboxd-state/token",
+		`chroot-base = "/srv/aiboxd-state/jail"`,
+		`cache-dir   = "/srv/aiboxd-state/cache"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("config.toml does not name %q:\n%s", want, got)
+		}
+	}
+	for _, forbidden := range []string{"/var/lib/aiboxd", "/var/log/aiboxd.log"} {
+		if strings.Contains(got, forbidden) {
+			t.Errorf("config.toml still names default path %q:\n%s", forbidden, got)
+		}
+	}
+}
+
 // TestInstallPreservesExistingConfigToml: on upgrade or reinstall an operator's
 // config is never overwritten, while the example is refreshed.
 func TestInstallPreservesExistingConfigToml(t *testing.T) {
@@ -588,6 +625,63 @@ func TestUninstallPurgeRemovesConfigStateAndLog(t *testing.T) {
 	errb.Reset()
 	if code := install.Uninstall(purgeOpts, &out, &errb); code != 0 {
 		t.Fatalf("second uninstall -purge exited %d\n%s%s", code, out.String(), errb.String())
+	}
+}
+
+// TestUninstallPurgeUsesConfiguredStateDirAndLogFile: -purge removes the state
+// directory and log file the options name, not the hardcoded defaults. Files at
+// the default paths staged under the same DESTDIR survive.
+func TestUninstallPurgeUsesConfiguredStateDirAndLogFile(t *testing.T) {
+	dest := t.TempDir()
+	custom := []string{
+		"srv/aiboxd-state/token",
+		"srv/aiboxd-state/jail/rootfs.img",
+		"var/log/aiboxd-custom.log",
+	}
+	for _, rel := range custom {
+		p := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte("custom"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+	defaults := []string{
+		"var/lib/aiboxd/token",
+		"var/log/aiboxd.log",
+	}
+	for _, rel := range defaults {
+		p := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte("default"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+
+	opts := uninstallOptions(dest)
+	opts.Purge = true
+	opts.StateDir = "/srv/aiboxd-state"
+	opts.LogFile = "/var/log/aiboxd-custom.log"
+
+	var out, errb bytes.Buffer
+	if code := install.Uninstall(opts, &out, &errb); code != 0 {
+		t.Fatalf("uninstall -purge exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	for _, rel := range custom {
+		if _, err := os.Lstat(filepath.Join(dest, rel)); err == nil {
+			t.Errorf("uninstall -purge left configured %s behind", rel)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dest, "srv/aiboxd-state")); err == nil {
+		t.Errorf("uninstall -purge left the configured state directory behind")
+	}
+	for _, rel := range defaults {
+		if got := string(readFile(t, filepath.Join(dest, rel))); got != "default" {
+			t.Errorf("uninstall -purge changed default path %s: %q", rel, got)
+		}
 	}
 }
 

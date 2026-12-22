@@ -70,6 +70,13 @@ const (
 // assets, and what `aiboxd install`'s own default layout names.
 const InstalledAssetsDir = "/usr/share/aiboxd/assets"
 
+// defaultStateDir and defaultLogFile are the daemon's default state directory
+// and log file, and what uninstall -purge removes when no override is given.
+const (
+	defaultStateDir = "/var/lib/aiboxd"
+	defaultLogFile  = "/var/log/aiboxd.log"
+)
+
 // Opts is every path an install writes under. The defaults are the Makefile's; a
 // test overrides DestDir and the two source paths.
 type Opts struct {
@@ -89,6 +96,12 @@ type Opts struct {
 	// ConfigDir is where config.toml and config.toml.example go, as an absolute
 	// path.
 	ConfigDir string
+	// StateDir is the daemon's state directory (token, jail, cache), as an
+	// absolute path. Uninstall -purge removes it.
+	StateDir string
+	// LogFile is the daemon's log file, as an absolute path. Uninstall -purge
+	// removes it.
+	LogFile string
 	// BinarySource is the already-built aiboxd to install. Empty means the
 	// running executable (the command surface fills this in).
 	BinarySource string
@@ -107,6 +120,8 @@ func DefaultOpts() *Opts {
 		AssetsDir:    "assets",
 		UnitDir:      "",
 		ConfigDir:    "/etc/aiboxd",
+		StateDir:     defaultStateDir,
+		LogFile:      defaultLogFile,
 	}
 }
 
@@ -124,6 +139,23 @@ func (o *Opts) ResolvedUnitDir() string {
 // a tree: /tmp/stage + /usr/local/bin/aiboxd.
 func (o *Opts) Under(p string) string {
 	return filepath.Join(o.DestDir, p)
+}
+
+// resolvedStateDir is StateDir when set, otherwise the daemon's default. A
+// literal Opts with an empty field still resolves the default path.
+func resolvedStateDir(opts *Opts) string {
+	if opts.StateDir != "" {
+		return opts.StateDir
+	}
+	return defaultStateDir
+}
+
+// resolvedLogFile is LogFile when set, otherwise the daemon's default.
+func resolvedLogFile(opts *Opts) string {
+	if opts.LogFile != "" {
+		return opts.LogFile
+	}
+	return defaultLogFile
 }
 
 // Run is the body of an install, separate from flag parsing so a test drives it
@@ -187,7 +219,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return code
 	}
 	// 3. The config example, and the real config when absent.
-	configBody := ConfigExample(opts.AssetsPrefix)
+	configBody := configExampleWithPaths(opts.AssetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts))
 	if code := content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"), configBody, 0o644, stderr); code != 0 {
 		return code
 	}
