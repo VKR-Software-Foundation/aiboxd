@@ -1,63 +1,24 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/outbound/network/egress"
-	"aiboxd/internal/adapters/outbound/network/naming"
-	"aiboxd/internal/adapters/outbound/network/ports"
 	"aiboxd/internal/adapters/outbound/network/testkit"
 	"aiboxd/internal/domain/sandbox/model"
-	"context"
 	"errors"
 	"strings"
 	"testing"
-	_ "unsafe"
 )
 
-// egressStateMirror mirrors the unexported egressState layout so this external
-// test can drive applyFirewall and fail directly.
-//
-// WHY WHITE-BOX: the only failures Egress can reach after applyFirewall are
-// WithHostPeer and WithUplink, and neither can fail for the values derive
-// produces (vh is always non-empty and the uplink comes from defaultDev, which
-// errors rather than returning ""). So the "later failure" branch has no
-// public-API trigger; calling applyFirewall then fail is the exact sequence
-// Egress runs when one of those steps does fail.
-type egressStateMirror struct {
-	e       *egress.Egress
-	att     model.Attachment
-	tool    ports.FirewallTool
-	up      string
-	ns      string
-	vh      string
-	vg      string
-	subnet  naming.Subnet
-	vgIP    string
-	routeTo string
-	undo    []func() error
+// failingAttachmentRecorder records the host peer normally and fails the uplink
+// step after the firewall rules are installed, which is the exact sequence
+// Egress runs when recording the attachment fails after applyFirewall.
+type failingAttachmentRecorder struct{ err error }
+
+func (r failingAttachmentRecorder) RecordHostPeer(att model.Attachment, vh, hostVethIP string) (model.Attachment, error) {
+	return att.WithHostPeer(vh, hostVethIP)
 }
 
-//go:linkname egressApplyFirewall aiboxd/internal/adapters/outbound/network/egress.(*egressState).applyFirewall
-func egressApplyFirewall(s *egressStateMirror, ctx context.Context) error
-
-//go:linkname egressFail aiboxd/internal/adapters/outbound/network/egress.(*egressState).fail
-func egressFail(s *egressStateMirror, step string, err error) error
-
-func newEgressStateMirror(t *testing.T, e *egress.Egress, att model.Attachment) *egressStateMirror {
-	t.Helper()
-	ns := att.NetworkID()
-	subnet := wantSubnetFor(t, ns)
-	return &egressStateMirror{
-		e:       e,
-		att:     att,
-		tool:    iptablesTool(),
-		up:      provenUplink,
-		ns:      ns,
-		vh:      vethHostName(ns),
-		vg:      vethGuestName(ns),
-		subnet:  subnet,
-		vgIP:    subnet.NetnsVethIP,
-		routeTo: wantedGuestNetwork(t, "sb-1"),
-	}
+func (r failingAttachmentRecorder) RecordUplink(att model.Attachment, _ string) (model.Attachment, error) {
+	return att, r.err
 }
 
 // TestEgressFailureAfterFirewallForgetsRecordedUplink pins that an unwind
@@ -69,17 +30,16 @@ func TestEgressFailureAfterFirewallForgetsRecordedUplink(t *testing.T) {
 	testkit.UplinkTo(rec)
 	testkit.FilterTable(rec)
 	e := egressSliceAdapter(rec, iptablesBackend)
+	e.Recorder = failingAttachmentRecorder{err: errors.New("simulated post-firewall failure")}
 	att := egressAttachOK(t)
-	st := newEgressStateMirror(t, e, att)
 
-	if err := egressApplyFirewall(st, ctx()); err != nil {
-		t.Fatalf("applyFirewall: %v", err)
+	if _, err := e.Egress(ctx(), att); err == nil {
+		t.Fatal("Egress returned nil after the attachment recorder failed")
 	}
-	if len(st.undo) == 0 {
-		t.Fatal("fixture: applyFirewall registered no undo")
-	}
-	if err := egressFail(st, "record the uplink on the attachment", errors.New("simulated post-firewall failure")); err == nil {
-		t.Fatal("fail returned nil")
+	installed := rec.Lines()
+	if findIndex(installed, "-A POSTROUTING", "-o "+provenUplink) < 0 {
+		t.Fatalf("fixture: Egress failed before installing the masquerade rule:\n  %s",
+			strings.Join(installed, "\n  "))
 	}
 
 	before := len(rec.Lines())

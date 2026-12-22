@@ -15,6 +15,27 @@ import (
 	"aiboxd/internal/domain/sandbox/model"
 )
 
+// AttachmentRecorder records the host peer and uplink on the attachment once
+// the firewall rules are installed. The zero value on Egress uses the
+// attachment's own WithHostPeer and WithUplink; a test can supply a recorder
+// whose step fails to exercise the unwind that follows the firewall step.
+type AttachmentRecorder interface {
+	RecordHostPeer(att model.Attachment, vh, hostVethIP string) (model.Attachment, error)
+	RecordUplink(att model.Attachment, uplink string) (model.Attachment, error)
+}
+
+// attachmentRecorder is the production AttachmentRecorder: the attachment's
+// own methods.
+type attachmentRecorder struct{}
+
+func (attachmentRecorder) RecordHostPeer(att model.Attachment, vh, hostVethIP string) (model.Attachment, error) {
+	return att.WithHostPeer(vh, hostVethIP)
+}
+
+func (attachmentRecorder) RecordUplink(att model.Attachment, uplink string) (model.Attachment, error) {
+	return att.WithUplink(uplink)
+}
+
 // Egress is the host-side wiring for sandboxes. It carries the two host seams
 // Egress and Detach need — the command runner and the firewall-tool lookup —
 // and records the uplink each sandbox's MASQUERADE rule was installed on so
@@ -26,6 +47,10 @@ type Egress struct {
 	// LookPath finds a firewall executable. Required: the caller decides which
 	// tools a host has (production passes exec.LookPath, a test pins it).
 	LookPath func(name string) (string, error)
+	// Recorder records the host peer and uplink on the attachment after the
+	// firewall rules are installed. Zero uses the attachment's own
+	// WithHostPeer and WithUplink.
+	Recorder AttachmentRecorder
 
 	mu      sync.Mutex
 	uplinks map[string]string
@@ -178,11 +203,15 @@ func (e *Egress) Egress(ctx context.Context, att model.Attachment) (model.Attach
 		return s.att, err
 	}
 
-	withPeer, err := s.att.WithHostPeer(s.vh, s.subnet.HostVethIP)
+	recorder := e.Recorder
+	if recorder == nil {
+		recorder = attachmentRecorder{}
+	}
+	withPeer, err := recorder.RecordHostPeer(s.att, s.vh, s.subnet.HostVethIP)
 	if err != nil {
 		return s.att, s.fail("record the host veth on the attachment", err)
 	}
-	withUplink, err := withPeer.WithUplink(s.up)
+	withUplink, err := recorder.RecordUplink(withPeer, s.up)
 	if err != nil {
 		return s.att, s.fail("record the uplink on the attachment", err)
 	}
