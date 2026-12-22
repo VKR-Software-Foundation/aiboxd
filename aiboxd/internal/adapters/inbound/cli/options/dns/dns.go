@@ -28,6 +28,10 @@ func DNSEnvName() string { return dnsEnv }
 // ResolvConfPathVar is the path the PRODUCTION resolver reads, and the one seam a test uses.
 var ResolvConfPathVar = defaultResolvConfPath
 
+// SystemdResolvedUpstreamPathVar is the fallback resolv.conf read when the
+// primary file names only loopback nameservers.
+var SystemdResolvedUpstreamPathVar = "/run/systemd/resolve/resolv.conf"
+
 // ErrSystemdResolvedStub is the NAMED failure for any nameserver in 127.0.0.0/8.
 var ErrSystemdResolvedStub = errors.New("a nameserver in 127.0.0.0/8 cannot reach a resolver " +
 	"from a sandbox network namespace: " + systemdResolvedStub + " is systemd-resolved's stub, " +
@@ -36,10 +40,13 @@ var ErrSystemdResolvedStub = errors.New("a nameserver in 127.0.0.0/8 cannot reac
 
 // DNSServerList resolves the guest's nameservers.
 func DNSServerList(o *model.Options, resolvConfPath string) ([]string, error) {
-	return dnsServerList(o, resolvConfPath)
+	return DNSServerListWithFallback(o, resolvConfPath, "")
 }
 
-func dnsServerList(o *model.Options, resolvConfPath string) ([]string, error) {
+// DNSServerListWithFallback resolves the guest's nameservers, falling back to
+// fallbackPath only when the primary names at least one nameserver and all of
+// them are loopback.
+func DNSServerListWithFallback(o *model.Options, resolvConfPath, fallbackPath string) ([]string, error) {
 	if o.DNS.IsSet {
 		return ParseDNSList(o.DNS.Raw, OriginOf(o.DNS.Source))
 	}
@@ -51,13 +58,13 @@ func dnsServerList(o *model.Options, resolvConfPath string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	usable := make([]string, 0, len(servers))
-	for _, s := range servers {
-		ip := net.ParseIP(s)
-		if ip != nil && ip.IsLoopback() {
-			continue
+	usable := nonLoopbackNameservers(servers)
+	if len(servers) > 0 && len(usable) == 0 && fallbackPath != "" {
+		if fallbackServers, ferr := nameserversFromResolvConf(fallbackPath); ferr == nil {
+			if fbUsable := nonLoopbackNameservers(fallbackServers); len(fbUsable) > 0 {
+				return ParseDNSList(fbUsable, fallbackPath)
+			}
 		}
-		usable = append(usable, s)
 	}
 	if len(usable) == 0 {
 		return nil, fmt.Errorf("%s names no usable nameserver (only %s): the "+
@@ -67,6 +74,18 @@ func dnsServerList(o *model.Options, resolvConfPath string) ([]string, error) {
 			resolvConfPath, strings.Join(servers, ", "), dnsFlag, dnsEnv)
 	}
 	return ParseDNSList(usable, resolvConfPath)
+}
+
+func nonLoopbackNameservers(servers []string) []string {
+	usable := make([]string, 0, len(servers))
+	for _, s := range servers {
+		ip := net.ParseIP(s)
+		if ip != nil && ip.IsLoopback() {
+			continue
+		}
+		usable = append(usable, s)
+	}
+	return usable
 }
 
 // OriginOf names where a refused list came from, for the validation error.

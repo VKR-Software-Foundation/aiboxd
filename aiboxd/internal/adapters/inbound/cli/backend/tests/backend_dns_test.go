@@ -4,6 +4,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/testhelp"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -35,6 +36,18 @@ import (
 // no resolv.conf at all).
 func resolveDNSForTest(t *testing.T, env, resolvConfPath string, args ...string) ([]string, error) {
 	t.Helper()
+	return resolveDNSWithFallbackForTest(t, env, resolvConfPath, "", args...)
+}
+
+// resolveDNSWithFallbackForTest is resolveDNSForTest with an explicit fallback
+// resolv.conf path. An empty fallbackPath isolates the seam to a missing temp
+// file so this host's real /run/systemd/resolve/resolv.conf cannot leak in.
+func resolveDNSWithFallbackForTest(t *testing.T, env, resolvConfPath, fallbackPath string, args ...string) ([]string, error) {
+	t.Helper()
+	if fallbackPath == "" {
+		fallbackPath = filepath.Join(t.TempDir(), "resolv.conf")
+	}
+	t.Cleanup(options.SetTestSystemdResolvedUpstreamPath(fallbackPath))
 	o, _, err := options.ResolveConfig(nil, args, testhelp.EnvLookup(map[string]string{options.DNSEnvName(): env}))
 	if err != nil {
 		return nil, err
@@ -247,6 +260,144 @@ func TestDNSDerivationOfAMissingResolvConfIsAStartupError(t *testing.T) {
 	assertDNSStartupErrorNamesTheFix(t, err)
 }
 
+// --- systemd-resolved upstream fallback ------------------------------------
+
+// TestDNSDerivationFallsBackToTheSystemdResolvedUpstreamFile: a primary
+// resolv.conf holding only the stub falls back to the upstream file.
+func TestDNSDerivationFallsBackToTheSystemdResolvedUpstreamFile(t *testing.T) {
+	conf := writeResolvConf(t, "nameserver 127.0.0.53\n")
+	fallback := writeResolvConf(t, "nameserver 212.230.135.2\nnameserver 212.230.135.1\n")
+	got, err := resolveDNSWithFallbackForTest(t, "", conf, fallback)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	want := []string{"212.230.135.2", "212.230.135.1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("dns = %v, want the systemd-resolved upstream nameservers %v", got, want)
+	}
+}
+
+// TestDNSDerivationFallbackSkipsLoopbackEntries: the fallback file is filtered
+// the same way as the primary; loopback entries never reach the guest.
+func TestDNSDerivationFallbackSkipsLoopbackEntries(t *testing.T) {
+	conf := writeResolvConf(t, "nameserver 127.0.0.53\n")
+	fallback := writeResolvConf(t, "nameserver 127.0.0.1\nnameserver 198.51.100.53\nnameserver 127.0.0.53\n")
+	got, err := resolveDNSWithFallbackForTest(t, "", conf, fallback)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	want := []string{"198.51.100.53"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("dns = %v, want only the non-loopback fallback entry %v", got, want)
+	}
+}
+
+// TestDNSDerivationFallbackLoopbackOnlyKeepsThePrimaryStubError: a fallback
+// that also names only loopback must not mask the primary error wording.
+func TestDNSDerivationFallbackLoopbackOnlyKeepsThePrimaryStubError(t *testing.T) {
+	conf := writeResolvConf(t, "nameserver 127.0.0.53\n")
+	fallback := writeResolvConf(t, "nameserver 127.0.0.1\nnameserver 127.0.0.53\n")
+	got, err := resolveDNSWithFallbackForTest(t, "", conf, fallback)
+	if err == nil {
+		t.Fatalf("loopback-only fallback yielded %v and no error", got)
+	}
+	assertPrimaryStubError(t, err, conf, []string{"127.0.0.53"})
+	if strings.Contains(err.Error(), fallback) {
+		t.Errorf("error %q names the fallback file %q; the primary error must not be masked", err, fallback)
+	}
+}
+
+// TestDNSDerivationMissingFallbackKeepsThePrimaryStubError: a missing fallback
+// file returns the primary stub-only error, not the fallback read error.
+func TestDNSDerivationMissingFallbackKeepsThePrimaryStubError(t *testing.T) {
+	conf := writeResolvConf(t, "nameserver 127.0.0.53\n")
+	missing := filepath.Join(t.TempDir(), "resolv.conf")
+	got, err := resolveDNSWithFallbackForTest(t, "", conf, missing)
+	if err == nil {
+		t.Fatalf("missing fallback yielded %v and no error", got)
+	}
+	assertPrimaryStubError(t, err, conf, []string{"127.0.0.53"})
+	if strings.Contains(err.Error(), missing) {
+		t.Errorf("error %q names the missing fallback file %q; the primary error must not be masked", err, missing)
+	}
+}
+
+// TestDNSDerivationDoesNotFallBackWhenPrimaryIsEmptyOrMissing: fallback is
+// triggered only when the primary had >=1 nameserver, all loopback.
+func TestDNSDerivationDoesNotFallBackWhenPrimaryIsEmptyOrMissing(t *testing.T) {
+	fallback := writeResolvConf(t, "nameserver 198.51.100.53\n")
+	t.Run("empty", func(t *testing.T) {
+		conf := writeResolvConf(t, "# nothing here\n")
+		got, err := resolveDNSWithFallbackForTest(t, "", conf, fallback)
+		if err == nil {
+			t.Fatalf("empty primary fell back to %v", got)
+		}
+		assertDNSStartupErrorNamesTheFix(t, err)
+		if !strings.Contains(err.Error(), conf) {
+			t.Errorf("error %q does not name the primary path %q", err, conf)
+		}
+	})
+	t.Run("missing", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "resolv.conf")
+		got, err := resolveDNSWithFallbackForTest(t, "", missing, fallback)
+		if err == nil {
+			t.Fatalf("missing primary fell back to %v", got)
+		}
+		assertDNSStartupErrorNamesTheFix(t, err)
+		if !strings.Contains(err.Error(), missing) {
+			t.Errorf("error %q does not name the primary path %q", err, missing)
+		}
+	})
+}
+
+// TestDNSDerivationUsesPrimaryWhenItHasAUsableNameserver: a mixed primary with
+// at least one non-loopback entry never consults the fallback.
+func TestDNSDerivationUsesPrimaryWhenItHasAUsableNameserver(t *testing.T) {
+	conf := writeResolvConf(t, "nameserver 127.0.0.53\nnameserver 203.0.113.9\n")
+	fallback := writeResolvConf(t, "nameserver 198.51.100.53\n")
+	got, err := resolveDNSWithFallbackForTest(t, "", conf, fallback)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	want := []string{"203.0.113.9"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("dns = %v, want the primary's usable %v, not the fallback", got, want)
+	}
+}
+
+// TestDNSExplicitLoopbackIsRefusedDespiteAUsableFallback: an explicit loopback
+// from -dns, AIBOXD_DNS or config is refused even when the fallback is usable.
+func TestDNSExplicitLoopbackIsRefusedDespiteAUsableFallback(t *testing.T) {
+	conf := writeResolvConf(t, "nameserver 127.0.0.53\n")
+	fallback := writeResolvConf(t, "nameserver 198.51.100.53\n")
+	t.Run("flag", func(t *testing.T) {
+		_, err := resolveDNSWithFallbackForTest(t, "", conf, fallback, "-dns=127.0.0.53")
+		if !errors.Is(err, options.ErrSystemdResolvedStub) {
+			t.Fatalf("-dns=127.0.0.53: err = %v, want options.ErrSystemdResolvedStub", err)
+		}
+		assertStubMessageNamesTheNamespace(t, err)
+	})
+	t.Run("env", func(t *testing.T) {
+		_, err := resolveDNSWithFallbackForTest(t, "127.0.0.53", conf, fallback)
+		if !errors.Is(err, options.ErrSystemdResolvedStub) {
+			t.Fatalf("AIBOXD_DNS=127.0.0.53: err = %v, want options.ErrSystemdResolvedStub", err)
+		}
+		assertStubMessageNamesTheNamespace(t, err)
+	})
+	t.Run("config", func(t *testing.T) {
+		t.Cleanup(options.SetTestSystemdResolvedUpstreamPath(fallback))
+		cfg := testhelp.ConfigFile(t, "dns = [\"127.0.0.53\"]\n")
+		o, _, err := options.ResolveConfig([]string{"-config", cfg}, nil, testhelp.EnvLookup(map[string]string{}))
+		if err == nil {
+			_, err = o.DNSServerList(conf)
+		}
+		if !errors.Is(err, options.ErrSystemdResolvedStub) {
+			t.Fatalf("config dns=127.0.0.53: err = %v, want options.ErrSystemdResolvedStub", err)
+		}
+		assertStubMessageNamesTheNamespace(t, err)
+	})
+}
+
 // --- lists and malformed input ---------------------------------------------
 
 // TestDNSFlagAcceptsACommaSeparatedListInOrder: every address is passed through
@@ -414,5 +565,18 @@ func assertDNSStartupErrorNamesTheFix(t *testing.T, err error) {
 			t.Errorf("the startup error %q does not mention %s; the operator's fix is to "+
 				"pass it", msg, want)
 		}
+	}
+}
+
+// assertPrimaryStubError pins the exact primary stub-only error wording.
+func assertPrimaryStubError(t *testing.T, err error, primaryPath string, names []string) {
+	t.Helper()
+	want := fmt.Sprintf("%s names no usable nameserver (only %s): the "+
+		"systemd-resolved stub is reachable only from the host's own network namespace, so a "+
+		"guest pointed at it cannot resolve anything. Pass -%s with the upstream nameserver(s) "+
+		"the guest should use, set %s, or put dns = [\"...\"] in the config file",
+		primaryPath, strings.Join(names, ", "), options.DNSFlagName(), options.DNSEnvName())
+	if err.Error() != want {
+		t.Fatalf("err = %q, want the exact primary error %q", err.Error(), want)
 	}
 }

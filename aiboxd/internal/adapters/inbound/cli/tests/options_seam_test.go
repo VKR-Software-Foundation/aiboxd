@@ -62,11 +62,12 @@ var vmidsSeamMethods = map[string]bool{
 // options import. SetTestAssetsDir and SetTestTokenPath are declared in
 // options/methods.go (not the two seam files) but are called by tests.
 var seamFuncs = map[string]bool{
-	"RequireAsset":             true,
-	"NewVMIDsFor":              true,
-	"SetTestAssetsDir":         true,
-	"SetTestTokenPath":         true,
-	"SetTestDefaultConfigPath": true,
+	"RequireAsset":                       true,
+	"NewVMIDsFor":                        true,
+	"SetTestAssetsDir":                   true,
+	"SetTestTokenPath":                   true,
+	"SetTestDefaultConfigPath":           true,
+	"SetTestSystemdResolvedUpstreamPath": true,
 }
 
 // seamFileFuncs is the subset of F declared in the two seam declaration files
@@ -1259,8 +1260,9 @@ var optionsPublicExports = map[string]bool{
 	"func:ResolveConfigWith": true, "func:RootFlagSet": true,
 	"func:RootHelp": true, "func:RootHelpWithTable": true,
 	"func:RunFlagSet": true, "func:RunUsage": true,
-	"func:SetRootHelpTable":       true,
-	"func:SplitExecArgsWithFlags": true, "func:SplitNameArg": true,
+	"func:SetRootHelpTable":            true,
+	"func:SystemdResolvedUpstreamPath": true,
+	"func:SplitExecArgsWithFlags":      true, "func:SplitNameArg": true,
 	"func:SplitRootArgs": true, "func:SplitRootConfig": true,
 	"func:TokenFileEnvName": true, "func:TokenFileFlagName": true,
 	"func:UsageErr": true, "func:UsageError": true,

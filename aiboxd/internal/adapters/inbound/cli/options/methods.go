@@ -130,7 +130,7 @@ func DNSFlagName() string { return dns.DNSFlagName() }
 func DNSEnvName() string  { return dns.DNSEnvName() }
 
 func (o *Options) DNSServerList(resolvConfPath string) ([]string, error) {
-	return dns.DNSServerList(&o.Options, resolvConfPath)
+	return dns.DNSServerListWithFallback(&o.Options, resolvConfPath, SystemdResolvedUpstreamPath())
 }
 
 func RegisterDNSFlag(fs *flag.FlagSet, target *dnsValue) {

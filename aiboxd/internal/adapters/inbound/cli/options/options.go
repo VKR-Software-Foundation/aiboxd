@@ -91,6 +91,17 @@ var (
 	ResolvConfPathVar      = dns.ResolvConfPathVar
 )
 
+// SystemdResolvedUpstreamPath is the fallback resolv.conf read when the
+// primary file names only loopback nameservers.
+func SystemdResolvedUpstreamPath() string { return dns.SystemdResolvedUpstreamPathVar }
+
+// SetTestSystemdResolvedUpstreamPath points the fallback at path and returns a restore func.
+func SetTestSystemdResolvedUpstreamPath(p string) func() {
+	prev := dns.SystemdResolvedUpstreamPathVar
+	dns.SystemdResolvedUpstreamPathVar = p
+	return func() { dns.SystemdResolvedUpstreamPathVar = prev }
+}
+
 // The 22 read-only accessors.
 
 func (o *Options) Backend() string                { return o.Options.Backend }
