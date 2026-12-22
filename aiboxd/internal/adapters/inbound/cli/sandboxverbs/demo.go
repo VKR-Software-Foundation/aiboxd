@@ -70,7 +70,7 @@ func DemoExec(ctx context.Context, opts *options.Options, deps sandbox.Deps, rep
 }
 
 // DemoStop runs the `stop` verb body for sandboxID, writing its confirmation to
-// stdout and stderr.
+// stderr and leaving stdout untouched (unless JSON is set, which DemoStop never does).
 //
 // The demo silences its SECOND stop by passing io.Discard for both writers: the
 // first proves the transition, the second proves idempotence, and both go
