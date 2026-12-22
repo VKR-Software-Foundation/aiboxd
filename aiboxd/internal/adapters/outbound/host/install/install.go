@@ -202,8 +202,12 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	if code := preflightAssets(opts, stderr); code != ExitOK {
 		return code
 	}
-	configExists, code := preflightConfig(opts, stderr)
+	existingConfig, configExists, code := preflightConfig(opts, stderr)
 	if code != ExitOK {
+		return code
+	}
+	assetsPrefix := resolvedAssetsPrefix(opts)
+	if code := preflightWritable(opts, assetsPrefix, stderr); code != ExitOK {
 		return code
 	}
 
@@ -232,7 +236,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	unit := strings.NewReplacer(
 		"<BINARY>", execStart,
 		"<CONFIG_PATH>", configPath,
-		"<ASSETS_DIR>", opts.AssetsPrefix,
+		"<ASSETS_DIR>", assetsPrefix,
 	).Replace(tmpl)
 
 	// 1. The binary.
@@ -246,7 +250,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return code
 	}
 	// 3. The config example, and the real config when absent.
-	configBody := configExampleWithPaths(opts.AssetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts), resolvedBackend(opts))
+	configBody := configExampleWithPaths(assetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts), resolvedBackend(opts))
 	if code := content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"), configBody, 0o644, stderr); code != 0 {
 		return code
 	}
@@ -256,11 +260,15 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 			return code
 		}
 		configWritten = true
+	} else if updated, changed := rewriteAssetsDir(string(existingConfig), opts.AssetsPrefix, assetsPrefix); changed {
+		if code := content(opts, configPath, updated, 0o644, stderr); code != 0 {
+			return code
+		}
 	}
 	// 4. The five assets, the kernel link last and as a LINK.
 	for _, rel := range planAssetsFor(opts) {
 		src := filepath.Join(opts.AssetsDir, rel)
-		dst := filepath.Join(opts.AssetsPrefix, rel)
+		dst := filepath.Join(assetsPrefix, rel)
 		if rel == kernelLinkRel {
 			if err := Symlink(opts, dst, kernelLinkTarget); err != nil {
 				fmt.Fprintf(stderr, "aiboxd install: link %s: %v\n", dst, err)
@@ -274,7 +282,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	}
 
 	// The link has to resolve, or the daemon's -kernel default points at nothing.
-	if _, err := os.Stat(opts.Under(filepath.Join(opts.AssetsPrefix, kernelLinkRel))); err != nil {
+	if _, err := os.Stat(opts.Under(filepath.Join(assetsPrefix, kernelLinkRel))); err != nil {
 		fmt.Fprintf(stderr, "FAILED: the installed vmlinux.container symlink dangles; "+
 			"the daemon's -kernel default points at it\n")
 		return ExitFail
@@ -305,7 +313,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	if configWritten || configExists {
 		fmt.Fprintf(stdout, "  %s\n", opts.Under(configPath))
 	}
-	fmt.Fprintf(stdout, "  %s/  (5 files)\n\n", opts.Under(opts.AssetsPrefix))
+	fmt.Fprintf(stdout, "  %s/  (5 files)\n\n", opts.Under(assetsPrefix))
 	if opts.DestDir == "" && groupReady {
 		printGroupInstruction(stdout)
 	}

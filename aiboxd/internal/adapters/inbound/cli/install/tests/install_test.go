@@ -89,9 +89,13 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 		// "/usr/share/aiboxd/assets" written into install.go would pass every
 		// other check and still produce the drift this substitution exists to
 		// remove: assets installed under -assets-prefix, unit naming /usr/share.
-		{`"<ASSETS_DIR>", opts.AssetsPrefix`, "the unit's " +
-			"-assets-dir is not substituted from -assets-prefix, so a relocated asset " +
-			"tree leaves the unit pointing at the default"},
+		// The asset prefix is the RESOLVED one so a read-only default falls back
+		// to <StateDir>/assets and the unit, config and tree agree.
+		{`"<ASSETS_DIR>", assetsPrefix`, "the unit's " +
+			"-assets-dir is not substituted from the resolved asset prefix, so a relocated " +
+			"asset tree leaves the unit pointing at the default"},
+		{`assetsPrefix := resolvedAssetsPrefix(opts)`, "the asset prefix is not derived from " +
+			"-assets-prefix with the read-only fallback, so the unit and the copied tree can drift"},
 		{`"<CONFIG_PATH>", configPath`, "the unit's -config " +
 			"is not substituted from -configdir, so a relocated config leaves the unit " +
 			"reading /etc/aiboxd"},

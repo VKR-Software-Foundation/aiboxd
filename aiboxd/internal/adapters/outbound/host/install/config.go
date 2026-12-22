@@ -3,6 +3,7 @@ package install
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // BackendFake and BackendReal are the two daemon backends the installer may
@@ -34,6 +35,33 @@ func validateBackend(opts *Opts) error {
 // ConfigExample is the generated /etc/aiboxd/config.toml.example.
 func ConfigExample(assetsPrefix string) string {
 	return configExampleWithPaths(assetsPrefix, defaultStateDir, defaultLogFile, BackendFake)
+}
+
+// rewriteAssetsDir replaces the assets-dir value in an existing config when it
+// still names oldDir and the install fell back to newDir. Every other line,
+// comment and key is preserved.
+func rewriteAssetsDir(body, oldDir, newDir string) (string, bool) {
+	lines := strings.Split(body, "\n")
+	changed := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		eq := strings.Index(trimmed, "=")
+		if eq < 0 || strings.TrimSpace(trimmed[:eq]) != "assets-dir" {
+			continue
+		}
+		for _, q := range []string{`"`, `'`} {
+			old := q + oldDir + q
+			if idx := strings.Index(line, old); idx >= 0 {
+				lines[i] = line[:idx] + q + newDir + q + line[idx+len(old):]
+				changed = true
+				break
+			}
+		}
+	}
+	if !changed {
+		return body, false
+	}
+	return strings.Join(lines, "\n"), true
 }
 
 // configExampleWithPaths generates the example naming the given state, log and

@@ -2,8 +2,10 @@ package install
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -39,6 +41,7 @@ type FSOps struct {
 	Remove       func(path string) error
 	MkdirAll     func(path string, perm os.FileMode) error
 	Lstat        func(path string) (os.FileInfo, error)
+	Writable     func(path string) error
 }
 
 // defaultFSOps is the production filesystem implementation.
@@ -72,6 +75,7 @@ func defaultFSOps() FSOps {
 		Remove:   os.Remove,
 		MkdirAll: os.MkdirAll,
 		Lstat:    os.Lstat,
+		Writable: writableReal,
 	}
 }
 
@@ -134,7 +138,35 @@ func (o *Opts) fs() FSOps {
 	if out.Lstat == nil {
 		out.Lstat = def.Lstat
 	}
+	if out.Writable == nil {
+		out.Writable = def.Writable
+	}
 	return out
+}
+
+// writableReal reports whether path (or its nearest existing ancestor when the
+// path does not exist yet) can be created in. access(2) returns EROFS on a
+// read-only filesystem even for root, which is how an install detects that
+// /usr is immutable before writing a unit or config that names a tree there.
+func writableReal(path string) error {
+	p := filepath.Clean(path)
+	for {
+		fi, err := os.Stat(p)
+		if err == nil {
+			if !fi.IsDir() {
+				return fmt.Errorf("%s exists and is not a directory", p)
+			}
+			return syscall.Access(p, 2)
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return err
+		}
+		p = parent
+	}
 }
 
 // writeString routes a string body write through the resolved seam.
