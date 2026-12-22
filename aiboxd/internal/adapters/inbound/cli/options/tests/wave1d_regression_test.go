@@ -49,9 +49,8 @@ func TestPersistSuppliedTokenReportsWriteFailure(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatalf("seed blocker: %v", err)
 	}
-	t.Cleanup(options.SetTestTokenPath(filepath.Join(blocker, "token")))
-
 	o := &options.Options{}
+	o.TokenFile.Value = filepath.Join(blocker, "token")
 	if err := o.PersistSuppliedToken("supplied"); err == nil {
 		t.Fatal("PersistSuppliedToken returned nil when the token path cannot be inspected or created")
 	}
@@ -64,9 +63,8 @@ func TestResolveStartupTokenPropagatesPersistFailure(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatalf("seed blocker: %v", err)
 	}
-	t.Cleanup(options.SetTestTokenPath(filepath.Join(blocker, "token")))
-
 	o := options.RealFlagSet("-auth-token=supplied")
+	o.TokenFile.Value = filepath.Join(blocker, "token")
 	if _, _, err := o.ResolveStartupToken(); err == nil {
 		t.Fatal("ResolveStartupToken returned nil when persisting the supplied token failed")
 	}
@@ -84,9 +82,9 @@ func TestPersistSuppliedTokenPreservesExistingTokenDirectory(t *testing.T) {
 		t.Fatalf("chmod token dir: %v", err)
 	}
 	tokenPath := filepath.Join(dir, "token")
-	t.Cleanup(options.SetTestTokenPath(tokenPath))
 
 	o := &options.Options{}
+	o.TokenFile.Value = tokenPath
 	if err := o.PersistSuppliedToken("supplied"); err != nil {
 		t.Fatalf("PersistSuppliedToken: %v", err)
 	}

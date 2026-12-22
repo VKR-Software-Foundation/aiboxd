@@ -492,9 +492,11 @@ func TestTheVerbsUseTheExistingTokenChain(t *testing.T) {
 		if err := os.WriteFile(path, []byte(f.token+"\n"), 0o600); err != nil {
 			t.Fatalf("write the token file: %v", err)
 		}
-		withTokenPath(t, path)
 		// Neither the flag nor the variable: the file is the only source.
-		code, _, stderr := runVerb(t, map[string]string{options.HTTPEnvName(): addr}, "list", "-q")
+		code, _, stderr := runVerb(t, map[string]string{
+			options.HTTPEnvName():      addr,
+			options.TokenFileEnvName(): path,
+		}, "list", "-q")
 		if code != options.ExitOK {
 			t.Fatalf("list exited %d with only the token file present: %q", code, stderr)
 		}
@@ -515,9 +517,12 @@ func TestTheVerbsUseTheExistingTokenChain(t *testing.T) {
 func TestNoTokenNamesTheThreeSourcesItTried(t *testing.T) {
 	f, addr := newDaemonFixture(t)
 	// The token file must be ABSENT for this test to be about "no token".
-	withTokenPath(t, filepath.Join(t.TempDir(), "absent-token"))
+	absent := filepath.Join(t.TempDir(), "absent-token")
 
-	code, stdout, stderr := runVerb(t, map[string]string{options.HTTPEnvName(): addr}, "list")
+	code, stdout, stderr := runVerb(t, map[string]string{
+		options.HTTPEnvName():      addr,
+		options.TokenFileEnvName(): absent,
+	}, "list")
 	if code != options.ExitFail {
 		t.Fatalf("list with no credential anywhere exited %d, want %d: %q", code, options.ExitFail, stderr)
 	}
@@ -541,6 +546,11 @@ func TestNoTokenNamesTheThreeSourcesItTried(t *testing.T) {
 // daemonDialTargetOf resolves the dial target from the chain a client runs.
 func daemonDialTargetOf(t *testing.T, rootArgs, flags []string, env map[string]string) (addr, token, path string) {
 	t.Helper()
+	tokenPath := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenPath, []byte("tok\n"), 0o600); err != nil {
+		t.Fatalf("write the token file: %v", err)
+	}
+	flags = append([]string{"-token-file", tokenPath}, flags...)
 	opts, _, err := options.ResolveConfig(rootArgs, flags, testhelp.EnvLookup(env))
 	if err != nil {
 		t.Fatalf("resolve the configuration: %v", err)
@@ -552,17 +562,6 @@ func daemonDialTargetOf(t *testing.T, rootArgs, flags []string, env map[string]s
 	return addr, token, path
 }
 
-// seedClientToken points the token seam at a file that holds tok, so a test about
-// the ADDRESS is not failed by a missing credential.
-func seedClientToken(t *testing.T) {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(path, []byte("tok\n"), 0o600); err != nil {
-		t.Fatalf("write the token file: %v", err)
-	}
-	withTokenPath(t, path)
-}
-
 // TestDaemonDialTargetDefaultsToTheStandardAddress is the other half of the
 // configuration chain: the client's address is -http / AIBOXD_HTTP / config
 // `http`, and with none of them the verb dials the daemon's standard
@@ -572,8 +571,6 @@ func seedClientToken(t *testing.T) {
 // MUTATION: restore the refusal for an empty address → red here, because a plain
 // `aiboxd list` fails before dialling instead of reaching the daemon.
 func TestDaemonDialTargetDefaultsToTheStandardAddress(t *testing.T) {
-	seedClientToken(t)
-
 	addr, token, _ := daemonDialTargetOf(t, nil, nil, nil)
 	if addr != client.DefaultAddr {
 		t.Errorf("address with no flag, variable or config = %q, want %q", addr, client.DefaultAddr)
@@ -604,7 +601,6 @@ func TestDefaultDaemonAddrMatchesTheExampleConfig(t *testing.T) {
 
 // TestDaemonDialTargetFlagBeatsTheDefault pins the first rung over the default.
 func TestDaemonDialTargetFlagBeatsTheDefault(t *testing.T) {
-	seedClientToken(t)
 	addr, token, _ := daemonDialTargetOf(t, nil,
 		[]string{"-http", "127.0.0.1:19191", "-auth-token", "from-flag"}, nil)
 	if addr != "127.0.0.1:19191" {
@@ -617,7 +613,6 @@ func TestDaemonDialTargetFlagBeatsTheDefault(t *testing.T) {
 
 // TestDaemonDialTargetEnvironmentBeatsTheDefault pins the second rung.
 func TestDaemonDialTargetEnvironmentBeatsTheDefault(t *testing.T) {
-	seedClientToken(t)
 	addr, _, _ := daemonDialTargetOf(t, nil, nil,
 		map[string]string{options.HTTPEnvName(): "127.0.0.1:19192"})
 	if addr != "127.0.0.1:19192" {
@@ -627,7 +622,6 @@ func TestDaemonDialTargetEnvironmentBeatsTheDefault(t *testing.T) {
 
 // TestDaemonDialTargetFlagBeatsTheVariable pins the order inside the chain.
 func TestDaemonDialTargetFlagBeatsTheVariable(t *testing.T) {
-	seedClientToken(t)
 	addr, _, _ := daemonDialTargetOf(t, nil, []string{"-http", "127.0.0.1:19193"},
 		map[string]string{options.HTTPEnvName(): "127.0.0.1:19192"})
 	if addr != "127.0.0.1:19193" {
@@ -638,7 +632,6 @@ func TestDaemonDialTargetFlagBeatsTheVariable(t *testing.T) {
 // TestDaemonDialTargetConfigBeatsTheDefault pins the third rung: a config file's
 // `http` is above the built-in default, below the variable.
 func TestDaemonDialTargetConfigBeatsTheDefault(t *testing.T) {
-	seedClientToken(t)
 	path := testhelp.ConfigFile(t, "http = \"127.0.0.1:19194\"\n")
 
 	addr, _, _ := daemonDialTargetOf(t, []string{"-config", path}, nil, nil)
@@ -669,7 +662,6 @@ func TestPlainListReachesTheStandardAddress(t *testing.T) {
 	if err := os.WriteFile(path, []byte("tok\n"), 0o600); err != nil {
 		t.Fatalf("write the token file: %v", err)
 	}
-	withTokenPath(t, path)
 
 	addr, token, _ := daemonDialTargetOf(t, nil, nil, nil)
 	if addr != client.DefaultAddr || token != "tok" {
@@ -681,7 +673,9 @@ func TestPlainListReachesTheStandardAddress(t *testing.T) {
 	// which daemonclient reports as `GET http://<endpoint><path>: ... dial tcp
 	// <endpoint>: connect: connection refused`.
 	const endpoint = "127.0.0.1:1"
-	code, stdout, stderr := runVerb(t, nil, "list", "-http", endpoint)
+	code, stdout, stderr := runVerb(t, map[string]string{
+		options.TokenFileEnvName(): path,
+	}, "list", "-http", endpoint)
 	if code != options.ExitFail {
 		t.Fatalf("list against a closed port exited %d, want %d: %q", code, options.ExitFail, stderr)
 	}

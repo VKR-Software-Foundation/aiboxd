@@ -33,14 +33,6 @@ import (
 // assets/* tree is installed. `go build` in the repository does not install it,
 // which is why the dev invocation names the root.
 
-// withAssetsRoot makes the default asset root a test-chosen directory for the
-// duration of the test, so the branch that resolves against it is reachable
-// without writing into /usr/share.
-func withAssetsRoot(t *testing.T, root string) {
-	t.Helper()
-	t.Cleanup(options.SetTestAssetsDir(root))
-}
-
 // chdir moves the process into dir for the duration of the test. The whole
 // defect is about the working directory, so a test that never changes it would
 // pass for the wrong reason.
@@ -107,7 +99,6 @@ func resolvedAssets(o *options.Options) map[string]string {
 // working directory, the four existence checks fail, red.
 func TestAssetDefaultsResolveAgainstTheAssetRootNotTheCWD(t *testing.T) {
 	root := seedAssetRoot(t)
-	withAssetsRoot(t, "/nonexistent-asset-root-that-must-not-be-used")
 	elsewhere := t.TempDir()
 	chdir(t, elsewhere)
 
@@ -139,15 +130,14 @@ func TestAssetDefaultsResolveAgainstTheAssetRootNotTheCWD(t *testing.T) {
 // MUTATION: resolve against getwd → the two invocations differ, red.
 func TestAssetDefaultsAreIdenticalInEveryWorkingDirectory(t *testing.T) {
 	root := seedAssetRoot(t)
-	withAssetsRoot(t, root)
 
 	first := t.TempDir()
 	chdir(t, first)
-	a := resolvedAssets(realFlagSet(t, "-backend=real", "-chroot-base="+t.TempDir(), "-cache-dir="+t.TempDir()))
+	a := resolvedAssets(realFlagSet(t, "-backend=real", "-assets-dir="+root, "-chroot-base="+t.TempDir(), "-cache-dir="+t.TempDir()))
 
 	second := t.TempDir()
 	chdir(t, second)
-	b := resolvedAssets(realFlagSet(t, "-backend=real", "-chroot-base="+t.TempDir(), "-cache-dir="+t.TempDir()))
+	b := resolvedAssets(realFlagSet(t, "-backend=real", "-assets-dir="+root, "-chroot-base="+t.TempDir(), "-cache-dir="+t.TempDir()))
 
 	for name := range a {
 		if a[name] != b[name] {
@@ -169,7 +159,6 @@ func TestAssetDefaultsAreIdenticalInEveryWorkingDirectory(t *testing.T) {
 // <root>/<explicit>, which does not exist, red.
 func TestExplicitAssetFlagIsUsedVerbatim(t *testing.T) {
 	root := seedAssetRoot(t)
-	withAssetsRoot(t, root)
 	chdir(t, t.TempDir())
 
 	dir := t.TempDir()
@@ -212,7 +201,6 @@ func TestExplicitAssetFlagIsUsedVerbatim(t *testing.T) {
 // service unit lands in / again, red.
 func TestExplicitAssetsDirIsTheOperatorsValue(t *testing.T) {
 	root := seedAssetRoot(t)
-	withAssetsRoot(t, "/nonexistent-asset-root-that-must-not-be-used")
 	// The root is passed as a path RELATIVE to the working directory. The
 	// working directory is the root's parent, which is how a developer names it.
 	parent, base := filepath.Dir(root), filepath.Base(root)
@@ -252,8 +240,8 @@ func TestAssetsDirIsARunFlagAndAConfigKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("options.ResolveConfig: %v", err)
 	}
-	if o.AssetsDirValue() != "/from/config/assets" {
-		t.Errorf("config assets-dir = %q, want /from/config/assets", o.AssetsDirValue())
+	if o.AssetsDir.Value != "/from/config/assets" {
+		t.Errorf("config assets-dir = %q, want /from/config/assets", o.AssetsDir.Value)
 	}
 }
 
@@ -266,7 +254,6 @@ func TestAssetsDirIsARunFlagAndAConfigKey(t *testing.T) {
 // message no longer names -assets-dir and reds.
 func TestWrongAssetRootNamesTheResolvedPathAndTheFlag(t *testing.T) {
 	empty := t.TempDir()
-	withAssetsRoot(t, "/nonexistent-asset-root-that-must-not-be-used")
 	chdir(t, t.TempDir())
 
 	o := realFlagSet(t, "-backend=real", "-assets-dir="+empty,
@@ -310,7 +297,6 @@ func TestWrongAssetRootNamesTheResolvedPathAndTheFlag(t *testing.T) {
 // red.
 func TestConfigAssetDirKeepsTheSameResolutionAsTheFlag(t *testing.T) {
 	root := seedAssetRoot(t)
-	withAssetsRoot(t, "/nonexistent-asset-root-that-must-not-be-used")
 	chdir(t, t.TempDir())
 
 	path := testhelp.ConfigFile(t, "backend = \"real\"\nassets-dir = \""+root+"\"\n"+

@@ -88,23 +88,18 @@ const (
 var (
 	ErrUsage               = model.ErrUsage
 	ErrSystemdResolvedStub = dns.ErrSystemdResolvedStub
-	ResolvConfPathVar      = dns.ResolvConfPathVar
 )
 
 // SplitExecLine splits a command line into argv tokens with quoting and
 // backslash escaping and no shell expansion.
 func SplitExecLine(line string) ([]string, error) { return flags.SplitExecLine(line) }
 
+// DefaultResolvConfPath is the primary resolv.conf the production resolver reads.
+func DefaultResolvConfPath() string { return dns.DefaultResolvConfPath() }
+
 // SystemdResolvedUpstreamPath is the fallback resolv.conf read when the
 // primary file names only loopback nameservers.
-func SystemdResolvedUpstreamPath() string { return dns.SystemdResolvedUpstreamPathVar }
-
-// SetTestSystemdResolvedUpstreamPath points the fallback at path and returns a restore func.
-func SetTestSystemdResolvedUpstreamPath(p string) func() {
-	prev := dns.SystemdResolvedUpstreamPathVar
-	dns.SystemdResolvedUpstreamPathVar = p
-	return func() { dns.SystemdResolvedUpstreamPathVar = prev }
-}
+func SystemdResolvedUpstreamPath() string { return dns.SystemdResolvedUpstreamPath() }
 
 // The 22 read-only accessors.
 

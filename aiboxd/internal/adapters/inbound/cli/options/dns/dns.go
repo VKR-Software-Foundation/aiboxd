@@ -15,8 +15,9 @@ const (
 	dnsFlag = model.DNSFlag
 	dnsEnv  = model.DNSEnv
 
-	defaultResolvConfPath = "/etc/resolv.conf"
-	systemdResolvedStub   = "127.0.0.53"
+	defaultResolvConfPath       = "/etc/resolv.conf"
+	systemdResolvedUpstreamPath = "/run/systemd/resolve/resolv.conf"
+	systemdResolvedStub         = "127.0.0.53"
 )
 
 // DNSFlagName is the -dns flag name.
@@ -25,12 +26,12 @@ func DNSFlagName() string { return dnsFlag }
 // DNSEnvName is the environment variable consulted when -dns was not passed.
 func DNSEnvName() string { return dnsEnv }
 
-// ResolvConfPathVar is the path the PRODUCTION resolver reads, and the one seam a test uses.
-var ResolvConfPathVar = defaultResolvConfPath
+// DefaultResolvConfPath is the path the production resolver reads.
+func DefaultResolvConfPath() string { return defaultResolvConfPath }
 
-// SystemdResolvedUpstreamPathVar is the fallback resolv.conf read when the
+// SystemdResolvedUpstreamPath is the fallback resolv.conf read when the
 // primary file names only loopback nameservers.
-var SystemdResolvedUpstreamPathVar = "/run/systemd/resolve/resolv.conf"
+func SystemdResolvedUpstreamPath() string { return systemdResolvedUpstreamPath }
 
 // ErrSystemdResolvedStub is the NAMED failure for any nameserver in 127.0.0.0/8.
 var ErrSystemdResolvedStub = errors.New("a nameserver in 127.0.0.0/8 cannot reach a resolver " +
@@ -38,15 +39,10 @@ var ErrSystemdResolvedStub = errors.New("a nameserver in 127.0.0.0/8 cannot reac
 	"which listens only on the HOST's loopback, and every sandbox has its own lo. Point -dns " +
 	"at an upstream nameserver instead")
 
-// DNSServerList resolves the guest's nameservers.
-func DNSServerList(o *model.Options, resolvConfPath string) ([]string, error) {
-	return DNSServerListWithFallback(o, resolvConfPath, "")
-}
-
-// DNSServerListWithFallback resolves the guest's nameservers, falling back to
+// DNSServerList resolves the guest's nameservers, falling back to
 // fallbackPath only when the primary names at least one nameserver and all of
 // them are loopback.
-func DNSServerListWithFallback(o *model.Options, resolvConfPath, fallbackPath string) ([]string, error) {
+func DNSServerList(o *model.Options, resolvConfPath, fallbackPath string) ([]string, error) {
 	if o.DNS.IsSet {
 		return ParseDNSList(o.DNS.Raw, OriginOf(o.DNS.Source))
 	}

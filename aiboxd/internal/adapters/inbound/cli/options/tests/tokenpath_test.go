@@ -28,6 +28,9 @@ func TestTokenFilePrecedence(t *testing.T) {
 	if got, want := o.TokenPath(), options.DefaultTokenPath(); got != want {
 		t.Errorf("default token path = %q, want %q", got, want)
 	}
+	if got := options.DefaultTokenPath(); got != "/var/lib/aiboxd/token" {
+		t.Errorf("DefaultTokenPath() = %q, want /var/lib/aiboxd/token", got)
+	}
 
 	cfg := configFile(t, `token-file = "/from/config"`+"\n")
 	if !options.ConfigKeys()["token-file"] {
@@ -221,9 +224,8 @@ func TestObservedTokenReportsNonENOENTStatError(t *testing.T) {
 		t.Fatalf("seed blocker: %v", err)
 	}
 	path := filepath.Join(blocker, "token") // stat returns ENOTDIR, not ENOENT
-	t.Cleanup(options.SetTestTokenPath(path))
 
-	o, _, err := resolved(t, nil, nil, nil)
+	o, _, err := resolved(t, nil, []string{"-token-file=" + path}, nil)
 	if err != nil {
 		t.Fatalf("options.ResolveConfig: %v", err)
 	}

@@ -429,27 +429,31 @@ func respondError(w http.ResponseWriter, status int, code, msg string) {
 	io.WriteString(w, `{"error":{"code":"`+code+`","message":"`+msg+`"}}`)
 }
 
-// withTokenPath points the token file at a test-chosen path, and puts it back.
-func withTokenPath(t *testing.T, path string) {
-	t.Helper()
-	t.Cleanup(options.SetTestTokenPath(path))
-}
-
 // runVerb runs one daemon verb in-process, clearing the chain's environment first
 // and applying env, so a test states which rung it is on.
 func runVerb(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	testhelp.ClearDaemonEnv(t)
-	t.Cleanup(options.SetTestDefaultConfigPath(""))
-	if options.DefaultTokenPath() == "" {
-		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
-	}
+	t.Setenv(options.TokenFileEnvName(), filepath.Join(t.TempDir(), "token"))
 	for name, value := range env {
 		t.Setenv(name, value)
 	}
+	args = injectNoConfig(args)
 	var out, errb bytes.Buffer
 	code = daemonverbs.Dispatch(args, nil, &out, &errb)
 	return code, out.String(), errb.String()
+}
+
+// injectNoConfig disables default-config discovery for a dispatched verb without
+// disturbing the verb/group split.
+func injectNoConfig(args []string) []string {
+	if len(args) < 1 {
+		return args
+	}
+	out := make([]string, 0, len(args)+2)
+	out = append(out, args[0], "-config", "")
+	out = append(out, args[1:]...)
+	return out
 }
 
 // daemonCLI runs the binary against the fixture: the address comes from
@@ -470,12 +474,10 @@ func daemonCLI(t *testing.T, f *daemonFixture, addr string, args ...string) (cod
 func daemonCLIWithStdin(t *testing.T, f *daemonFixture, addr string, stdin io.Reader, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	testhelp.ClearDaemonEnv(t)
-	t.Cleanup(options.SetTestDefaultConfigPath(""))
+	t.Setenv(options.TokenFileEnvName(), filepath.Join(t.TempDir(), "token"))
 	t.Setenv(options.HTTPEnvName(), addr)
 	t.Setenv(options.AuthTokenEnvName(), f.token)
-	if options.DefaultTokenPath() == "" {
-		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
-	}
+	args = injectNoConfig(args)
 	var out, errb bytes.Buffer
 	code = daemonverbs.Dispatch(args, stdin, &out, &errb)
 	return code, out.String(), errb.String()

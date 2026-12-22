@@ -2,9 +2,17 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/inbound/cli/options/assets"
 	"path/filepath"
 	"testing"
 )
+
+func setAssetPaths(o *options.Options, firecracker, jailer, kernel, rootfs string) {
+	o.Options.ExecPath.Value = firecracker
+	o.Options.JailerPath.Value = jailer
+	o.Options.KernelPath.Value = kernel
+	o.Options.RootFSPath.Value = rootfs
+}
 
 // TestAssetsRootForReportNamesTheTreeInUse is the regression for a status line
 // that described a SETTING instead of the system.
@@ -28,14 +36,14 @@ func TestAssetsRootForReportNamesTheTreeInUse(t *testing.T) {
 		{
 			name: "every path supplied from one tree",
 			set: func(o *options.Options) {
-				o.SetAssetPaths("/var/lib/aiboxd/assets/fc/firecracker", "/var/lib/aiboxd/assets/fc/jailer", "/var/lib/aiboxd/assets/kata/vmlinux.container", "/var/lib/aiboxd/assets/kata/p1.erofs")
+				setAssetPaths(o, "/var/lib/aiboxd/assets/fc/firecracker", "/var/lib/aiboxd/assets/fc/jailer", "/var/lib/aiboxd/assets/kata/vmlinux.container", "/var/lib/aiboxd/assets/kata/p1.erofs")
 			},
 			want: "/var/lib/aiboxd/assets",
 		},
 		{
 			name: "the four paths share one directory exactly",
 			set: func(o *options.Options) {
-				o.SetAssetPaths("/srv/a/assets/firecracker", "/srv/a/assets/jailer", "/srv/a/assets/vmlinux", "/srv/a/assets/p1.erofs")
+				setAssetPaths(o, "/srv/a/assets/firecracker", "/srv/a/assets/jailer", "/srv/a/assets/vmlinux", "/srv/a/assets/p1.erofs")
 			},
 			want: "/srv/a/assets",
 		},
@@ -45,7 +53,7 @@ func TestAssetsRootForReportNamesTheTreeInUse(t *testing.T) {
 			// but not the DIRECTORY. A string-prefix implementation returns
 			// "/srv/a/assets" and is wrong; the segment walk returns "/srv/a".
 			set: func(o *options.Options) {
-				o.SetAssetPaths("/srv/a/assets/firecracker", "/srv/a/assets/jailer", "/srv/a/assetsX/vmlinux", "/srv/a/assetsX/p1.erofs")
+				setAssetPaths(o, "/srv/a/assets/firecracker", "/srv/a/assets/jailer", "/srv/a/assetsX/vmlinux", "/srv/a/assetsX/p1.erofs")
 			},
 			want: "/srv/a",
 		},
@@ -55,29 +63,29 @@ func TestAssetsRootForReportNamesTheTreeInUse(t *testing.T) {
 			// statement that tells the operator nothing. The row is omitted
 			// instead, and the per-asset rows still name every path.
 			set: func(o *options.Options) {
-				o.SetAssetPaths("/opt/fc/firecracker", "/opt/fc/jailer", "/var/lib/kata/vmlinux", "/var/lib/kata/p1.erofs")
+				setAssetPaths(o, "/opt/fc/firecracker", "/opt/fc/jailer", "/var/lib/kata/vmlinux", "/var/lib/kata/p1.erofs")
 			},
 			want: "",
 		},
 		{
 			name: "an empty path yields no root rather than a wrong one",
 			set: func(o *options.Options) {
-				o.SetAssetPaths("/var/lib/aiboxd/assets/fc/firecracker", "", "/var/lib/aiboxd/assets/kata/vmlinux", "/var/lib/aiboxd/assets/kata/p1.erofs")
+				setAssetPaths(o, "/var/lib/aiboxd/assets/fc/firecracker", "", "/var/lib/aiboxd/assets/kata/vmlinux", "/var/lib/aiboxd/assets/kata/p1.erofs")
 			},
 			want: "",
 		},
 		{
 			name: "fake backend reports no root at all",
 			set: func(o *options.Options) {
-				o.SetBackend(options.BackendFake)
-				o.SetAssetPaths("/var/lib/aiboxd/assets/fc/firecracker", "/var/lib/aiboxd/assets/fc/jailer", "/var/lib/aiboxd/assets/kata/vmlinux", "/var/lib/aiboxd/assets/kata/p1.erofs")
+				o.Options.Backend = options.BackendFake
+				setAssetPaths(o, "/var/lib/aiboxd/assets/fc/firecracker", "/var/lib/aiboxd/assets/fc/jailer", "/var/lib/aiboxd/assets/kata/vmlinux", "/var/lib/aiboxd/assets/kata/p1.erofs")
 			},
 			want: "",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := &options.Options{}
-			o.SetBackend(options.BackendReal)
+			o.Options.Backend = options.BackendReal
 			tc.set(o)
 			if got := o.AssetsRootForReport(); got != tc.want {
 				t.Errorf("assetsRootForReport() = %q, want %q", got, tc.want)
@@ -93,14 +101,14 @@ func TestAssetsRootForReportNamesTheTreeInUse(t *testing.T) {
 // were supplied) -> this reds with /usr/share/aiboxd/assets.
 func TestAssetsRootForReportIsNotTheUnusedDefault(t *testing.T) {
 	o := &options.Options{}
-	o.SetBackend(options.BackendReal)
-	o.SetAssetsRoot(options.InstalledAssetsDir())
-	for _, a := range o.AssetInputs() {
+	o.Options.Backend = options.BackendReal
+	o.Options.AssetsRoot = options.InstalledAssetsDir()
+	for _, a := range assets.AssetInputs(&o.Options) {
 		// Simulate the operator naming each path: the value is set and its
 		// provenance is not sourceDefault, so resolveDefaultAssets leaves it.
 		_ = a
 	}
-	o.SetAssetPaths("/var/lib/aiboxd/assets/fc/firecracker", "/var/lib/aiboxd/assets/fc/jailer", "/var/lib/aiboxd/assets/kata/vmlinux", "/var/lib/aiboxd/assets/kata/p1.erofs")
+	setAssetPaths(o, "/var/lib/aiboxd/assets/fc/firecracker", "/var/lib/aiboxd/assets/fc/jailer", "/var/lib/aiboxd/assets/kata/vmlinux", "/var/lib/aiboxd/assets/kata/p1.erofs")
 
 	got := o.AssetsRootForReport()
 	if got == options.InstalledAssetsDir() {

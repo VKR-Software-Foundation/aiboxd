@@ -110,7 +110,9 @@ func TestSandboxReadOnlyVerbsIgnoreTheHostResolver(t *testing.T) {
 	prevResolv := svdeps.ResolvConfPath
 	t.Cleanup(func() { svdeps.ResolvConfPath = prevResolv })
 	svdeps.ResolvConfPath = func() string { return resolvConf }
-	t.Cleanup(options.SetTestSystemdResolvedUpstreamPath(filepath.Join(t.TempDir(), "resolv.conf")))
+	prevFallback := svdeps.ResolvFallbackPath
+	t.Cleanup(func() { svdeps.ResolvFallbackPath = prevFallback })
+	svdeps.ResolvFallbackPath = func() string { return filepath.Join(t.TempDir(), "resolv.conf") }
 
 	code, stdout, stderr := runSandbox(t, "sandbox-dev", "list")
 	if code != options.ExitOK || stdout != "" {
@@ -297,7 +299,9 @@ func TestSandboxVerbsNeedNoHostResolver(t *testing.T) {
 	prev := svdeps.ResolvConfPath
 	svdeps.ResolvConfPath = func() string { return testhelp.ConfigFile(t, "nameserver 127.0.0.53\n") }
 	t.Cleanup(func() { svdeps.ResolvConfPath = prev })
-	t.Cleanup(options.SetTestSystemdResolvedUpstreamPath(filepath.Join(t.TempDir(), "resolv.conf")))
+	prevFallback := svdeps.ResolvFallbackPath
+	t.Cleanup(func() { svdeps.ResolvFallbackPath = prevFallback })
+	svdeps.ResolvFallbackPath = func() string { return filepath.Join(t.TempDir(), "resolv.conf") }
 
 	for _, argv := range [][]string{
 		{"sandbox-dev", "list"},

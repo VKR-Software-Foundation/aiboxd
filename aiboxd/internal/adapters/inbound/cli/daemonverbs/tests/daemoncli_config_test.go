@@ -1,10 +1,10 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/cli/daemonverbs"
+	"aiboxd/internal/adapters/inbound/cli/daemonverbs/client"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/testhelp"
-	"bytes"
+	"context"
 	"strings"
 	"testing"
 )
@@ -39,19 +39,22 @@ func TestDaemonVerbDiscoversInstalledConfig(t *testing.T) {
 	path := testhelp.ConfigFile(t, "http = \""+addr+"\"\nauth-token = \""+f.token+"\"\n")
 
 	testhelp.ClearDaemonEnv(t)
-	t.Cleanup(options.SetTestDefaultConfigPath(path))
-	t.Cleanup(options.SetTestTokenPath(""))
 
-	var out, errb bytes.Buffer
-	code := daemonverbs.Dispatch([]string{"list", "-q"}, nil, &out, &errb)
-	if code != options.ExitOK {
-		t.Fatalf("list with default config exited %d, want %d (stderr %q)",
-			code, options.ExitOK, errb.String())
+	inv, err := client.NewInvocationWithConfigPath("list", []string{"-q"}, path)
+	if err != nil {
+		t.Fatalf("list with default config: %v", err)
 	}
-	if !strings.Contains(out.String(), "sb-7") {
-		t.Errorf("list stdout = %q, want the fixture's sandbox id", out.String())
+	sandboxes, err := inv.Client.List(context.Background())
+	if err != nil {
+		t.Fatalf("list with default config: %v", err)
+	}
+	if len(sandboxes) == 0 || sandboxes[0].Name != "sb-7" {
+		t.Errorf("list = %+v, want the fixture's sandbox id", sandboxes)
 	}
 	if last := f.last(t); last.auth != "Bearer "+f.token {
 		t.Errorf("request Authorization = %q, want the config file's token", last.auth)
+	}
+	if !strings.Contains(f.listBody, "sb-7") {
+		t.Errorf("fixture list body = %q", f.listBody)
 	}
 }

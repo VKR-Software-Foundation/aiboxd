@@ -80,7 +80,7 @@ func sandboxCreateCommand(opts *options.Options, c *options.SandboxCreateOptions
 	if err != nil {
 		return sandbox.CreateCommand{}, err
 	}
-	dns, err := opts.DNSServerList(deps.ResolvConfPath())
+	dns, err := opts.DNSServerList(deps.ResolvConfPath(), deps.ResolvFallbackPath())
 	if err != nil {
 		return sandbox.CreateCommand{}, err
 	}

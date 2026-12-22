@@ -17,20 +17,24 @@ func TestInstalledConfigPathIsThePackageInstallLocation(t *testing.T) {
 	}
 }
 
-// TestDefaultConfigPathIsConsultedWhenPresent: discovery appends -config <path>
-// when the installed file exists and the root args name no config.
-func TestDefaultConfigPathIsConsultedWhenPresent(t *testing.T) {
-	path := configFile(t, "backend = \"fake\"\n")
-	t.Cleanup(options.SetTestDefaultConfigPath(path))
-	if got := options.DefaultConfigPath(); got != path {
-		t.Errorf("DefaultConfigPath() = %q, want %q", got, path)
+// TestDefaultConfigPathIsTheInstalledPath: discovery's default is a constant,
+// not a mutable package global a test can redirect.
+func TestDefaultConfigPathIsTheInstalledPath(t *testing.T) {
+	if got := options.DefaultConfigPath(); got != options.InstalledConfigPath() {
+		t.Errorf("DefaultConfigPath() = %q, want InstalledConfigPath() %q", got, options.InstalledConfigPath())
 	}
+}
+
+// TestApplyDefaultConfigUsesTheGivenPath: discovery appends -config <path> when
+// the given default file exists and the root args name no config.
+func TestApplyDefaultConfigUsesTheGivenPath(t *testing.T) {
+	path := configFile(t, "backend = \"fake\"\n")
 
 	rootArgs := []string{"-some-root-arg"}
-	got := options.ApplyDefaultConfig(rootArgs)
+	got := options.ApplyDefaultConfig(rootArgs, path)
 	want := []string{"-some-root-arg", "-config", path}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ApplyDefaultConfig(%v) = %v, want %v", rootArgs, got, want)
+		t.Errorf("ApplyDefaultConfig(%v, %q) = %v, want %v", rootArgs, path, got, want)
 	}
 	if !reflect.DeepEqual(rootArgs, []string{"-some-root-arg"}) {
 		t.Errorf("ApplyDefaultConfig mutated the caller's slice: %v", rootArgs)
@@ -39,7 +43,7 @@ func TestDefaultConfigPathIsConsultedWhenPresent(t *testing.T) {
 	// A slice with spare capacity must not have its backing array written.
 	spare := make([]string, 1, 4)
 	spare[0] = "-x"
-	_ = options.ApplyDefaultConfig(spare)
+	_ = options.ApplyDefaultConfig(spare, path)
 	if spare[:cap(spare)][1] != "" {
 		t.Errorf("ApplyDefaultConfig wrote into the caller's backing array: %q", spare[:cap(spare)])
 	}
@@ -49,7 +53,6 @@ func TestDefaultConfigPathIsConsultedWhenPresent(t *testing.T) {
 // --config, separate or = form, is the operator's choice.
 func TestApplyDefaultConfigLeavesExplicitConfigAlone(t *testing.T) {
 	path := configFile(t, "backend = \"fake\"\n")
-	t.Cleanup(options.SetTestDefaultConfigPath(path))
 	cases := map[string][]string{
 		"-config separate":  {"-config", "/tmp/explicit.toml"},
 		"--config separate": {"--config", "/tmp/explicit.toml"},
@@ -58,45 +61,29 @@ func TestApplyDefaultConfigLeavesExplicitConfigAlone(t *testing.T) {
 		"after another arg": {"-x", "--config=/tmp/explicit.toml"},
 	}
 	for name, in := range cases {
-		got := options.ApplyDefaultConfig(in)
+		got := options.ApplyDefaultConfig(in, path)
 		if !reflect.DeepEqual(got, in) {
-			t.Errorf("%s: ApplyDefaultConfig(%v) = %v, want unchanged", name, in, got)
+			t.Errorf("%s: ApplyDefaultConfig(%v, %q) = %v, want unchanged", name, in, path, got)
 		}
 	}
 }
 
 // TestApplyDefaultConfigIgnoresAMissingFile: discovery is silent when the
-// installed file does not exist.
+// default file does not exist.
 func TestApplyDefaultConfigIgnoresAMissingFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "absent.toml")
-	t.Cleanup(options.SetTestDefaultConfigPath(missing))
 	in := []string{"-x"}
-	if got := options.ApplyDefaultConfig(in); !reflect.DeepEqual(got, in) {
-		t.Errorf("ApplyDefaultConfig(%v) = %v, want unchanged for missing %s", in, got, missing)
+	if got := options.ApplyDefaultConfig(in, missing); !reflect.DeepEqual(got, in) {
+		t.Errorf("ApplyDefaultConfig(%v, %q) = %v, want unchanged for missing %s", in, missing, got, missing)
 	}
 }
 
-// TestApplyDefaultConfigWithEmptySeamIsDisabled: an empty seam turns discovery
-// off entirely.
-func TestApplyDefaultConfigWithEmptySeamIsDisabled(t *testing.T) {
-	t.Cleanup(options.SetTestDefaultConfigPath(""))
+// TestApplyDefaultConfigWithEmptyPathIsDisabled: an empty default path turns
+// discovery off entirely.
+func TestApplyDefaultConfigWithEmptyPathIsDisabled(t *testing.T) {
 	in := []string{"-x"}
-	if got := options.ApplyDefaultConfig(in); !reflect.DeepEqual(got, in) {
-		t.Errorf("ApplyDefaultConfig(%v) = %v, want unchanged when discovery is disabled", in, got)
-	}
-}
-
-// TestSetTestDefaultConfigPathRestoresThePreviousValue: the returned restore
-// function puts the package var back.
-func TestSetTestDefaultConfigPathRestoresThePreviousValue(t *testing.T) {
-	before := options.DefaultConfigPath()
-	restore := options.SetTestDefaultConfigPath("/tmp/opencode/override.toml")
-	if got := options.DefaultConfigPath(); got != "/tmp/opencode/override.toml" {
-		t.Errorf("DefaultConfigPath() = %q, want the override", got)
-	}
-	restore()
-	if got := options.DefaultConfigPath(); got != before {
-		t.Errorf("after restore DefaultConfigPath() = %q, want %q", got, before)
+	if got := options.ApplyDefaultConfig(in, ""); !reflect.DeepEqual(got, in) {
+		t.Errorf("ApplyDefaultConfig(%v, \"\") = %v, want unchanged when discovery is disabled", in, got)
 	}
 }
 
@@ -108,10 +95,9 @@ func TestApplyDefaultConfigAppendsOnANonENOENTStatError(t *testing.T) {
 		t.Fatalf("seed blocker: %v", err)
 	}
 	path := filepath.Join(blocker, "config.toml") // ENOTDIR, not ENOENT
-	t.Cleanup(options.SetTestDefaultConfigPath(path))
-	got := options.ApplyDefaultConfig(nil)
+	got := options.ApplyDefaultConfig(nil, path)
 	want := []string{"-config", path}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ApplyDefaultConfig(nil) = %v, want %v so the config resolver reports the unreadable file", got, want)
+		t.Errorf("ApplyDefaultConfig(nil, %q) = %v, want %v so the config resolver reports the unreadable file", path, got, want)
 	}
 }

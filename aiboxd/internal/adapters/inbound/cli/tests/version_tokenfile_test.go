@@ -19,7 +19,7 @@ import (
 // appears, red.
 func TestVersionWritesNoTokenFile(t *testing.T) {
 	path := versionTokenPath(t)
-	t.Cleanup(options.SetTestTokenPath(path))
+	t.Setenv(options.TokenFileEnvName(), path)
 
 	code, stdout, stderr := runVersion(t)
 	if code != options.ExitOK {

@@ -49,9 +49,8 @@ func readFileTest(t *testing.T, path string) []byte {
 // reached through the package that owns it.
 func runStatus(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	t.Cleanup(options.SetTestDefaultConfigPath(""))
 	var out, errb strings.Builder
-	code = statuscmd.Run(args, &out, &errb)
+	code = statuscmd.RunWithConfigPath(args, "", &out, &errb)
 	return code, out.String(), errb.String()
 }
 
@@ -60,7 +59,7 @@ func runStatus(t *testing.T, args ...string) (code int, stdout, stderr string) {
 // path inside t.TempDir().
 func withTokenPath(t *testing.T, path string) {
 	t.Helper()
-	t.Cleanup(options.SetTestTokenPath(path))
+	t.Setenv(options.TokenFileEnvName(), path)
 }
 
 // fakeAdapters is the in-memory adapter set ONE recorder shared by all four, which

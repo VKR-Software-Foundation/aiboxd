@@ -30,6 +30,12 @@ import (
 // chain is applied — config file, AIBOXD_*, flags — and only then are the address
 // and the credential read from it.
 func NewInvocation(verb string, args []string) (*flags.Invocation, error) {
+	return NewInvocationWithConfigPath(verb, args, options.DefaultConfigPath())
+}
+
+// NewInvocationWithConfigPath is NewInvocation with an explicit default config
+// path. An empty defaultConfigPath disables discovery.
+func NewInvocationWithConfigPath(verb string, args []string, defaultConfigPath string) (*flags.Invocation, error) {
 	// The probe is the verb's PAGE: the daemon's flags plus the verb's own, so a
 	// positional splitter that walks the flags knows every bool/non-bool flag the
 	// parser will later meet (a new bool flag must not swallow the next token as
@@ -73,7 +79,7 @@ func NewInvocation(verb string, args []string) (*flags.Invocation, error) {
 	}
 
 	rootArgs, verbArgs := options.SplitRootConfig(args)
-	rootArgs = options.ApplyDefaultConfig(rootArgs)
+	rootArgs = options.ApplyDefaultConfig(rootArgs, defaultConfigPath)
 	verbSet := &flags.Flags{}
 	opts, _, _, err := options.ResolveConfigWith(rootArgs, verbArgs, nil, flags.Shadow(verb),
 		func(fs *flag.FlagSet) *options.SandboxVerbFlags {

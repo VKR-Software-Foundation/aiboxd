@@ -64,7 +64,7 @@ func TestArtifactsConfigThreadsTheDeploymentAssets(t *testing.T) {
 // rather than on the first create inside the VMM.
 func TestArtifactsConfigFailsClosedWhenTheFlagsAreEmpty(t *testing.T) {
 	o := &options.Options{}
-	o.SetCacheDir(t.TempDir())
+	o.Options.CacheDir = t.TempDir()
 	cfg := options.ArtifactsConfig(o, kernel.GIDRoot, nil)
 	if _, err := artifacts.New(cfg); err == nil {
 		t.Fatal("artifactsNew accepted a config with no kernel and no guest rootfs")

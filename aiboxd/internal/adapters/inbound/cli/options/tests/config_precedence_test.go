@@ -158,7 +158,7 @@ func TestEnvOverridesConfig(t *testing.T) {
 	if policy != kernel.GIDFromUID {
 		t.Fatalf("gid policy = %v, want %v; the config file overrode %s", policy, kernel.GIDFromUID, options.GIDPolicyEnvName())
 	}
-	dns, err := o.DNSServerList("/nonexistent/resolv.conf")
+	dns, err := o.DNSServerList("/nonexistent/resolv.conf", "")
 	if err != nil {
 		t.Fatalf("dnsServerList: %v", err)
 	}
@@ -208,9 +208,9 @@ func TestConfigOverridesDefault(t *testing.T) {
 		"chroot-base": {o.ChrootBase(), "from-config"},
 		"cache-dir":   {o.CacheDir(), "from-config"},
 		"netns-dir":   {o.NetNSDir(), "from-config"},
-		"auth-token":  {o.AuthTokenValue(), "from-config"},
-		"gid-policy":  {o.GIDPolicyRaw(), "from-uid"},
-		"dns":         {o.DNSList(), "203.0.113.7"},
+		"auth-token":  {o.AuthToken.Value, "from-config"},
+		"gid-policy":  {o.GIDPolicy.Raw, "from-uid"},
+		"dns":         {o.DNS.String(), "203.0.113.7"},
 		"backend":     {o.Backend(), options.BackendReal},
 	} {
 		if got.got != got.want {
@@ -240,17 +240,25 @@ func TestDefaultIsUsedWhenNothingSuppliesIt(t *testing.T) {
 	def := options.RegisterFlags(options.NewFlagSet())
 	if o.Backend() != def.Backend() || o.ExecLin() != def.ExecLin() || o.Image() != def.Image() ||
 		o.NetNSDir() != def.NetNSDir() || o.MemMiB() != def.MemMiB() || o.VCPUs() != def.VCPUs() ||
-		o.AssetsDirValue() != def.AssetsDirValue() ||
-		o.DNSList() != "" || o.AuthTokenValue() != "" {
+		o.AssetsDir.Value != def.AssetsDir.Value ||
+		o.DNS.String() != "" || o.AuthToken.Value != "" {
 		t.Fatalf("defaults drifted from the flag set's own: got %+v", o)
 	}
-	for name, got := range o.ResolvedAssets() {
-		want := filepath.Join(def.AssetsDirValue(), filepath.Base(got))
+	if got := options.DefaultAssetsDir(); got != "/usr/share/aiboxd/assets" {
+		t.Errorf("DefaultAssetsDir() = %q, want /usr/share/aiboxd/assets", got)
+	}
+	for name, got := range map[string]string{
+		"jailer":      o.Options.JailerPath.Value,
+		"firecracker": o.Options.ExecPath.Value,
+		"kernel":      o.Options.KernelPath.Value,
+		"rootfs":      o.Options.RootFSPath.Value,
+	} {
+		want := filepath.Join(def.AssetsDir.Value, filepath.Base(got))
 		if !filepath.IsAbs(got) {
 			t.Errorf("%s default = %q is not absolute", name, got)
 		}
 		if filepath.Ext(got) != filepath.Ext(want) {
-			t.Errorf("%s default = %q, want a path under %q", name, got, def.AssetsDirValue())
+			t.Errorf("%s default = %q, want a path under %q", name, got, def.AssetsDir.Value)
 		}
 	}
 	policy, err := o.ResolveGIDPolicy()

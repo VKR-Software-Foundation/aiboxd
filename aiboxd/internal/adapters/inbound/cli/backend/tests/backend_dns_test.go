@@ -47,12 +47,11 @@ func resolveDNSWithFallbackForTest(t *testing.T, env, resolvConfPath, fallbackPa
 	if fallbackPath == "" {
 		fallbackPath = filepath.Join(t.TempDir(), "resolv.conf")
 	}
-	t.Cleanup(options.SetTestSystemdResolvedUpstreamPath(fallbackPath))
 	o, _, err := options.ResolveConfig(nil, args, testhelp.EnvLookup(map[string]string{options.DNSEnvName(): env}))
 	if err != nil {
 		return nil, err
 	}
-	return o.DNSServerList(resolvConfPath)
+	return o.DNSServerList(resolvConfPath, fallbackPath)
 }
 
 // writeResolvConf writes a resolv.conf-shaped file into a temp dir and returns
@@ -385,11 +384,10 @@ func TestDNSExplicitLoopbackIsRefusedDespiteAUsableFallback(t *testing.T) {
 		assertStubMessageNamesTheNamespace(t, err)
 	})
 	t.Run("config", func(t *testing.T) {
-		t.Cleanup(options.SetTestSystemdResolvedUpstreamPath(fallback))
 		cfg := testhelp.ConfigFile(t, "dns = [\"127.0.0.53\"]\n")
 		o, _, err := options.ResolveConfig([]string{"-config", cfg}, nil, testhelp.EnvLookup(map[string]string{}))
 		if err == nil {
-			_, err = o.DNSServerList(conf)
+			_, err = o.DNSServerList(conf, fallback)
 		}
 		if !errors.Is(err, options.ErrSystemdResolvedStub) {
 			t.Fatalf("config dns=127.0.0.53: err = %v, want options.ErrSystemdResolvedStub", err)

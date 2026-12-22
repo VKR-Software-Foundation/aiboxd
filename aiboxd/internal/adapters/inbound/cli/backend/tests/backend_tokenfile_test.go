@@ -37,9 +37,8 @@ func tokenFilePath(t *testing.T) string {
 // resolveAuthToken) → red with the old "is required" error.
 func TestRunGeneratesATokenWhenNoSourceSuppliesOne(t *testing.T) {
 	path := tokenFilePath(t)
-	withTokenPath(t, path)
 
-	token, src, err := realFlagSet(t, "-http=127.0.0.1:0").ResolveStartupToken()
+	token, src, err := realFlagSet(t, "-http=127.0.0.1:0", "-token-file="+path).ResolveStartupToken()
 	if err != nil {
 		t.Fatalf("no token from flag/env/config and no file, yet startup was refused: %v", err)
 	}
@@ -84,9 +83,8 @@ func TestRunGeneratesATokenWhenNoSourceSuppliesOne(t *testing.T) {
 // MUTATION: always generate, never read → the tokens differ, red.
 func TestASecondStartReusesTheFile(t *testing.T) {
 	path := tokenFilePath(t)
-	withTokenPath(t, path)
 
-	first, _, err := realFlagSet(t, "-http=127.0.0.1:0").ResolveStartupToken()
+	first, _, err := realFlagSet(t, "-http=127.0.0.1:0", "-token-file="+path).ResolveStartupToken()
 	if err != nil {
 		t.Fatalf("first start: %v", err)
 	}
@@ -95,7 +93,7 @@ func TestASecondStartReusesTheFile(t *testing.T) {
 		t.Fatalf("read after the first start: %v", err)
 	}
 
-	second, src, err := realFlagSet(t, "-http=127.0.0.1:0").ResolveStartupToken()
+	second, src, err := realFlagSet(t, "-http=127.0.0.1:0", "-token-file="+path).ResolveStartupToken()
 	if err != nil {
 		t.Fatalf("second start: %v", err)
 	}
@@ -125,7 +123,6 @@ func TestASecondStartReusesTheFile(t *testing.T) {
 // red.
 func TestASuppliedTokenWinsOverTheFile(t *testing.T) {
 	path := tokenFilePath(t)
-	withTokenPath(t, path)
 
 	const existing = "the-existing-token-in-the-file"
 	if err := os.WriteFile(path, []byte(existing+"\n"), 0o600); err != nil {
@@ -137,7 +134,7 @@ func TestASuppliedTokenWinsOverTheFile(t *testing.T) {
 	}
 
 	const supplied = "token-from-the-flag"
-	got, src, err := realFlagSet(t, "-http=127.0.0.1:0", "-auth-token="+supplied).ResolveStartupToken()
+	got, src, err := realFlagSet(t, "-http=127.0.0.1:0", "-auth-token="+supplied, "-token-file="+path).ResolveStartupToken()
 	if err != nil {
 		t.Fatalf("a supplied token was refused: %v", err)
 	}
@@ -166,10 +163,9 @@ func TestASuppliedTokenWinsOverTheFile(t *testing.T) {
 // MUTATION: only create the file when generating → absent stays absent, red.
 func TestASuppliedTokenCreatesTheFileWhenItIsAbsent(t *testing.T) {
 	path := tokenFilePath(t)
-	withTokenPath(t, path)
 
 	const supplied = "token-from-the-environment"
-	got, _, err := realFlagSet(t, "-http=127.0.0.1:0", "-auth-token="+supplied).ResolveStartupToken()
+	got, _, err := realFlagSet(t, "-http=127.0.0.1:0", "-auth-token="+supplied, "-token-file="+path).ResolveStartupToken()
 	if err != nil {
 		t.Fatalf("a supplied token was refused: %v", err)
 	}
@@ -194,8 +190,8 @@ func TestASuppliedTokenCreatesTheFileWhenItIsAbsent(t *testing.T) {
 func TestGeneratedTokenIsDifferentEveryTime(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 3; i++ {
-		withTokenPath(t, tokenFilePath(t))
-		tok, _, err := realFlagSet(t, "-http=127.0.0.1:0").ResolveStartupToken()
+		path := tokenFilePath(t)
+		tok, _, err := realFlagSet(t, "-http=127.0.0.1:0", "-token-file="+path).ResolveStartupToken()
 		if err != nil {
 			t.Fatalf("generate %d: %v", i, err)
 		}
@@ -221,9 +217,8 @@ func TestDefaultTokenPathIsRootState(t *testing.T) {
 // MUTATION: print the token on the startup line → red.
 func TestTheDaemonPrintsThePathAndNotTheToken(t *testing.T) {
 	path := tokenFilePath(t)
-	withTokenPath(t, path)
 
-	o := realFlagSet(t, "-http=127.0.0.1:0")
+	o := realFlagSet(t, "-http=127.0.0.1:0", "-token-file="+path)
 	token, src, err := o.ResolveStartupToken()
 	if err != nil {
 		t.Fatalf("resolveAuthToken: %v", err)
@@ -271,7 +266,7 @@ func TestStatusReportsTheTokenFileAndNeverItsValue(t *testing.T) {
 	path := tokenFilePath(t)
 	withTokenPath(t, path)
 
-	token, _, err := realFlagSet(t, "-http=127.0.0.1:0").ResolveStartupToken()
+	token, _, err := realFlagSet(t, "-http=127.0.0.1:0", "-token-file="+path).ResolveStartupToken()
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}

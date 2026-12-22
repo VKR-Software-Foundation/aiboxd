@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/inbound/cli/options/assets"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,9 +151,9 @@ func TestRequireAssetErrorNamesAbsolutePath(t *testing.T) {
 		t.Fatalf("test precondition: %q is absolute, it must be relative", rel)
 	}
 
-	err = options.RequireAsset("-kernel", rel)
+	err = assets.RequireAsset("-kernel", rel)
 	if err == nil {
-		t.Fatalf("options.RequireAsset(%q) returned nil for a path that does not exist", rel)
+		t.Fatalf("assets.RequireAsset(%q) returned nil for a path that does not exist", rel)
 	}
 	msg := err.Error()
 

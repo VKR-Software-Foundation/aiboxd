@@ -139,15 +139,14 @@ func TestAuthTokenIsNotRequiredWhenNoAPIIsServed(t *testing.T) {
 // configuration, so it is checked by VALUE with a token present.
 func TestAuthDoesNotLogTheToken(t *testing.T) {
 	const secret = "s3cr3t-token-value-that-must-not-be-printed"
-	o, err := parseOptions(t, "-auth-token="+secret, "-backend=real")
+	path := filepath.Join(t.TempDir(), "token")
+	o, err := parseOptions(t, "-auth-token="+secret, "-backend=real", "-token-file="+path)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 	// The summary now reports where the daemon's credential came FROM, so the
 	// token has to be options.ResolveConfig first — and the options.ResolveConfig value must not reach the
 	// line either.
-	path := filepath.Join(t.TempDir(), "token")
-	withTokenPath(t, path)
 	token, src, terr := o.ResolveStartupToken()
 	if terr != nil {
 		t.Fatalf("resolveStartupToken: %v", terr)

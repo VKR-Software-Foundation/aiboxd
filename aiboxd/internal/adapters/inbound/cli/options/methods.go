@@ -78,9 +78,6 @@ func InstalledAssetsDir() string { return assets.InstalledAssetsDir() }
 func DefaultAssetsDir() string   { return assets.DefaultAssetsDir() }
 func DefaultTokenPath() string   { return assets.DefaultTokenPath() }
 
-func SetTestAssetsDir(root string) (restore func()) { return assets.SetTestAssetsDir(root) }
-func SetTestTokenPath(path string) (restore func()) { return assets.SetTestTokenPath(path) }
-
 // Auth and tokens.
 
 func (o *Options) ResolveGIDPolicy() (kernel.UserGroupPolicy, error) {
@@ -129,8 +126,8 @@ func (o *Options) AuthSummary(token string, src TokenSource) string {
 func DNSFlagName() string { return dns.DNSFlagName() }
 func DNSEnvName() string  { return dns.DNSEnvName() }
 
-func (o *Options) DNSServerList(resolvConfPath string) ([]string, error) {
-	return dns.DNSServerListWithFallback(&o.Options, resolvConfPath, SystemdResolvedUpstreamPath())
+func (o *Options) DNSServerList(resolvConfPath, fallbackPath string) ([]string, error) {
+	return dns.DNSServerList(&o.Options, resolvConfPath, fallbackPath)
 }
 
 func RegisterDNSFlag(fs *flag.FlagSet, target *dnsValue) {
@@ -230,12 +227,8 @@ func ConfigKeys() map[string]bool { return config.ConfigKeys() }
 func InstalledConfigPath() string { return config.InstalledConfigPath() }
 func DefaultConfigPath() string   { return config.DefaultConfigPath() }
 
-func SetTestDefaultConfigPath(path string) func() {
-	return config.SetTestDefaultConfigPath(path)
-}
-
-func ApplyDefaultConfig(rootArgs []string) []string {
-	return config.ApplyDefaultConfig(rootArgs)
+func ApplyDefaultConfig(rootArgs []string, defaultPath string) []string {
+	return config.ApplyDefaultConfig(rootArgs, defaultPath)
 }
 
 func ConfigTables() map[string]map[string]bool { return config.ConfigTables() }

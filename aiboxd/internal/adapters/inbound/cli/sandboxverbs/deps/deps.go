@@ -89,7 +89,11 @@ var CreateHook = func(deps *sandbox.Deps, cmd sandbox.CreateCommand) (*sandbox.S
 // package-level FUNC rather than a passed-in string so a test states its host
 // without threading a parameter through every caller; production always returns
 // the documented default.
-var ResolvConfPath = func() string { return options.ResolvConfPathVar }
+var ResolvConfPath = func() string { return options.DefaultResolvConfPath() }
+
+// ResolvFallbackPath is the fallback resolv.conf read when the primary names
+// only loopback nameservers. A test overrides it alongside ResolvConfPath.
+var ResolvFallbackPath = func() string { return options.SystemdResolvedUpstreamPath() }
 
 // Open is the production resolver: the backend's adapters, wired by
 // backend.Open, which is the one switch the daemon also uses.
@@ -116,7 +120,7 @@ func Open(opts *options.Options) (*sandbox.Deps, error) {
 	if err != nil {
 		return nil, err
 	}
-	dns, err := opts.DNSServerList(ResolvConfPath())
+	dns, err := opts.DNSServerList(ResolvConfPath(), ResolvFallbackPath())
 	if err != nil {
 		return nil, err
 	}

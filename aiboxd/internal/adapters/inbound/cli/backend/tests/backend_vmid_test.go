@@ -30,11 +30,11 @@ func TestVMIDsFeedBothAdapters(t *testing.T) {
 	)
 
 	ids := o.NewVMIDs()
-	if ids.UID() != 612 || ids.GID() != 613 {
-		t.Fatalf("newVMIDs() = %d:%d, want the parsed 612:613", ids.UID(), ids.GID())
+	fc := o.FirecrackerConfig(ids, 1048576)
+	if fc.RunUID != 612 || fc.RunGID != 613 {
+		t.Fatalf("newVMIDs() = %d:%d, want the parsed 612:613", fc.RunUID, fc.RunGID)
 	}
 
-	fc := o.FirecrackerConfig(ids, 1048576)
 	net := o.NetworkConfig(ids)
 
 	if fc.RunUID != net.VMMUID {
@@ -64,10 +64,9 @@ func TestVMIDsFeedBothAdapters(t *testing.T) {
 // run fails in a way nobody has seen before.
 func TestVMIDDefaultsAreTheDemos(t *testing.T) {
 	o := realFlagSet(t)
-	ids := o.NewVMIDs()
-	if ids.UID() != 1000 || ids.GID() != 1000 {
+	if o.VMMUID() != 1000 || o.VMMGID() != 1000 {
 		t.Fatalf("default vmm ids = %d:%d, want the demo's RUN_UID/RUN_GID 1000:1000 "+
-			"(demo/jailer-net/run.sh's RUN_UID/RUN_GID)", ids.UID(), ids.GID())
+			"(demo/jailer-net/run.sh's RUN_UID/RUN_GID)", o.VMMUID(), o.VMMGID())
 	}
 }
 
@@ -97,10 +96,9 @@ func TestNetworkConfigUsesTheProductionRunner(t *testing.T) {
 // in RequireAsset → the defaults are relative here, red.
 func TestDefaultSettingsAreTheAssetRootsOwn(t *testing.T) {
 	root := t.TempDir()
-	withAssetsRoot(t, root)
 	chdir(t, t.TempDir())
 
-	o := realFlagSet(t)
+	o := realFlagSet(t, "-assets-dir="+root)
 	cfg := o.FirecrackerConfig(o.NewVMIDs(), 1048576)
 	want := map[string]string{
 		"-jailer":      filepath.Join(root, filepath.FromSlash(options.DemoJailerRel)),

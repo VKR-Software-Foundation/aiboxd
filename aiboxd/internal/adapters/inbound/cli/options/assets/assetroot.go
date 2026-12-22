@@ -35,44 +35,11 @@ const (
 	DemoRootFSRel      = demoRootFSRel
 )
 
-var (
-	testAssetsDir string
-	tokenPath     string
-)
-
 // DefaultAssetsDir is the asset root when no flag and no config file supplies one.
-func DefaultAssetsDir() string { return defaultAssetsDir() }
+func DefaultAssetsDir() string { return installedAssetsDir }
 
-// SetTestAssetsDir points the default asset root at a test's own tree, and
-// returns the func that puts it back.
-func SetTestAssetsDir(root string) (restore func()) {
-	prev := testAssetsDir
-	testAssetsDir = root
-	return func() { testAssetsDir = prev }
-}
-
-// SetTestTokenPath points the generated-token path at a test's own file, and
-// returns the func that puts it back.
-func SetTestTokenPath(path string) (restore func()) {
-	prev := tokenPath
-	tokenPath = path
-	return func() { tokenPath = prev }
-}
-
-func defaultAssetsDir() string {
-	if testAssetsDir != "" {
-		return testAssetsDir
-	}
-	return installedAssetsDir
-}
-
-// DefaultTokenPath is where a generated token is persisted. The test seam wins.
-func DefaultTokenPath() string {
-	if tokenPath != "" {
-		return tokenPath
-	}
-	return "/var/lib/aiboxd/token"
-}
+// DefaultTokenPath is where a generated token is persisted.
+func DefaultTokenPath() string { return "/var/lib/aiboxd/token" }
 
 // Input records one of the four asset flags as an input value and its relative default.
 type Input struct {
