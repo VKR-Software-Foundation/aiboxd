@@ -120,8 +120,9 @@ func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain stri
 	return fmt.Errorf("the nft rule is still present after %d deletes: %w", masqueradeDeleteCap, ports.ErrEgress)
 }
 
-// nftRuleHandle returns the handle of the first listed rule whose body matches
-// one of want, exactly as chainHasRule matches it.
+// nftRuleHandle returns the handle of the first listed rule whose body BEGINS
+// with one of want (a prefix match anchored at field 0, exactly as chainHasRule
+// matches it — see fieldsContain for why the anchor matters to a DELETE).
 //
 // found is false when no listed rule matches, which is the converged end state.
 // An error is returned when a rule DOES match but its `# handle N` cannot be
@@ -144,8 +145,15 @@ func nftRuleHandle(out []byte, chain string, want [][]string) (handle string, fo
 	return "", false, nil
 }
 
-// matchedBody reports whether any want body is a contiguous run of body fields,
-// and which one.
+// matchedBody reports whether any want body is the PREFIX of body — that is,
+// whether body BEGINS with want at field 0 — and which one matched.
+//
+// The anchor is the whole point. A rule body is matched against a want that is a
+// SHORT run of fields, and a listed rule may be longer; a containment test would
+// therefore match a rule whose body merely CONTAINS that run after some other
+// fields (a counter, a match this code never writes). Teardown would then delete
+// the HANDLE of the wrong rule — one sandbox's teardown removing another's —
+// and the presence check would answer "already installed" off a neighbour.
 func matchedBody(body []string, want [][]string) (bool, []string) {
 	for _, w := range want {
 		if len(w) > 0 && fieldsContain(body, w) {
@@ -190,22 +198,29 @@ func unquoteFields(line string) []string {
 	return strings.Fields(line)
 }
 
-// fieldsContain reports whether want appears as a contiguous run of fields in
-// fields, which is how a rule body is compared against a listing line.
+// fieldsContain reports whether fields BEGINS with want — the wanted run
+// anchored at field 0 — which is how a listed rule body is compared against the
+// body this code would have written.
+//
+// It is a PREFIX match and not a search. If want could match at any offset, a
+// longer, unrelated rule that happens to contain those fields after others
+// (nft prints a counter or another match ahead of `ip saddr`) would be taken for
+// this sandbox's rule: teardown would delete that rule's handle, and the
+// presence check would skip installing a rule this sandbox does not have.
+//
+// Trailing fields past want stay acceptable: nft prints extra tokens after the
+// match it was given (a trailing comment, for one), and the rule is still the one
+// this code wrote.
 func fieldsContain(fields, want []string) bool {
-	for start := 0; start+len(want) <= len(fields); start++ {
-		match := true
-		for j := range want {
-			if fields[start+j] != want[j] {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
+	if len(want) == 0 || len(fields) < len(want) {
+		return false
+	}
+	for j := range want {
+		if fields[j] != want[j] {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // AddForwardAccept mirrors AddMasquerade exactly, because the two are the same
@@ -271,13 +286,16 @@ func (nft) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet strin
 	return deleteNftRuleUntilAbsent(ctx, run, "forward", want)
 }
 
-// chainHasRule reports whether nft's chain listing already contains a rule with
-// exactly want as its BODY (the part after `nft add rule <table> <chain>`).
+// chainHasRule reports whether nft's chain listing already contains a rule whose
+// BODY BEGINS with want (the part after `nft add rule <table> <chain>`), matched
+// as a prefix anchored at field 0.
 //
 // The listing prints a handle comment before the body of each rule, and
-// `ip saddr 10.0.0.0/30 accept` is a whole run of tokens, so a space-delimited
-// containment test on the body — with the comment stripped and nft's quotes
-// removed — is exact enough to tell "already there" from "not there".
+// `ip saddr 10.0.0.0/30 accept` is a whole run of tokens, so the comparison is
+// on the body — with the comment stripped and nft's quotes removed. It is
+// ANCHORED, not a containment test: an unanchored check would let a neighbour
+// rule that merely contains the wanted run answer "already installed", and the
+// insert this guards would be skipped, leaving the sandbox with no rule.
 func chainHasRule(out []byte, want []string) bool {
 	if len(want) == 0 {
 		return false
