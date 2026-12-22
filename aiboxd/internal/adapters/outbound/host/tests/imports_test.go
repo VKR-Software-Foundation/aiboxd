@@ -43,9 +43,9 @@ var hostAllowed = map[string]bool{
 	"strconv": true, "strings": true, "syscall": true,
 }
 
-var hostExpectedFiles = []string{"limits.go", "neighbours.go", "preflight.go"}
+var hostExpectedFiles = []string{"limits.go", "neighbours.go", "preflight.go", "reflink.go"}
 var hostExpectedDirs = []string{"assets", "install", "tests"}
-var hostExpectedTestFiles = []string{"host_test.go", "imports_test.go", "neighbours_test.go"}
+var hostExpectedTestFiles = []string{"host_test.go", "imports_test.go", "neighbours_test.go", "reflink_test.go"}
 
 // guardHostTree scans the root of fsys: production Go files must import only the
 // allow-list, sit under the line cap, and the expected file and subdirectory sets
@@ -167,11 +167,13 @@ func minimalHostTree() fstest.MapFS {
 		"limits.go":                {Data: []byte("package host\nimport \"fmt\"\n")},
 		"neighbours.go":            {Data: []byte("package host\nimport \"fmt\"\n")},
 		"preflight.go":             {Data: []byte("package host\nimport \"fmt\"\n")},
+		"reflink.go":               {Data: []byte("package host\nimport \"fmt\"\n")},
 		"assets/x.go":              {Data: []byte("package assets\n")},
 		"install/x.go":             {Data: []byte("package install\n")},
 		"tests/host_test.go":       {Data: []byte("package tests\n")},
 		"tests/imports_test.go":    {Data: []byte("package tests\n")},
 		"tests/neighbours_test.go": {Data: []byte("package tests\n")},
+		"tests/reflink_test.go":    {Data: []byte("package tests\n")},
 	}
 }
 

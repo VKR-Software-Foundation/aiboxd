@@ -81,7 +81,16 @@ func (s *Source) Pull(ctx context.Context, ref image.ImageRef) (image.ImageConfi
 		return image.ImageConfig{}, nil, fmt.Errorf("parse reference: %w", err)
 	}
 
-	img, err := remote.Image(tag, remote.WithContext(ctx), remote.WithAuthFromKeychain(s.keychain))
+	platform, err := HostPlatform()
+	if err != nil {
+		return image.ImageConfig{}, nil, fmt.Errorf("resolve host platform: %w", err)
+	}
+
+	img, err := remote.Image(tag,
+		remote.WithContext(ctx),
+		remote.WithAuthFromKeychain(s.keychain),
+		remote.WithPlatform(platform),
+	)
 	if err != nil {
 		return image.ImageConfig{}, nil, fmt.Errorf("pull image: %w", err)
 	}

@@ -57,6 +57,10 @@ type Config struct {
 	RootFSArg   string
 	WritableArg string
 
+	// Cgroup configures the per-VM cgroup the jailer creates. New fills in
+	// defaults; Disabled opts out.
+	Cgroup CgroupConfig
+
 	// JailerEnv is an optional environment-completion hook with the same shape
 	// as exec.Cmd.Env: each entry is "KEY=VALUE" appended to os.Environ().
 	//
@@ -131,6 +135,9 @@ func New(cfg Config) (Config, error) {
 	}
 	if cfg.Chown == nil {
 		cfg.Chown = os.Chown
+	}
+	if err := normalizeCgroup(&cfg); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
 }

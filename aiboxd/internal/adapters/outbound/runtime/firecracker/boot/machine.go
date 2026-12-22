@@ -20,6 +20,10 @@ type Machine struct {
 	// jailDir is <ChrootBase>/<exec-basename>/<id>: the tree to remove once the
 	// process is gone. Empty means nothing was staged.
 	jailDir string
+	// cgroupRoot is the hierarchy root of the per-VM cgroup the jailer created,
+	// or "" when cgroups were disabled for this boot. Stop removes only the
+	// leaf under it, never the shared parent.
+	cgroupRoot string
 }
 
 // NewMachine is the handle Boot returns and the Stop tests construct: a
@@ -27,6 +31,14 @@ type Machine struct {
 // the config was generated from, and the directory this adapter staged.
 func NewMachine(ref model.MachineRef, consolePaths []string, vsock string, network model.Attachment, jailDir string) *Machine {
 	return &Machine{ref: ref, consolePaths: consolePaths, vsock: vsock, network: network, jailDir: jailDir}
+}
+
+// NewMachineWithCgroup is NewMachine plus the per-VM cgroup hierarchy root the
+// boot created, so Stop knows there is a leaf to remove.
+func NewMachineWithCgroup(ref model.MachineRef, consolePaths []string, vsock string, network model.Attachment, jailDir, cgroupRoot string) *Machine {
+	m := NewMachine(ref, consolePaths, vsock, network, jailDir)
+	m.cgroupRoot = cgroupRoot
+	return m
 }
 
 // Ref implements ports.Machine.
@@ -51,5 +63,10 @@ func (m *Machine) GuestNetwork() model.Attachment { return m.network }
 // JailDir is the per-sandbox directory this adapter staged, or "" when nothing
 // was staged. It is what Stop removes once the process is gone.
 func (m *Machine) JailDir() string { return m.jailDir }
+
+// CgroupRoot is the hierarchy root of the per-VM cgroup created for this boot,
+// or "" when cgroups were disabled. Stop uses it to decide whether there is a
+// leaf cgroup to remove.
+func (m *Machine) CgroupRoot() string { return m.cgroupRoot }
 
 var _ ports.Machine = (*Machine)(nil)

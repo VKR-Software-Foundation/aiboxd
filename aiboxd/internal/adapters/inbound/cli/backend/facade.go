@@ -40,9 +40,13 @@ func RealConfigFrom(opts *options.Options, policy kernel.UserGroupPolicy, dns []
 	}
 }
 
+// PreflightOptions is preflight.Options, re-exported so the composition root
+// does not import the subpackage directly.
+type PreflightOptions = preflight.Options
+
 // Preflight is the daemon's startup check.
-func Preflight(backend string, capacity uint64, memMiBPerVM uint64, h host.Host) ([]host.Advisory, error) {
-	return preflight.Preflight(backend, capacity, memMiBPerVM, h)
+func Preflight(o PreflightOptions) ([]host.Advisory, error) {
+	return preflight.Preflight(o)
 }
 
 // OrphanSweeper is the narrow local view of firecracker.Runtime the startup

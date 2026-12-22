@@ -18,11 +18,20 @@ import (
 // nil keeps the compatibility default (the Moby default set), while a non-nil
 // value grants the essential baseline plus only the requested optional/extra
 // capabilities.
+//
+// NoNewPrivileges defaults to true when nil; a pointer to false is the explicit
+// opt-out. Seccomp nil means the default hardened deny-list profile, not "no
+// seccomp"; a non-nil policy is explicit (its zero value is deny-by-default).
+// Resources nil means the default cgroup limits derived from the sandbox
+// memory/CPU defaults; a non-nil policy is validated and overrides them.
 type SpecRequest struct {
-	Args      []string
-	Env       []string
-	GIDPolicy kernel.UserGroupPolicy
-	Caps      *CapabilityPolicy
+	Args            []string
+	Env             []string
+	GIDPolicy       kernel.UserGroupPolicy
+	Caps            *CapabilityPolicy
+	NoNewPrivileges *bool
+	Seccomp         *SeccompPolicy
+	Resources       *ResourceLimits
 }
 
 // Environment is the process environment for container init. An exec process
@@ -78,6 +87,18 @@ func containerSpec(cfg image.ImageConfig, req SpecRequest) (*agentgrpc.Spec, err
 	if err != nil {
 		return nil, err
 	}
+	seccomp, err := seccompToOCI(req.Seccomp)
+	if err != nil {
+		return nil, err
+	}
+	resources, err := resourcesToOCI(req.Resources)
+	if err != nil {
+		return nil, err
+	}
+	noNewPrivileges := true
+	if req.NoNewPrivileges != nil {
+		noNewPrivileges = *req.NoNewPrivileges
+	}
 
 	return &agentgrpc.Spec{
 		Version: "1.0.0",
@@ -85,10 +106,11 @@ func containerSpec(cfg image.ImageConfig, req SpecRequest) (*agentgrpc.Spec, err
 			Path: containerRootfsMount,
 		},
 		Process: &agentgrpc.Process{
-			Terminal: false,
-			Args:     args,
-			Env:      env,
-			Cwd:      cfg.WorkDir(),
+			Terminal:        false,
+			Args:            args,
+			Env:             env,
+			Cwd:             cfg.WorkDir(),
+			NoNewPrivileges: noNewPrivileges,
 			// Capabilities are deliberately not derived from cfg: see above.
 			Capabilities: caps,
 			// kata-agent.service sets LimitNOFILE=1073741824. An inherited fd
@@ -115,6 +137,8 @@ func containerSpec(cfg image.ImageConfig, req SpecRequest) (*agentgrpc.Spec, err
 				{Type: "ipc"},
 				{Type: "uts"},
 			},
+			Seccomp:   seccomp,
+			Resources: resources,
 		},
 	}, nil
 }

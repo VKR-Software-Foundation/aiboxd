@@ -304,6 +304,10 @@ func (l *Launcher) AwaitFailed(ctx context.Context, sandboxID string, w *Watch, 
 	if err := proc.RemoveJailTree(dir); err != nil {
 		return errors.Join(cause, err)
 	}
+	// The VMM is gone and the tree is removed; a leaf cgroup the jailer created
+	// before failing is cleaned too. A cleanup failure here is non-fatal and
+	// must not hide the original boot error.
+	_ = proc.RemoveCgroup(l.cfg, sandboxID)
 	return cause
 }
 

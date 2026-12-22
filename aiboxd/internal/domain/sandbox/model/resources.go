@@ -40,6 +40,46 @@ func (m MemoryMiB) Valid() bool { return m >= MinMemoryMiB }
 
 func (m MemoryMiB) String() string { return fmt.Sprintf("%dMiB", int(m)) }
 
+// Resources is the validated resource envelope carried to guest provisioning:
+// the guest's memory and vCPU count plus an optional container pids limit
+// (zero uses the adapter's default). It reuses MemoryMiB and VCPUs so the same
+// floors and sentinels guard every path.
+type Resources struct {
+	MemoryMiB MemoryMiB
+	VCPUs     VCPUs
+	PidsLimit int64
+}
+
+// NewResources validates a memory/vcpu pair and returns the envelope.
+func NewResources(memoryMiB, vcpus int) (Resources, error) {
+	mem, err := NewMemoryMiB(memoryMiB)
+	if err != nil {
+		return Resources{}, err
+	}
+	cpu, err := NewVCPUs(vcpus)
+	if err != nil {
+		return Resources{}, err
+	}
+	return Resources{MemoryMiB: mem, VCPUs: cpu}, nil
+}
+
+// Validate reports whether every field in r is usable.
+func (r Resources) Validate() error {
+	if !r.MemoryMiB.Valid() {
+		return fmt.Errorf("%w: memory %v is invalid", ErrInvalidMemory, r.MemoryMiB)
+	}
+	if !r.VCPUs.Valid() {
+		return fmt.Errorf("%w: %d vcpus is invalid", ErrInvalidVCPUs, r.VCPUs)
+	}
+	if r.PidsLimit < 0 {
+		return fmt.Errorf("%w: pids limit %d is negative", ErrInvalidResources, r.PidsLimit)
+	}
+	return nil
+}
+
+// Valid reports whether r passes Validate.
+func (r Resources) Valid() bool { return r.Validate() == nil }
+
 // VCPUs is a guest vCPU count. Only NewVCPUs can produce a valid value.
 type VCPUs int
 

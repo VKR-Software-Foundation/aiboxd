@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -55,13 +54,43 @@ type createRequest struct {
 	// pointer so "a source was sent" is distinguishable from "none was", which
 	// create.go:handleCreate needs to apply the image/source rules.
 	Source *createSource `json:"source"`
-	// Resources is accepted and IGNORED. The SDK sends it whenever a caller
-	// passed resources (api-client.js:178); this backend sizes every sandbox
-	// from its image config, and honouring it is out of scope for this step.
-	// It is modelled rather than dropped because decodeJSON rejects unknown
-	// fields — an unmodelled key would turn every create that carries resources
-	// into a 400, which is the alarm for a parameter we have not decided about.
-	Resources json.RawMessage `json:"resources"`
+	// Resources sizes the sandbox: vcpus is required, memory is optional MiB
+	// and defaults to 2048 MiB per vCPU (the SDK's documented pairing). The
+	// typed pointer is what lets decodeJSON reject unknown nested keys and lets
+	// null/absent mean "use the sandbox defaults".
+	Resources *createResources `json:"resources"`
+}
+
+// createResources is the wire resources object. Memory is a pointer so an
+// omitted memory (use 2048 MiB per vCPU) is distinguishable from an explicit
+// zero (invalid).
+type createResources struct {
+	VCPUs  int  `json:"vcpus"`
+	Memory *int `json:"memory"`
+}
+
+const defaultMemoryMiBPerVCPU = 2048
+
+// parseCreateResources validates the request's resources and returns the
+// memory/vcpu pair for CreateCommand. Absent resources returns zeroes so the
+// use case's own defaults apply; invalid values are the caller's 400.
+func parseCreateResources(res *createResources) (memoryMiB, vcpus int, err error) {
+	if res == nil {
+		return 0, 0, nil
+	}
+	cpu, err := domainsandbox.NewVCPUs(res.VCPUs)
+	if err != nil {
+		return 0, 0, httpx.Errorf(httpx.CodeBadRequest, "resources: %v", err)
+	}
+	memoryMiB = int(cpu) * defaultMemoryMiBPerVCPU
+	if res.Memory != nil {
+		memoryMiB = *res.Memory
+	}
+	mem, err := domainsandbox.NewMemoryMiB(memoryMiB)
+	if err != nil {
+		return 0, 0, httpx.Errorf(httpx.CodeBadRequest, "resources: %v", err)
+	}
+	return int(mem), int(cpu), nil
 }
 
 // createSource is the source half of a create: the captured disk to boot from.
@@ -92,8 +121,12 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 	if req.ProjectID == "" {
 		return httpx.Errorf(httpx.CodeBadRequest, "projectId is required")
 	}
+	memoryMiB, vcpus, err := parseCreateResources(req.Resources)
+	if err != nil {
+		return err
+	}
 	if req.Source != nil {
-		return d.createFromSnapshot(w, r, req)
+		return d.createFromSnapshot(w, r, req, memoryMiB, vcpus)
 	}
 	if req.Image == "" {
 		return httpx.Errorf(httpx.CodeBadRequest, "image is required")
@@ -111,8 +144,10 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 	// does not need to know which came from where: CreateCommand.ID "" means
 	// "mint one" (usecase/create_command.go:17-22), and a supplied name is the id.
 	sb, err := d.Create.CreateSandbox(r.Context(), domainsandbox.CreateCommand{
-		ID:    name,
-		Image: image,
+		ID:        name,
+		Image:     image,
+		MemoryMiB: memoryMiB,
+		VCPUs:     vcpus,
 		// The operator's -gid-policy, installed by the composition root. Without
 		// it the command carries the zero policy (GIDRoot), so a binary started
 		// with -gid-policy=from-uid would create every SDK sandbox with a
@@ -184,7 +219,7 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 // A source create names no image: the use case materialises the snapshot's own
 // image (usecase/create_command.go:156). Resolving req.Image would be resolving a field the
 // request must not have sent.
-func (d Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req createRequest) error {
+func (d Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req createRequest, memoryMiB, vcpus int) error {
 	if req.Image != "" {
 		return httpx.Errorf(httpx.CodeBadRequest,
 			"name an image or a source snapshot, not both: this request carries image %q and a source", req.Image)
@@ -200,6 +235,8 @@ func (d Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req cre
 	name := req.Name
 	sb, err := d.Create.CreateSandbox(r.Context(), domainsandbox.CreateCommand{
 		ID:               name,
+		MemoryMiB:        memoryMiB,
+		VCPUs:            vcpus,
 		SourceSnapshotID: req.Source.SnapshotID,
 		// The same operator settings every other create carries: the restored
 		// guest is fresh, so its container gid policy and resolvers are decided
@@ -288,6 +325,7 @@ func CreateError(name string, err error) error {
 	case errors.Is(err, image.ErrInvalidImageRef),
 		errors.Is(err, domainsandbox.ErrInvalidMemory),
 		errors.Is(err, domainsandbox.ErrInvalidVCPUs),
+		errors.Is(err, domainsandbox.ErrInvalidResources),
 		errors.Is(err, domainsandbox.ErrInvalidID):
 		return httpx.Errorf(httpx.CodeBadRequest, "cannot create sandbox: %v", err)
 	default:

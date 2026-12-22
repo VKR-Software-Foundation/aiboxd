@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -143,9 +144,9 @@ func TestManagedImagesMapToConfiguredRefs(t *testing.T) {
 		if !ok {
 			t.Fatalf("managed image %q has no table entry; the SDK's union is %v", name, managed)
 		}
-		if ref == views.ArchRefusal {
+		if strings.HasPrefix(ref, "REFUSE:") {
 			if name != "arch" {
-				t.Errorf("managed image %q is refused as %q; only arch is a wrong-architecture image on this host", name, views.ArchRefusal)
+				t.Errorf("managed image %q is refused as %q; only arch is an unsupported-architecture image on this host", name, ref)
 			}
 			continue
 		}
@@ -172,8 +173,8 @@ func TestManagedImagesMapToConfiguredRefs(t *testing.T) {
 			t.Errorf("table[%q] = %q, want %q", name, got, ref)
 		}
 	}
-	if got := m.Images["arch"]; got != views.ArchRefusal {
-		t.Errorf("table[arch] = %q, want %q (this host is x86_64; an arm64 image cannot boot here)", got, views.ArchRefusal)
+	if got := m.Images["arch"]; got != "REFUSE:arm64" {
+		t.Errorf("table[arch] = %q, want %q (arch is an arm64 image; the table refuses it rather than naming a wrong-architecture target)", got, "REFUSE:arm64")
 	}
 }
 
@@ -221,9 +222,11 @@ func TestUnknownManagedImageIs400(t *testing.T) {
 	}
 }
 
-// TestArchIsRefused: arch is an arm64 image and this host is x86_64. Booting
-// it would fail in the guest or, worse, appear to work while running the wrong
-// architecture, so it is refused at create time.
+// TestArchIsRefused: arch is an arm64 image. Booting it on a host that cannot
+// run it would fail in the guest or, worse, appear to work while running the
+// wrong architecture, so it is refused at create time. The refusal names the
+// architecture recorded in the table and the real host architecture, never a
+// hardcoded x86_64.
 func TestArchIsRefused(t *testing.T) {
 	m := defaultImageMap(t)
 	for _, image := range []string{"vercel/sandbox/arch", "vercel/sandbox/arch:latest"} {
@@ -237,9 +240,41 @@ func TestArchIsRefused(t *testing.T) {
 		if got := statusOf(t, err); got != 400 {
 			t.Errorf("%s: status = %d, want 400", image, got)
 		}
-		if msg := messageOf(t, err); !strings.Contains(msg, "arch") {
+		msg := messageOf(t, err)
+		if !strings.Contains(msg, "arch") {
 			t.Errorf("%s: message %q does not name arch", image, msg)
 		}
+		if !strings.Contains(msg, "this host is "+runtime.GOARCH) {
+			t.Errorf("%s: message %q does not name this host's architecture %q", image, msg, runtime.GOARCH)
+		}
+		if strings.Contains(msg, "x86_64") {
+			t.Errorf("%s: message %q hardcodes x86_64 instead of the real host architecture", image, msg)
+		}
+	}
+
+	// The decision is a pure function of the table and the host architecture:
+	// an arm64 host gets a refusal naming arm64, not x86_64, even though this
+	// test binary runs on amd64.
+	_, err := m.ResolveForArch("vercel/sandbox/arch", "arm64")
+	if err == nil {
+		t.Fatal("vercel/sandbox/arch resolved on an arm64 host; the table refuses it")
+	}
+	if got := codeOf(t, err); got != httpx.CodeUnsupportedImageArch {
+		t.Errorf("arm64 host: code = %q, want %q", got, httpx.CodeUnsupportedImageArch)
+	}
+	if msg := messageOf(t, err); !strings.Contains(msg, "this host is arm64") {
+		t.Errorf("arm64 host: message %q does not name the host architecture arm64", msg)
+	}
+
+	// The refusal's architecture comes from the table, not from a constant: a
+	// table refusing an amd64 image names amd64 on an arm64 host.
+	reverse := views.ImageMap{Source: "test", Images: map[string]string{"arch": "REFUSE:amd64"}}
+	_, err = reverse.ResolveForArch("vercel/sandbox/arch", "arm64")
+	if err == nil {
+		t.Fatal("a REFUSE:amd64 table entry resolved on an arm64 host")
+	}
+	if msg := messageOf(t, err); !strings.Contains(msg, "amd64") || !strings.Contains(msg, "this host is arm64") {
+		t.Errorf("REFUSE:amd64 on arm64: message %q does not name both the image architecture and the host architecture", msg)
 	}
 
 	// An empty architecture in the configuration is a wiring error, not a
@@ -251,6 +286,19 @@ func TestArchIsRefused(t *testing.T) {
 	broken.Images["arch"] = ""
 	if _, err := broken.Resolve("vercel/sandbox/arch"); err == nil {
 		t.Error("an empty target for arch resolved; an unconfigured image must not become a valid ref")
+	}
+}
+
+// TestImageMapRejectsMalformedRefusal: a refusal entry must name the
+// architecture it refuses, so a malformed REFUSE: value fails at load with the
+// entry named rather than producing an empty architecture in an error message.
+func TestImageMapRejectsMalformedRefusal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "imagemap.json")
+	if err := os.WriteFile(path, []byte(`{"note":"test","images":{"arch":"REFUSE:"}}`), 0o600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+	if _, err := views.LoadImageMap(path); err == nil {
+		t.Fatal("LoadImageMap accepted a refusal with no architecture")
 	}
 }
 
@@ -315,7 +363,7 @@ func TestMappedRefIsRevalidated(t *testing.T) {
 	// what the map returns is what the domain will accept.
 	shipped := defaultImageMap(t)
 	for name, ref := range shipped.Images {
-		if ref == views.ArchRefusal {
+		if strings.HasPrefix(ref, "REFUSE:") {
 			continue
 		}
 		_, err := imageref.ParseImageRef(ref)
@@ -364,6 +412,9 @@ func TestImageMapFileIsLabelledAsPlaceholders(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(doc.Note), "vercel") {
 		t.Errorf("%s note %q does not say the name set is Vercel's", imageMapPath, doc.Note)
+	}
+	if strings.Contains(strings.ToLower(doc.Note), "x86_64") {
+		t.Errorf("%s note %q hardcodes x86_64; the table must not assume one host architecture", imageMapPath, doc.Note)
 	}
 }
 

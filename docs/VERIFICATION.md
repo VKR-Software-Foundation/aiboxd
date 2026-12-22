@@ -538,9 +538,9 @@ The image map's targets are placeholders. The seven managed names (`universal`,
 `node:22`, `node:24`, `node:26`, `python:3.14`, `ubuntu`, `arch`) are Vercel's;
 the OCI references they point at are stand-ins (`alpine:3.20`, `ubuntu:24.04`,
 …) that contain none of the tooling Vercel's base images ship. `arch` maps to
-`REFUSE:arm64` because this host is x86_64, so it is a
-`400 unsupported_image_arch` rather than a wrong-architecture boot. The table
-says this about itself (`imagemap.json`).
+`REFUSE:arm64`; any `REFUSE:<arch>` entry is refused on any host, and the
+`400 unsupported_image_arch` error names the real host architecture
+(`runtime.GOARCH`). The table says this about itself (`imagemap.json`).
 
 The session `region` and `cwd` are defaults, not observations.
 `defaultRegion = "iad1"` and `defaultCwd = kernel.DefaultWorkingDir`

@@ -113,6 +113,13 @@ type harness struct {
 // a caller only names the knobs it wants to change.
 func newHarness(t *testing.T, overrides map[string]string) *harness {
 	t.Helper()
+	return newHarnessWithConfig(t, overrides, nil)
+}
+
+// newHarnessWithConfig is newHarness with a hook to mutate the config before
+// validation, for the cgroup enable/disable and cleanup-root tests.
+func newHarnessWithConfig(t *testing.T, overrides map[string]string, mutate func(*config.Config)) *harness {
+	t.Helper()
 	root := t.TempDir()
 	binDir := filepath.Join(root, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
@@ -157,7 +164,7 @@ func newHarness(t *testing.T, overrides map[string]string) *harness {
 	for k, v := range overrides {
 		env[k] = v
 	}
-	cfg, err := config.New(config.Config{
+	raw := config.Config{
 		JailerPath: jailerPath,
 		ExecPath:   execPath,
 		ChrootBase: chrootBase,
@@ -165,7 +172,14 @@ func newHarness(t *testing.T, overrides map[string]string) *harness {
 		RunGID:     1000,
 		NetNSDir:   "/var/run/netns",
 		JailerEnv:  fakeEnv(env).slice(),
-	})
+	}
+	// Keep failed-boot cgroup cleanup inside the test's temp tree instead of
+	// the host's default hierarchy.
+	raw.Cgroup.Root = t.TempDir()
+	if mutate != nil {
+		mutate(&raw)
+	}
+	cfg, err := config.New(raw)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

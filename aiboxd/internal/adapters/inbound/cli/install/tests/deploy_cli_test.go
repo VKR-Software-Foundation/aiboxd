@@ -135,8 +135,8 @@ func TestContribServiceUnitIsSimpleAndRunsThePrimitive(t *testing.T) {
 	// MUTATION: remove CAP_KILL or CAP_MKNOD from CapabilityBoundingSet, or add
 	// either to AmbientCapabilities -> this reds.
 	for _, tc := range []struct{ directive, want string }{
-		{"AmbientCapabilities=", "AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP"},
-		{"CapabilityBoundingSet=", "CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_KILL"},
+		{"AmbientCapabilities=", "AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_SYS_PTRACE CAP_FOWNER"},
+		{"CapabilityBoundingSet=", "CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_KILL CAP_SYS_PTRACE CAP_FOWNER"},
 	} {
 		line, ok := directiveLine(src, tc.directive)
 		if !ok {
@@ -219,6 +219,116 @@ func TestContribServiceUnitKeepsMknodBoundingOnly(t *testing.T) {
 	}
 }
 
+// TestContribServiceUnitHardeningDirectives pins the hardening directives and
+// the two capabilities the code paths actually need:
+//
+//   - CAP_SYS_PTRACE: /proc/<pid>/{root,exe,ns/mnt,ns/net} probes of the
+//     RunUID VMM pass through ptrace_may_access (jail/check.go,
+//     sweep/ownership.go, reconcile.go). Without it every ownership probe
+//     fails EACCES.
+//   - CAP_FOWNER: containerd extraction lchown+lchmods image-owned files and
+//     ingest/sanitise.go chmods them, which requires inode_owner_or_capable.
+//
+// CAP_NET_RAW, CAP_SYS_CHROOT, CAP_SYS_RESOURCE, CAP_FSETID and
+// CAP_NET_BIND_SERVICE are deliberately NOT granted. The firewall default
+// prefers nft/iptables-nft (CAP_NET_ADMIN); legacy iptables needs CAP_NET_RAW
+// plus a writable /run/xtables.lock, which is documented rather than granted.
+// The jailer uses pivot_root, not chroot, so CAP_SYS_CHROOT stays out.
+//
+// MUTATION: drop one of the directives, add a refused capability, or re-enable
+// PrivateDevices/ProtectProc/ProcSubset/RestrictSUIDSGID -> this reds.
+func TestContribServiceUnitHardeningDirectives(t *testing.T) {
+	src := idReadFile(t, "../../../../../../contrib/aiboxd.service")
+
+	exact := map[string]bool{}
+	for _, line := range strings.Split(src, "\n") {
+		exact[strings.TrimSpace(line)] = true
+	}
+	for _, want := range []string{
+		"RuntimeDirectory=netns",
+		"RuntimeDirectoryMode=0755",
+		"PrivateTmp=yes",
+		"ProtectSystem=strict",
+		"ReadWritePaths=/var/log -/run/xtables.lock",
+		"ProtectHome=true",
+		"NoNewPrivileges=yes",
+		"ProtectKernelModules=yes",
+		"ProtectKernelLogs=yes",
+		"ProtectKernelTunables=no",
+		"ProtectControlGroups=yes",
+		"ProtectClock=yes",
+		"ProtectHostname=yes",
+		"RestrictNamespaces=net mnt",
+		"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+		"DevicePolicy=closed",
+		"LockPersonality=yes",
+		"RestrictRealtime=yes",
+		"SystemCallArchitectures=native",
+		"Delegate=yes",
+	} {
+		if !exact[want] {
+			t.Errorf("contrib/aiboxd.service does not contain directive %q", want)
+		}
+	}
+
+	allows := directiveLines(src, "DeviceAllow=")
+	wantAllows := map[string]bool{
+		"DeviceAllow=/dev/char/10:232 rwm": false,
+		"DeviceAllow=/dev/char/10:200 rwm": false,
+	}
+	for _, line := range allows {
+		if _, ok := wantAllows[line]; ok {
+			wantAllows[line] = true
+		}
+	}
+	for line, seen := range wantAllows {
+		if !seen {
+			t.Errorf("contrib/aiboxd.service is missing %q (have %v)", line, allows)
+		}
+	}
+
+	d := directives(src)
+	for _, forbidden := range []string{
+		"RestrictSUIDSGID", "ProtectProc", "ProcSubset", "PrivateDevices",
+		"RuntimeDirectoryPreserve", "Preserve",
+	} {
+		if strings.Contains(d, forbidden) {
+			t.Errorf("contrib/aiboxd.service sets %q; the hardening pass deliberately omits it", forbidden)
+		}
+	}
+
+	for _, directive := range []string{"AmbientCapabilities=", "CapabilityBoundingSet="} {
+		line, ok := directiveLine(src, directive)
+		if !ok {
+			t.Fatalf("contrib/aiboxd.service has no %s directive", directive)
+		}
+		for _, capName := range []string{
+			"CAP_NET_RAW", "CAP_SYS_CHROOT", "CAP_SYS_RESOURCE",
+			"CAP_FSETID", "CAP_NET_BIND_SERVICE",
+		} {
+			if strings.Contains(line, capName) {
+				t.Errorf("%s carries %s: %q; that capability is deliberately not granted", directive, capName, line)
+			}
+		}
+	}
+
+	header := src
+	if i := strings.Index(src, "[Unit]"); i >= 0 {
+		header = src[:i]
+	}
+	for _, want := range []string{
+		"CAP_SYS_PTRACE", "ptrace_may_access", "jail/check.go",
+		"sweep/ownership.go", "reconcile.go",
+		"CAP_FOWNER", "lchown", "ingest/sanitise.go",
+		"CAP_NET_RAW", "xtables.lock",
+		"CAP_SYS_RESOURCE", "CAP_SYS_CHROOT",
+	} {
+		if !strings.Contains(header, want) {
+			t.Errorf("the header does not explain %q", want)
+		}
+	}
+}
+
 // TestContribServiceUnitDocumentationPointsToRealDocs: Documentation= must name
 // a URL an operator can reach, not a file path no install target ever writes.
 func TestContribServiceUnitDocumentationPointsToRealDocs(t *testing.T) {
@@ -272,6 +382,21 @@ func directiveLine(src, prefix string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// directiveLines returns every directive line in src that begins with prefix.
+func directiveLines(src, prefix string) []string {
+	var out []string
+	for _, line := range strings.Split(src, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, prefix) {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 // idReadFile reads p, failing the test on error. It is the one line every test in

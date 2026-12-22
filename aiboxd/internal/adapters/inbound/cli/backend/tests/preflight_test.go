@@ -5,6 +5,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"errors"
 	"strings"
+	"syscall"
 	"testing"
 
 	"aiboxd/internal/adapters/outbound/host"
@@ -20,32 +21,54 @@ func fakeHost(hard uint64, memMiB uint64, thresh host.Thresholds) host.Host {
 	}
 }
 
+func reflinkOK(string) error { return nil }
+
 // TestPreflightRunsOnlyForTheRealBackend is the "-backend=fake never probes" rule:
-// the fake path returns immediately and the host is never consulted. A fake run that
-// read /proc would fail on a host with an odd limit for a backend that needs nothing.
+// the fake path returns immediately and neither the host nor the reflink probe is
+// consulted. A fake run that read /proc or wrote a probe file would fail on a host
+// for a backend that needs nothing from it.
 //
 // MUTATION: run preflight for fake too -> the fake subtest reds, because the stub
 // records the call.
 func TestPreflightRunsOnlyForTheRealBackend(t *testing.T) {
 	calls := 0
+	probeCalls := 0
 	h := host.Host{
 		NoFileHard:          func() (uint64, error) { calls++; return 1, nil },
 		MemAvailableMiB:     func() (uint64, error) { calls++; return 1, nil },
 		NeighbourThresholds: func() (host.Thresholds, error) { calls++; return host.Thresholds{}, nil },
 	}
 
-	if _, err := backend.Preflight(options.BackendFake, 64, 256, h); err != nil {
+	_, err := backend.Preflight(backend.PreflightOptions{
+		Backend:      options.BackendFake,
+		Capacity:     64,
+		MemMiBPerVM:  256,
+		CacheDir:     "/var/cache/aiboxd",
+		Host:         h,
+		ReflinkProbe: func(string) error { probeCalls++; return nil },
+	})
+	if err != nil {
 		t.Fatalf("fake backend preflight: %v", err)
 	}
 	if calls != 0 {
 		t.Fatalf("-backend=fake read the host %d times; it needs nothing from the machine", calls)
+	}
+	if probeCalls != 0 {
+		t.Fatalf("-backend=fake ran the reflink probe %d times; it needs nothing from the cache dir", probeCalls)
 	}
 }
 
 // TestPreflightRefusesTheRealBackendWithTooFewDescriptors names the remedy in the
 // message an operator sees at startup.
 func TestPreflightRefusesTheRealBackendWithTooFewDescriptors(t *testing.T) {
-	_, err := backend.Preflight(options.BackendReal, 8, 256, fakeHost(20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}))
+	_, err := backend.Preflight(backend.PreflightOptions{
+		Backend:      options.BackendReal,
+		Capacity:     8,
+		MemMiBPerVM:  256,
+		CacheDir:     "/var/cache/aiboxd",
+		Host:         fakeHost(20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		ReflinkProbe: reflinkOK,
+	})
 	if err == nil {
 		t.Fatal("real backend started with a hard limit of 20 for 8 x 3 descriptors")
 	}
@@ -56,20 +79,37 @@ func TestPreflightRefusesTheRealBackendWithTooFewDescriptors(t *testing.T) {
 	}
 }
 
-// TestPreflightIsInertWhenUncapped: capacity 0 reads nothing and refuses nothing, on
-// the real backend too.
-func TestPreflightIsInertWhenUncapped(t *testing.T) {
+// TestPreflightUncappedSkipsCapacityReadsButChecksReflink: capacity 0 makes the
+// capacity sizing inert (none of the three host reads is consulted), but the
+// reflink probe still runs because every sandbox clones its writable disk
+// regardless of -max-sandboxes.
+func TestPreflightUncappedSkipsCapacityReadsButChecksReflink(t *testing.T) {
 	calls := 0
 	h := host.Host{
 		NoFileHard:          func() (uint64, error) { calls++; return 0, errors.New("nope") },
 		MemAvailableMiB:     func() (uint64, error) { calls++; return 0, nil },
 		NeighbourThresholds: func() (host.Thresholds, error) { calls++; return host.Thresholds{}, nil },
 	}
-	if _, err := backend.Preflight(options.BackendReal, 0, 256, h); err != nil {
+	var probeDir string
+	_, err := backend.Preflight(backend.PreflightOptions{
+		Backend:     options.BackendReal,
+		Capacity:    0,
+		MemMiBPerVM: 256,
+		CacheDir:    "/var/cache/aiboxd",
+		Host:        h,
+		ReflinkProbe: func(dir string) error {
+			probeDir = dir
+			return nil
+		},
+	})
+	if err != nil {
 		t.Fatalf("uncapped real backend refused: %v", err)
 	}
 	if calls != 0 {
-		t.Fatalf("uncapped preflight read the host %d times", calls)
+		t.Fatalf("uncapped preflight read the capacity host facts %d times", calls)
+	}
+	if probeDir != "/var/cache/aiboxd" {
+		t.Fatalf("reflink probe dir = %q, want the configured cache dir", probeDir)
 	}
 }
 
@@ -78,12 +118,142 @@ func TestPreflightIsInertWhenUncapped(t *testing.T) {
 //
 // MUTATION: turn an advisory into an error at this seam -> red.
 func TestStartupPreflightReturnsAdvisories(t *testing.T) {
-	adv, err := backend.Preflight(options.BackendReal, 100, 256, fakeHost(1<<20, 512, host.Thresholds{First: 1, Second: 2, Third: 3}))
+	adv, err := backend.Preflight(backend.PreflightOptions{
+		Backend:      options.BackendReal,
+		Capacity:     100,
+		MemMiBPerVM:  256,
+		CacheDir:     "/var/cache/aiboxd",
+		Host:         fakeHost(1<<20, 512, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		ReflinkProbe: reflinkOK,
+	})
 	if err != nil {
 		t.Fatalf("advisories refused startup: %v", err)
 	}
 	if len(adv) < 2 {
 		t.Fatalf("got %d advisories, want the memory and neighbour-table ones: %+v", len(adv), adv)
+	}
+}
+
+// TestStartupPreflightFailsOnUnsupportedReflink is the fail-fast rule: an
+// unsupported filesystem refuses startup with a humane error naming the cache
+// dir, Btrfs/XFS, reflink=1 and the unsupported filesystems. It runs even when
+// capacity is uncapped, because reflink is needed for every sandbox.
+//
+// MUTATION: skip the probe when capacity == 0 -> red here.
+func TestStartupPreflightFailsOnUnsupportedReflink(t *testing.T) {
+	cacheDir := "/var/cache/aiboxd"
+	var probeDir string
+	_, err := backend.Preflight(backend.PreflightOptions{
+		Backend:     options.BackendReal,
+		Capacity:    0,
+		MemMiBPerVM: 256,
+		CacheDir:    cacheDir,
+		Host:        fakeHost(1<<20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		ReflinkProbe: func(dir string) error {
+			probeDir = dir
+			return host.ReflinkUnsupportedError(dir, syscall.EOPNOTSUPP)
+		},
+	})
+	if err == nil {
+		t.Fatal("startup accepted a cache dir whose filesystem cannot reflink")
+	}
+	if !errors.Is(err, host.ErrReflinkUnsupported) {
+		t.Fatalf("err = %v, want errors.Is(..., host.ErrReflinkUnsupported)", err)
+	}
+	if probeDir != cacheDir {
+		t.Errorf("probe dir = %q, want %q", probeDir, cacheDir)
+	}
+	msg := err.Error()
+	for _, want := range []string{cacheDir, "reflink=1", "ext4", "overlay", "tmpfs"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("startup refusal does not contain %q:\n%s", want, msg)
+		}
+	}
+	low := strings.ToLower(msg)
+	for _, want := range []string{"btrfs", "xfs"} {
+		if !strings.Contains(low, want) {
+			t.Errorf("startup refusal does not mention %q:\n%s", want, msg)
+		}
+	}
+}
+
+// TestStartupPreflightPassesOnSupportedReflink: a successful probe lets startup
+// proceed with the configured cache dir.
+func TestStartupPreflightPassesOnSupportedReflink(t *testing.T) {
+	cacheDir := "/var/cache/aiboxd"
+	var probeDir string
+	_, err := backend.Preflight(backend.PreflightOptions{
+		Backend:     options.BackendReal,
+		Capacity:    8,
+		MemMiBPerVM: 256,
+		CacheDir:    cacheDir,
+		Host:        fakeHost(1<<20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		ReflinkProbe: func(dir string) error {
+			probeDir = dir
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("supported reflink refused startup: %v", err)
+	}
+	if probeDir != cacheDir {
+		t.Errorf("probe dir = %q, want %q", probeDir, cacheDir)
+	}
+}
+
+// TestStartupPreflightRejectsAnEmptyCacheDir: the probe must never fall back to
+// probing the process temp dir when -cache-dir is unset.
+func TestStartupPreflightRejectsAnEmptyCacheDir(t *testing.T) {
+	probeCalled := false
+	_, err := backend.Preflight(backend.PreflightOptions{
+		Backend:     options.BackendReal,
+		Capacity:    0,
+		MemMiBPerVM: 256,
+		CacheDir:    "",
+		Host:        fakeHost(1<<20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		ReflinkProbe: func(string) error {
+			probeCalled = true
+			return nil
+		},
+	})
+	if err == nil {
+		t.Fatal("startup accepted an empty cache dir")
+	}
+	if probeCalled {
+		t.Error("the probe ran for an empty cache dir; it must not probe a default or temp path")
+	}
+	if errors.Is(err, host.ErrReflinkUnsupported) {
+		t.Fatalf("an empty cache dir was reported as unsupported reflink: %v", err)
+	}
+	if !strings.Contains(err.Error(), "cache-dir") {
+		t.Errorf("the refusal does not name -cache-dir: %v", err)
+	}
+}
+
+// TestStartupPreflightReportsProbeIOErrorDistinctFromUnsupported: a read-only or
+// unwritable cache dir is an I/O error, not a "move to btrfs" refusal.
+func TestStartupPreflightReportsProbeIOErrorDistinctFromUnsupported(t *testing.T) {
+	cacheDir := "/var/cache/aiboxd"
+	_, err := backend.Preflight(backend.PreflightOptions{
+		Backend:     options.BackendReal,
+		Capacity:    0,
+		MemMiBPerVM: 256,
+		CacheDir:    cacheDir,
+		Host:        fakeHost(1<<20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		ReflinkProbe: func(dir string) error {
+			return errors.New("cache dir " + dir + ": read-only file system")
+		},
+	})
+	if err == nil {
+		t.Fatal("startup accepted a cache dir that failed the probe with an I/O error")
+	}
+	if errors.Is(err, host.ErrReflinkUnsupported) {
+		t.Fatalf("an I/O probe error was misclassified as unsupported reflink: %v", err)
+	}
+	for _, want := range []string{cacheDir, "read-only file system"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the startup refusal does not contain %q: %v", want, err)
+		}
 	}
 }
 

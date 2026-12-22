@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 )
 
 // Controller stops and diagnoses machines over one config, for the layout (the
@@ -86,6 +87,14 @@ func (c *Controller) Stop(ctx context.Context, m ports.Machine) error {
 
 	if err := proc.RemoveJailTree(fm.JailDir()); err != nil {
 		return err
+	}
+	// The VMM is gone and the jail tree is removed, so the per-VM cgroup leaf
+	// can go too. Stop has no logger and a cleanup failure is non-fatal: the
+	// VM is stopped and a lingering empty cgroup directory is a warning, not a
+	// reason to report a failed stop. Only machines booted with cgroups carry
+	// a cgroup root, so handles from tests or older boots never touch the host.
+	if fm.CgroupRoot() != "" {
+		_ = proc.RemoveCgroup(c.cfg, filepath.Base(fm.JailDir()))
 	}
 	return nil
 }

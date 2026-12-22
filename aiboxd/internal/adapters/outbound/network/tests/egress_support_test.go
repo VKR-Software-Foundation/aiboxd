@@ -3,6 +3,7 @@ package tests
 import (
 	"aiboxd/internal/adapters/outbound/network"
 	"aiboxd/internal/adapters/outbound/network/testkit"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,10 @@ func egressAdapter(t *testing.T, rec network.Runner, tool network.FirewallTool) 
 	n := newAdapter(t, rec, func(c *network.Config) {
 		if tool != nilTool {
 			c.LookPath = func(name string) (string, error) {
-				return "/usr/sbin/" + name, nil
+				if name == tool.Name() || name == "sysctl" {
+					return "/usr/sbin/" + name, nil
+				}
+				return "", errors.New("not found")
 			}
 		}
 	})

@@ -159,14 +159,17 @@ you care what the command printed.
   `/var/lib/aiboxd/token`, which requires root.
 - **`-backend=real`** needs root and a host with KVM and network namespaces —
   `/dev/kvm`, `/dev/net/tun` and netns support — plus Firecracker and the
-  jailer. Two directories have no default: `-chroot-base` and `-cache-dir`, the
-  latter on a reflink-capable filesystem. `sudo` is needed for privileged
+  jailer. Two directories have no default: `-chroot-base` and `-cache-dir`.
+  `-cache-dir` must be on a reflink-capable filesystem: Btrfs, or XFS with
+  `reflink=1`; ext4, overlayfs and tmpfs do not support reflink. Startup probes
+  the cache directory and fails fast with a clear error rather than falling back
+  to a full copy. `sudo` is needed for privileged
   commands; asset paths resolve against `-assets-dir` (an absolute root), not the
   working directory, so privileged commands do not depend on the CWD.
 - **`-backend=real` runtime tools.** The daemon invokes host tools at runtime:
-  `ip` (`iproute2`) for netns, veth, TAP and route lookup; `iptables` and/or
-  `nft` (`iptables`, `nftables`) for egress NAT — iptables is preferred and nft
-  is the fallback; `sysctl` (`procps-ng` on Arch, `procps` on Debian) for
+  `ip` (`iproute2`) for netns, veth, TAP and route lookup; `nft` and/or
+  `iptables` (`nftables`, `iptables`) for egress NAT — nft is preferred and
+  iptables is the fallback; `sysctl` (`procps-ng` on Arch, `procps` on Debian) for
   forwarding and proxy-ARP; `cp --reflink=always` (`coreutils`) for per-sandbox
   disk reflinks; `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI layers into
   ext4 artifacts; and `systemd` for the unit.
@@ -675,7 +678,7 @@ is given (an explicit flag wins).
 | `-vcpus` | guest vCPU count (default `1`) |
 | `-image` | image reference to launch (default `alpine:3.20`) |
 | `-chroot-base` | **`real` only, required, no default**: the jailer's chroot base, claimed exclusively for the process lifetime |
-| `-cache-dir` | **`real` only, required, no default**: the OCI artifact cache, on a reflink-capable filesystem |
+| `-cache-dir` | **`real` only, required, no default**: the OCI artifact cache. It must be on Btrfs or XFS with `reflink=1`; ext4, overlayfs and tmpfs do not support reflink. Startup fails fast if the cache directory cannot reflink — there is no deep-copy fallback |
 
 The static guest floor is **256 MiB**; smaller is rejected and the error names
 the minimum. It is a floor on one guest, not a density ceiling. `-max-sandboxes`,
@@ -799,8 +802,10 @@ Stated plainly, because the honest envelope matters more than the marketing:
   manifest fails startup before the sweep. `-backend=fake` remains ephemeral,
   and command logs/ledger stay ephemeral. Sync on stop and on capture is
   best-effort, so a crash between the last guest write and the bounded `sync`
-  can lose that write. The backing store must be reflink-capable (XFS/btrfs); a
-  store that cannot reflink reports it rather than silently doing a full copy.
+  can lose that write. The backing store must be reflink-capable (Btrfs, or XFS
+  with `reflink=1`); the startup preflight probes `-cache-dir` and fails fast
+  when it cannot reflink, and a store that cannot reflink reports it rather than
+  silently doing a full copy.
   Limits: a legacy stopped entry (stopped before resume existed, or without a
   preserved disk) answers `409 sandbox_not_resumable`; `persistent:true` is
   `400 unsupported_parameter`; there is no CLI snapshot subcommand (snapshots

@@ -127,11 +127,11 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 	if err := stage.Stage(b.cfg, spec); err != nil {
 		// StageOne can fail midway: whatever it already copied is this
 		// attempt's and nothing else's.
-		return nil, cleanupAfterFailedBoot(b.cfg.SandboxDir(spec.SandboxID), err)
+		return nil, cleanupAfterFailedBoot(b.cfg, spec.SandboxID, err)
 	}
 	cfg := bootconfig.Build(spec, b.cfg.KernelArg, b.cfg.RootFSArg, b.cfg.WritableArg)
 	if err := bootconfig.Write(b.cfg.JailRoot(spec.SandboxID), cfg); err != nil {
-		return nil, cleanupAfterFailedBoot(b.cfg.SandboxDir(spec.SandboxID), err)
+		return nil, cleanupAfterFailedBoot(b.cfg, spec.SandboxID, err)
 	}
 	w, err := b.launcher.Launch(spec)
 	if err != nil {
@@ -140,7 +140,7 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		// after it, Launch either reaped the child itself or returned a watch
 		// the caller owns (see Launch's doc).
 		if w == nil {
-			err = cleanupAfterFailedBoot(b.cfg.SandboxDir(spec.SandboxID), err)
+			err = cleanupAfterFailedBoot(b.cfg, spec.SandboxID, err)
 		}
 		return nil, err
 	}
@@ -182,15 +182,19 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		// The directory this adapter staged, carried on the handle so Stop can
 		// remove it. It is the sandbox level, not the jail root: the ~196 MiB
 		// kernel and rootfs copies live above root/.
-		jailDir: b.cfg.SandboxDir(spec.SandboxID),
+		jailDir:    b.cfg.SandboxDir(spec.SandboxID),
+		cgroupRoot: b.cfg.CgroupRoot(),
 	}, nil
 }
 
-// cleanupAfterFailedBoot removes the staged jail tree and joins any cleanup
-// failure onto the boot error while preserving errors.Is on the original.
-func cleanupAfterFailedBoot(dir string, err error) error {
-	if cleanupErr := proc.RemoveJailTree(dir); cleanupErr != nil {
+// cleanupAfterFailedBoot removes the staged jail tree and any per-VM cgroup
+// leaf the jailer may have created, joining a tree-cleanup failure onto the
+// boot error while preserving errors.Is on the original. A cgroup-cleanup
+// failure is non-fatal: the original boot error is what the caller needs.
+func cleanupAfterFailedBoot(cfg config.Config, sandboxID string, err error) error {
+	if cleanupErr := proc.RemoveJailTree(cfg.SandboxDir(sandboxID)); cleanupErr != nil {
 		return fmt.Errorf("%w (cleanup: %v)", err, cleanupErr)
 	}
+	_ = proc.RemoveCgroup(cfg, sandboxID)
 	return err
 }

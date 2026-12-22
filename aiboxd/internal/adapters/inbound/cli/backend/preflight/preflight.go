@@ -1,11 +1,28 @@
 package preflight
 
 import (
+	"errors"
+	"fmt"
+
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/outbound/host"
 )
 
-// startupPreflight is the daemon's startup check, in one place so both its rules are
+// Options is the daemon's startup preflight input. The probe is a field so a
+// test can inject a deterministic outcome; nil means host.ProbeReflink.
+type Options struct {
+	Backend     string
+	Capacity    uint64
+	MemMiBPerVM uint64
+	// CacheDir is the configured artifact cache (-cache-dir). The reflink
+	// probe runs against this exact directory.
+	CacheDir string
+	Host     host.Host
+	// ReflinkProbe verifies CacheDir's filesystem supports reflink.
+	ReflinkProbe func(dir string) error
+}
+
+// Preflight is the daemon's startup check, in one place so its rules are
 // assertable without a host and without serving.
 //
 // # Only the real backend
@@ -14,28 +31,40 @@ import (
 // need no descriptors, no memory and no neighbour entries, and a fake run that read
 // /proc would fail on an unrelated host fact for a backend that uses none of it.
 //
-// # Uncapped reads nothing
+// # Uncapped reads no capacity facts
 //
-// capacity 0 means no limit was configured, so there is nothing to size against.
-// host.Check returns early for it and so does the jailer cross-check: this is what
-// keeps the change inert until an operator states a number.
+// capacity 0 means no capacity limit was configured, so there is nothing to size
+// against. host.Check returns early for it. The reflink probe is NOT capacity
+// dependent: every sandbox clones its writable disk, so it runs regardless.
 //
-// # One refusal, the rest reported
+// # Refusals, the rest reported
 //
-// A descriptor limit that cannot hold the configured sandboxes FAILS startup. Memory
-// and the neighbour table are returned as advisories for the caller to print: both
-// are snapshots of workload-dependent quantities, and refusing on them would block a
-// host that works.
-func Preflight(backend string, capacity uint64, memMiBPerVM uint64, h host.Host) ([]host.Advisory, error) {
-	if backend != options.BackendReal {
+// A descriptor limit that cannot hold the configured sandboxes, or a cache dir on
+// a filesystem that cannot reflink, FAILS startup. Memory and the neighbour table
+// are returned as advisories for the caller to print: both are snapshots of
+// workload-dependent quantities, and refusing on them would block a host that
+// works.
+func Preflight(o Options) ([]host.Advisory, error) {
+	if o.Backend != options.BackendReal {
 		return nil, nil
 	}
-	if capacity == 0 {
-		return nil, nil
-	}
-	return host.Check(h, host.Config{
-		Capacity:       capacity,
+	advisories, err := host.Check(o.Host, host.Config{
+		Capacity:       o.Capacity,
 		PerSandboxFds:  host.EstimatedFdsPerSandbox,
-		MemoryMiBPerVM: memMiBPerVM,
+		MemoryMiBPerVM: o.MemMiBPerVM,
 	})
+	if err != nil {
+		return nil, err
+	}
+	if o.CacheDir == "" {
+		return nil, errors.New("startup preflight: -cache-dir is required for the real backend")
+	}
+	probe := o.ReflinkProbe
+	if probe == nil {
+		probe = host.ProbeReflink
+	}
+	if err := probe(o.CacheDir); err != nil {
+		return nil, fmt.Errorf("startup preflight: %w", err)
+	}
+	return advisories, nil
 }

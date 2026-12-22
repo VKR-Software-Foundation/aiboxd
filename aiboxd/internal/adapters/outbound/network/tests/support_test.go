@@ -180,6 +180,15 @@ func egressSliceAdapter(rec ports.Runner, tool backend) *egress.Egress {
 	switch tool {
 	case noBackend:
 		look = func(string) (string, error) { return "", errors.New("not found") }
+	case iptablesBackend:
+		look = func(name string) (string, error) {
+			if name == "iptables" || name == "sysctl" {
+				return "/usr/sbin/" + name, nil
+			}
+			return "", errors.New("not found")
+		}
+	case bothBackends:
+		look = func(name string) (string, error) { return "/usr/sbin/" + name, nil }
 	case nftBackendOnly:
 		look = func(name string) (string, error) {
 			if name == "nft" || name == "sysctl" {
@@ -202,8 +211,10 @@ func egressSliceAdapter(rec ports.Runner, tool backend) *egress.Egress {
 type backend int
 
 const (
-	// iptablesBackend is a host with iptables and sysctl: the default.
+	// iptablesBackend is a host with iptables and sysctl but no nft: the default.
 	iptablesBackend backend = iota
+	// bothBackends is a host with both nft and iptables installed.
+	bothBackends
 	// nftBackendOnly is a host with nft and sysctl but no iptables.
 	nftBackendOnly
 	// noBackend is a host with no firewall tool at all.

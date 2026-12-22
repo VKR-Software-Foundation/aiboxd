@@ -83,8 +83,17 @@ func Run(ctx context.Context, m ports.Machine, spec ports.GuestSpec, deps Deps) 
 	imageContainer := deps.ImageContainer
 	if imageContainer == nil {
 		imageContainer = func(containerID string) (*agentgrpc.CreateContainerRequest, error) {
+			var limits *payload.ResourceLimits
+			if spec.Resources != nil {
+				limits = &payload.ResourceLimits{
+					MemoryBytes:     int64(spec.Resources.MemoryMiB) * 1024 * 1024,
+					CPUQuotaMicros:  int64(spec.Resources.VCPUs) * payload.DefaultCPUPeriodMicros,
+					CPUPeriodMicros: payload.DefaultCPUPeriodMicros,
+					PidsLimit:       spec.Resources.PidsLimit,
+				}
+			}
 			return payload.CreateContainerFromImage(containerID, spec.ImageConfig,
-				payload.SpecRequest{GIDPolicy: spec.GIDPolicy})
+				payload.SpecRequest{GIDPolicy: spec.GIDPolicy, Resources: limits})
 		}
 	}
 

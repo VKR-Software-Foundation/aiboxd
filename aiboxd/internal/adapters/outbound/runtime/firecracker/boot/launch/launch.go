@@ -61,18 +61,25 @@ func (l *Launcher) SetJailerPath(path string) { l.cfg.JailerPath = path }
 // error and a nil watch removes the staged jail, and a caller that sees an error
 // and a watch must not.
 func (l *Launcher) Launch(spec ports.BootSpec) (*Watch, error) {
+	cgArgs, err := l.cfg.CgroupArgs(spec)
+	if err != nil {
+		return nil, err
+	}
 	argv := []string{
 		"--id", spec.SandboxID,
 		"--exec-file", l.cfg.ExecPath,
 		"--uid", fmt.Sprint(l.cfg.RunUID),
 		"--gid", fmt.Sprint(l.cfg.RunGID),
+	}
+	argv = append(argv, cgArgs...)
+	argv = append(argv,
 		"--chroot-base-dir", l.cfg.ChrootBase,
 		"--netns", filepath.Join(l.cfg.NetNSDir, spec.Network.NetworkID()),
 		"--resource-limit", l.cfg.ResourceLimit,
 		"--",
 		"--config-file", "/fc.json",
 		"--no-api",
-	}
+	)
 	cmd := exec.Command(l.cfg.JailerPath, argv...)
 	cmd.Env = append(os.Environ(), l.cfg.JailerEnv...)
 	// A fresh session, because the VMM must not die with the process that

@@ -9,6 +9,7 @@ var (
 	ErrNotReady          = errors.New("sandbox is not ready")
 	ErrInvalidMemory     = errors.New("invalid memory")
 	ErrInvalidVCPUs      = errors.New("invalid vcpu count")
+	ErrInvalidResources  = errors.New("invalid sandbox resources")
 	ErrInvalidAttachment = errors.New("invalid network attachment")
 	ErrSandboxNotFound   = errors.New("sandbox not found")
 	ErrMachineNotFound   = errors.New("machine not found")

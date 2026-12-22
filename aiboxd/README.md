@@ -107,7 +107,9 @@ Five adapters are real code rather than fakes:
   ref; it never reports a writable, because its result is shared. `Writable`
   reflink-clones that ext4 per sandbox to
   `<cache-dir>/sandboxes/<sandboxID>/artifact.ext4`, failing rather than falling
-  back to a full copy. `Preserve` renames it to `snapshot.ext4` on stop,
+  back to a full copy. The `-cache-dir` filesystem is probed at startup; an
+  unsupported filesystem fails fast with a clear error, and there is intentionally
+  no deep-copy fallback. `Preserve` renames it to `snapshot.ext4` on stop,
   `Reopen` reflinks a fresh writable from that preserved disk on resume,
   `DiscardWritable` removes only the writable, and `SweepTransient` collects
   sandbox/snapshot trees no record references. `Discard` removes the whole
@@ -838,7 +840,11 @@ Every flag that exists under either backend, the `-backend=real`-only flags,
   `/run/systemd/resolve/resolv.conf`, and an absent, unreadable or loopback-only
   fallback keeps the existing startup error; explicit loopback from `-dns`,
   `AIBOXD_DNS` or the config is refused with `ErrSystemdResolvedStub`).
-- `real` only, required with no default: `-chroot-base` and `-cache-dir`. Also
+- `real` only, required with no default: `-chroot-base` and `-cache-dir`.
+  `-cache-dir` must be on a reflink-capable filesystem (Btrfs, or XFS with
+  `reflink=1`; ext4, overlayfs and tmpfs do not support reflink). The startup
+  preflight probes the directory and fails fast when it cannot reflink; there is
+  intentionally no deep-copy fallback. Also
   `-jailer`, `-firecracker`, `-kernel`, `-rootfs`, `-netns-dir`
   (`/var/run/netns`), `-assets-dir` (`/usr/share/aiboxd/assets`), `-vmm-uid`,
   `-vmm-gid`.
@@ -1015,7 +1021,7 @@ image by `internal/adapters/outbound/artifacts/ingest/build.go` (layers →
 
 The three other entries `realAssets()` checks are **not** fetched, because they
 are operator-created directories: `-chroot-base` and `-cache-dir` (both required,
-no default, and both on a reflink-capable filesystem) and `-netns-dir`.
+no default; `-cache-dir` must be on a reflink-capable filesystem) and `-netns-dir`.
 
 Nothing else from the kata tarball is installed: OVMF/edk2 `.fd`, `System.map-*`,
 `vmlinuz-*`, the initrds and `kata-containers*.img` have no code reference.
@@ -1344,8 +1350,10 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   (`universal`, `node:22`, `node:24`, `node:26`, `python:3.14`, `ubuntu`,
   `arch`) are Vercel's; the OCI references they point at are stand-ins
   (`alpine:3.20`, `ubuntu:24.04`, …) that contain none of the tooling Vercel's
-  base images ship. `arch` maps to `REFUSE:arm64` because this host is x86_64,
-  so it is a `400 unsupported_image_arch` rather than a wrong-architecture boot.
+  base images ship. `arch` maps to `REFUSE:arm64`, and any `REFUSE:<arch>`
+  entry is refused on every host rather than booting a wrong-architecture
+  image; the `400 unsupported_image_arch` error names the real host
+  architecture (`runtime.GOARCH`).
 - **The session `region` and `cwd` are defaults, not observations.**
   `defaultRegion = "iad1"` and `defaultCwd = kernel.DefaultWorkingDir`
   (`/vercel/sandbox`) are constants in the handlers. Neither is read from Vercel

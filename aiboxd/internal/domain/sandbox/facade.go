@@ -42,6 +42,8 @@ type (
 	MemoryMiB = model.MemoryMiB
 	// VCPUs is a guest vCPU count.
 	VCPUs = model.VCPUs
+	// Resources is the validated guest resource envelope.
+	Resources = model.Resources
 	// MaxSandboxes is the operator's admission limit.
 	MaxSandboxes = model.MaxSandboxes
 )
@@ -68,6 +70,7 @@ var (
 	ErrNotReady          = model.ErrNotReady
 	ErrInvalidMemory     = model.ErrInvalidMemory
 	ErrInvalidVCPUs      = model.ErrInvalidVCPUs
+	ErrInvalidResources  = model.ErrInvalidResources
 	ErrInvalidAttachment = model.ErrInvalidAttachment
 	ErrSandboxNotFound   = model.ErrSandboxNotFound
 	ErrMachineNotFound   = model.ErrMachineNotFound
@@ -96,6 +99,11 @@ func NewMemoryMiB(mib int) (MemoryMiB, error) { return model.NewMemoryMiB(mib) }
 
 // NewVCPUs validates n and returns the vCPU count.
 func NewVCPUs(n int) (VCPUs, error) { return model.NewVCPUs(n) }
+
+// NewResources validates a memory/vcpu pair and returns the resource envelope.
+func NewResources(memoryMiB, vcpus int) (Resources, error) {
+	return model.NewResources(memoryMiB, vcpus)
+}
 
 // NewMaxSandboxes validates n and returns the admission limit.
 func NewMaxSandboxes(n int) (MaxSandboxes, error) { return model.NewMaxSandboxes(n) }

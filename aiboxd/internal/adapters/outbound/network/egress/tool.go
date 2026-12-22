@@ -15,12 +15,13 @@ import (
 // without repeating the ports prefix.
 type firewallTool = ports.FirewallTool
 
-// firewallTool picks the NAT implementation, preferring iptables and falling
-// back to nft. Neither being present is ErrNoFirewallTool naming both.
+// firewallTool picks the NAT implementation, preferring nft and falling back
+// to iptables only when nft is unavailable. Neither being present is
+// ErrNoFirewallTool naming both in preference order.
 func (e *Egress) firewallTool() (ports.FirewallTool, error) {
 	look := e.LookPath
 	var saw []string
-	for _, t := range []ports.FirewallTool{firewall.IPTables(), firewall.NFT()} {
+	for _, t := range []ports.FirewallTool{firewall.NFT(), firewall.IPTables()} {
 		if _, err := look(t.Name()); err == nil {
 			return t, nil
 		}

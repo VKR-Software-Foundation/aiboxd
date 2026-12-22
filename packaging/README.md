@@ -62,7 +62,7 @@ The daemon invokes these host tools at runtime:
 | Tool / package | Why |
 |---|---|
 | `ip` — `iproute2` | netns, veth, TAP and default-route lookup |
-| `iptables` and/or `nft` — `iptables`, `nftables` | egress NAT; the daemon prefers iptables and falls back to nft |
+| `nft` and/or `iptables` — `nftables`, `iptables` | egress NAT; the daemon prefers nft and falls back to iptables |
 | `sysctl` — `procps` (Debian) / `procps-ng` (Arch) | forwarding and proxy-ARP host knobs |
 | `cp --reflink=always` — `coreutils` | per-sandbox disk reflinks |
 | `mkfs.ext4` — `e2fsprogs >= 1.43.3` | packing OCI layer trees into ext4 artifacts |

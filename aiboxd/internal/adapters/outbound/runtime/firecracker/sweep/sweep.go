@@ -104,6 +104,9 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 				log("sweep: %s: %v", entry.Dir, rerr)
 				continue
 			}
+			if cgErr := proc.RemoveCgroup(s.cfg, id); cgErr != nil {
+				log("sweep: %s: cgroup cleanup: %v", entry.Dir, cgErr)
+			}
 			log("sweep: removed stale jail %s", entry.Dir)
 			swept++
 
@@ -127,6 +130,9 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 			if rerr := proc.RemoveJailTree(entry.Dir); rerr != nil {
 				log("sweep: killed pid %d but %v", d.Pid, rerr)
 				continue
+			}
+			if cgErr := proc.RemoveCgroup(s.cfg, id); cgErr != nil {
+				log("sweep: %s: cgroup cleanup: %v", entry.Dir, cgErr)
 			}
 			log("sweep: killed orphan pid %d and removed %s", d.Pid, entry.Dir)
 			swept++

@@ -191,6 +191,13 @@ func TestBootPassesTheProvenJailerArgs(t *testing.T) {
 		"--exec-file", "<exec>", // run.sh jailer argv: --exec-file "$FC"
 		"--uid", "1000", // run.sh jailer argv: --uid "$RUN_UID"
 		"--gid", "1000", // run.sh jailer argv: --gid "$RUN_GID"
+		// Per-VM cgroup args (default-on, v2): memory.max from MemoryMiB,
+		// cpu.max from VCPUs * period, pids.max from config, parent aiboxd.
+		"--cgroup-version", "2",
+		"--cgroup", "memory.max=268435456",
+		"--cgroup", "cpu.max=200000 100000",
+		"--cgroup", "pids.max=1024",
+		"--parent-cgroup", "aiboxd",
 		"--chroot-base-dir", h.rt.Config().ChrootBase, // run.sh jailer argv: --chroot-base-dir "$JAIL_BASE"
 		"--netns", "/var/run/netns/netns-sb-1", // run.sh jailer argv: --netns "/var/run/netns/$NETNS"
 		"--resource-limit", "no-file=4096", // run.sh jailer argv: --resource-limit no-file=4096

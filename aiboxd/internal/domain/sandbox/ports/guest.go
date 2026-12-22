@@ -67,6 +67,10 @@ type GuestSpec struct {
 	// An empty list is refused by the builders: it is a sandbox that looks Ready
 	// and fails at the first name lookup.
 	DNS []string
+	// Resources is the sandbox's validated memory/vCPU envelope, carried so the
+	// container payload's cgroup limits match the VM that actually booted. Nil
+	// leaves the payload's own hardened defaults in place.
+	Resources *model.Resources
 }
 
 // GuestAgent is the in-guest control channel, minus command execution.

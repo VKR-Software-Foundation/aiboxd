@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -35,18 +36,15 @@ import (
 // (constants.d.ts:7, sandbox.d.ts:244).
 const managedPrefix = "vercel/sandbox/"
 
-// archRefusal is the table value meaning "this name cannot run on this host".
+// refusalPrefix marks a table value that refuses the name rather than naming an
+// OCI reference. The suffix is the architecture the image was built for, so the
+// refusal names both architectures without hardcoding either.
 //
 // A sentinel rather than prose in the table, so a JSON file can express a
 // refusal without the table also being a place for text nobody validates. It
 // is deliberately not a valid image reference, so it cannot be mistaken for
 // one.
-const archRefusal = "REFUSE:arm64"
-
-// ArchRefusal is archRefusal, for a caller that needs to skip a refusal row when
-// it revalidates every target. It is the same value the table stores, so a test
-// can still compare against the table's own spelling.
-const ArchRefusal = archRefusal
+const refusalPrefix = "REFUSE:"
 
 // defaultImageMapJSON is the table that ships with the binary, compiled in so a
 // deployment needs no data file. -image-map replaces it wholesale.
@@ -64,7 +62,7 @@ type ImageMapFile struct {
 	// edit the targets are the people who must know they are not Vercel's.
 	Note string `json:"note"`
 	// Images maps a managed name (the value after "vercel/sandbox/") to an OCI
-	// reference, or to archRefusal.
+	// reference, or to a refusal sentinel (REFUSE:<architecture>).
 	Images map[string]string `json:"images"`
 }
 
@@ -79,8 +77,8 @@ type ImageMapSource = ImageMap
 type ImageMap struct {
 	// Source is where this table came from: embeddedSource or a file path.
 	Source string
-	// Images is the validated table, managed name → OCI reference, with
-	// archRefusal preserved for the names it applies to.
+	// Images is the validated table, managed name → OCI reference, with a
+	// refusal sentinel preserved for the names it applies to.
 	Images map[string]string
 }
 
@@ -120,8 +118,11 @@ func LoadImageMap(path string) (ImageMap, error) {
 		if name == "" || strings.TrimSpace(name) != name {
 			return ImageMap{}, fmt.Errorf("image map %s has an empty or padded managed image name %q", source, name)
 		}
-		if target == archRefusal {
-			m.Images[name] = archRefusal
+		if arch, ok := strings.CutPrefix(target, refusalPrefix); ok {
+			if arch == "" || strings.TrimSpace(arch) != arch {
+				return ImageMap{}, fmt.Errorf("image map %s: %s → %q: refusal must name an architecture", source, name, target)
+			}
+			m.Images[name] = target
 			continue
 		}
 		if _, err := imageref.ParseImageRef(target); err != nil {
@@ -140,6 +141,14 @@ func LoadImageMap(path string) (ImageMap, error) {
 // in. The map is configuration, and configuration is not a way to inject a
 // reference past the domain.
 func (m ImageMap) Resolve(image string) (string, error) {
+	return m.ResolveForArch(image, runtime.GOARCH)
+}
+
+// ResolveForArch is Resolve for a given host architecture (the GOARCH spelling:
+// amd64, arm64). Keeping the host architecture an argument makes the decision a
+// pure function of the table and the host rather than of the machine running
+// the test.
+func (m ImageMap) ResolveForArch(image, hostArch string) (string, error) {
 	// The handler enforces that image is present; an empty string reaching
 	// here is a programming error, not a client one.
 	if image == "" {
@@ -147,13 +156,13 @@ func (m ImageMap) Resolve(image string) (string, error) {
 	}
 
 	if name, ok := strings.CutPrefix(image, managedPrefix); ok {
-		return m.managed(name)
+		return m.managed(name, hostArch)
 	}
 
 	// A bare managed name is legal too: the SDK documents
 	// "vercel/sandbox/universal" and "my-repo" as images (sandbox.d.ts:257-258).
 	if base, ok := m.lookup(image); ok {
-		return m.managed(base)
+		return m.managed(base, hostArch)
 	}
 
 	ref, err := imageref.ParseImageRef(image)
@@ -164,17 +173,17 @@ func (m ImageMap) Resolve(image string) (string, error) {
 }
 
 // managed resolves a name inside the vercel/sandbox/ namespace.
-func (m ImageMap) managed(name string) (string, error) {
+func (m ImageMap) managed(name, hostArch string) (string, error) {
 	base, ok := m.lookup(name)
 	if !ok {
 		return "", httpx.Errorf(httpx.CodeUnknownImage,
 			"unknown image %q: accepted managed images are %s", managedPrefix+name, m.acceptedList())
 	}
 	target := m.Images[base]
-	if target == archRefusal {
+	if arch, ok := strings.CutPrefix(target, refusalPrefix); ok {
 		return "", httpx.Errorf(httpx.CodeUnsupportedImageArch,
-			"image %q is an arm64 image and this host is x86_64; use one of %s",
-			managedPrefix+base, m.acceptedList())
+			"image %q is an %s image and this host is %s; use one of %s",
+			managedPrefix+base, arch, hostArch, m.acceptedList())
 	}
 	if _, err := imageref.ParseImageRef(target); err != nil {
 		// Unreachable through LoadImageMap, which validates every target; a

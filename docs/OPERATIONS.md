@@ -13,9 +13,14 @@ deep dive links to each section.
   * [Why `-backend` defaults to `fake`](#why--backend-defaults-to-fake)
   * [What `make conformance` proves](#what-make-conformance-proves)
 * [Installing](#installing)
+  * [Hardening and writable paths](#hardening-and-writable-paths)
+  * [Capabilities](#capabilities)
+  * [Firewall choice and legacy iptables](#firewall-choice-and-legacy-iptables)
+  * [Per-VM cgroups](#per-vm-cgroups)
   * [The five files, and what is deliberately not copied](#the-five-files-and-what-is-deliberately-not-copied)
   * [Checksums](#checksums)
 * [Startup: the chroot-base lock and the orphan sweep](#startup-the-chroot-base-lock-and-the-orphan-sweep)
+  * [Restarting the daemon](#restarting-the-daemon)
   * [The three verdicts](#the-three-verdicts)
   * [Failure rules and logs](#failure-rules-and-logs)
 
@@ -81,10 +86,25 @@ constructed:
 | `-jailer`, `-firecracker` | the two binaries the runtime adapter execs; the firecracker basename names the jail and the pid file |
 | `-kernel`, `-rootfs` | the guest kernel and the **kata guest rootfs** (`vda`), both booted read-only. Neither is the OCI image: the image is packed into the per-sandbox `vdb` — see [The three drives](../aiboxd/README.md#the-three-drives) |
 | `-chroot-base` | **required, no default**: the jailer's `--chroot-base-dir`. `-backend=real` claims this directory **exclusively** for the process lifetime — see [Startup](#startup-the-chroot-base-lock-and-the-orphan-sweep) |
-| `-cache-dir` | **required, no default**: the OCI artifact cache, on a reflink-capable filesystem |
+| `-cache-dir` | **required, no default**: the OCI artifact cache. It must be on a reflink-capable filesystem — Btrfs, or XFS with `reflink=1`; ext4, overlayfs and tmpfs do not support reflink. Startup probes this directory and fails fast with a clear error when it cannot reflink; there is intentionally no deep-copy fallback |
 | `-netns-dir` | where `ip netns` keeps namespace handles (default `/var/run/netns`); created by `run` if absent and it can |
 | `-assets-dir` | the root the four asset paths derive from (default `/usr/share/aiboxd/assets`). Absolute; a relative value is made absolute once against the CWD. A supplied `-jailer`/`-kernel`/etc. wins over the derived path |
 | `-vmm-uid`, `-vmm-gid` | one pair, passed to the jailer **and** to the TAP owner, so they cannot drift |
+
+### `-cache-dir` must be on a reflink-capable filesystem
+
+Per-sandbox writable disks and snapshots are created with `cp --reflink=always`.
+There is intentionally no deep-copy fallback: silently copying a full image
+artifact per sandbox would turn a metadata-cost clone into a multi-megabyte write,
+so a filesystem that cannot reflink is refused rather than accepted.
+
+Use Btrfs, or XFS with `reflink=1` (check an existing XFS mount with `xfs_info`).
+ext4, overlayfs and tmpfs do not support reflink. At startup on `-backend=real`,
+aiboxd probes the configured `-cache-dir` with a temporary clone. On an
+unsupported filesystem it fails fast with an error naming the directory and the
+remedy, and it removes the temporary probe files. A read-only or unwritable cache
+directory fails the same preflight with the underlying I/O error instead of a
+reflink-capability message.
 
 ### Why `-backend` defaults to `fake`
 
@@ -159,8 +179,8 @@ a later install changes only `config.toml.example`.
 
 **Host runtime dependencies and packaging.** At runtime `-backend=real` invokes
 these host tools: `ip` (`iproute2`) for netns, veth, TAP and route lookup;
-`iptables` and/or `nft` (`iptables`, `nftables`) for egress NAT, preferring
-iptables and falling back to nft; `sysctl` (`procps-ng` on Arch, `procps` on
+`nft` (`nftables`) for egress NAT, with `iptables` (`iptables`) as the fallback
+when `nft` is not installed; `sysctl` (`procps-ng` on Arch, `procps` on
 Debian) for forwarding and proxy-ARP; `cp --reflink=always` (`coreutils`) for
 per-sandbox disk reflinks; `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI
 layers into ext4 artifacts; and `systemd` for the unit. The Debian and Arch
@@ -172,6 +192,125 @@ the archives at build time (or uses pre-seeded archives). Neither has a
 post-install network hook. The templates have not been run through `makepkg` or
 `dpkg-buildpackage` in this environment — verify them against the target
 distribution's tooling before shipping (see `packaging/README.md`).
+
+### Hardening and writable paths
+
+The installed unit runs the daemon under `ProtectSystem=strict`, so the whole
+filesystem is read-only except `/dev`, `/proc`, `/sys`, the unit's own
+`StateDirectory` (`/var/lib/aiboxd`) and `RuntimeDirectory` (`/run/netns`), and
+the explicit `ReadWritePaths=` entries. The unit adds `/var/log` (the default
+`[log] file`) and `-/run/xtables.lock` (optional; only legacy iptables uses it).
+`ProtectHome=true`, `PrivateTmp=yes`, `NoNewPrivileges=yes`,
+`ProtectKernelModules=yes`, `ProtectKernelLogs=yes`,
+`ProtectControlGroups=yes`, `ProtectClock=yes`, `ProtectHostname=yes`,
+`LockPersonality=yes`, `RestrictRealtime=yes`, `SystemCallArchitectures=native`,
+`RestrictNamespaces=net mnt`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+AF_NETLINK`, and `DevicePolicy=closed` with only `/dev/char/10:232` (kvm) and
+`/dev/char/10:200` (tun) allowed are also on. `ProtectKernelTunables=no` is
+deliberate: the daemon writes `/proc/sys/net/ipv4/ip_forward` and per-namespace
+sysctls. `ProtectProc`, `ProcSubset`, `PrivateDevices` and `RestrictSUIDSGID`
+are deliberately omitted — the daemon must read `/proc/<pid>/root`,
+`/proc/<pid>/exe` and `/proc/<pid>/ns/*` of the dropped-uid VMM, and must see
+the KVM and TUN devices.
+
+If you move a path the daemon writes outside those defaults, add it to a
+systemd drop-in. This covers a custom `[log] file`, `chroot-base`, `cache-dir`,
+`netns-dir`, or `token-file` (including the directory that holds the token):
+
+```
+sudo systemctl edit aiboxd
+```
+
+```
+[Service]
+ReadWritePaths=/srv/aiboxd/log /srv/aiboxd/jail /srv/aiboxd/cache /run/aiboxd-netns
+```
+
+Paths under `/home` are hidden by `ProtectHome=true`; move them elsewhere or
+set `ProtectHome=false` in the drop-in with a clear reason. The installed unit
+also creates `/run/netns` as `RuntimeDirectory=netns` with mode 0755 and does
+not preserve it across stops; a custom `netns-dir` needs both the drop-in and
+an existing directory.
+
+### Capabilities
+
+The unit runs as root and also pins both `AmbientCapabilities=` and
+`CapabilityBoundingSet=`, so a host-wide systemd capability restriction cannot
+silently remove one and surface as an `EPERM` from `ip` or `kill`.
+
+| capability | sets | why |
+|---|---|---|
+| `CAP_NET_ADMIN` | ambient + bounding | create netns, veth pairs, TAP devices, and program nft rules |
+| `CAP_SYS_ADMIN` | ambient + bounding | namespace and mount setup for the jailer's jail |
+| `CAP_CHOWN` | ambient + bounding | give staged jail files to the VMM uid |
+| `CAP_SETUID`, `CAP_SETGID` | ambient + bounding | the jailer's `--uid`/`--gid` privilege drop |
+| `CAP_DAC_OVERRIDE` | ambient + bounding | write into jail trees whose files may be owned by the VMM uid |
+| `CAP_SETFCAP` | ambient + bounding | strip the `security.capability` xattr from image files during ingest |
+| `CAP_SYS_PTRACE` | ambient + bounding | read `/proc/<pid>/root`, `exe` and `ns/*` of the RunUID VMM for the confinement check and orphan ownership proof |
+| `CAP_FOWNER` | ambient + bounding | `chmod` image-owned files during materialization and sanitising |
+| `CAP_KILL` | bounding only | signal the cross-uid VMM on Stop and sweep; root inherits it from the bounding set, so it need not be ambient |
+| `CAP_MKNOD` | bounding only | the jailer child creates device nodes; the daemon itself never calls `mknod(2)` |
+
+Deliberately **not** granted: `CAP_NET_RAW` (the nft default uses
+`CAP_NET_ADMIN`; a host that must use legacy iptables grants it in a drop-in
+below), `CAP_SYS_RESOURCE`, `CAP_SYS_CHROOT` (the jailer uses `pivot_root(2)`),
+`CAP_FSETID` and `CAP_NET_BIND_SERVICE`.
+
+### Firewall choice and legacy iptables
+
+Egress NAT prefers `nft` and falls back to `iptables` only when `nft` is not
+installed. A host with neither fails Egress with `ErrNoFirewallTool` naming
+both. The preferred path needs only `CAP_NET_ADMIN`.
+
+Legacy iptables additionally needs `CAP_NET_RAW` and a writable
+`/run/xtables.lock`. The unit does not grant `CAP_NET_RAW`; a host that must use
+legacy iptables adds it in a drop-in and creates the lock file before start
+with a tmpfiles entry, so the unit's optional `ReadWritePaths=-/run/xtables.lock`
+takes effect:
+
+```
+# /etc/systemd/system/aiboxd.service.d/legacy-iptables.conf
+[Service]
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+```
+
+```
+# /etc/tmpfiles.d/aiboxd-xtables.conf
+f /run/xtables.lock 0600 root root -
+```
+
+The leading `-` in `ReadWritePaths=-/run/xtables.lock` means systemd ignores the
+path when it does not exist, which keeps nft-only hosts bootable. It is a no-op
+until the file exists at service start; if the file is missing then, legacy
+iptables cannot create it under `ProtectSystem=strict`. Create it first with the
+tmpfiles entry (or `touch /run/xtables.lock`) before starting the unit.
+
+### Per-VM cgroups
+
+Every Firecracker VMM launched by `-backend=real` is placed by the jailer in its
+own cgroup v2 leaf under `/sys/fs/cgroup/aiboxd/<sandbox-id>`. The limits are
+derived from the sandbox request: `memory.max` is the guest memory in bytes,
+`cpu.max` is `<vcpus> * 100000 100000`, and `pids.max` defaults to 1024. Per-VM
+cgroups are **on by default**. If the jailer cannot create the cgroup or write a
+limit, the boot fails; there is no silent fallback. To opt out, the composition
+root must set the firecracker adapter's `Cgroup.Disabled = true` (there is no
+CLI flag or config-file key for it yet).
+
+`Delegate=yes` gives the unit its own cgroup subtree so the jailer may create the
+parent `aiboxd` cgroup, the per-VM leaf, and enable the controllers along the
+chain. The host must have cgroup v2 mounted at `/sys/fs/cgroup` with the `cpu`,
+`memory` and `pids` controllers available — check
+`cat /sys/fs/cgroup/cgroup.controllers`. A missing controller or a non-delegated
+unit makes the jailer exit non-zero and the boot fail with its stderr quoted.
+The legacy cgroup v1 hierarchy is available only by setting the adapter's
+`Cgroup.Version = "1"` (with `memory`, `cpu` and `pids` mounted).
+
+Cleanup: Stop removes the per-VM leaf after the VMM is gone and the jail tree is
+removed. The startup orphan sweep removes the leaf of each dead jail it sweeps.
+Only the leaf is ever removed; the shared `aiboxd` parent cgroup is never
+deleted. A cleanup failure is non-fatal — Stop still succeeds and the sweep logs
+a warning naming the cgroup path.
 
 ### The five files, and what is deliberately not copied
 
@@ -325,6 +464,16 @@ contract:
    of use — it deletes a namespace only when its own `ip netns add` succeeded,
    so an `EEXIST` never runs `ip netns del` on somebody else's (possibly live)
    namespace.
+
+### Restarting the daemon
+
+**Stop sandboxes before restarting aiboxd.** Shutdown does not stop VMMs, and a
+restarted daemon starts with fresh in-memory state: its startup sweep treats
+proven orphan VMMs as litter to kill, and the netns reconcile removes handles no
+process holds. The reconcile itself is inode-safe and never deletes a handle a
+live process still holds, but a restart while sandboxes are expected to keep
+running will still kill those VMMs through the sweep. Use `sandbox stop` (or the
+equivalent API call) for every live sandbox first, then restart the service.
 
 ### The three verdicts
 

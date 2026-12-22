@@ -52,8 +52,9 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 			return err
 		}
 		// THE HOST PREFLIGHT. Real backend only: the fake doubles need nothing from
-		// the machine. An uncapped daemon (capacity 0) reads nothing and refuses
-		// nothing, which is why the change is inert until -max-sandboxes is set.
+		// the machine. An uncapped daemon (capacity 0) reads no capacity facts and
+		// refuses nothing on capacity, but preflight still requires -cache-dir and
+		// refuses startup when that directory cannot support reflink.
 		//
 		// The hard descriptor limit is read ONCE here and used for both decisions
 		// below: the preflight's requirement and the jailer's derived budget. Two
@@ -74,12 +75,18 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 				return err
 			}
 		}
-		advisories, err := backend.Preflight(opts.Backend(), uint64(capacity), uint64(opts.MemMiB()),
-			host.Host{
+		advisories, err := backend.Preflight(backend.PreflightOptions{
+			Backend:     opts.Backend(),
+			Capacity:    uint64(capacity),
+			MemMiBPerVM: uint64(opts.MemMiB()),
+			CacheDir:    opts.CacheDir(),
+			Host: host.Host{
 				NoFileHard:          func() (uint64, error) { return hard, nil },
 				MemAvailableMiB:     host.MemAvailableMiB,
 				NeighbourThresholds: host.System().NeighbourThresholds,
-			})
+			},
+			ReflinkProbe: host.ProbeReflink,
+		})
 		if err != nil {
 			return err
 		}

@@ -68,6 +68,29 @@
 #     the bounded capability, so no ambient grant is needed. The jailer uses
 #     pivot_root(2), not chroot(2), so CAP_SYS_CHROOT is not required either.
 #
+#     CAP_SYS_PTRACE is REQUIRED in both sets. The daemon probes the proc
+#     entries of the RunUID VMM it launched — /proc/<pid>/root, /proc/<pid>/exe,
+#     /proc/<pid>/ns/mnt and /proc/<pid>/ns/net — and the kernel checks those
+#     opens with ptrace_may_access(2) against the target's uid. With the VMM
+#     dropped to RunUID by the jailer, a process without CAP_SYS_PTRACE is
+#     refused EACCES, breaking the confinement check in jail/check.go, the
+#     orphan ownership probe in sweep/ownership.go, and reconcile.go.
+#
+#     CAP_FOWNER is REQUIRED in both sets. Containerd's tar extraction lchowns
+#     then lchmods each image file, and ingest/sanitise.go chmods image-owned
+#     files after materialization. chmod(2) on an inode owned by another uid
+#     passes inode_owner_or_capable only with CAP_FOWNER; without it every
+#     materialize fails with EPERM.
+#
+#     CAP_NET_RAW is deliberately NOT granted. The firewall default prefers
+#     nft (iptables-nft), which programs the ruleset through CAP_NET_ADMIN.
+#     Legacy iptables needs CAP_NET_RAW and a writable /run/xtables.lock; a host
+#     that must use it should grant that itself (see docs/OPERATIONS.md), not
+#     widen this unit. CAP_SYS_RESOURCE is likewise omitted: the daemon sets no
+#     rlimits beyond the systemd LimitNOFILE= and jailer --resource-limit; it
+#     does not raise hard limits or alter oom_score_adj. CAP_SYS_CHROOT stays
+#     out because the jailer uses pivot_root(2), not chroot(2).
+#
 #     `CapabilityBoundingSet=` pre-empts the systemd default: without it a hardening
 #     policy on the host can silently remove one and the failure arrives as
 #     `EPERM` from `ip`, three layers down. Called `CapabilityBoundingSet`, not
@@ -140,16 +163,52 @@ LimitNOFILE=65536
 # --- privileges, read from the code (see the header) --------------------------
 User=root
 Group=root
-AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_KILL
+AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_SYS_PTRACE CAP_FOWNER
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_KILL CAP_SYS_PTRACE CAP_FOWNER
 
-# The jailer needs a process namespace to chroot into, and the netns/TAP setup
-# needs the network namespace. `systemd` gives each `User=` unit its own by default;
-# the empty lists make it explicit that this is REQUIRED, not incidental.
-PrivateTmp=false
-ProtectSystem=false
+# --- filesystem and namespace hardening --------------------------------------
+# ProtectSystem=strict mounts the whole filesystem read-only except /dev, /proc
+# and /sys and the explicit ReadWritePaths below. The daemon's writes are:
+#   * /var/log — the default `[log] file` destination. A custom log path needs
+#     its own ReadWritePaths= drop-in (docs/OPERATIONS.md).
+#   * /run/xtables.lock — legacy iptables only; the leading '-' makes the path
+#     optional so the unit starts when the file does not exist yet (nft and
+#     iptables-nft do not need it). A custom chroot base, cache dir or netns dir
+#     outside /var/lib/aiboxd and /run/netns also needs a drop-in.
+# RuntimeDirectory=netns creates /run/netns (0755, removed on stop, not
+# preserved) before ExecStart, so `ip netns add` has its mount point.
+# RestrictNamespaces allows only net and mnt — the two the daemon creates.
+# DevicePolicy=closed denies all devices except the two char devices the daemon
+# touches: /dev/char/10:232 (kvm) and /dev/char/10:200 (tun). PrivateDevices=,
+# ProtectProc=, ProcSubset= and RestrictSUIDSGID= are deliberately omitted: the
+# first would hide /dev/kvm and /dev/net/tun from the jailer, the proc ones
+# would break the /proc/<pid> confinement probes, and the daemon needs no
+# setuid/setgid bits itself but the jailer's chroot setup is left to its own
+# privilege drop.
+RuntimeDirectory=netns
+RuntimeDirectoryMode=0755
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log -/run/xtables.lock
 ProtectHome=true
-NoNewPrivileges=false
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=no
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=net mnt
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+DevicePolicy=closed
+DeviceAllow=/dev/char/10:232 rwm
+DeviceAllow=/dev/char/10:200 rwm
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# Delegate=yes hands the unit its own cgroup subtree, so the jailer can create
+# per-VM cgroups under it (cpu, memory, pids). See docs/OPERATIONS.md.
+Delegate=yes
 
 [Install]
 WantedBy=multi-user.target

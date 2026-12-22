@@ -56,11 +56,12 @@ type guestProvisioner struct {
 // attachment is the one this VM was actually booted with, and the image config,
 // gid policy and resolver list are the operator's choices re-sent because a fresh
 // guest starts with none of them.
-func (p *guestProvisioner) guestSpec(att model.Attachment) ports.GuestSpec {
+func (p *guestProvisioner) guestSpec(sb *model.Sandbox, att model.Attachment) ports.GuestSpec {
 	return ports.GuestSpec{
 		SandboxID: p.sandboxID,
 		Hostname:  p.sandboxID,
 		Network:   att,
+		Resources: &model.Resources{MemoryMiB: sb.MemoryMiB(), VCPUs: sb.VCPUs()},
 		// The config comes from the artifact materialised for THIS sandbox, not
 		// from a second registry read and not from a default: the store is the
 		// only place the image config is reachable, and passing it here is what
@@ -163,7 +164,7 @@ func (p *guestProvisioner) runBooted(ctx context.Context, sb *model.Sandbox, att
 	// would re-send what the guest rejects. On the resume path the guest is
 	// FRESH (an empty sandbox and container map), which is why Resume re-runs
 	// exactly these creation RPCs rather than restoring anything.
-	if err := p.provision(ctx, machine, p.guestSpec(att)); err != nil {
+	if err := p.provision(ctx, machine, p.guestSpec(sb, att)); err != nil {
 		return att, machine, fmt.Errorf("provision %q: %w", sb.ID(), err)
 	}
 

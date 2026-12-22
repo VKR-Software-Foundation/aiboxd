@@ -1,25 +1,27 @@
 // Package host is an outbound adapter slice:
 // it answers the host prerequisite questions from syscalls and /proc.
 // It may depend only on the standard library and its own subpackages; the rule is enforced by internal/adapters/outbound/host/tests/imports_test.go.
-// The package answers three questions about the machine aiboxd runs on, and
+// The package answers four questions about the machine aiboxd runs on, and
 // nothing else: how many descriptors this process may hold, how much memory is
-// actually available, and how large the kernel's neighbour table is.
+// actually available, how large the kernel's neighbour table is, and whether the
+// configured cache directory can reflink.
 //
-// # Advisory, except one
+// # Advisory, except the prerequisites
 //
-// Exactly ONE of these is a startup PREREQUISITE: the descriptor limit must be able
-// to hold the sandboxes the operator configured, or the daemon would come up and
-// then fail at the moment a guest is needed. Everything else — memory, the
-// neighbour table — is advisory, because a number read from /proc is a snapshot of a
+// The descriptor limit must be able to hold the configured sandboxes, and the cache
+// directory's filesystem must support reflink, or the daemon would come up and then
+// fail at the moment a guest is needed. Everything else — memory, the neighbour
+// table — is advisory, because a number read from /proc is a snapshot of a
 // workload-dependent quantity and refusing startup on one would block a host that
 // works.
 //
-// # Nothing here writes
+// # Nothing here changes the host
 //
 // No function in this package writes a sysctl. The neighbour table is READ and the
 // remedy is RETURNED as text for an operator to apply; a daemon that silently raised
 // gc_thresh would be changing a host-wide kernel parameter on behalf of a program
-// that does not own the host.
+// that does not own the host. The only write is the reflink probe's temporary files
+// in the cache directory, which are removed on every path.
 package host
 
 import "fmt"

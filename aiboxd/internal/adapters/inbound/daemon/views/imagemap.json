@@ -1,5 +1,5 @@
 {
-  "note": "PLACEHOLDER TARGETS. The name set below (universal, node:22, node:24, node:26, python:3.14, ubuntu, arch) is Vercel's: it is the ManagedImage union in @vercel/sandbox 5.4.0 constants.d.ts:7. The OCI references they point to are OURS to choose — they are stand-ins that boot on this host, NOT Vercel's base images, and they contain none of the tooling Vercel's managed images ship. Replace them with your own registry's images before relying on the guest environment. arch maps to REFUSE:arm64 because it is an arm64 image and this host is x86_64: the table expresses a refusal rather than naming an image with the wrong architecture.",
+  "note": "PLACEHOLDER TARGETS. The name set below (universal, node:22, node:24, node:26, python:3.14, ubuntu, arch) is Vercel's: it is the ManagedImage union in @vercel/sandbox 5.4.0 constants.d.ts:7. The OCI references they point to are OURS to choose — they are stand-ins that boot on this host, NOT Vercel's base images, and they contain none of the tooling Vercel's managed images ship. Replace them with your own registry's images before relying on the guest environment. arch maps to REFUSE:arm64 because it is an arm64 image: the table expresses a refusal naming the image architecture rather than naming an image with the wrong architecture.",
   "images": {
     "universal": "alpine:3.20",
     "ubuntu": "ubuntu:24.04",
