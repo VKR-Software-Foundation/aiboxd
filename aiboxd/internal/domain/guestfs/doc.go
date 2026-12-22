@@ -3,7 +3,15 @@
 // refusals, the exec commands that install a file inside a container, and the
 // read/mkdir orchestration.
 //
-// It may depend only on the standard library; the rule is enforced by internal/domain/guestfs/tests/imports_test.go.
+// It may depend only on the standard library and its own layers; the rule is
+// enforced by internal/domain/guestfs/tests/imports_test.go.
+//
+// The slice is split behind this facade: model/ holds the value types, limits,
+// path rules, tar decode and write plan; ports/ holds the per-request Exec seam,
+// StagingNameSource and Deps; store/ holds StagingNames; and usecase/ holds
+// Service and the read/mkdir/write verbs. This root package re-exports their
+// names, forwards the pure helpers, and keeps package-level wrappers over a
+// default staging store. It holds no rules of its own.
 //
 // # Why the rules are not in the HTTP adapter
 //
@@ -23,9 +31,9 @@
 //
 // # Who issues the execs
 //
-// These files build commands, they do not run them. The execs are issued through
-// the agent the caller hands in (an exec-in-guest func), so this package does NOT
-// import internal/domain/command: the commands it builds are plain value structs that
+// The slice builds commands; it does not run them. The execs are issued through
+// the per-request exec seam the adapter supplies, so this package does NOT import
+// internal/domain/command: the commands it builds are plain value structs that
 // the caller's adapter turns into ports. The one thing it names from the live
 // guest is the RESULT shape, which it takes as a narrow local type.
 package guestfs

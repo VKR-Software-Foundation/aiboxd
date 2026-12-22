@@ -87,7 +87,7 @@ aiboxd/internal/
   the kata protocols live at `adapters/outbound/runtime/kata/protocols` and are
   checked by `make check-protos`.
 - Closed leaf exemptions from the thin-root rule: `shared/kernel`,
-  `shared/config`, `domain/guestfs`, `adapters/outbound/client`,
+  `shared/config`, `adapters/outbound/client`,
   `adapters/outbound/fake`, and `tools/resumespike` (each is checked to be a
   slice root that exceeds the cap). The daemon slice root
   (`adapters/inbound/daemon`) remains a closed legacy thin-root exemption

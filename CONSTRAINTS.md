@@ -131,7 +131,7 @@ The layout rule the restructure is built on:
   lines (generated `*.pb.go` and test-only `tests/` and `testkit/` trees are
   exempt from the 350-line cap). The closed production leaf list in
   `layout_test.go` — `internal/shared/kernel`, `internal/shared/config`,
-  `internal/domain/guestfs`, `internal/adapters/outbound/client`,
+  `internal/adapters/outbound/client`,
   `internal/adapters/outbound/fake` (the in-memory backend at 9 files/~1284
   lines), and `internal/tools/resumespike` — is exempt from the thin-root rule
   only, and every entry is checked to be a slice root that exceeds the cap. The

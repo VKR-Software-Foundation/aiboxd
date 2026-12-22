@@ -74,14 +74,7 @@ func (s *Server) SetSnapshots(snapshots *snapshot.SnapshotService) {
 // wiring bug reported as a client error. Before this is called all three routes
 // answer 501, not 500.
 func (s *Server) SetFileSystem(agent command.ExecAgent, machines *sandbox.Machines) {
-	if agent == nil {
-		panic("daemon: SetFileSystem needs an agent")
-	}
-	if machines == nil {
-		panic("daemon: SetFileSystem needs the machine registry")
-	}
-	s.deps.Fs = agent
-	s.deps.Machines = machines
+	s.deps.SetFileSystem(agent, machines)
 }
 
 // SetGIDPolicy installs the operator's -gid-policy for every sandbox this

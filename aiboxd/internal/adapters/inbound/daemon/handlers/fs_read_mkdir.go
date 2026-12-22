@@ -17,9 +17,9 @@ import (
 //
 // The RULES — that mkdir is idempotent, that a missing file and an unreadable one
 // are different answers, that the bytes come back undecoded, and that a path may
-// not leave the sandbox root — are internal/domain/guestfs's (read.go, mkdir.go,
-// paths.go). This file resolves the session, decodes the body, supplies the exec
-// seam, and renders the status each refusal maps to.
+// not leave the sandbox root — are internal/domain/guestfs's (usecase/service.go,
+// model/mkdir.go, model/paths.go). This file resolves the session, decodes the
+// body, supplies the exec seam, and renders the status each refusal maps to.
 //
 // # The wire shape, from the SDK rather than from taste
 //
@@ -75,7 +75,7 @@ const fsRequestMaxBytes = 64 << 10
 // an EEXIST failure would turn a successful request into an error
 // (TestMkdirIsIdempotentOnAnExistingDirectory).
 func (s *Deps) handleFsMkdir(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
-	if s.Fs == nil {
+	if s.FsService == nil || s.Fs == nil {
 		return httpx.Errorf(httpx.CodeNotImplemented, "POST %s is registered but no guest file system is wired", r.URL.Path)
 	}
 	req, sessionID, err := s.fsRequest(r, p)
@@ -87,7 +87,7 @@ func (s *Deps) handleFsMkdir(w http.ResponseWriter, r *http.Request, p httpx.Par
 		return err
 	}
 
-	if err := guestfs.Mkdir(s.guestExec(r, sessionID), resolved); err != nil {
+	if err := s.FsService.Mkdir(s.guestExec(r, sessionID), resolved); err != nil {
 		var gf *guestfs.GuestFailure
 		switch {
 		case errors.As(err, &gf):
@@ -111,7 +111,7 @@ func (s *Deps) handleFsMkdir(w http.ResponseWriter, r *http.Request, p httpx.Par
 // empty 200 for an empty file (:435-436). Which command produces those answers,
 // and why a probe precedes the cat, is guestfs.ReadFile's.
 func (s *Deps) handleFsRead(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
-	if s.Fs == nil {
+	if s.FsService == nil || s.Fs == nil {
 		return httpx.Errorf(httpx.CodeNotImplemented, "POST %s is registered but no guest file system is wired", r.URL.Path)
 	}
 	req, sessionID, err := s.fsRequest(r, p)
@@ -123,7 +123,7 @@ func (s *Deps) handleFsRead(w http.ResponseWriter, r *http.Request, p httpx.Para
 		return err
 	}
 
-	content, err := guestfs.ReadFile(s.guestExec(r, sessionID), resolved)
+	content, err := s.FsService.ReadFile(s.guestExec(r, sessionID), resolved)
 	if err != nil {
 		var gf *guestfs.GuestFailure
 		switch {
@@ -250,7 +250,7 @@ func guestFailure(res command.ExecResult) string {
 // resolveGuestPath resolves {path, cwd} to one absolute guest path, refusing one
 // that leaves the sandbox.
 //
-// The rule is internal/domain/guestfs's (paths.go, ResolveGuestPath); this function only
+// The rule is internal/domain/guestfs's (model/paths.go, ResolveGuestPath); this function only
 // maps its typed refusals to the wire codes. Both refusals are 400s and reach no
 // guest.
 func resolveGuestPath(p, cwd string) (string, error) {

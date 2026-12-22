@@ -93,7 +93,7 @@ func TestFsWriteIntoTheContainerIsWhatFeedsFsReadBack(t *testing.T) {
 // a quote, a backslash, a newline and a NUL. A mechanism that splices the
 // content into a shell command, or that decodes it as text anywhere, corrupts
 // or truncates this. fs/read earned the same assertion with `cat --` and an
-// ARGV path (guestfs/read.go:36-38,67); fs/write must earn it the same
+// ARGV path (guestfs.ReadFile); fs/write must earn it the same
 // way.
 func TestFsWriteRoundTripsBinaryBytesThroughTheGuest(t *testing.T) {
 	raw := []byte{0x00, 0xff, 0xfe, 'h', 'i', '\n', 0x00, '\'', '\\', '"', 0x1b, 0x7f}

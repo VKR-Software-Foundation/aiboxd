@@ -108,7 +108,7 @@ func fsWriteTarget(guestPath, cwd string) (base, entry string, err error) {
 		// "" is the other spelling of "PATH IS the base": fsRelativeTo's base=="/"
 		// branch trims the only separator and hands back "". An empty entry is
 		// not a harmless no-op downstream — the server path.Cleans it to "." and
-		// SKIPS the entry (guestfs/write_decode.go:53-56) while answering success, so the
+		// SKIPS the entry (guestfs.ReadTarGz skips the base entry) while answering success, so the
 		// CLI would report a write that never happened.
 		if !ok || rel == "" || rel == "." {
 			return "", "", fmt.Errorf("path %q is not inside -cwd %q", guestPath, cwd)

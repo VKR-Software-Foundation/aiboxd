@@ -40,7 +40,6 @@ type scanResult struct {
 var thinRootLeafExemptions = map[string]bool{
 	"internal/shared/kernel":            true,
 	"internal/shared/config":            true,
-	"internal/domain/guestfs":           true,
 	"internal/adapters/outbound/client": true,
 	// Production in-memory backend / genuine leaf (9 files, ~1284 lines):
 	// exempt from the R1 thin-root cap; R2/R3 still enforced.

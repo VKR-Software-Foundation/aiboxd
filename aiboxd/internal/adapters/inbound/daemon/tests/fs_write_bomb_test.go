@@ -16,7 +16,7 @@ import (
 
 // TestFSWriteRejectsADecompressionBomb is finding 3.
 //
-// guestfs.MaxBody is applied to the COMPRESSED body (guestfs/write_decode.go:29),
+// guestfs.MaxBody is applied to the COMPRESSED body (in guestfs.ReadTarGz),
 // and before the fix every tar entry was then io.ReadAll(tr)'d unbounded from the
 // gzip reader. A few hundred KiB of gzip expands to hundreds of GiB of zeroes, so a
 // single request grew the root daemon until the OOM killer took it — and with

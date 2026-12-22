@@ -16,9 +16,9 @@ import (
 //
 // The RULES — the gzip'd tar decode and its size bounds, the path-escape refusal,
 // the chunked install that never leaves a partial target — are internal/domain/guestfs's
-// (write.go, paths.go, limits.go). This file checks the request's own shape
-// (x-cwd present and absolute), decodes the archive through that package, maps its
-// typed refusals to wire codes, and renders the response.
+// (model/write_plan.go, model/paths.go, model/limits.go). This file checks the
+// request's own shape (x-cwd present and absolute), decodes the archive through
+// that package, maps its typed refusals to wire codes, and renders the response.
 //
 // # The wire shape, from the SDK rather than from taste
 //
@@ -42,7 +42,7 @@ import (
 // lint-ignore: the caps are guestfs.MaxBody, MaxTotal and MaxEntry. The compressed
 // body is bounded only as a sanity cap on the bytes this handler pulls off the
 // socket; gzip's ratio is unbounded, so the bound that actually protects the heap
-// is applied while DECOMPRESSING (guestfs.readTarGz). The daemon previously read
+// is applied while DECOMPRESSING (guestfs.ReadTarGz). The daemon previously read
 // each entry with an unbounded io.ReadAll from the gzip reader and could be
 // OOM-killed by one request, taking every sandbox with it.
 
@@ -64,7 +64,7 @@ import (
 // partial change to the guest, and the caller has no way to distinguish that
 // from a complete one.
 func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
-	if s.Fs == nil {
+	if s.FsService == nil || s.Fs == nil {
 		return httpx.Errorf(httpx.CodeNotImplemented, "POST %s is registered but no guest file system is wired", r.URL.Path)
 	}
 
@@ -144,7 +144,7 @@ func (s *Deps) handleFsWrite(w http.ResponseWriter, r *http.Request, p httpx.Par
 // rename installs it) and the staging file is removed best-effort.
 func (s *Deps) deliverFiles(r *http.Request, sessionID string, files []guestfs.GuestFile) error {
 	for _, f := range files {
-		cmds, tmp, err := guestfs.FileWriteCommands(f)
+		cmds, tmp, err := s.FsService.FileWriteCommands(f)
 		if err != nil {
 			return err
 		}

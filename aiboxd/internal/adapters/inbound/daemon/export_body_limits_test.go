@@ -12,8 +12,8 @@ import (
 // from the JSON one.
 //
 // POST .../fs/write carries a tar.gz, not a JSON object, and its handler owns a
-// far larger bound (guestfs.MaxBody, guestfs/write_decode.go:29; applied while
-// decompressing in guestfs.ReadTarGz). The router's small requestBodyMaxBytes is for the
+// far larger bound (guestfs.MaxBody; applied while decompressing in
+// guestfs.ReadTarGz). The router's small requestBodyMaxBytes is for the
 // JSON API only: if it also wrapped this route, any archive over 1 MiB would be
 // cut off before the handler saw it and answered "invalid tar.gz body" for a
 // body that is perfectly valid under the handler's own cap.

@@ -1,4 +1,4 @@
-package guestfs
+package model
 
 // The value types this package hands back and takes in.
 //
@@ -45,10 +45,3 @@ type ExecResult struct {
 	Stderr   []byte
 	Stdout   []byte
 }
-
-// ExecFunc runs one command in the session's guest. The adapter supplies it,
-// because resolving a session to a machine and mapping a channel failure are the
-// ADAPTER's jobs (it holds the session resolver and owns the codes). What guestfs
-// decides is WHICH commands to run and what a non-zero exit MEANS for the file it
-// was installing.
-type ExecFunc func(cmd Command) (ExecResult, error)

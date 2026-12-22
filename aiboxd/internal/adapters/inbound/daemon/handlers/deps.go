@@ -23,6 +23,7 @@ import (
 	"sync"
 
 	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/guestfs"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/kernel"
@@ -63,6 +64,9 @@ type Deps struct {
 
 	// Fs is the guest control channel the fs routes issue their commands on.
 	Fs command.ExecAgent
+	// FsService is the guestfs use case behind the fs routes; installed by
+	// SetFileSystem together with Fs and Machines.
+	FsService *guestfs.Service
 	// Machines resolves a sandbox's ref to the runtime handle that owns it. It
 	// is held directly rather than reached through a use case: an fs route
 	// addresses a machine.
@@ -83,6 +87,25 @@ type Deps struct {
 	// detached commands and the drains of streams whose client is gone. Drain
 	// waits on it so daemon shutdown can wait for Finish/Close to be recorded.
 	detached sync.WaitGroup
+}
+
+// SetFileSystem wires the guest control channel the fs/write, fs/read and
+// fs/mkdir routes run their commands on, plus the machine registry that resolves
+// a sandbox's ref to it and the guestfs service those routes call.
+//
+// A nil agent is refused: the alternative is a 500 on every request, which is a
+// wiring bug reported as a client error. Before this is called all three routes
+// answer 501, not 500.
+func (d *Deps) SetFileSystem(agent command.ExecAgent, machines *sandbox.Machines) {
+	if agent == nil {
+		panic("daemon/handlers: SetFileSystem needs an agent")
+	}
+	if machines == nil {
+		panic("daemon/handlers: SetFileSystem needs the machine registry")
+	}
+	d.Fs = agent
+	d.Machines = machines
+	d.FsService = guestfs.NewService(guestfs.Deps{Staging: guestfs.NewStagingNames()})
 }
 
 // Drain waits for all tracked detached stream work to finish, or returns

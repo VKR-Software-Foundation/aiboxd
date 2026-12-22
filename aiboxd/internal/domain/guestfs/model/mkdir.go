@@ -1,4 +1,4 @@
-package guestfs
+package model
 
 // mkdir: the idempotent directory route.
 //
@@ -11,7 +11,8 @@ package guestfs
 //
 // # Who issues the exec
 //
-// Mkdir builds the command and hands it to ExecFunc; it does not run it.
+// MkdirCommands builds the command; the use case hands it to the per-request exec
+// seam and does not run it itself.
 
 // MkdirCommands returns the command that creates dir.
 //
@@ -22,29 +23,4 @@ package guestfs
 // be re-interpreted.
 func MkdirCommands(dir string) []Command {
 	return []Command{{Path: "mkdir", Args: []string{"-p", dir}}}
-}
-
-// Mkdir creates dir in the guest and reports the guest's refusal.
-//
-// A non-zero exit is a REFUSAL about a path that resolved and was inside the
-// sandbox, so it is a GuestFailure rather than a transport error: the caller must
-// be able to say "the guest would not create this" without claiming the daemon
-// broke. A 409/410/422 would invite the SDK's withResume to retry it, which is why
-// this is a typed 4xx and not a state code.
-func Mkdir(exec ExecFunc, dir string) error {
-	if exec == nil {
-		return ErrNoExec
-	}
-	res, err := exec(MkdirCommands(dir)[0])
-	if err != nil {
-		return err
-	}
-	if res.ExitCode != 0 {
-		return &GuestFailure{
-			Op:       "mkdir -p " + ShellQuote(dir),
-			ExitCode: res.ExitCode,
-			Message:  GuestFailureText(res),
-		}
-	}
-	return nil
 }

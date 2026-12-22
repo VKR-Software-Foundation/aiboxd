@@ -1,11 +1,11 @@
-package guestfs
+package model
 
 // The filesystem write route's DECODE half: the gzip+tar stream, the two size
 // bounds on it, and the resolution of every entry to an absolute guest path under
 // the caller's base.
 //
 // The other half of the route — the argv that installs a file once its bytes are
-// decoded — is in write_argv.go, together with the wire-shape notes for the
+// decoded — is in write_plan.go, together with the wire-shape notes for the
 // request itself.
 
 import (
@@ -35,7 +35,7 @@ func ReadTarGz(r io.Reader, base string) ([]GuestFile, error) {
 	// Every byte the tar layer consumes passes through counter, so the total is
 	// measured on the DECOMPRESSED stream by construction: there is no second
 	// path by which an entry's content can be read without being counted.
-	counter := &decompressedCounter{r: gz, remaining: MaxTotal}
+	counter := NewDecompressedCounter(gz, MaxTotal)
 	var out []GuestFile
 	tr := tar.NewReader(counter)
 	for {
@@ -103,7 +103,7 @@ func ReadTarGz(r io.Reader, base string) ([]GuestFile, error) {
 	}
 }
 
-// decompressedCounter enforces MaxTotal on the DECOMPRESSED stream.
+// DecompressedCounter enforces MaxTotal on the DECOMPRESSED stream.
 //
 // It sits between gzip and the tar reader, so it sees every decompressed byte in
 // order — headers and file content alike — and refuses the archive once the
@@ -113,16 +113,25 @@ func ReadTarGz(r io.Reader, base string) ([]GuestFile, error) {
 //
 // tar.Reader propagates a Read error verbatim, so ErrTooLarge reaches ReadTarGz's
 // caller and is mapped to a 4xx.
-type decompressedCounter struct {
+//
+// It is exported so the slice's tests can drive the boundary probe directly with
+// a misbehaving reader that ReadTarGz's compress/gzip wrapper cannot supply.
+type DecompressedCounter struct {
 	r         io.Reader
 	remaining int
+}
+
+// NewDecompressedCounter wraps r so at most remaining decompressed bytes are read
+// before ErrTooLarge is returned.
+func NewDecompressedCounter(r io.Reader, remaining int) *DecompressedCounter {
+	return &DecompressedCounter{r: r, remaining: remaining}
 }
 
 // probeEmptyReadLimit bounds the boundary probe: a reader that keeps returning
 // (0, nil) is broken, and spinning on it would hang the request forever.
 const probeEmptyReadLimit = 100
 
-func (c *decompressedCounter) Read(p []byte) (int, error) {
+func (c *DecompressedCounter) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
