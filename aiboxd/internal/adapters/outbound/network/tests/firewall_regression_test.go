@@ -57,11 +57,11 @@ func TestNftChainHasRuleMatchesQuotedListing(t *testing.T) {
 	}
 	if len(f.rules) != 1 {
 		t.Errorf("nft postrouting chain holds %d masquerade rules after two Egress calls (%v), want 1; "+
-			"the quoted listing did not match the unquoted rule body", len(f.rules), f.rules)
+			"the quoted listing did not match the unquoted rule body", len(f.rules), nftBodies(f.rules))
 	}
 	if len(f.forward) != 2 {
 		t.Errorf("nft forward chain holds %d accept rules after two Egress calls (%v), want 2; "+
-			"the quoted listing did not match the unquoted rule body", len(f.forward), f.forward)
+			"the quoted listing did not match the unquoted rule body", len(f.forward), nftBodies(f.forward))
 	}
 }
 
@@ -201,6 +201,9 @@ func TestNftDetachToleratesMissingChain(t *testing.T) {
 
 // TestNftDelForwardAcceptConverges pins that teardown removes every copy of
 // both forward accept rules, not one per direction.
+//
+// Each copy has its OWN handle, so removing every copy takes one handle delete
+// per rule, read back from the `-a` listing between deletes.
 func TestNftDelForwardAcceptConverges(t *testing.T) {
 	rec := &testkit.Runner{}
 	f := &nftFixture{}
@@ -211,7 +214,11 @@ func TestNftDelForwardAcceptConverges(t *testing.T) {
 	subnet := guestNetworkOf(t, s.GuestIP)
 	src := "ip saddr " + subnet + " accept"
 	dst := "ip daddr " + subnet + " accept"
-	f.forward = []string{src, src, dst, dst}
+	f.forward = []nftRule{
+		{handle: 2, body: src}, {handle: 3, body: src},
+		{handle: 5, body: dst}, {handle: 6, body: dst},
+	}
+	before := len(rec.Lines())
 
 	var errs []error
 	egressSliceAdapter(rec, nftBackendOnly).DetachRule(ctx(), attWithPeer(t, att, vethHostName(att.NetworkID()), s.HostIP), &errs)
@@ -219,12 +226,25 @@ func TestNftDelForwardAcceptConverges(t *testing.T) {
 		t.Fatalf("DetachRule: %v", errs)
 	}
 	if len(f.forward) != 0 {
-		t.Errorf("%d nft forward accept rule(s) survived teardown (%v), want 0", len(f.forward), f.forward)
+		t.Errorf("%d nft forward accept rule(s) survived teardown (%v), want 0",
+			len(f.forward), nftBodies(f.forward))
 	}
+	after := rec.Lines()[before:]
+	for _, handle := range []string{"2", "3", "5", "6"} {
+		if findIndex(after, "nft delete rule ip aiboxd forward handle "+handle) < 0 {
+			t.Errorf("teardown never emitted `nft delete rule ip aiboxd forward handle %s`:\n  %s",
+				handle, strings.Join(after, "\n  "))
+		}
+	}
+	assertNoBodyMatchDelete(t, after)
 }
 
 // TestNftDelForwardAcceptIsBounded pins that a forward chain whose listing never
 // stops reporting the rule cannot spin the stop.
+//
+// The listing keeps a handle for the rule, and every delete of that handle
+// succeeds without changing anything — a frontend that lies. The loop must stop
+// at its bound and report, not hang the sandbox stop.
 func TestNftDelForwardAcceptIsBounded(t *testing.T) {
 	rec := &testkit.Runner{}
 	testkit.UplinkTo(rec)
@@ -240,8 +260,8 @@ func TestNftDelForwardAcceptIsBounded(t *testing.T) {
 		case strings.HasPrefix(joined, "-a list chain ip aiboxd postrouting"):
 			return nftChainListing("postrouting", nil), nil
 		case strings.HasPrefix(joined, "-a list chain ip aiboxd forward"):
-			return nftChainListing("forward", []string{"ip saddr " + subnet + " accept"}), nil
-		case strings.HasPrefix(joined, "delete rule ip aiboxd forward"):
+			return textChainListing("forward", []string{"ip saddr " + subnet + " accept"}), nil
+		case strings.HasPrefix(joined, "delete rule ip aiboxd forward handle"):
 			deletes++
 			return nil, nil
 		}
@@ -249,6 +269,7 @@ func TestNftDelForwardAcceptIsBounded(t *testing.T) {
 	}
 	att := egressAttachOK(t)
 	s := wantSubnetFor(t, att.NetworkID())
+	before := len(rec.Lines())
 
 	var errs []error
 	egressSliceAdapter(rec, nftBackendOnly).DetachRule(ctx(), attWithPeer(t, att, vethHostName(att.NetworkID()), s.HostIP), &errs)
@@ -262,17 +283,115 @@ func TestNftDelForwardAcceptIsBounded(t *testing.T) {
 		t.Errorf("DetachRule emitted %d nft forward deletes, more than the per-direction bound %d times two",
 			deletes, masqueradeDeleteCapForTest)
 	}
+	assertNoBodyMatchDelete(t, rec.Lines()[before:])
+}
+
+// TestNftTeardownFailsWhenTheListingCarriesNoHandle pins the third option the
+// convergence loop must take when the matching body is there but no handle can
+// be read: a real error.
+//
+// Without it the loop has a body it must remove and no command that can remove
+// it, and the bounded loop would burn every iteration before reporting a generic
+// "still present" — hiding the actual cause (an `nft -a` listing that does not
+// print handles, so the tool version does not answer the way teardown expects).
+func TestNftTeardownFailsWhenTheListingCarriesNoHandle(t *testing.T) {
+	rec := &testkit.Runner{}
+	testkit.UplinkTo(rec)
+	inner := rec.Respond
+	subnet := wantedGuestNetwork(t, "sb-1")
+	deletes := 0
+	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
+		if c.Name != "nft" {
+			return inner(c, n)
+		}
+		joined := strings.Join(c.Args, " ")
+		switch {
+		// A chain listing with the rule but WITHOUT the `# handle N` comment.
+		case strings.HasPrefix(joined, "-a list chain ip aiboxd postrouting"):
+			return []byte("table ip aiboxd {\n\tchain postrouting {\n\t\t" +
+				"ip saddr " + subnet + " oifname " + provenUplink + " masquerade\n\t}\n}\n"), nil
+		case strings.HasPrefix(joined, "-a list chain ip aiboxd forward"):
+			return nftChainListing("forward", nil), nil
+		case strings.HasPrefix(joined, "delete rule ip aiboxd "):
+			deletes++
+			return nil, nil
+		}
+		return inner(c, n)
+	}
+	att := egressAttachOK(t)
+	s := wantSubnetFor(t, att.NetworkID())
+
+	var errs []error
+	egressSliceAdapter(rec, nftBackendOnly).DetachRule(ctx(), attWithPeer(t, att, vethHostName(att.NetworkID()), s.HostIP), &errs)
+	if len(errs) == 0 {
+		t.Fatal("DetachRule reported success on a listing that carries the rule but no handle; " +
+			"the rule is still there")
+	}
+	joined := ""
+	for _, e := range errs {
+		joined += " " + e.Error()
+	}
+	if !strings.Contains(strings.ToLower(joined), "handle") {
+		t.Errorf("DetachRule errors = %v, want a message naming the missing handle; the operator "+
+			"has to be able to tell this from a firewall that refused the delete", errs)
+	}
+	if deletes != 0 {
+		t.Errorf("DetachRule emitted %d delete(s) with no handle to delete; nft rejects the "+
+			"body form", deletes)
+	}
+}
+
+// TestNftTeardownReadsTheHandleOfTheMatchingRule pins that the handle chosen is
+// the one printed BESIDE the matching body, not the first handle in the chain.
+//
+// A host carries other rules in the chain (another sandbox's masquerade rule is
+// the common case). Deleting the first handle in the listing would remove a
+// neighbour's rule and leave this sandbox's in place.
+func TestNftTeardownReadsTheHandleOfTheMatchingRule(t *testing.T) {
+	rec := &testkit.Runner{}
+	f := &nftFixture{}
+	nftBackend(rec, f)
+	testkit.UplinkTo(rec)
+	att := egressAttachOK(t)
+	s := wantSubnetFor(t, att.NetworkID())
+	neighbour := "ip saddr 10.99.0.8/30 oifname " + provenUplink + " masquerade"
+	f.rules = []nftRule{
+		{handle: 3, body: neighbour},
+		{handle: 9, body: "ip saddr " + guestNetworkOf(t, s.GuestIP) + " oifname " + provenUplink + " masquerade"},
+		{handle: 11, body: neighbour},
+	}
+	before := len(rec.Lines())
+
+	var errs []error
+	egressSliceAdapter(rec, nftBackendOnly).DetachRule(ctx(), attWithPeer(t, att, vethHostName(att.NetworkID()), s.HostIP), &errs)
+	if len(errs) != 0 {
+		t.Fatalf("DetachRule: %v", errs)
+	}
+	after := rec.Lines()[before:]
+	if findIndex(after, "nft delete rule ip aiboxd postrouting handle 9") < 0 {
+		t.Errorf("teardown did not delete handle 9, the handle of the sandbox's own rule:\n  %s",
+			strings.Join(after, "\n  "))
+	}
+	for _, kept := range []int{3, 11} {
+		if findIndex(after, "nft delete rule ip aiboxd postrouting handle "+strconv.Itoa(kept)) >= 0 {
+			t.Errorf("teardown deleted handle %d, which belongs to a neighbouring subnet's rule:\n  %s",
+				kept, strings.Join(after, "\n  "))
+		}
+	}
 }
 
 // TestNftEgressUnwindsPartialForwardAcceptOnInsertFailure pins that a failed
 // nft forward accept insert reverses the direction that was already inserted.
+//
+// The unwind goes through the same handle-keyed delete teardown uses, so it
+// reads the handle back from the `-a` listing after the insert.
 func TestNftEgressUnwindsPartialForwardAcceptOnInsertFailure(t *testing.T) {
 	rec := &testkit.Runner{}
 	testkit.UplinkTo(rec)
 	testkit.ProxyARPAnswers(rec, "1")
 	inner := rec.Respond
-	subnet := wantedGuestNetwork(t, "sb-1")
-	var forward []string
+	next := 0
+	var forward []nftRule
 	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
 		if c.Name != "nft" {
 			return inner(c, n)
@@ -288,31 +407,34 @@ func TestNftEgressUnwindsPartialForwardAcceptOnInsertFailure(t *testing.T) {
 			if strings.HasPrefix(body, "ip daddr ") {
 				return nil, errors.New("nft: Permission denied")
 			}
-			forward = append(forward, body)
+			next++
+			forward = append(forward, nftRule{handle: next, body: body})
 			return nil, nil
 		case strings.HasPrefix(joined, "delete rule ip aiboxd forward "):
-			body := strings.TrimPrefix(joined, "delete rule ip aiboxd forward ")
-			for i, r := range forward {
-				if r == body {
-					forward = append(forward[:i], forward[i+1:]...)
-					return nil, nil
-				}
+			d, derr := parseNftDelete(c)
+			if derr != nil {
+				return nil, derr
 			}
-			return nil, errors.New("nft: Could not process rule: No such file or directory")
+			forward, derr = removeHandle(forward, d)
+			return nil, derr
 		}
 		return inner(c, n)
 	}
 	att := egressAttachOK(t)
+	before := len(rec.Lines())
 	if _, err := egressSliceAdapter(rec, nftBackendOnly).Egress(ctx(), att); err == nil {
 		t.Fatal("Egress succeeded although the reply FORWARD ACCEPT insert failed")
 	}
 	if len(forward) != 0 {
-		t.Errorf("failed Egress left %d nft forward accept rule(s) in place (%v), want 0", len(forward), forward)
+		t.Errorf("failed Egress left %d nft forward accept rule(s) in place (%v), want 0",
+			len(forward), nftBodies(forward))
 	}
-	if findIndex(rec.Lines(), "delete rule ip aiboxd forward", "ip saddr "+subnet) < 0 {
-		t.Errorf("failed Egress did not delete the outbound nft forward accept:\n  %s",
-			strings.Join(rec.Lines(), "\n  "))
+	after := rec.Lines()[before:]
+	if findIndex(after, "nft delete rule ip aiboxd forward handle 1") < 0 {
+		t.Errorf("failed Egress did not delete the outbound nft forward accept by its handle:\n  %s",
+			strings.Join(after, "\n  "))
 	}
+	assertNoBodyMatchDelete(t, after)
 }
 
 // TestDelForwardAcceptConverges pins that iptables teardown removes every copy

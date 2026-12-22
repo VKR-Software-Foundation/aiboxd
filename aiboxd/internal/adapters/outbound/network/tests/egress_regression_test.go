@@ -6,6 +6,7 @@ import (
 	"aiboxd/internal/adapters/outbound/network/testkit"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -235,8 +236,9 @@ func TestNftDetachRuleUsesRecordedUplinkAfterHostSwitch(t *testing.T) {
 		t.Fatalf("Egress: %v", err)
 	}
 	if len(f.rules) != 1 {
-		t.Fatalf("fixture: nft masquerade rules = %v, want 1", f.rules)
+		t.Fatalf("fixture: nft masquerade rules = %v, want 1", nftBodies(f.rules))
 	}
+	insertedHandle := f.rules[0].handle
 
 	inner := rec.Respond
 	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
@@ -252,17 +254,21 @@ func TestNftDetachRuleUsesRecordedUplinkAfterHostSwitch(t *testing.T) {
 		t.Fatalf("DetachRule: %v", errs)
 	}
 	if len(f.rules) != 0 {
-		t.Errorf("nft masquerade rule(s) survived after host switched uplink: %v", f.rules)
+		t.Errorf("nft masquerade rule(s) survived after host switched uplink: %v", nftBodies(f.rules))
 	}
 	after := rec.Lines()[before:]
-	if findIndex(after, "delete rule ip aiboxd postrouting", "oifname "+provenUplink) < 0 {
-		t.Errorf("DetachRule did not delete the nft rule naming original uplink %s:\n  %s",
-			provenUplink, strings.Join(after, "\n  "))
+	// The handle belongs to the rule naming the RECORDED uplink, so a teardown
+	// that chose a handle for a rule naming eth1 would be visible here.
+	want := "nft delete rule ip aiboxd postrouting handle " + strconv.Itoa(insertedHandle)
+	if findIndex(after, want) < 0 {
+		t.Errorf("DetachRule did not delete the nft rule naming original uplink %s (want %q):\n  %s",
+			provenUplink, want, strings.Join(after, "\n  "))
 	}
-	if findIndex(after, "delete rule ip aiboxd postrouting", "oifname eth1") >= 0 {
+	if findIndex(after, "eth1") >= 0 {
 		t.Errorf("DetachRule named the new uplink eth1 instead of %s:\n  %s",
 			provenUplink, strings.Join(after, "\n  "))
 	}
+	assertNoBodyMatchDelete(t, after)
 }
 
 // TestEgressUnwindUsesBoundedDetachedContext pins that undo commands survive a

@@ -274,13 +274,43 @@ func TestDelMasqueradeIsBounded(t *testing.T) {
 // Eight is the documented value (firewall/iptables.go masqueradeDeleteCap).
 const masqueradeDeleteCapForTest = 8
 
+// nftRule is one rule as `nft -a list chain` prints it: its body and the
+// per-rule handle nft assigned. nft deletes by HANDLE, not by body, so the model
+// carries a handle for every rule exactly as a real kernel does.
+type nftRule struct {
+	handle int
+	body   string
+}
+
 // nftFixture models the nft backend's `ip aiboxd postrouting` and `forward`
-// chains. nft deletes by rule body (one copy per command), and the listing
-// carries handles and quotes string arguments, so the model is a multiset keyed
-// by the rule body the way the real listing shows it.
+// chains. A rule added twice IS two rules with two different handles, which is
+// what makes the handle-keyed delete testable.
 type nftFixture struct {
-	rules   []string
-	forward []string
+	rules   []nftRule
+	forward []nftRule
+	// next is the handle the next added rule receives; nft allocates one per
+	// rule in the TABLE, so a forward rule added after a postrouting rule gets
+	// a higher handle.
+	next int
+	// badHandles makes every delete report that nft rejected it, which is what
+	// nft 1.1.6 does for the body-match form.
+	badHandles bool
+}
+
+// bodies reduces a chain to the rule bodies it holds, which is what the
+// assertions compare (the handles are nft's business, not the test's).
+func nftBodies(rules []nftRule) []string {
+	out := make([]string, len(rules))
+	for i, r := range rules {
+		out[i] = r.body
+	}
+	return out
+}
+
+// add appends a rule to rules with a fresh handle.
+func (f *nftFixture) add(rules []nftRule, body string) []nftRule {
+	f.next++
+	return append(rules, nftRule{handle: f.next, body: body})
 }
 
 // quoteNftRule renders a stored rule body the way `nft list chain` prints it:
@@ -297,22 +327,74 @@ func quoteNftRule(r string) string {
 	return strings.Join(fields, " ")
 }
 
-func nftChainListing(chain string, rules []string) []byte {
+// nftChainListing renders `nft -a list chain ip aiboxd <chain>` output, handle
+// comments included.
+func nftChainListing(chain string, rules []nftRule) []byte {
 	var b strings.Builder
 	b.WriteString("table ip aiboxd {\n")
 	b.WriteString("\tchain " + chain + " {\n")
-	for i, r := range rules {
-		b.WriteString("\t\t" + quoteNftRule(r) + " # handle " + strconv.Itoa(i+1) + "\n")
+	for _, r := range rules {
+		b.WriteString("\t\t" + quoteNftRule(r.body) + " # handle " + strconv.Itoa(r.handle) + "\n")
 	}
 	b.WriteString("\t}\n}\n")
 	return []byte(b.String())
 }
 
+// textChainListing is the same listing from bare rule bodies, numbered from 1 in
+// order, for the fixtures whose rules are not added through the model.
+func textChainListing(chain string, bodies []string) []byte {
+	rules := make([]nftRule, len(bodies))
+	for i, b := range bodies {
+		rules[i] = nftRule{handle: i + 1, body: b}
+	}
+	return nftChainListing(chain, rules)
+}
+
 func (f *nftFixture) listing() []byte        { return nftChainListing("postrouting", f.rules) }
 func (f *nftFixture) forwardListing() []byte { return nftChainListing("forward", f.forward) }
 
+// nftDelete is the argv `nft delete rule ip aiboxd <chain> handle <N>`; chain
+// selects which modelled chain it refers to.
+type nftDelete struct {
+	chain  string
+	handle int
+}
+
+// parseNftDelete recognises the handle form and rejects everything else with the
+// error nft itself prints, so a body-match delete fails this fixture the way it
+// fails nft 1.1.6 instead of quietly doing something plausible.
+//
+// c.Args excludes the program name, so a handle delete is
+// ["delete","rule","ip","aiboxd",<chain>,"handle",<N>] — seven words, with the
+// handle last.
+func parseNftDelete(c testkit.Cmd) (nftDelete, error) {
+	args := c.Args
+	handleForm := len(args) == 7 && args[0] == "delete" && args[1] == "rule" &&
+		args[2] == "ip" && args[3] == "aiboxd" && args[5] == "handle"
+	if !handleForm {
+		// The body-match form ends in the rule body rather than a handle.
+		return nftDelete{}, errors.New("Error: syntax error, unexpected ip, expecting handle")
+	}
+	handle, err := strconv.Atoi(args[6])
+	if err != nil {
+		return nftDelete{}, errors.New("Error: syntax error, unexpected " + args[6] + ", expecting handle")
+	}
+	return nftDelete{chain: args[4], handle: handle}, nil
+}
+
+// remove drops the rule with d's handle, or reports nft's "no such rule".
+func removeHandle(rules []nftRule, d nftDelete) ([]nftRule, error) {
+	for i, r := range rules {
+		if r.handle == d.handle {
+			return append(rules[:i], rules[i+1:]...), nil
+		}
+	}
+	return rules, errors.New("nft: Could not process rule: No such file or directory")
+}
+
 // nftBackend models the nft frontend: it answers `nft -a list chain` from f and
-// applies `nft delete rule` and `nft add rule` to the named chain.
+// applies `nft add rule` and the handle-keyed `nft delete rule` to the named
+// chain.
 func nftBackend(rec *testkit.Runner, f *nftFixture) {
 	inner := rec.Respond
 	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
@@ -331,29 +413,28 @@ func nftBackend(rec *testkit.Runner, f *nftFixture) {
 		case strings.HasPrefix(joined, "-a list chain ip aiboxd forward"):
 			return f.forwardListing(), nil
 		case strings.HasPrefix(joined, "add rule ip aiboxd postrouting "):
-			f.rules = append(f.rules, strings.TrimPrefix(joined, "add rule ip aiboxd postrouting "))
+			f.rules = f.add(f.rules, strings.TrimPrefix(joined, "add rule ip aiboxd postrouting "))
 			return nil, nil
 		case strings.HasPrefix(joined, "add rule ip aiboxd forward "):
-			f.forward = append(f.forward, strings.TrimPrefix(joined, "add rule ip aiboxd forward "))
+			f.forward = f.add(f.forward, strings.TrimPrefix(joined, "add rule ip aiboxd forward "))
 			return nil, nil
-		case strings.HasPrefix(joined, "delete rule ip aiboxd postrouting "):
-			body := strings.TrimPrefix(joined, "delete rule ip aiboxd postrouting ")
-			for i, r := range f.rules {
-				if r == body {
-					f.rules = append(f.rules[:i], f.rules[i+1:]...)
-					return nil, nil
-				}
+		case strings.HasPrefix(joined, "delete rule ip aiboxd "):
+			if f.badHandles {
+				return nil, errors.New("nft: Could not process rule: No such file or directory")
 			}
-			return nil, errors.New("nft: Could not process rule: No such file or directory")
-		case strings.HasPrefix(joined, "delete rule ip aiboxd forward "):
-			body := strings.TrimPrefix(joined, "delete rule ip aiboxd forward ")
-			for i, r := range f.forward {
-				if r == body {
-					f.forward = append(f.forward[:i], f.forward[i+1:]...)
-					return nil, nil
-				}
+			d, err := parseNftDelete(c)
+			if err != nil {
+				return nil, err
 			}
-			return nil, errors.New("nft: Could not process rule: No such file or directory")
+			switch d.chain {
+			case "postrouting":
+				f.rules, err = removeHandle(f.rules, d)
+			case "forward":
+				f.forward, err = removeHandle(f.forward, d)
+			default:
+				err = errors.New("nft: Could not process rule: No such file or directory")
+			}
+			return nil, err
 		}
 		return nil, errNoOpinion
 	}
@@ -383,7 +464,7 @@ func TestNftAddMasqueradeIsIdempotent(t *testing.T) {
 		t.Fatalf("first Egress: %v", err)
 	}
 	if len(f.rules) != 1 {
-		t.Fatalf("the first Egress left %d nft masquerade rules (%v), want 1", len(f.rules), f.rules)
+		t.Fatalf("the first Egress left %d nft masquerade rules (%v), want 1", len(f.rules), nftBodies(f.rules))
 	}
 
 	second := len(rec.Lines())
@@ -397,16 +478,21 @@ func TestNftAddMasqueradeIsIdempotent(t *testing.T) {
 	}
 	if len(f.rules) != 1 {
 		t.Errorf("after two Egress calls the nft postrouting chain holds %d masquerade rules "+
-			"(%v), want 1", len(f.rules), f.rules)
+			"(%v), want 1", len(f.rules), nftBodies(f.rules))
 	}
 }
 
 // TestNftDelMasqueradeConverges pins the nft teardown.
 //
-// `nft delete rule <body>` removes ONE copy. A chain that carries N copies must
-// be emptied by N deletes, bounded like the iptables path.
+// `nft delete rule` requires a HANDLE (nft 1.x rejects the body form with
+// "syntax error, unexpected ip, expecting handle"), and one handle removes
+// exactly ONE rule. A chain that carries N copies must be emptied by N
+// handle deletes, each read back from `nft -a list chain`, bounded like the
+// iptables path.
 //
-// Mutation that reddens this: a single `nft delete rule`, which leaves N-1.
+// Mutation that reddens this: the body-match delete (nft rejects it, so nothing
+// is removed and the loop exhausts its bound), a single handle delete (which
+// leaves N-1), or deleting handle 1 forever.
 func TestNftDelMasqueradeConverges(t *testing.T) {
 	rec := &testkit.Runner{}
 	f := &nftFixture{}
@@ -418,7 +504,8 @@ func TestNftDelMasqueradeConverges(t *testing.T) {
 	att := egressAttachOK(t)
 	s := wantSubnetFor(t, att.NetworkID())
 	body := "ip saddr " + guestNetworkOf(t, s.GuestIP) + " oifname " + provenUplink + " masquerade"
-	f.rules = []string{body, body}
+	f.rules = []nftRule{{handle: 4, body: body}, {handle: 7, body: body}}
+	before := len(rec.Lines())
 
 	var errs []error
 	egress.DetachRule(ctx(), attWithPeer(t, att, vethHostName(att.NetworkID()), s.HostIP), &errs)
@@ -426,8 +513,16 @@ func TestNftDelMasqueradeConverges(t *testing.T) {
 		t.Fatalf("DetachRule: %v", errs)
 	}
 	if len(f.rules) != 0 {
-		t.Errorf("%d nft masquerade rule(s) survived teardown (%v)", len(f.rules), f.rules)
+		t.Errorf("%d nft masquerade rule(s) survived teardown (%v)", len(f.rules), nftBodies(f.rules))
 	}
+	after := rec.Lines()[before:]
+	for _, handle := range []string{"handle 4", "handle 7"} {
+		if findIndex(after, "nft delete rule ip aiboxd postrouting "+handle) < 0 {
+			t.Errorf("teardown never emitted `nft delete rule ip aiboxd postrouting %s`:\n  %s",
+				handle, strings.Join(after, "\n  "))
+		}
+	}
+	assertNoBodyMatchDelete(t, after)
 }
 
 // TestAddMasqueradeBothBackendsUseTheDerivedSubnet pins that the -C probe is

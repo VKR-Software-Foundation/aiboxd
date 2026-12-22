@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +41,29 @@ func vethGuestName(netns string) string { return naming.VethGuestName(netns) }
 // errNoOpinion is testkit's "not my command" sentinel, aliased so the response
 // funcs below read like the production code they stand in for.
 var errNoOpinion = testkit.ErrNoOpinion
+
+// assertNoBodyMatchDelete fails when any recorded line is the `nft delete
+// rule ... <body>` form. nft 1.1.x requires a handle and answers the body form
+// with "syntax error, unexpected ip, expecting handle", so such a line is a
+// delete that removes nothing and burns the convergence loop's bound.
+func assertNoBodyMatchDelete(t *testing.T, lines []string) {
+	t.Helper()
+	for _, l := range lines {
+		args := strings.Fields(l)
+		if len(args) < 3 || args[0] != "nft" || args[1] != "delete" || args[2] != "rule" {
+			continue
+		}
+		if len(args) <= nftRuleWords {
+			continue
+		}
+		t.Errorf("emitted the body-match delete %q; nft requires `nft delete rule ip aiboxd "+
+			"<chain> handle <N>` and rejects a body match, so this removes nothing", l)
+	}
+}
+
+// nftRuleWords is the recorded argv length of a handle delete, program name
+// included: `nft delete rule ip aiboxd <chain> handle <N>` is eight words.
+const nftRuleWords = 8
 
 // cmd is one recorded invocation, aliased from the testkit recorder.
 type cmd = testkit.Cmd

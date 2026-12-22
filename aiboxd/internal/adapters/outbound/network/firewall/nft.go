@@ -2,7 +2,6 @@ package firewall
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -71,18 +70,30 @@ func (nft) AddMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 
 // DelMasquerade removes every copy of the rule for subnet on uplink.
 //
-// `nft delete rule <body>` removes one copy, so the delete repeats until the
-// chain listing no longer contains the body, bounded like the iptables path.
-// A chain that does not exist is the converged end state, not an error.
+// nft deletes by HANDLE, not by body: `nft delete rule ip aiboxd postrouting
+// <body>` is rejected by nft 1.x with "syntax error, unexpected ip, expecting
+// handle", so the chain is listed with `-a` and the `# handle N` printed beside
+// the matching body is what the delete names. A chain that does not exist is the
+// converged end state, not an error.
 func (nft) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink string) error {
-	return deleteNftRuleUntilAbsent(ctx, run, "postrouting", masqueradeRuleBody(subnet, uplink))
+	return deleteNftRuleUntilAbsent(ctx, run, "postrouting", [][]string{masqueradeRuleBody(subnet, uplink)})
 }
 
-// deleteNftRuleUntilAbsent removes every copy of one nft rule body from chain.
+// deleteNftRuleUntilAbsent removes every copy of every wanted rule body from
+// chain, one handle per iteration, bounded by masqueradeDeleteCap.
+//
+// The listing `nft -a list chain` prints carries a `# handle N` comment after
+// each rule, and `nft delete rule ip aiboxd <chain> handle <N>` is the only form
+// nft 1.x accepts; a body match is a syntax error, which is why the previous
+// body-match delete removed nothing and the loop burned its bound. One handle
+// removes one rule and a repeated identical body has its own handle each time,
+// so the loop re-lists after every delete until no wanted body is left.
+//
 // A missing chain is the converged end state; any other list or exec error is
-// propagated rather than mistaken for absence.
-func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain string, body []string) error {
-	remove := append([]string{"nft", "delete", "rule", "ip", "aiboxd", chain}, body...)
+// propagated rather than mistaken for absence. A matching body whose handle
+// cannot be read is an error, not something to retry: there is no command that
+// could remove what the listing did not identify.
+func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain string, want [][]string) error {
 	for i := 0; i < masqueradeDeleteCap; i++ {
 		out, err := listChain(ctx, run, chain)
 		if err != nil {
@@ -91,9 +102,14 @@ func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain stri
 			}
 			return err
 		}
-		if !chainHasRule(out, body) {
+		handle, found, herr := nftRuleHandle(out, chain, want)
+		if herr != nil {
+			return herr
+		}
+		if !found {
 			return nil
 		}
+		remove := []string{"nft", "delete", "rule", "ip", "aiboxd", chain, "handle", handle}
 		if _, err := run(ctx, remove); err != nil {
 			if IsRuleGone(err) {
 				return nil
@@ -102,6 +118,94 @@ func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain stri
 		}
 	}
 	return fmt.Errorf("the nft rule is still present after %d deletes: %w", masqueradeDeleteCap, ports.ErrEgress)
+}
+
+// nftRuleHandle returns the handle of the first listed rule whose body matches
+// one of want, exactly as chainHasRule matches it.
+//
+// found is false when no listed rule matches, which is the converged end state.
+// An error is returned when a rule DOES match but its `# handle N` cannot be
+// read: the call cannot proceed and the caller must be told why, rather than the
+// bounded loop retrying a delete it cannot build.
+func nftRuleHandle(out []byte, chain string, want [][]string) (handle string, found bool, err error) {
+	for _, line := range strings.Split(string(out), "\n") {
+		body, h := nftRuleLine(line)
+		matched, which := matchedBody(body, want)
+		if !matched {
+			continue
+		}
+		if h == "" {
+			return "", true, fmt.Errorf("the rule %q in chain %s is listed without a `# handle N` "+
+				"comment, so `nft delete rule ip aiboxd %s handle N` cannot name it: %w",
+				strings.Join(which, " "), chain, chain, ports.ErrEgress)
+		}
+		return h, true, nil
+	}
+	return "", false, nil
+}
+
+// matchedBody reports whether any want body is a contiguous run of body fields,
+// and which one.
+func matchedBody(body []string, want [][]string) (bool, []string) {
+	for _, w := range want {
+		if len(w) > 0 && fieldsContain(body, w) {
+			return true, w
+		}
+	}
+	return false, nil
+}
+
+// nftRuleLine splits one `nft -a list chain` line into its rule BODY fields and
+// its handle: everything before the `# handle N` comment, and N itself. A line
+// with no comment, or a comment that is not a handle (nft also prints
+// `# Warning: ...` banners), yields an empty handle.
+func nftRuleLine(line string) (body []string, handle string) {
+	if i := strings.IndexByte(line, '#'); i >= 0 {
+		line, handle = line[:i], parseNftHandleComment(line[i+1:])
+	}
+	return unquoteFields(line), handle
+}
+
+// parseNftHandleComment extracts N from the text of an `-a` comment, which is
+// exactly `handle <N>`. Anything else — a warning banner, a description — is not
+// a handle and yields "".
+func parseNftHandleComment(comment string) string {
+	words := unquoteFields(comment)
+	if len(words) != 2 || words[0] != "handle" {
+		return ""
+	}
+	for _, r := range words[1] {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return words[1]
+}
+
+// unquoteFields splits a listing line into fields, dropping the quotes nft
+// prints around string arguments such as the output interface.
+func unquoteFields(line string) []string {
+	line = strings.ReplaceAll(line, "\"", "")
+	line = strings.ReplaceAll(line, "'", "")
+	return strings.Fields(line)
+}
+
+// fieldsContain reports whether want appears as a contiguous run of fields in
+// fields, which is how a rule body is compared against a listing line.
+func fieldsContain(fields, want []string) bool {
+	for start := 0; start+len(want) <= len(fields); start++ {
+		match := true
+		for j := range want {
+			if fields[start+j] != want[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 // AddForwardAccept mirrors AddMasquerade exactly, because the two are the same
@@ -152,16 +256,19 @@ func (nft) AddForwardAccept(ctx context.Context, run ports.RunFunc, subnet strin
 }
 
 // DelForwardAccept removes every copy of both rules, converging like the
-// masquerade teardown and tolerating an already-missing chain.
+// masquerade teardown — handle by handle, from the `-a` listing — and tolerating
+// an already-missing chain.
+//
+// Both directions go through ONE convergence, for the same reason the masquerade
+// teardown removes all its copies itself: two independent loops would each spend
+// the whole bound, and a chain holding more copies than the bound would never be
+// emptied.
 func (nft) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet string) error {
-	var errs []error
+	var want [][]string
 	for _, dir := range []string{"saddr", "daddr"} {
-		body := []string{"ip", dir, subnet, "accept"}
-		if err := deleteNftRuleUntilAbsent(ctx, run, "forward", body); err != nil {
-			errs = append(errs, err)
-		}
+		want = append(want, []string{"ip", dir, subnet, "accept"})
 	}
-	return errors.Join(errs...)
+	return deleteNftRuleUntilAbsent(ctx, run, "forward", want)
 }
 
 // chainHasRule reports whether nft's chain listing already contains a rule with
@@ -169,30 +276,15 @@ func (nft) DelForwardAccept(ctx context.Context, run ports.RunFunc, subnet strin
 //
 // The listing prints a handle comment before the body of each rule, and
 // `ip saddr 10.0.0.0/30 accept` is a whole run of tokens, so a space-delimited
-// containment test on the normalised line is exact enough to tell "already
-// there" from "not there" without parsing nft's comment syntax.
+// containment test on the body — with the comment stripped and nft's quotes
+// removed — is exact enough to tell "already there" from "not there".
 func chainHasRule(out []byte, want []string) bool {
 	if len(want) == 0 {
 		return false
 	}
 	for _, line := range strings.Split(string(out), "\n") {
-		if i := strings.IndexByte(line, '#'); i >= 0 {
-			line = line[:i]
-		}
-		line = strings.ReplaceAll(line, "\"", "")
-		line = strings.ReplaceAll(line, "'", "")
-		fields := strings.Fields(line)
-		for start := 0; start+len(want) <= len(fields); start++ {
-			match := true
-			for j := range want {
-				if fields[start+j] != want[j] {
-					match = false
-					break
-				}
-			}
-			if match {
-				return true
-			}
+		if body, _ := nftRuleLine(line); fieldsContain(body, want) {
+			return true
 		}
 	}
 	return false
