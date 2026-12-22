@@ -7,8 +7,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
+	"syscall"
 
 	wireclient "aiboxd/internal/adapters/outbound/client"
 )
@@ -97,6 +99,16 @@ func NewInvocationWithConfigPath(verb string, args []string, defaultConfigPath s
 		return &flags.Invocation{Verb: verb, Flags: verbSet, Args: positional}, nil
 	}
 
+	// A NAME that is missing, empty or all whitespace is a command-line mistake.
+	// It is refused HERE, before the credential is read and the client is built,
+	// so an empty name can never become a request for /v2/sandboxes/ and the
+	// operator gets the verb's usage sentence instead of a router 404.
+	if usage := nameUsage(verb); usage != "" {
+		if len(positional) == 0 || strings.TrimSpace(positional[0]) == "" {
+			return nil, options.UsageErr(errors.New(usage))
+		}
+	}
+
 	addr, token, tokenPath, err := DialTarget(opts)
 	if err != nil {
 		return nil, err
@@ -108,6 +120,74 @@ func NewInvocationWithConfigPath(verb string, args []string, defaultConfigPath s
 		Args:      positional,
 		TokenPath: tokenPath,
 	}, nil
+}
+
+// nameUsage returns the synopsis a NAME-taking verb prints when its NAME is
+// missing or blank, or "" for a verb that takes no sandbox NAME.
+func nameUsage(verb string) string {
+	switch verb {
+	case "get", "stop", "start",
+		"sandbox inspect", "sandbox get", "sandbox stop", "sandbox start":
+		return "aiboxd " + verb + " NAME"
+	case "exec", "sandbox exec":
+		return "aiboxd " + verb + " NAME -- CMD [ARG...]"
+	case "stdin", "logs", "sandbox stdin", "sandbox logs":
+		return "aiboxd " + verb + " NAME CMDID"
+	case "fs write", "fs read", "fs mkdir":
+		return "aiboxd " + verb + " NAME PATH"
+	}
+	return ""
+}
+
+// PresentError translates an error for the operator. Daemon domain codes stay
+// as `code: message` — they are the vocabulary operators and scripts branch on
+// — while transport/protocol failures (a router 404, a non-envelope HTTP
+// status, a refused connection) become plain sentences instead of leaking
+// URLs, HTTP methods or `http_<status>` codes.
+func PresentError(err error) error {
+	if err == nil || errors.Is(err, options.ErrUsage) {
+		return err
+	}
+	if msg, ok := presentTransportError(err); ok {
+		return errors.New(msg)
+	}
+	return err
+}
+
+func presentTransportError(err error) (string, bool) {
+	var apiErr *wireclient.Error
+	if errors.As(err, &apiErr) {
+		if isProtocolCode(apiErr) {
+			return "daemon rejected the request", true
+		}
+		return "", false
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		host := urlErr.URL
+		if u, perr := url.Parse(urlErr.URL); perr == nil && u.Host != "" {
+			host = u.Host
+		}
+		reason := "connection failed"
+		switch {
+		case errors.Is(urlErr.Err, syscall.ECONNREFUSED):
+			reason = "connection refused"
+		case errors.Is(urlErr.Err, context.DeadlineExceeded):
+			reason = "timed out"
+		}
+		return fmt.Sprintf("daemon unavailable at %s: %s", host, reason), true
+	}
+	return "", false
+}
+
+// isProtocolCode reports whether a wire error code names the HTTP/router
+// plumbing rather than a daemon domain refusal.
+func isProtocolCode(e *wireclient.Error) bool {
+	switch e.Code {
+	case "not_found", "method_not_allowed", "not_implemented":
+		return true
+	}
+	return strings.HasPrefix(e.Code, "http_") || strings.Contains(e.Message, "no route for ")
 }
 
 // DialTarget reads the address and the credential out of the resolved

@@ -670,8 +670,8 @@ func TestPlainListReachesTheStandardAddress(t *testing.T) {
 	}
 
 	// -http to a CLOSED port: the verb must fail as a DIAL against that endpoint,
-	// which daemonclient reports as `GET http://<endpoint><path>: ... dial tcp
-	// <endpoint>: connect: connection refused`.
+	// which the CLI renders as a clean "daemon unavailable at <endpoint>"
+	// sentence rather than leaking `GET http://...` or `dial tcp ...`.
 	const endpoint = "127.0.0.1:1"
 	code, stdout, stderr := runVerb(t, map[string]string{
 		options.TokenFileEnvName(): path,
@@ -682,11 +682,13 @@ func TestPlainListReachesTheStandardAddress(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("a dial failure printed %q on stdout", stdout)
 	}
-	if !strings.Contains(stderr, "GET http://"+endpoint+"/v2/sandboxes") {
-		t.Errorf("the failure does not name the request it sent to %s: %q", endpoint, stderr)
+	if !strings.Contains(stderr, "daemon unavailable at "+endpoint) {
+		t.Errorf("the failure does not name the endpoint it dialled (%s): %q", endpoint, stderr)
 	}
-	if !strings.Contains(stderr, "dial tcp "+endpoint) {
-		t.Errorf("the failure is not the dial to %s: %q", endpoint, stderr)
+	for _, banned := range []string{"GET http://", "dial tcp"} {
+		if strings.Contains(stderr, banned) {
+			t.Errorf("the dial failure leaks %q: %q", banned, stderr)
+		}
 	}
 	if strings.Contains(stderr, "no daemon address") {
 		t.Errorf("the verb still refuses to resolve an address: %q", stderr)

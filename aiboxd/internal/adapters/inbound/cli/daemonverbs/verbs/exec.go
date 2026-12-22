@@ -128,7 +128,7 @@ func execForeground(inv *flags.Invocation, name string, argv []string, stdout, s
 			code, err = inv.Client.Exec(ctx, resumedID, argv, stdout, stderr)
 		}
 		if err != nil {
-			fmt.Fprintf(stderr, "FAILED: %v\n", client.WithCredentialHint(err, inv.TokenPath))
+			fmt.Fprintf(stderr, "FAILED: %v\n", client.PresentError(client.WithCredentialHint(err, inv.TokenPath)))
 			// The command may still have run and produced an exit code; the
 			// client returns -1 when it could not be learned. Only a real code
 			// is passed on.

@@ -118,9 +118,10 @@ func StopCmdAs(verb string, args []string, stdout, stderr io.Writer) int {
 // Fail prints err the stack's way and returns the exit code: 2 when the
 // COMMAND LINE was wrong, 1 when the command ran and failed.
 //
-// A *wireclient.Error prints as `code: message` through its own Error(), so a
-// refusal names the daemon's code rather than the HTTP status: `sandbox_not_found:
-// ...` is something an operator can act on, `400 Bad Request` is not.
+// A daemon domain refusal prints as `code: message`, so an operator acts on
+// `sandbox_not_found: ...` rather than an HTTP status; transport/protocol
+// failures are translated by client.PresentError so raw router and HTTP
+// details never reach the operator.
 func Fail(stderr io.Writer, err error) int {
-	return options.ExitFor(stderr, err)
+	return options.ExitFor(stderr, client.PresentError(err))
 }
