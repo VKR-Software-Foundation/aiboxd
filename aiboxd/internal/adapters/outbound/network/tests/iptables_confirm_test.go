@@ -434,6 +434,117 @@ func TestIptablesMasqueradeReportsAProbeThatFailedForARealReason(t *testing.T) {
 	}
 }
 
+// The CLASSIFIER, not the loop: IsRuleGone decides which error messages mean
+// "the rule is already gone", and a message it reads too broadly turns a host
+// that cannot enforce egress at all into a converged teardown.
+//
+// The two tests below pin the two directions of that breadth. `does not exist`
+// is printed by iptables for an unusable NAT TABLE, by libbpf for a missing
+// kernel BTF, and by anything else that reports a missing object, so matching it
+// — bare or qualified by a chain name — reads every one of those as convergence.
+// The classifier has no `does not exist` clause at all; only phrasings specific
+// to an absent rule or chain count.
+
+// masqueradeProbeFailsWith makes the presence probe fail with msg and lets the
+// caller see whether DelMasquerade reports it.
+func masqueradeProbeFailsWith(t *testing.T, msg string) error {
+	t.Helper()
+	rec := &testkit.Runner{}
+	inner := rec.Respond
+	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
+		if c.Name == "iptables" && len(c.Args) > 3 && c.Args[3] == "-C" {
+			return nil, errors.New(msg)
+		}
+		if inner != nil {
+			return inner(c, n)
+		}
+		return nil, errNoOpinion
+	}
+	return delIptablesMasquerade(t, rec)
+}
+
+// TestIptablesMasqueradeOnAnUnusableNatTableIsAnError pins the dangerous
+// direction: iptables reports the nat TABLE it needs as absent, which means the
+// host cannot apply egress rules at all — NOT that the rule was removed.
+//
+// The probe is how the loop reads the rule's presence, so a probe that cannot
+// reach the table read nothing. Returning nil here reports a converged teardown
+// on a host that cannot enforce egress, and `stop` then exits 0 over a sandbox
+// whose masquerade rule is live with no way to tell.
+//
+// Mutation that reddens this: the bare `strings.Contains(msg, "does not exist")`
+// clause (the classifier before this fix) — nil, with nothing deleted.
+func TestIptablesMasqueradeOnAnUnusableNatTableIsAnError(t *testing.T) {
+	const unusable = "iptables: Table does not exist (do you need to insmod?)"
+
+	err := masqueradeProbeFailsWith(t, unusable)
+	if err == nil {
+		t.Fatal("DelMasquerade returned nil when the nat table itself does not exist: an " +
+			"unusable table is not a removed rule, and reporting convergence here declares " +
+			"egress torn down on a host that cannot apply the rule at all")
+	}
+	if !strings.Contains(err.Error(), "insmod") {
+		t.Errorf("DelMasquerade error = %v, want the probe's own unusable-table failure: the "+
+			"operator needs the real cause, not a convergence report", err)
+	}
+}
+
+// TestIptablesMasqueradeOnUnrelatedAbsenceTextIsAnError pins the other direction:
+// a failure that merely CONTAINS "does not exist" says nothing about the rule.
+//
+// The message names a group, not a chain and not a rule, so classifying it as
+// gone turns any failing probe into a silent success as long as its wording
+// happens to include that phrase.
+//
+// Mutation that reddens this: the bare `does not exist` substring clause — nil
+// for a probe that never read the NAT table.
+func TestIptablesMasqueradeOnUnrelatedAbsenceTextIsAnError(t *testing.T) {
+	err := masqueradeProbeFailsWith(t, "Error: that group does not exist")
+	if err == nil {
+		t.Fatal("DelMasquerade returned nil for a probe failing with an unrelated message that " +
+			"happens to contain \"does not exist\": the phrase names no chain and no rule")
+	}
+}
+
+// TestIptablesMasqueradeConvergesOnAMissingChain pins the message the classifier
+// must KEEP treating as gone: iptables reports the CHAIN as absent, so the chain
+// holds no copy of the rule.
+//
+// It is the iptables counterpart of TestNftTeardownToleratesAMissingChainAfterAGone,
+// and it is the over-correction guard: a teardown that fails because a genuinely
+// missing chain made the probe fail would be a regression for a sandbox that has
+// nothing left to remove.
+//
+// The fixture is the message iptables actually prints for a missing chain,
+// "No chain/target/match by that name.". This test passes purely through the
+// classifier's `no chain/target/match` clause — it does not exercise, and does not
+// need, any `does not exist` handling. (An earlier revision of this test asserted
+// on "iptables: chain POSTROUTING does not exist", which no iptables emits; that
+// wording is why the classifier once carried a `does not exist` clause, and both
+// were deleted together.)
+//
+// Mutation that reddens this: dropping the `no chain/target/match` clause — the
+// probe is reported as a real error and a clean host cannot be stopped.
+func TestIptablesMasqueradeConvergesOnAMissingChain(t *testing.T) {
+	const chainMissing = "iptables: No chain/target/match by that name."
+
+	rec := &testkit.Runner{}
+	inner := rec.Respond
+	rec.Respond = func(c testkit.Cmd, n int) ([]byte, error) {
+		if c.Name == "iptables" && len(c.Args) > 3 && c.Args[3] == "-C" {
+			return nil, errors.New(chainMissing)
+		}
+		if inner != nil {
+			return inner(c, n)
+		}
+		return nil, errNoOpinion
+	}
+	if err := delIptablesMasquerade(t, rec); err != nil {
+		t.Errorf("DelMasquerade with the probe answering %q = %v, want nil: a chain that does "+
+			"not exist holds no copy of the rule", chainMissing, err)
+	}
+}
+
 // TestIptablesMasqueradeConvergesOnAGenuineGone pins case 3 for this loop: a
 // delete that removes the last copy converges at once and returns nil.
 //

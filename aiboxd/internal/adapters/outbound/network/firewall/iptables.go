@@ -282,6 +282,19 @@ func defaultDev(out string) (string, error) {
 // two delete loops (deleteUntilAbsent and deleteForwardUntilAbsent) confirm a gone
 // delete through confirm.go rather than returning on the message.
 //
+// There is deliberately NO `does not exist` clause. iptables prints
+// "Table does not exist (do you need to insmod?)" for a nat TABLE it cannot use,
+// which means the host cannot apply egress rules at all — the opposite of the
+// rule being gone — and libbpf and friends print the phrase for objects that have
+// nothing to do with a firewall rule. Reading any of those as absence let a stop
+// report success on a host whose masquerade rule was still live.
+//
+// Its subject cannot rescue it either: "the chain is missing" is what iptables
+// actually says as `No chain/target/match by that name.`, a phrase of its own
+// below, so a chain-phrase qualifier would only ever match wording no frontend
+// emits. Every remaining clause is specific to a rule or chain being absent;
+// every other failure reaches the caller.
+//
 // It is exported because the egress teardown, its root Detach and the confirm
 // helpers all have to tell "already gone" from a real failure, and none may import
 // another's internals to do it.
@@ -289,6 +302,5 @@ func IsRuleGone(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "bad rule") ||
 		strings.Contains(msg, "no chain/target/match") ||
-		strings.Contains(msg, "does not exist") ||
 		(strings.Contains(msg, "could not process rule") && strings.Contains(msg, "no such file or directory"))
 }
