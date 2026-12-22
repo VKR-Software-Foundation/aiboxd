@@ -249,11 +249,14 @@ loudly before writing anything if any of the five assets is absent, but it only
 always active; the default state directory keeps the token, jail and cache keys
 commented (matching the daemon defaults), while a custom `-state-dir` emits
 active `token-file`, `chroot-base` and `cache-dir` keys so the daemon uses the
-same paths `uninstall -purge` removes. Both values must be absolute, non-root
-paths without `..` segments or quotes, backslashes and control characters;
-invalid values are refused before any write. The unit's `StateDirectory=aiboxd`
-pre-creates only `/var/lib/aiboxd`, so a custom state directory must exist and
-be writable by the service. An existing `config.toml` is never overwritten, so
+same paths `uninstall -purge` removes. All layout paths (`-prefix`, `-unitdir`,
+`-configdir`, `-assets-prefix`, `-state-dir`, `-log-file`) must be absolute,
+clean, non-root paths without `..` segments or quotes, backslashes and control
+characters, and must resolve inside `-destdir` when it is set; invalid values
+are refused before any write. The unit's `StateDirectory=aiboxd` pre-creates
+only `/var/lib/aiboxd`, so a custom state directory must exist and be writable
+by the service; under `-backend=real` its `jail` and `cache` subdirectories
+(`chroot-base` and `cache-dir`) must exist too. An existing `config.toml` is never overwritten, so
 these flags only affect the first install's file and the always-written
 example; `make install` passes neither and uses the defaults.
 `make uninstall` removes the eight installed files (the binary, unit, config
@@ -265,7 +268,8 @@ cache) and the log file; the state directory and log file default to
 `/var/lib/aiboxd` and `/var/log/aiboxd.log`, and `uninstall -state-dir` /
 `-log-file` override them (the `make` wrapper uses the defaults). Relative,
 root, `..` and TOML-unsafe paths are refused before any removal, and every
-purge target must resolve inside `-destdir` when it is set. Every removal
+installed path and purge target must resolve inside `-destdir` when it is set.
+Symlinked components under `-destdir` are refused during purge. Every removal
 honors `-destdir`, the asset root and parent directories are kept, missing
 paths are ignored, and symlinks are removed as links without traversal.
 `-config` is accepted but ignored, so purge uses `-configdir`, `-state-dir`,
@@ -431,6 +435,7 @@ real-backend transcript is in [Quick Start](#quick-start).
 COMMANDS
   assets       provision the VM assets -backend=real needs
   config       validate a config file and print its parsed values
+  completion   print a shell completion script for bash, zsh or fish
   create       create a sandbox on the running daemon
   exec         run a command in a sandbox on the running daemon
   fs           read and write files on the running daemon

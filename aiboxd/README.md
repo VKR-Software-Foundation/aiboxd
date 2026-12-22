@@ -917,7 +917,20 @@ and 2 on a usage or config failure; `exec -detach` exits 0 started, 1 failure,
 `-backend=fake`, `stdin` and `fs write`/`read`/`mkdir` answer
 `501 not_implemented` and exit 1 — they need `-backend=real`; `create`, `list`,
 `get`, `exec`, `stop`, `start`, `logs` and `exec -detach` work against `fake`.
-Shell completion is not implemented.
+
+`aiboxd completion bash|zsh|fish` prints a static shell completion script for
+bash, zsh or fish, generated from the command, verb and flag tables the binary
+parses. Load it in the current shell with:
+
+```sh
+source <(aiboxd completion bash)
+source <(aiboxd completion zsh)     # or write it to $fpath as _aiboxd
+aiboxd completion fish | source
+```
+
+A missing or invalid shell exits 2. `-config` is accepted and ignored, and
+`aiboxd completion -h` shows the command's manual page. `aiboxd install` and
+packaging do not install completion files.
 
 **Why `-backend` defaults to `fake`.** The default is what `make conformance`
 exercises: the target starts the daemon with a `-config` file and no `-backend`,
@@ -1020,10 +1033,14 @@ the paths written into the generated config example and first-install
 `config.toml`: `[log] file` is always active, the default state directory keeps
 token, jail and cache commented, and a custom `-state-dir` emits active
 `token-file`, `chroot-base` and `cache-dir` keys so the daemon and
-`uninstall -purge` agree. Both must be absolute, non-root paths without `..`
-segments or quotes, backslashes and control characters; invalid values are
-refused before any write, and the unit's `StateDirectory=aiboxd` pre-creates
-only `/var/lib/aiboxd`. An existing `config.toml` is never overwritten. It is
+`uninstall -purge` agree. All layout paths (`-prefix`, `-unitdir`, `-configdir`,
+`-assets-prefix`, `-state-dir`, `-log-file`) must be absolute, clean, non-root
+paths without `..` segments or quotes, backslashes and control characters, and
+must resolve inside `-destdir` when set; invalid values are refused before any
+write. The unit's `StateDirectory=aiboxd` pre-creates only `/var/lib/aiboxd`,
+so a custom state directory must exist and be writable by the service; under
+`-backend=real` its `jail` and `cache` subdirectories (`chroot-base` and
+`cache-dir`) must exist too. An existing `config.toml` is never overwritten. It is
 idempotent,
 durable (temp file, `fsync`, rename, directory `fsync`), and fails before writing
 anything if any of the five is absent, but it only `Lstat`-checks presence and
@@ -1035,7 +1052,8 @@ directory recursively (token, jail, cache) and the log file; those default to
 `/var/lib/aiboxd` and `/var/log/aiboxd.log`, and `uninstall -state-dir` /
 `-log-file` override them (the `make` wrapper uses the defaults). Relative,
 root, `..` and TOML-unsafe paths are refused before any removal, and every
-purge target must resolve inside `-destdir` when it is set. All removals honor
+installed path and purge target must resolve inside `-destdir` when it is set.
+Symlinked components under `-destdir` are refused during purge. All removals honor
 `-destdir`, the asset root and parent directories are kept, missing paths are
 ignored, and symlinks are removed as links without traversal. `-config` is
 accepted but ignored, so purge uses `-configdir`, `-state-dir`, `-log-file` and
