@@ -18,7 +18,8 @@
 // describe: payload_spec.go (the OCI spec and its env), payload_container.go
 // (storages and the pause/real containers), payload_interface.go (the guest
 // NIC), payload_routes.go (the default route), payload_sandbox.go
-// (CreateSandbox and its resolvers), payload_process.go (exec capabilities
-// and the process half of an exec) and payload_guest_paths.go (the guest
-// shared directory CopyFile is rooted at).
+// (CreateSandbox and its resolvers), payload_capabilities.go (the capability
+// policy and the five OCI capability sets), payload_process.go (the process
+// half of an exec) and payload_guest_paths.go (the guest shared directory
+// CopyFile is rooted at).
 package payload

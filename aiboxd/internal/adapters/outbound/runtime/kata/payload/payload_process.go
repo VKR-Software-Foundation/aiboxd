@@ -5,48 +5,10 @@ import (
 	"aiboxd/internal/domain/command"
 )
 
-// mobyDefaultCapabilities is copied verbatim from demo/agent-probe/spec.go,
-// which took it from Moby's daemon/pkg/oci/caps/defaults.go DefaultCapabilities
-// — the set Kata's own runtime receives for an unprivileged container.
-//
-// CAP_NET_RAW is in the list. It was missing from an earlier demo list, and
-// because rustjail's restrict_bounding_set drops every capability the spec does
-// not name, the guest could not open SOCK_RAW: ping printed its header and the
-// reason went to stderr, which nothing captured. The failure was silent.
-func mobyDefaultCapabilities() []string {
-	return []string{
-		"CAP_CHOWN",
-		"CAP_DAC_OVERRIDE",
-		"CAP_FSETID",
-		"CAP_FOWNER",
-		"CAP_MKNOD",
-		"CAP_NET_RAW",
-		"CAP_SETGID",
-		"CAP_SETUID",
-		"CAP_SETFCAP",
-		"CAP_SETPCAP",
-		"CAP_NET_BIND_SERVICE",
-		"CAP_SYS_CHROOT",
-		"CAP_KILL",
-		"CAP_AUDIT_WRITE",
-	}
-}
-
-// defaultCapabilities applies the same list to all five OCI sets. Kata only
-// applies what the spec names, so an omitted set is an absent set.
-func defaultCapabilities() *agentgrpc.LinuxCapabilities {
-	caps := mobyDefaultCapabilities()
-	return &agentgrpc.LinuxCapabilities{
-		Bounding:    append([]string(nil), caps...),
-		Effective:   append([]string(nil), caps...),
-		Inheritable: append([]string(nil), caps...),
-		Permitted:   append([]string(nil), caps...),
-		Ambient:     append([]string(nil), caps...),
-	}
-}
-
-// ExecProcess builds an exec request with the same capability set as container
-// init: an exec process that lacks CAP_NET_RAW cannot run ping either.
+// ExecProcess builds an exec request with the same default capability set as
+// container init: an exec process that lacks CAP_NET_RAW cannot run ping
+// either. The default set comes from payload_capabilities.go; a caller that
+// wants an explicit restrictive or expanded grant uses ExecProcessWithPolicy.
 //
 // The process's USER is the one the sandbox was created with (command.Command's
 // UID/GID, resolved by the app from the image and its -gid-policy), not a
@@ -63,8 +25,23 @@ func ExecProcess(containerID, execID string, cmd command.Command) *agentgrpc.Exe
 	return &agentgrpc.ExecProcessRequest{
 		ContainerId: containerID,
 		ExecId:      execID,
-		Process:     execProcess(commandArgs(cmd), cmd),
+		Process:     execProcess(commandArgs(cmd), cmd, defaultCapabilities()),
 	}
+}
+
+// ExecProcessWithPolicy is ExecProcess with an explicit capability policy. A
+// nil policy means the compatibility default; a non-nil policy resolves through
+// the same CapabilityPolicy model as containerSpec.
+func ExecProcessWithPolicy(containerID, execID string, cmd command.Command, policy *CapabilityPolicy) (*agentgrpc.ExecProcessRequest, error) {
+	caps, err := capabilitiesFor(policy)
+	if err != nil {
+		return nil, err
+	}
+	return &agentgrpc.ExecProcessRequest{
+		ContainerId: containerID,
+		ExecId:      execID,
+		Process:     execProcess(commandArgs(cmd), cmd, caps),
+	}, nil
 }
 
 // commandArgs builds argv for ExecProcess: argv[0] is the binary itself, so the
@@ -80,7 +57,7 @@ func commandArgs(cmd command.Command) []string {
 // args is passed separately because the argv is built by commandArgs (Path then
 // Args) while the identity comes from the command itself; deriving the argv here
 // would make the two builders drift.
-func execProcess(args []string, cmd command.Command) *agentgrpc.Process {
+func execProcess(args []string, cmd command.Command, caps *agentgrpc.LinuxCapabilities) *agentgrpc.Process {
 	env := cmd.Env
 	if env == nil {
 		env = defaultEnv()
@@ -90,7 +67,7 @@ func execProcess(args []string, cmd command.Command) *agentgrpc.Process {
 		Args:         args,
 		Env:          env,
 		Cwd:          "/",
-		Capabilities: defaultCapabilities(),
+		Capabilities: caps,
 		Rlimits: []*agentgrpc.POSIXRlimit{
 			{Type: "RLIMIT_NOFILE", Hard: 1024, Soft: 1024},
 		},

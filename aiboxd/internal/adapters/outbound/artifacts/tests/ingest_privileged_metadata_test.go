@@ -269,8 +269,10 @@ func TestIngestStripsSetuidAndSetgid(t *testing.T) {
 //
 // The xattr is expected to be UNREPRESENTABLE rather than merely unset: a
 // file capability is PARSEABLE metadata and can be re-granted by anything holding
-// CAP_SETFCAP (which defaultCapabilities in payload_spec.go grants), so "clear
-// it" is not the fix — "refuse it" is.
+// CAP_SETFCAP. The host daemon gets CAP_SETFCAP from contrib/aiboxd.service so
+// ingest can removexattr it, and the container gets CAP_SETFCAP from the payload
+// capability policy (payload_capabilities.go: OptionalCapabilities, included in
+// the compatibility default), so "clear it" is not the fix — "refuse it" is.
 func TestIngestDropsSecurityCapabilityXattr(t *testing.T) {
 	requireApplyCapable(t)
 	store, _ := storeForPoisoned(t, poisonedLayer(t), nil)

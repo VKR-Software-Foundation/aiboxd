@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/outbound/runtime/kata/payload"
+	agentgrpc "aiboxd/internal/adapters/outbound/runtime/kata/protocols/grpc"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/shared/image"
 	"bytes"
@@ -149,6 +150,205 @@ func TestCapabilitiesAppearInTheEncodedBytes(t *testing.T) {
 	for _, unwanted := range []string{"CAP_SYS_ADMIN", "CAP_SYS_PTRACE"} {
 		if bytes.Contains(create, []byte(unwanted)) {
 			t.Errorf("CreateContainerRequest encoded bytes contain %q, which is not in the Moby default set", unwanted)
+		}
+	}
+}
+
+// TestCapabilityPolicyClassifiesEssentialAndOptional pins the split the policy
+// model is built on: the essential baseline and the optional opt-ins are
+// disjoint, the optional set is exactly the documented five names, and their
+// union is the Moby default set the runtime sends when no policy is requested.
+// A capability that silently moves between the two halves changes what a
+// restrictive policy grants, so this asserts both sides, not just the union.
+func TestCapabilityPolicyClassifiesEssentialAndOptional(t *testing.T) {
+	essential := payload.EssentialCapabilities()
+	optional := payload.OptionalCapabilities()
+
+	if len(essential) == 0 {
+		t.Fatal("EssentialCapabilities returned an empty baseline")
+	}
+	wantOptional := []string{
+		"CAP_AUDIT_WRITE",
+		"CAP_MKNOD",
+		"CAP_NET_RAW",
+		"CAP_SETFCAP",
+		"CAP_SETPCAP",
+	}
+	if got := sortedCopy(optional); !reflect.DeepEqual(got, wantOptional) {
+		t.Errorf("OptionalCapabilities = %v, want exactly %v", got, wantOptional)
+	}
+	for _, cap := range essential {
+		if contains(optional, cap) {
+			t.Errorf("capability %q is both essential and optional; the classification must be disjoint", cap)
+		}
+	}
+	union := append(append([]string(nil), essential...), optional...)
+	if got, want := sortedCopy(union), sortedCopy(wantCapabilities); !reflect.DeepEqual(got, want) {
+		t.Errorf("essential + optional = %v, want the Moby default set %v", got, want)
+	}
+}
+
+// TestCapabilityPolicyOverrideRestrictiveAndExpanded pins the explicit policy
+// override on SpecRequest.Caps. A non-nil zero policy is the restrictive
+// essential-only grant; Optional opts into named optional capabilities; Extra is
+// the deliberate expansion path outside the documented sets. Every case also
+// asserts all five OCI capability sets agree, because kata applies only the sets
+// the spec names.
+func TestCapabilityPolicyOverrideRestrictiveAndExpanded(t *testing.T) {
+	essential := sortedCopy(payload.EssentialCapabilities())
+	withNetRaw := sortedCopy(append(append([]string(nil), payload.EssentialCapabilities()...), "CAP_NET_RAW"))
+	expanded := sortedCopy(append(append([]string(nil), payload.EssentialCapabilities()...),
+		"CAP_NET_RAW", "CAP_SYS_ADMIN"))
+
+	tests := []struct {
+		name   string
+		policy *payload.CapabilityPolicy
+		want   []string
+	}{
+		{name: "restrictive_essential_only", policy: &payload.CapabilityPolicy{}, want: essential},
+		{
+			name:   "selective_optional_opt_in",
+			policy: &payload.CapabilityPolicy{Optional: []string{"CAP_NET_RAW"}},
+			want:   withNetRaw,
+		},
+		{
+			name: "expanded_extra",
+			policy: &payload.CapabilityPolicy{
+				Optional: []string{"CAP_NET_RAW"},
+				Extra:    []string{"CAP_SYS_ADMIN"},
+			},
+			want: expanded,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec, err := buildSpec(t, image.ImageConfig{Entrypoint: []string{"/bin/true"}},
+				payload.SpecRequest{Caps: tt.policy})
+			if err != nil {
+				t.Fatalf("containerSpec with policy %+v = %v", tt.policy, err)
+			}
+			assertAllFiveCapabilitySetsAgree(t, spec.Process.Capabilities, tt.want)
+		})
+	}
+
+	// The restrictive policy must really have dropped the optional grants, not
+	// merely omitted them from Bounding while leaving another set populated.
+	spec, err := buildSpec(t, image.ImageConfig{Entrypoint: []string{"/bin/true"}},
+		payload.SpecRequest{Caps: &payload.CapabilityPolicy{}})
+	if err != nil {
+		t.Fatalf("containerSpec with restrictive policy = %v", err)
+	}
+	for _, cap := range payload.OptionalCapabilities() {
+		if contains(spec.Process.Capabilities.Bounding, cap) {
+			t.Errorf("restrictive policy granted optional capability %q", cap)
+		}
+	}
+}
+
+// TestCapabilityPolicyRejectsUnknownNames pins that a typo in a policy is an
+// error rather than a silently missing grant: rustjail drops every capability
+// the spec does not name, so an unknown name would otherwise be invisible.
+func TestCapabilityPolicyRejectsUnknownNames(t *testing.T) {
+	cfg := image.ImageConfig{Entrypoint: []string{"/bin/true"}}
+	tests := []struct {
+		name   string
+		policy *payload.CapabilityPolicy
+		bad    string
+	}{
+		{
+			name:   "unknown_optional",
+			policy: &payload.CapabilityPolicy{Optional: []string{"CAP_NOT_A_CAP"}},
+			bad:    "CAP_NOT_A_CAP",
+		},
+		{
+			name:   "essential_is_not_optional",
+			policy: &payload.CapabilityPolicy{Optional: []string{"CAP_CHOWN"}},
+			bad:    "CAP_CHOWN",
+		},
+		{
+			name:   "extra_without_cap_prefix",
+			policy: &payload.CapabilityPolicy{Extra: []string{"SYS_ADMIN"}},
+			bad:    "SYS_ADMIN",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec, err := buildSpec(t, cfg, payload.SpecRequest{Caps: tt.policy})
+			if err == nil {
+				t.Fatalf("containerSpec accepted invalid policy %+v, built %+v", tt.policy, spec)
+			}
+			if spec != nil {
+				t.Fatalf("containerSpec returned a spec alongside its error: %+v", spec)
+			}
+			if !strings.Contains(err.Error(), tt.bad) {
+				t.Errorf("error %q does not name the rejected capability %q", err, tt.bad)
+			}
+		})
+	}
+}
+
+// TestExecProcessWithPolicyHonorsCapabilityPolicy pins that the explicit policy
+// path exists for exec requests too, while the existing ExecProcess call keeps
+// the default Moby set for compatibility with the guest call sites.
+func TestExecProcessWithPolicyHonorsCapabilityPolicy(t *testing.T) {
+	cmd := command.Command{Path: "/bin/true"}
+
+	def := payload.ExecProcess("ctr-1", "exec-1", cmd)
+	if def.GetProcess() == nil {
+		t.Fatal("ExecProcess built no Process")
+	}
+	assertAllFiveCapabilitySetsAgree(t, def.GetProcess().Capabilities, sortedCopy(wantCapabilities))
+
+	restrictive := &payload.CapabilityPolicy{}
+	req, err := payload.ExecProcessWithPolicy("ctr-1", "exec-2", cmd, restrictive)
+	if err != nil {
+		t.Fatalf("ExecProcessWithPolicy(restrictive) = %v", err)
+	}
+	assertAllFiveCapabilitySetsAgree(t, req.GetProcess().Capabilities, sortedCopy(payload.EssentialCapabilities()))
+
+	optIn := &payload.CapabilityPolicy{Optional: []string{"CAP_NET_RAW"}}
+	req, err = payload.ExecProcessWithPolicy("ctr-1", "exec-3", cmd, optIn)
+	if err != nil {
+		t.Fatalf("ExecProcessWithPolicy(opt-in) = %v", err)
+	}
+	want := sortedCopy(append(append([]string(nil), payload.EssentialCapabilities()...), "CAP_NET_RAW"))
+	assertAllFiveCapabilitySetsAgree(t, req.GetProcess().Capabilities, want)
+
+	bad, err := payload.ExecProcessWithPolicy("ctr-1", "exec-4", cmd,
+		&payload.CapabilityPolicy{Optional: []string{"CAP_NOT_A_CAP"}})
+	if err == nil {
+		t.Fatalf("ExecProcessWithPolicy accepted an unknown optional capability: %+v", bad)
+	}
+	if bad != nil {
+		t.Fatalf("ExecProcessWithPolicy returned a request alongside its error: %+v", bad)
+	}
+}
+
+// assertAllFiveCapabilitySetsAgree checks Bounding/Effective/Inheritable/
+// Permitted/Ambient all carry exactly want. A nil set is an absent set because
+// kata applies only what the spec names.
+func assertAllFiveCapabilitySetsAgree(t *testing.T, caps *agentgrpc.LinuxCapabilities, want []string) {
+	t.Helper()
+	if caps == nil {
+		t.Fatal("Process.Capabilities is nil")
+	}
+	sets := map[string][]string{
+		"Bounding":    caps.Bounding,
+		"Effective":   caps.Effective,
+		"Inheritable": caps.Inheritable,
+		"Permitted":   caps.Permitted,
+		"Ambient":     caps.Ambient,
+	}
+	want = sortedCopy(want)
+	for _, name := range []string{"Bounding", "Effective", "Inheritable", "Permitted", "Ambient"} {
+		got := sets[name]
+		if got == nil {
+			t.Errorf("%s set is nil; kata applies only the sets the spec names", name)
+			continue
+		}
+		if g := sortedCopy(got); !reflect.DeepEqual(g, want) {
+			t.Errorf("%s set = %v, want %v", name, g, want)
 		}
 	}
 }

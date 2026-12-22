@@ -14,11 +14,15 @@ import (
 // Entrypoint ++ Cmd (OCI/runc semantics — replaced, not appended). Env is
 // merged after the image's and wins on a duplicate key. GIDPolicy decides the
 // gid for an image whose User names only a uid; its zero value is
-// kernel.GIDRoot, the backend default.
+// kernel.GIDRoot, the backend default. Caps is the explicit capability policy;
+// nil keeps the compatibility default (the Moby default set), while a non-nil
+// value grants the essential baseline plus only the requested optional/extra
+// capabilities.
 type SpecRequest struct {
 	Args      []string
 	Env       []string
 	GIDPolicy kernel.UserGroupPolicy
+	Caps      *CapabilityPolicy
 }
 
 // Environment is the process environment for container init. An exec process
@@ -56,7 +60,7 @@ func defaultEnv() []string {
 //     gid comes from the configured policy (req.GIDPolicy).
 //   - Capabilities: NOT from the image. An OCI image config carries no
 //     capability set, and kata applies only what the spec names, so the Moby
-//     default set is ours to keep.
+//     default set is ours to keep unless req.Caps selects an explicit policy.
 func containerSpec(cfg image.ImageConfig, req SpecRequest) (*agentgrpc.Spec, error) {
 	args, err := imageArgs(cfg, req.Args)
 	if err != nil {
@@ -67,6 +71,10 @@ func containerSpec(cfg image.ImageConfig, req SpecRequest) (*agentgrpc.Spec, err
 		return nil, err
 	}
 	uid, gid, err := cfg.UserIDs(req.GIDPolicy)
+	if err != nil {
+		return nil, err
+	}
+	caps, err := capabilitiesFor(req.Caps)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +90,7 @@ func containerSpec(cfg image.ImageConfig, req SpecRequest) (*agentgrpc.Spec, err
 			Env:      env,
 			Cwd:      cfg.WorkDir(),
 			// Capabilities are deliberately not derived from cfg: see above.
-			Capabilities: defaultCapabilities(),
+			Capabilities: caps,
 			// kata-agent.service sets LimitNOFILE=1073741824. An inherited fd
 			// table that large makes the exec child's fork() fail with ENOMEM,
 			// so exec processes get a sane limit.

@@ -122,17 +122,20 @@ func TestContribServiceUnitIsSimpleAndRunsThePrimitive(t *testing.T) {
 		}
 	}
 	// The two capability sets are pinned EXACTLY and SEPARATELY. They are not
-	// the same set: CAP_KILL is in the bounding set and not in
+	// the same set: CAP_KILL and CAP_MKNOD are in the bounding set and not in
 	// AmbientCapabilities. The daemon runs as root and SIGKILLs the VMM
 	// (proc.Kill -> syscall.Kill(pid, SIGKILL)); the jailer drops the VMM to the
 	// non-root RunUID (jail.CheckConfinement refuses uid 0), and kill(2) refuses
 	// a cross-uid signal unless the sender holds CAP_KILL. Dropping CAP_KILL from
-	// the bounding set makes every Stop and sweep fail with EPERM.
+	// the bounding set makes every Stop and sweep fail with EPERM. CAP_MKNOD is
+	// bounding-only because the daemon itself never calls mknod(2): the
+	// Firecracker jailer child runs as root and creates its jail device nodes
+	// from the bounded capability.
 	//
-	// MUTATION: remove CAP_KILL from CapabilityBoundingSet, or add it to
-	// AmbientCapabilities -> this reds.
+	// MUTATION: remove CAP_KILL or CAP_MKNOD from CapabilityBoundingSet, or add
+	// either to AmbientCapabilities -> this reds.
 	for _, tc := range []struct{ directive, want string }{
-		{"AmbientCapabilities=", "AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP"},
+		{"AmbientCapabilities=", "AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP"},
 		{"CapabilityBoundingSet=", "CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_KILL"},
 	} {
 		line, ok := directiveLine(src, tc.directive)
@@ -175,6 +178,44 @@ func TestContribServiceUnitIsSimpleAndRunsThePrimitive(t *testing.T) {
 	}
 	if !strings.Contains(src, "NOT ENABLED") {
 		t.Errorf("the header does not say the unit is not enabled by the repository")
+	}
+}
+
+// TestContribServiceUnitKeepsMknodBoundingOnly pins the narrow CAP_MKNOD grant:
+// the daemon makes no mknod(2) call of its own, so CAP_MKNOD must not be
+// ambient, while the Firecracker jailer child runs as root and needs the bounded
+// capability to create its jail device nodes. The header must say so, and must
+// note the jailer uses pivot_root rather than chroot(2) (no CAP_SYS_CHROOT).
+func TestContribServiceUnitKeepsMknodBoundingOnly(t *testing.T) {
+	src := idReadFile(t, "../../../../../../contrib/aiboxd.service")
+
+	ambient, ok := directiveLine(src, "AmbientCapabilities=")
+	if !ok {
+		t.Fatal("contrib/aiboxd.service has no AmbientCapabilities= directive")
+	}
+	if strings.Contains(ambient, "CAP_MKNOD") {
+		t.Errorf("AmbientCapabilities carries CAP_MKNOD: %q; the daemon has no mknod(2) call, "+
+			"and the root jailer child inherits the bounded capability without an ambient grant", ambient)
+	}
+	bounding, ok := directiveLine(src, "CapabilityBoundingSet=")
+	if !ok {
+		t.Fatal("contrib/aiboxd.service has no CapabilityBoundingSet= directive")
+	}
+	if !strings.Contains(bounding, "CAP_MKNOD") {
+		t.Errorf("CapabilityBoundingSet dropped CAP_MKNOD: %q; the Firecracker jailer child "+
+			"creates jail device nodes as root and inherits the bounded capability", bounding)
+	}
+
+	header := src
+	if i := strings.Index(src, "[Unit]"); i >= 0 {
+		header = src[:i]
+	}
+	for _, want := range []string{"CAP_MKNOD", "jailer", "pivot_root"} {
+		if !strings.Contains(header, want) {
+			t.Errorf("the header does not explain the CAP_MKNOD bounding-only rationale "+
+				"(missing %q): the daemon does not mknod, the jailer child does, and the jailer "+
+				"uses pivot_root rather than chroot", want)
+		}
 	}
 }
 

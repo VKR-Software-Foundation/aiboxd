@@ -201,9 +201,11 @@ func sysMinor(rdev uint64) uint64 { return rdev&0xff | (rdev>>12)&^0xff }
 //
 // security.capability is different in kind: it is a grant the file carries into
 // any kernel that honours it, it is the vector the operator's decision names, and
-// CAP_SETFCAP — granted by defaultCapabilities (payload_spec.go) to every
-// container — lets anything in the container re-grant one that was merely
-// blanked.
+// CAP_SETFCAP lets anything holding it re-grant one that was merely blanked.
+// The host daemon holds CAP_SETFCAP from the systemd unit (contrib/aiboxd.service)
+// so ingest can removexattr this attribute; the container side receives
+// CAP_SETFCAP from the payload capability policy (payload_capabilities.go), not
+// from the host unit.
 //
 // The other security.* attributes are out of scope: security.ima and
 // security.evm cannot be created by an OCI layer through this pipeline (the

@@ -35,7 +35,6 @@
 #     ever moves off root. The set is the one the code paths above exercise —
 #     CAP_NET_ADMIN (netns/TAP), CAP_SYS_ADMIN (namespace + mount setup for the
 #     jail), CAP_CHOWN (the staged jail's owner, runtime/firecracker/boot/stage/stage.go),
-#     CAP_MKNOD (FIFOs/devices inside the jail),
 #     CAP_SETUID/CAP_SETGID (the jailer's --uid/--gid drop), CAP_DAC_OVERRIDE
 #     (writing into a jail tree whose files may be other-owned), and CAP_SETFCAP.
 #
@@ -60,6 +59,14 @@
 #     signal unless the sender holds CAP_KILL, so removing it from the bounding
 #     set makes every Stop and sweep fail with EPERM. It is not ambient because
 #     the unit runs as root and root already gets the bounded capabilities.
+#
+#     CAP_MKNOD is likewise in `CapabilityBoundingSet` and deliberately NOT in
+#     `AmbientCapabilities`. The daemon itself never calls mknod(2): the ingest
+#     pipeline refuses device nodes at the archive filter before extraction. The
+#     Firecracker jailer child runs as root and creates its jail device nodes
+#     (/dev/net/tun, /dev/kvm, /dev/urandom) with mknod(2); as root it inherits
+#     the bounded capability, so no ambient grant is needed. The jailer uses
+#     pivot_root(2), not chroot(2), so CAP_SYS_CHROOT is not required either.
 #
 #     `CapabilityBoundingSet=` pre-empts the systemd default: without it a hardening
 #     policy on the host can silently remove one and the failure arrives as
@@ -133,7 +140,7 @@ LimitNOFILE=65536
 # --- privileges, read from the code (see the header) --------------------------
 User=root
 Group=root
-AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP
+AmbientCapabilities=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_SETFCAP CAP_KILL
 
 # The jailer needs a process namespace to chroot into, and the netns/TAP setup
