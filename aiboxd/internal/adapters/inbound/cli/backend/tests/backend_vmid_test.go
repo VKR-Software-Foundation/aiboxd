@@ -56,6 +56,18 @@ func TestVMIDsFeedBothAdapters(t *testing.T) {
 	}
 }
 
+// TestFirecrackerConfigCarriesSelfCgroup: the options-side constructor must
+// carry the derived delegated cgroup parent so a Config built there matches
+// the composition root's.
+func TestFirecrackerConfigCarriesSelfCgroup(t *testing.T) {
+	o := realFlagSet(t)
+	cfg := o.FirecrackerConfig(o.NewVMIDs(), 1048576)
+	want := firecracker.SelfCgroupConfig()
+	if cfg.Cgroup.Parent != want.Parent {
+		t.Errorf("Cgroup.Parent = %q, want the derived %q", cfg.Cgroup.Parent, want.Parent)
+	}
+}
+
 // TestVMIDDefaultsAreTheDemos pins the defaults to the values the proven demo
 // uses, read from demo/jailer-net/run.sh (RUN_UID=1000, RUN_GID=1000).
 //

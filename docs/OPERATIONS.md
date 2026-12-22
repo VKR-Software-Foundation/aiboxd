@@ -248,14 +248,21 @@ the explicit `ReadWritePaths=` entries. The unit adds `/var/log` (the default
 `[log] file`) and `-/run/xtables.lock` (optional; only legacy iptables uses it).
 `ProtectHome=true`, `PrivateTmp=yes`, `NoNewPrivileges=yes`,
 `ProtectKernelModules=yes`, `ProtectKernelLogs=yes`,
-`ProtectControlGroups=yes`, `ProtectClock=yes`, `ProtectHostname=yes`,
+`ProtectControlGroups=no`, `ProtectClock=yes`, `ProtectHostname=yes`,
 `LockPersonality=yes`, `RestrictRealtime=yes`, `SystemCallArchitectures=native`,
 `RestrictNamespaces=net mnt`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-AF_NETLINK`, and `DevicePolicy=closed` with only `/dev/char/10:232` (kvm) and
-`/dev/char/10:200` (tun) allowed are also on. `ProtectKernelTunables=no` is
+AF_NETLINK`, and `DevicePolicy=closed` with only `/dev/char/10:232` (kvm),
+`/dev/char/10:200` (tun) and `/dev/char/10:257` (userfaultfd) allowed are also
+on; Firecracker 1.17's jailer mknods `/dev/userfaultfd` inside the jail, and
+without that `DeviceAllow=` the mknod fails `EPERM`. `ProtectKernelTunables=no` is
 deliberate: the daemon writes `/proc/sys/net/ipv4/ip_forward` and per-namespace
-sysctls. `ProtectProc`, `ProcSubset`, `PrivateDevices` and `RestrictSUIDSGID`
-are deliberately omitted — the daemon must read `/proc/<pid>/root`,
+sysctls. `ProtectControlGroups=no`, `Delegate=yes`, and
+`DelegateSubgroup=daemon` are deliberate too: `ProtectControlGroups=yes` mounts
+`/sys/fs/cgroup` read-only, so the jailer cannot create per-VM cgroups in the
+subtree `Delegate=yes` gives the unit, and `DelegateSubgroup=daemon` keeps the
+unit's own cgroup process-free so controllers can be enabled for its children.
+`ProtectProc`, `ProcSubset`, `PrivateDevices` and `RestrictSUIDSGID` are
+deliberately omitted — the daemon must read `/proc/<pid>/root`,
 `/proc/<pid>/exe` and `/proc/<pid>/ns/*` of the dropped-uid VMM, and must see
 the KVM and TUN devices.
 
@@ -332,10 +339,33 @@ until the file exists at service start; if the file is missing then, legacy
 iptables cannot create it under `ProtectSystem=strict`. Create it first with the
 tmpfiles entry (or `touch /run/xtables.lock`) before starting the unit.
 
+**nft teardown is handle-based.** `nft delete rule` in nft 1.x takes a rule
+HANDLE, not a rule body: `nft delete rule ip aiboxd forward ip saddr … accept`
+is rejected with `Error: syntax error, unexpected ip, expecting handle`. Egress
+teardown therefore lists the chain with `nft -a list chain ip aiboxd <chain>`,
+reads the `# handle N` comment printed beside the matching rule, and deletes it
+with `nft delete rule ip aiboxd <chain> handle <N>`, repeating (bounded) until
+no matching handle remains. A chain that does not exist yet is the converged end
+state. When removing rules by hand, use the handle form:
+
+```
+nft -a list chain ip aiboxd forward
+nft delete rule ip aiboxd forward handle 3
+```
+
 ### Per-VM cgroups
 
 Every Firecracker VMM launched by `-backend=real` is placed by the jailer in its
-own cgroup v2 leaf under `/sys/fs/cgroup/aiboxd/<sandbox-id>`. The limits are
+own cgroup v2 leaf. The unit runs the daemon with `DelegateSubgroup=daemon`, so
+`/proc/self/cgroup` shows `/system.slice/aiboxd.service/daemon`. The daemon
+derives the parent cgroup from that v2 line: a trailing `daemon` subgroup is
+stripped before appending the shared `aiboxd` parent, so the jailer creates
+leaves under
+`/sys/fs/cgroup/system.slice/aiboxd.service/aiboxd/<sandbox-id>`. A daemon
+started outside the unit whose v2 path is `/system.slice/aiboxd.service` derives
+the same parent. When `/proc/self/cgroup` has no non-root v2 path (for example a
+cgroup v1 host or a container whose cgroup is the root), it falls back to the
+default `/sys/fs/cgroup/aiboxd/<sandbox-id>`. The limits are
 derived from the sandbox request: `memory.max` is the guest memory in bytes,
 `cpu.max` is `<vcpus> * 100000 100000`, and `pids.max` defaults to 1024. Per-VM
 cgroups are **on by default**. If the jailer cannot create the cgroup or write a
@@ -345,8 +375,13 @@ CLI flag or config-file key for it yet).
 
 `Delegate=yes` gives the unit its own cgroup subtree so the jailer may create the
 parent `aiboxd` cgroup, the per-VM leaf, and enable the controllers along the
-chain. The host must have cgroup v2 mounted at `/sys/fs/cgroup` with the `cpu`,
-`memory` and `pids` controllers available — check
+chain; `ProtectControlGroups=no` keeps `/sys/fs/cgroup` writable for that.
+`DelegateSubgroup=daemon` moves the daemon into a child cgroup and leaves
+`aiboxd.service` process-free: a cgroup with processes cannot enable controllers
+for its children (the kernel's no-internal-process rule), so without the
+subgroup the jailer's write to `aiboxd.service/cgroup.subtree_control` fails
+with `EBUSY`. The host must have cgroup v2 mounted at `/sys/fs/cgroup` with the
+`cpu`, `memory` and `pids` controllers available — check
 `cat /sys/fs/cgroup/cgroup.controllers`. A missing controller or a non-delegated
 unit makes the jailer exit non-zero and the boot fail with its stderr quoted.
 The legacy cgroup v1 hierarchy is available only by setting the adapter's
@@ -354,9 +389,9 @@ The legacy cgroup v1 hierarchy is available only by setting the adapter's
 
 Cleanup: Stop removes the per-VM leaf after the VMM is gone and the jail tree is
 removed. The startup orphan sweep removes the leaf of each dead jail it sweeps.
-Only the leaf is ever removed; the shared `aiboxd` parent cgroup is never
-deleted. A cleanup failure is non-fatal — Stop still succeeds and the sweep logs
-a warning naming the cgroup path.
+Only the leaf is ever removed; the shared `aiboxd` parent cgroup (under the
+derived parent path) is never deleted. A cleanup failure is non-fatal — Stop
+still succeeds and the sweep logs a warning naming the cgroup path.
 
 ### The five files, and what is deliberately not copied
 
