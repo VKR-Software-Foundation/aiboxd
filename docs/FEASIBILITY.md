@@ -679,7 +679,7 @@ to `/run/systemd/resolve/resolv.conf`, and an absent, unreadable or loopback-onl
 fallback keeps the existing startup error while explicit loopback from `-dns`,
 `AIBOXD_DNS` or the config is still refused. The list is passed to the guest as
 `CreateSandboxRequest.Dns`
-(`aiboxd/internal/adapters/inbound/cli/options/dns/dns.go:42-77,79-127`). The paragraph above is the
+(`aiboxd/internal/adapters/inbound/cli/options/dns/dns.go:42-77,79-147`). The paragraph above is the
 demo's measurement, not a description of `aiboxd`.*
 
 ## 10. No orphan VMs

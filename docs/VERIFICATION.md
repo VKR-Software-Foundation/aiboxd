@@ -693,7 +693,7 @@ exec after stop: refused (sandbox is stopped: sandbox "sb-1")
 ```
 
 The `boot order` line is the recorder's call list printed after the create
-returns (`internal/adapters/inbound/cli/daemonrun/lifecycle.go:160-164`), so it
+returns (`internal/adapters/inbound/cli/daemonrun/lifecycle.go:163-167`), so it
 is the order that executed, not a comment — which is why it gained
 `artifact.Writable` when the clone became its own step.
 

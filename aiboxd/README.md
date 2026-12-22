@@ -834,7 +834,7 @@ Every flag that exists under either backend, the `-backend=real`-only flags,
   yields only loopback nameservers the daemon falls back to
   `/run/systemd/resolve/resolv.conf`, and an absent, unreadable or loopback-only
   fallback keeps the existing startup error; explicit loopback from `-dns`,
-  `AIBOXD_DNS` or the config is refused with `errSystemdResolvedStub`).
+  `AIBOXD_DNS` or the config is refused with `ErrSystemdResolvedStub`).
 - `real` only, required with no default: `-chroot-base` and `-cache-dir`. Also
   `-jailer`, `-firecracker`, `-kernel`, `-rootfs`, `-netns-dir`
   (`/var/run/netns`), `-assets-dir` (`/usr/share/aiboxd/assets`), `-vmm-uid`,

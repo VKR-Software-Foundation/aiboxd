@@ -308,7 +308,7 @@ empty runs the in-process demo instead. The five assets are found under
 `-dns` (repeatable and comma-separated), else `AIBOXD_DNS`, else
 `/etc/resolv.conf` with every `127.0.0.0/8` entry skipped; loopback is refused
 from `-dns`, `AIBOXD_DNS` and the config file's `dns` with a named error
-(`errSystemdResolvedStub`). On a systemd-resolved host `/etc/resolv.conf`
+(`ErrSystemdResolvedStub`). On a systemd-resolved host `/etc/resolv.conf`
 usually holds only `nameserver 127.0.0.53`, which is unreachable from a sandbox
 netns; when `/etc/resolv.conf` yields only loopback nameservers, `aiboxd` falls
 back to `/run/systemd/resolve/resolv.conf` and uses its non-loopback upstream
