@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 
+	"aiboxd/internal/adapters/inbound/cli/completion"
 	"aiboxd/internal/adapters/inbound/cli/configcmd"
 	"aiboxd/internal/adapters/inbound/cli/daemonrun"
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs"
@@ -169,11 +170,12 @@ var commands = map[string]command{
 		usage:   install.UninstallUsage,
 		run:     install.UninstallRun,
 	},
+	"completion": {summary: "print a shell completion script for bash, zsh or fish", usage: completion.Usage, run: completion.Run},
 }
 
 // init installs the dispatch table's command list for the top-level manual
 // page, so bare root and every usage refusal render the full command list.
-func init() { options.SetRootHelpTable(commandNames) }
+func init() { completion.Register(commandNames, commandAliases) }
 
 // assetsCmd is the `assets` group's entry in the dispatch table. The work lives in
 // internal/adapters/outbound/host/assets; this is the three lines that name it, so `aiboxd assets` is

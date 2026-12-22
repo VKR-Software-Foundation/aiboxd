@@ -313,6 +313,8 @@ func TestRunIsTheOnlyDaemonCommand(t *testing.T) {
 		// The detached-command pair and the filesystem group, also clients of a
 		// runnning daemon, plus `config`, which reads a file and no daemon at all.
 		"stdin": true, "logs": true, "fs": true, "config": true,
+		// completion prints a static shell completion script and reads nothing.
+		"completion": true,
 	}
 	for name := range rootcli.Commands {
 		if !want[name] {

@@ -70,6 +70,7 @@ var cliPackages = []cliPkg{
 		path: "aiboxd/internal/adapters/inbound/cli",
 		dir:  "",
 		allowed: []string{
+			"aiboxd/internal/adapters/inbound/cli/completion",
 			"aiboxd/internal/adapters/inbound/cli/configcmd",
 			"aiboxd/internal/adapters/inbound/cli/daemonrun",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs",
@@ -80,6 +81,18 @@ var cliPackages = []cliPkg{
 			"aiboxd/internal/adapters/inbound/cli/statuscmd",
 			"aiboxd/internal/adapters/inbound/cli/ui",
 			"aiboxd/internal/adapters/outbound/host/assets",
+		},
+	},
+	{
+		path: "aiboxd/internal/adapters/inbound/cli/completion",
+		dir:  "completion",
+		allowed: []string{
+			"aiboxd/internal/adapters/inbound/cli/options",
+			"aiboxd/internal/adapters/inbound/cli/daemonverbs/flags",
+			"aiboxd/internal/adapters/inbound/cli/daemonverbs/help",
+			"aiboxd/internal/adapters/inbound/cli/sandboxverbs",
+			"aiboxd/internal/adapters/inbound/cli/sandboxverbs/flags",
+			"aiboxd/internal/adapters/outbound/host/assets/cli",
 		},
 	},
 	{
