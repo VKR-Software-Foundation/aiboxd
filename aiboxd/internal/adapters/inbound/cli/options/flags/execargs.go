@@ -10,6 +10,81 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/options/model"
 )
 
+// SplitExecLine splits a command line into argv tokens. Whitespace separates
+// tokens. Single quotes preserve their contents literally (no escapes); double
+// quotes preserve their contents with a backslash escaping the next character;
+// outside quotes a backslash escapes the next character. Adjacent quoted and
+// unquoted segments concatenate, and an empty quoted segment is preserved as an
+// empty argument. There is no variable, glob or command expansion. A
+// whitespace-only line yields (nil, nil). An unterminated quote or a trailing
+// backslash returns an error.
+func SplitExecLine(line string) ([]string, error) {
+	const (
+		quoteNone = iota
+		quoteSingle
+		quoteDouble
+	)
+	var args []string
+	var cur strings.Builder
+	inToken := false
+	quote := quoteNone
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quote == quoteSingle {
+			if c == '\'' {
+				quote = quoteNone
+				continue
+			}
+			cur.WriteByte(c)
+			continue
+		}
+		if c == '\\' {
+			if i+1 >= len(line) {
+				return nil, fmt.Errorf("trailing backslash")
+			}
+			i++
+			cur.WriteByte(line[i])
+			inToken = true
+			continue
+		}
+		if quote == quoteDouble {
+			if c == '"' {
+				quote = quoteNone
+				continue
+			}
+			cur.WriteByte(c)
+			continue
+		}
+		switch c {
+		case '\'':
+			quote = quoteSingle
+			inToken = true
+		case '"':
+			quote = quoteDouble
+			inToken = true
+		case ' ', '\t', '\n', '\r':
+			if inToken {
+				args = append(args, cur.String())
+				cur.Reset()
+				inToken = false
+			}
+		default:
+			cur.WriteByte(c)
+			inToken = true
+		}
+	}
+	if quote == quoteSingle {
+		return nil, fmt.Errorf("unterminated single quote")
+	}
+	if quote == quoteDouble {
+		return nil, fmt.Errorf("unterminated double quote")
+	}
+	if inToken {
+		args = append(args, cur.String())
+	}
+	return args, nil
+}
+
 // SplitExecArgsWithFlags splits an exec argv.
 func SplitExecArgsWithFlags(args []string, verb string, fs *flag.FlagSet, label, usage string) (name string, argv []string, head []string, err error) {
 	sep := slices.Index(args, "--")

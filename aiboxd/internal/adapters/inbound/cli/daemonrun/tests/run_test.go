@@ -68,10 +68,10 @@ func TestClearDaemonEnvCoversHTTPAndTokenFile(t *testing.T) {
 	}
 }
 
-func seedFile(t *testing.T, dir, name string) string {
+func seedFile(t *testing.T, dir, name string, mode os.FileMode) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte("x"), mode); err != nil {
 		t.Fatalf("seed %s: %v", p, err)
 	}
 	return p
@@ -91,10 +91,10 @@ func TestRunStillRefusesAMissingAsset(t *testing.T) {
 	missing := filepath.Join(dir, "definitely-not-here")
 	code, stdout, stderr := cli(t, nil, "run",
 		"-backend=real",
-		"-jailer="+seedFile(t, dir, "jailer"),
-		"-firecracker="+seedFile(t, dir, "firecracker"),
+		"-jailer="+seedFile(t, dir, "jailer", 0o755),
+		"-firecracker="+seedFile(t, dir, "firecracker", 0o755),
 		"-kernel="+missing,
-		"-rootfs="+seedFile(t, dir, "p1.erofs"),
+		"-rootfs="+seedFile(t, dir, "p1.erofs", 0o644),
 		"-chroot-base="+dir,
 		"-cache-dir="+dir,
 		"-netns-dir="+dir)
@@ -345,6 +345,24 @@ func TestRunFakeDemoWithoutHTTP(t *testing.T) {
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("the demo's stderr does not contain %q: %q", want, stderr)
+		}
+	}
+}
+
+// TestRunRefusesMalformedExecLineBeforeCreate: an unterminated quote in -exec
+// is refused before any sandbox is created, so the demo cannot print a
+// `created ...` line for a command line it cannot parse.
+func TestRunRefusesMalformedExecLineBeforeCreate(t *testing.T) {
+	code, stdout, stderr := cli(t, nil, "run", "-backend=fake", "-dns=192.0.2.53", "-exec", `/bin/sh -c "unterminated`)
+	if code == options.ExitOK {
+		t.Fatalf("run with an unterminated quote in -exec exited 0, want non-zero (stdout %q stderr %q)", stdout, stderr)
+	}
+	if strings.Contains(stderr, "created ") || strings.Contains(stdout, "created ") {
+		t.Errorf("run created a sandbox before refusing the malformed -exec (stdout %q stderr %q)", stdout, stderr)
+	}
+	for _, want := range []string{"unterminated", "double"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("the refusal does not mention %q: %q", want, stderr)
 		}
 	}
 }

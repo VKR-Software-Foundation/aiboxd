@@ -28,9 +28,9 @@ import (
 // change fixes. TestEnsureNetNSDir* is the replacement contract.
 func TestBackendRealRequiresAssets(t *testing.T) {
 	dir := t.TempDir()
-	existing := func(name string) string {
+	existing := func(name string, mode os.FileMode) string {
 		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte("x"), mode); err != nil {
 			t.Fatalf("seed %s: %v", p, err)
 		}
 		return p
@@ -40,10 +40,10 @@ func TestBackendRealRequiresAssets(t *testing.T) {
 	base := func() []string {
 		return []string{
 			"-backend=real",
-			"-jailer=" + existing("jailer"),
-			"-firecracker=" + existing("firecracker"),
-			"-kernel=" + existing("vmlinux"),
-			"-rootfs=" + existing("rootfs.erofs"),
+			"-jailer=" + existing("jailer", 0o755),
+			"-firecracker=" + existing("firecracker", 0o755),
+			"-kernel=" + existing("vmlinux", 0o644),
+			"-rootfs=" + existing("rootfs.erofs", 0o644),
 			"-chroot-base=" + dir,
 			"-cache-dir=" + dir,
 			"-netns-dir=" + dir,
@@ -153,6 +153,108 @@ func TestRequireAssetErrorNamesAbsolutePath(t *testing.T) {
 	if !strings.Contains(msg, "-"+options.AssetsDirFlagName()) {
 		t.Errorf("error %q does not say how to set the asset root (-%s); a path that only "+
 			"names a file leaves a defaulted asset unfixable", msg, options.AssetsDirFlagName())
+	}
+}
+
+// TestBackendRealRejectsWrongAssetKinds: a path that exists but has the wrong
+// kind must fail startup preflight instead of passing os.Stat and failing on the
+// first boot inside the jailer.
+func TestBackendRealRejectsWrongAssetKinds(t *testing.T) {
+	dir := t.TempDir()
+	seed := func(name string, mode os.FileMode) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), mode); err != nil {
+			t.Fatalf("seed %s: %v", p, err)
+		}
+		return p
+	}
+	mkdir := func(name string) string {
+		p := filepath.Join(dir, name)
+		if err := os.Mkdir(p, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", p, err)
+		}
+		return p
+	}
+	jailer := seed("jailer", 0o755)
+	firecracker := seed("firecracker", 0o755)
+	kernel := seed("vmlinux", 0o644)
+	rootfs := seed("rootfs.erofs", 0o644)
+	chroot := mkdir("chroot")
+	cache := mkdir("cache")
+
+	valid := func() []string {
+		return []string{
+			"-backend=real",
+			"-jailer=" + jailer,
+			"-firecracker=" + firecracker,
+			"-kernel=" + kernel,
+			"-rootfs=" + rootfs,
+			"-chroot-base=" + chroot,
+			"-cache-dir=" + cache,
+			"-netns-dir=" + dir,
+		}
+	}
+	replace := func(flag, value string) []string {
+		out := make([]string, 0, len(valid()))
+		for _, a := range valid() {
+			if strings.HasPrefix(a, flag+"=") {
+				out = append(out, flag+"="+value)
+				continue
+			}
+			out = append(out, a)
+		}
+		return out
+	}
+
+	if err := realFlagSet(t, valid()...).RealAssets(); err != nil {
+		t.Fatalf("valid real assets rejected: %v", err)
+	}
+
+	linkJailer := filepath.Join(dir, "jailer-link")
+	if err := os.Symlink(jailer, linkJailer); err != nil {
+		t.Fatalf("symlink jailer: %v", err)
+	}
+	linkKernel := filepath.Join(dir, "kernel-link")
+	if err := os.Symlink(kernel, linkKernel); err != nil {
+		t.Fatalf("symlink kernel: %v", err)
+	}
+	if err := realFlagSet(t, replace("-jailer", linkJailer)...).RealAssets(); err != nil {
+		t.Fatalf("symlinked executable jailer rejected: %v", err)
+	}
+	if err := realFlagSet(t, replace("-kernel", linkKernel)...).RealAssets(); err != nil {
+		t.Fatalf("symlinked kernel rejected: %v", err)
+	}
+
+	cases := []struct {
+		name     string
+		flag     string
+		value    string
+		wantText string
+	}{
+		{name: "non-executable jailer", flag: "-jailer", value: seed("jailer-0644", 0o644), wantText: "executable"},
+		{name: "directory jailer", flag: "-jailer", value: mkdir("jailer-dir"), wantText: "executable"},
+		{name: "non-executable firecracker", flag: "-firecracker", value: seed("firecracker-0644", 0o644), wantText: "executable"},
+		{name: "directory firecracker", flag: "-firecracker", value: mkdir("firecracker-dir"), wantText: "executable"},
+		{name: "directory kernel", flag: "-kernel", value: mkdir("kernel-dir"), wantText: "regular file"},
+		{name: "directory rootfs", flag: "-rootfs", value: mkdir("rootfs-dir"), wantText: "regular file"},
+		{name: "regular-file chroot-base", flag: "-chroot-base", value: seed("chroot-file", 0o644), wantText: "directory"},
+		{name: "regular-file cache-dir", flag: "-cache-dir", value: seed("cache-file", 0o644), wantText: "directory"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o := realFlagSet(t, replace(tc.flag, tc.value)...)
+			err := o.RealAssets()
+			if err == nil {
+				t.Fatalf("-backend=real accepted %s=%s; it must fail startup preflight", tc.flag, tc.value)
+			}
+			msg := err.Error()
+			for _, want := range []string{tc.flag, tc.value, tc.wantText} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error %q does not contain %q", msg, want)
+				}
+			}
+		})
 	}
 }
 

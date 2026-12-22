@@ -20,7 +20,8 @@ func RequireAsset(name, value string) error {
 		return fmt.Errorf("-backend=real needs %s, which is empty; its default comes from "+
 			"-%s, so set that root, or set %s directly", name, assetsDirFlag, name)
 	}
-	if _, err := os.Stat(value); err != nil {
+	fi, err := os.Stat(value)
+	if err != nil {
 		abs, aerr := filepath.Abs(value)
 		if aerr != nil {
 			abs = value
@@ -28,7 +29,42 @@ func RequireAsset(name, value string) error {
 		return fmt.Errorf("-backend=real needs %s=%s (absolute: %s; set -%s to move the "+
 			"defaults): %w", name, value, abs, assetsDirFlag, err)
 	}
+	abs, aerr := filepath.Abs(value)
+	if aerr != nil {
+		abs = value
+	}
+	switch name {
+	case "-jailer", "-firecracker":
+		if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
+			return fmt.Errorf("-backend=real needs %s=%s (absolute: %s) to be an executable "+
+				"regular file with an execute bit set, got %s (mode %s); set -%s to move the "+
+				"defaults", name, value, abs, describeMode(fi.Mode()), fi.Mode(), assetsDirFlag)
+		}
+	case "-kernel", "-rootfs":
+		if !fi.Mode().IsRegular() {
+			return fmt.Errorf("-backend=real needs %s=%s (absolute: %s) to be a regular file, "+
+				"got %s; set -%s to move the defaults", name, value, abs, describeMode(fi.Mode()),
+				assetsDirFlag)
+		}
+	case "-chroot-base", "-cache-dir":
+		if !fi.IsDir() {
+			return fmt.Errorf("-backend=real needs %s=%s (absolute: %s) to be a directory, "+
+				"got %s; set -%s to move the defaults", name, value, abs, describeMode(fi.Mode()),
+				assetsDirFlag)
+		}
+	}
 	return nil
+}
+
+func describeMode(mode os.FileMode) string {
+	switch {
+	case mode.IsDir():
+		return "a directory"
+	case mode.IsRegular():
+		return "a regular file"
+	default:
+		return "a non-regular file (" + mode.String() + ")"
+	}
 }
 
 // RealAssets is what the real backend must exist before it is constructed.

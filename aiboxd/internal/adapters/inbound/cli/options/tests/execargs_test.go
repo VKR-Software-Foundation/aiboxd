@@ -119,6 +119,70 @@ func TestSplitExecArgsWithFlagsAcceptsDoubleDashHAsHelp(t *testing.T) {
 	}
 }
 
+// TestSplitExecLineSplitsQuotedCommandLines: whitespace separates tokens,
+// single and double quotes group them, backslash escapes outside quotes and
+// inside double quotes, adjacent segments concatenate, and an empty quoted
+// argument is preserved. No variable, glob or command expansion happens.
+func TestSplitExecLineSplitsQuotedCommandLines(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		line string
+		want []string
+	}{
+		{"spaces", "/bin/sh -c true", []string{"/bin/sh", "-c", "true"}},
+		{"tabs and newlines", "/bin/sh\t-c\ntrue", []string{"/bin/sh", "-c", "true"}},
+		{"single quotes", `/bin/sh -c 'echo hello world'`, []string{"/bin/sh", "-c", "echo hello world"}},
+		{"double quotes", `/bin/sh -c "echo hello world"`, []string{"/bin/sh", "-c", "echo hello world"}},
+		{"escaped double quote inside double quotes", `/bin/sh -c "echo \"hi\""`, []string{"/bin/sh", "-c", `echo "hi"`}},
+		{"escaped backslash inside double quotes", `/bin/sh -c "a\\b"`, []string{"/bin/sh", "-c", `a\b`}},
+		{"backslash outside quotes", `echo hello\ world`, []string{"echo", "hello world"}},
+		{"backslash literal inside single quotes", `'a\b'`, []string{`a\b`}},
+		{"adjacent quoted and unquoted", `foo"bar baz"'qux'`, []string{"foobar bazqux"}},
+		{"empty double quoted arg", `a "" b`, []string{"a", "", "b"}},
+		{"empty single quoted arg", `a '' b`, []string{"a", "", "b"}},
+		{"only empty quoted arg", `""`, []string{""}},
+		{"no expansion", `echo $HOME *`, []string{"echo", "$HOME", "*"}},
+		{"empty input", "", nil},
+		{"whitespace only", "  \t\n ", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := options.SplitExecLine(tc.line)
+			if err != nil {
+				t.Fatalf("SplitExecLine(%q): %v", tc.line, err)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("SplitExecLine(%q) = %#v, want %#v", tc.line, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestSplitExecLineReportsMalformedInput: an unterminated quote or a trailing
+// backslash is a descriptive error, never a silently truncated argv.
+func TestSplitExecLineReportsMalformedInput(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		line string
+		want []string
+	}{
+		{"unterminated single quote", `/bin/sh -c 'oops`, []string{"unterminated", "single"}},
+		{"unterminated double quote", `/bin/sh -c "oops`, []string{"unterminated", "double"}},
+		{"trailing backslash", `/bin/sh -c \`, []string{"backslash"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := options.SplitExecLine(tc.line)
+			if err == nil {
+				t.Fatalf("SplitExecLine(%q) = %#v, want an error", tc.line, got)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("SplitExecLine(%q) error %q does not mention %q", tc.line, err, want)
+				}
+			}
+		})
+	}
+}
+
 func TestWantsHelpRecognisesAllHelpSpellings(t *testing.T) {
 	for _, a := range []string{"-h", "--h", "-help", "--help"} {
 		if !options.WantsHelp([]string{a}) {

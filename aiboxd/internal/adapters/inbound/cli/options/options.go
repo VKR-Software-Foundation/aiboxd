@@ -91,6 +91,10 @@ var (
 	ResolvConfPathVar      = dns.ResolvConfPathVar
 )
 
+// SplitExecLine splits a command line into argv tokens with quoting and
+// backslash escaping and no shell expansion.
+func SplitExecLine(line string) ([]string, error) { return flags.SplitExecLine(line) }
+
 // SystemdResolvedUpstreamPath is the fallback resolv.conf read when the
 // primary file names only loopback nameservers.
 func SystemdResolvedUpstreamPath() string { return dns.SystemdResolvedUpstreamPathVar }

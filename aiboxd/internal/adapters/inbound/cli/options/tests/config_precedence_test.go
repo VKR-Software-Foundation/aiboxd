@@ -50,10 +50,10 @@ func configFile(t *testing.T, cfg string) string {
 	return path
 }
 
-func seedFile(t *testing.T, dir, name string) string {
+func seedFile(t *testing.T, dir, name string, mode os.FileMode) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte("x"), mode); err != nil {
 		t.Fatalf("seed %s: %v", p, err)
 	}
 	return p
@@ -487,10 +487,10 @@ func TestNetNSDirIsNotOneOfTheFourAssets(t *testing.T) {
 	}
 	o := options.RealFlagSet(
 		"-backend=real",
-		"-jailer="+seedFile(t, dir, "jailer"),
-		"-firecracker="+seedFile(t, dir, "firecracker"),
-		"-kernel="+seedFile(t, dir, "vmlinux"),
-		"-rootfs="+seedFile(t, dir, "p1.erofs"),
+		"-jailer="+seedFile(t, dir, "jailer", 0o755),
+		"-firecracker="+seedFile(t, dir, "firecracker", 0o755),
+		"-kernel="+seedFile(t, dir, "vmlinux", 0o644),
+		"-rootfs="+seedFile(t, dir, "p1.erofs", 0o644),
 		"-chroot-base="+jail,
 		"-cache-dir="+cache,
 		"-netns-dir="+filepath.Join(dir, "never-created"))

@@ -65,12 +65,20 @@ func chdir(t *testing.T, dir string) {
 func seedAssetRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, rel := range []string{options.DemoFirecrackerRel, options.DemoJailerRel, options.DemoKernelRel, options.DemoRootFSRel} {
-		p := filepath.Join(root, filepath.FromSlash(rel))
+	for _, a := range []struct {
+		rel  string
+		mode os.FileMode
+	}{
+		{options.DemoFirecrackerRel, 0o755},
+		{options.DemoJailerRel, 0o755},
+		{options.DemoKernelRel, 0o644},
+		{options.DemoRootFSRel, 0o644},
+	} {
+		p := filepath.Join(root, filepath.FromSlash(a.rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatalf("mkdir for %s: %v", p, err)
 		}
-		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte("x"), a.mode); err != nil {
 			t.Fatalf("seed %s: %v", p, err)
 		}
 	}
@@ -166,7 +174,7 @@ func TestExplicitAssetFlagIsUsedVerbatim(t *testing.T) {
 
 	dir := t.TempDir()
 	mine := filepath.Join(dir, "my-own-jailer")
-	if err := os.WriteFile(mine, []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(mine, []byte("x"), 0o755); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -184,7 +192,7 @@ func TestExplicitAssetFlagIsUsedVerbatim(t *testing.T) {
 	// against the working directory, which is where they wrote it, and NOT
 	// against the root.
 	rel := "relative-jailer"
-	if err := os.WriteFile(filepath.Join(dir, rel), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, rel), []byte("x"), 0o755); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	chdir(t, dir)

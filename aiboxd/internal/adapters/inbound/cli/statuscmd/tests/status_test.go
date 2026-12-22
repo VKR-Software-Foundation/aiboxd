@@ -56,19 +56,19 @@ func clearDaemonEnv(t *testing.T) {
 // written into; cache-dir is pointed at it too.
 func realAssetArgs(t *testing.T, base string) []string {
 	t.Helper()
-	seed := func(name string) string {
+	seed := func(name string, mode os.FileMode) string {
 		p := filepath.Join(t.TempDir(), name)
-		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte("x"), mode); err != nil {
 			t.Fatalf("seed %s: %v", p, err)
 		}
 		return p
 	}
 	return []string{
 		"-backend=real",
-		"-jailer=" + seed("jailer"),
-		"-firecracker=" + seed("firecracker"),
-		"-kernel=" + seed("vmlinux"),
-		"-rootfs=" + seed("rootfs"),
+		"-jailer=" + seed("jailer", 0o755),
+		"-firecracker=" + seed("firecracker", 0o755),
+		"-kernel=" + seed("vmlinux", 0o644),
+		"-rootfs=" + seed("rootfs", 0o644),
 		"-chroot-base=" + base,
 		"-cache-dir=" + base,
 	}

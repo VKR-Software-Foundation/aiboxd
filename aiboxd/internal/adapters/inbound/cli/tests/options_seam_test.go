@@ -1262,7 +1262,7 @@ var optionsPublicExports = map[string]bool{
 	"func:RunFlagSet": true, "func:RunUsage": true,
 	"func:SetRootHelpTable":            true,
 	"func:SystemdResolvedUpstreamPath": true,
-	"func:SplitExecArgsWithFlags":      true, "func:SplitNameArg": true,
+	"func:SplitExecArgsWithFlags":      true, "func:SplitExecLine": true, "func:SplitNameArg": true,
 	"func:SplitRootArgs": true, "func:SplitRootConfig": true,
 	"func:TokenFileEnvName": true, "func:TokenFileFlagName": true,
 	"func:UsageErr": true, "func:UsageError": true,
