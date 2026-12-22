@@ -49,7 +49,7 @@ func TestInstallWritesOnlyThroughItsFilesystemSeam(t *testing.T) {
 				files = append(files, e.Name())
 			}
 		}
-		want := []string{"imports_test.go", "install_assets_prefix_test.go", "install_cmd_test.go", "install_durability_test.go", "install_group_test.go", "install_hardening_test.go", "install_runtime_test.go", "install_systemd_test.go", "jailer_nofile_test.go"}
+		want := []string{"imports_test.go", "install_assets_prefix_test.go", "install_assets_record_test.go", "install_cmd_test.go", "install_durability_test.go", "install_group_test.go", "install_hardening_test.go", "install_runtime_test.go", "install_systemd_test.go", "jailer_nofile_test.go"}
 		if !sameStrings(files, want) {
 			t.Errorf("tests/ Go files = %v, want %v", files, want)
 		}

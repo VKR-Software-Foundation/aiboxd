@@ -11,9 +11,31 @@ import (
 
 // validateOptsPaths refuses unsafe layout paths and symlinked DESTDIR components.
 func validateOptsPaths(opts *Opts) error {
+	// An install removes nothing, so it validates the prefix it is about to
+	// write, not a record an earlier install left.
+	return validateLayoutPaths(opts, opts.AssetsPrefix)
+}
+
+// validateUninstallPaths is validateOptsPaths for an UNINSTALL, whose asset
+// prefix is the one install RECORDED.
+//
+// A record that exists but cannot be trusted is a refusal, not a fall back: the
+// files install wrote name a tree, and removing from any other tree on a guess is
+// exactly the failure the record exists to prevent. The record is read ONCE and
+// passed down, so the check and the removals cannot disagree.
+func validateUninstallPaths(opts *Opts, assetsPrefix string) error {
+	if rec := assetsPrefixRecordAt(opts); rec.err != nil {
+		return rec.err
+	}
+	return validateLayoutPaths(opts, assetsPrefix)
+}
+
+// validateLayoutPaths refuses each layout path, and under DESTDIR refuses one
+// that escapes it or has a symlinked parent component.
+func validateLayoutPaths(opts *Opts, assetsPrefix string) error {
 	for _, p := range []struct{ kind, path string }{
 		{"prefix", opts.Prefix}, {"unit directory", opts.ResolvedUnitDir()},
-		{"config directory", opts.ConfigDir}, {"assets prefix", opts.AssetsPrefix},
+		{"config directory", opts.ConfigDir}, {"assets prefix", assetsPrefix},
 		{"state directory", resolvedStateDir(opts)}, {"log file", resolvedLogFile(opts)},
 	} {
 		if opts.DestDir != "" {
@@ -28,7 +50,7 @@ func validateOptsPaths(opts *Opts) error {
 	if opts.DestDir == "" {
 		return nil
 	}
-	paths := UninstallPaths(opts)
+	paths := uninstallPathsFor(opts, assetsPrefix)
 	if opts.Purge {
 		paths = append(paths, purgePaths(opts)...)
 	}
@@ -92,15 +114,27 @@ func (o *Opts) purgeTarget(p string) (string, error) {
 }
 
 // UninstallPaths is what install wrote (the asset ROOT is excluded); Uninstall checks CheckArch.
+//
+// The asset paths are derived from the prefix install RECORDED (see
+// uninstallAssetsPrefix), not from a fresh writability probe: a /usr that became
+// read-only or writable since the install would otherwise move every removal to
+// a tree install never wrote.
 func UninstallPaths(opts *Opts) []string {
+	return uninstallPathsFor(opts, uninstallAssetsPrefix(opts))
+}
+
+// uninstallPathsFor is UninstallPaths with the asset prefix resolved by the
+// caller, so validation and removal act on one value.
+func uninstallPathsFor(opts *Opts, assetsPrefix string) []string {
 	paths := []string{
 		filepath.Join(opts.Prefix, "bin", "aiboxd"),
 		filepath.Join(opts.ResolvedUnitDir(), "aiboxd.service"),
 		filepath.Join(opts.ConfigDir, "config.toml.example"),
 	}
-	assetsPrefix := resolvedAssetsPrefix(opts)
-	for _, rel := range planAssetsFor(opts) {
-		paths = append(paths, filepath.Join(assetsPrefix, rel))
+	if filepath.IsAbs(assetsPrefix) && filepath.Clean(assetsPrefix) == assetsPrefix {
+		for _, rel := range planAssetsFor(opts) {
+			paths = append(paths, filepath.Join(assetsPrefix, rel))
+		}
 	}
 	return paths
 }
@@ -111,7 +145,10 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
 		return ExitFail
 	}
-	if err := validateOptsPaths(opts); err != nil {
+	// Resolve ONCE: an unusable record is refused here, and the same value is
+	// then validated and used for every removal.
+	assetsPrefix := uninstallAssetsPrefix(opts)
+	if err := validateUninstallPaths(opts, assetsPrefix); err != nil {
 		fmt.Fprintf(stderr, "aiboxd uninstall: %v\n", err)
 		return ExitFail
 	}
@@ -134,7 +171,7 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 	}
 	failed := false
 	fmt.Fprintln(stdout, "removing the files this command installs (not the asset root itself)")
-	for _, p := range UninstallPaths(opts) {
+	for _, p := range uninstallPathsFor(opts, assetsPrefix) {
 		if _, err := removeStagedTarget(opts, root, opts.Under(p), false); err != nil {
 			fmt.Fprintf(stderr, "aiboxd uninstall: remove %s: %v\n", opts.Under(p), err)
 			failed = true
