@@ -6,39 +6,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 )
 
-// procRoot is the procfs mount the lock-holder lookup reads. Tests point it at
-// a fake tree through SetTestProcRoot so the lookup does not depend on the
-// host's real processes.
-var (
-	procRootMu sync.RWMutex
-	procRoot   = "/proc"
-)
-
-func procRootPath() string {
-	procRootMu.RLock()
-	defer procRootMu.RUnlock()
-	return procRoot
-}
-
-// SetTestProcRoot points procRoot at a test's own tree and returns a func that
-// restores the previous root. An empty root restores the default /proc.
-func SetTestProcRoot(root string) func() {
-	if root == "" {
-		root = "/proc"
-	}
-	procRootMu.Lock()
-	prev := procRoot
-	procRoot = root
-	procRootMu.Unlock()
-	return func() {
-		procRootMu.Lock()
-		procRoot = prev
-		procRootMu.Unlock()
-	}
-}
+// defaultProcRoot is the procfs mount production probes read. The scan
+// functions take the root as a parameter so tests can pass their own fixture
+// tree.
+const defaultProcRoot = "/proc"
 
 // systemdLockHeldError reports a held chroot-base lock whose holder is a
 // systemd service, naming the unit and the commands that inspect or restart it.
@@ -146,9 +119,11 @@ func fdOpenedForWrite(path string) bool {
 // lockPath whose cgroup names a systemd .service unit. Unreadable entries and
 // read-only openers are skipped. Multiple writable openers are resolved only
 // when exactly one has comm "aiboxd".
-func systemdLockHolder(lockPath string) (pid int, unit string, user bool, ok bool) {
-	root := procRootPath()
-	entries, err := os.ReadDir(root)
+func systemdLockHolder(lockPath, procRoot string) (pid int, unit string, user bool, ok bool) {
+	if procRoot == "" {
+		procRoot = defaultProcRoot
+	}
+	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return 0, "", false, false
 	}
@@ -162,7 +137,7 @@ func systemdLockHolder(lockPath string) (pid int, unit string, user bool, ok boo
 		if err != nil || n <= 0 || n == os.Getpid() {
 			continue
 		}
-		pidDir := filepath.Join(root, entry.Name())
+		pidDir := filepath.Join(procRoot, entry.Name())
 		fdDir := filepath.Join(pidDir, "fd")
 		fds, err := os.ReadDir(fdDir)
 		if err != nil {
@@ -224,14 +199,16 @@ func systemdLockHolder(lockPath string) (pid int, unit string, user bool, ok boo
 	}
 }
 
-// systemdServiceProcess is the permission-error fallback: a non-root process
+// SystemdServiceProcess is the permission-error fallback: a non-root process
 // cannot read /proc/<pid>/fd of the root daemon, but comm and cgroup are
 // world-readable. It matches processes whose comm is "aiboxd" and whose cgroup
 // names a systemd .service unit. Multiple matches are accepted only when they
 // all share one unit.
-func systemdServiceProcess() (pid int, unit string, user bool, ok bool) {
-	root := procRootPath()
-	entries, err := os.ReadDir(root)
+func SystemdServiceProcess(procRoot string) (pid int, unit string, user bool, ok bool) {
+	if procRoot == "" {
+		procRoot = defaultProcRoot
+	}
+	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return 0, "", false, false
 	}
@@ -244,7 +221,7 @@ func systemdServiceProcess() (pid int, unit string, user bool, ok bool) {
 		if err != nil || n <= 0 || n == os.Getpid() {
 			continue
 		}
-		pidDir := filepath.Join(root, entry.Name())
+		pidDir := filepath.Join(procRoot, entry.Name())
 		commBytes, err := os.ReadFile(filepath.Join(pidDir, "comm"))
 		if err != nil || strings.TrimSpace(string(commBytes)) != "aiboxd" {
 			continue
@@ -274,10 +251,4 @@ func systemdServiceProcess() (pid int, unit string, user bool, ok bool) {
 		}
 	}
 	return first.pid, first.unit, first.user, true
-}
-
-// SystemdServiceProcessForTest exposes the permission-error proc scan to the
-// sibling tests package, which cannot see unexported identifiers.
-func SystemdServiceProcessForTest() (pid int, unit string, user bool, ok bool) {
-	return systemdServiceProcess()
 }

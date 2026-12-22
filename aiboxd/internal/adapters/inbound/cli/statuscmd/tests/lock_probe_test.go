@@ -57,17 +57,16 @@ func TestProbeLockIgnoresReadOnlyOpeners(t *testing.T) {
 	path := heldLock(t)
 	procRoot := t.TempDir()
 	fakeProcFd(t, procRoot, 5151, "0", path, "0100000")
-	t.Cleanup(statuscmd.SetTestProcRootForTest(procRoot))
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "held" {
-		t.Fatalf("ProbeLockForTest state = %q, want held", got.State)
+		t.Fatalf("ProbeLock state = %q, want held", got.State)
 	}
 	if !got.UnknownUID {
 		t.Fatalf("a read-only opener was reported as the holder: %+v", got)
 	}
 	if got.PID != 0 {
-		t.Fatalf("ProbeLockForTest pid = %d, want 0 (unknown) for a read-only opener", got.PID)
+		t.Fatalf("ProbeLock pid = %d, want 0 (unknown) for a read-only opener", got.PID)
 	}
 }
 
@@ -77,17 +76,16 @@ func TestProbeLockFindsWriteFdHolder(t *testing.T) {
 	path := heldLock(t)
 	procRoot := t.TempDir()
 	fakeProcFd(t, procRoot, 6161, "3", path, "0100002")
-	t.Cleanup(statuscmd.SetTestProcRootForTest(procRoot))
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "held" {
-		t.Fatalf("ProbeLockForTest state = %q, want held", got.State)
+		t.Fatalf("ProbeLock state = %q, want held", got.State)
 	}
 	if got.UnknownUID {
 		t.Fatalf("write-fd holder was reported unknown: %+v", got)
 	}
 	if got.PID != 6161 {
-		t.Fatalf("ProbeLockForTest pid = %d, want 6161", got.PID)
+		t.Fatalf("ProbeLock pid = %d, want 6161", got.PID)
 	}
 }
 
@@ -113,17 +111,16 @@ func TestProbeLockUnreadableFdDirPrefersUnknown(t *testing.T) {
 	procRoot := t.TempDir()
 	fakeProcFd(t, procRoot, 111, "0", path, "0100002")
 	fakeProcUnreadableFdDir(t, procRoot, 222)
-	t.Cleanup(statuscmd.SetTestProcRootForTest(procRoot))
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "held" {
-		t.Fatalf("ProbeLockForTest state = %q, want held", got.State)
+		t.Fatalf("ProbeLock state = %q, want held", got.State)
 	}
 	if !got.UnknownUID {
 		t.Fatalf("readable pid reported despite an unreadable fd dir: %+v", got)
 	}
 	if got.PID != 0 {
-		t.Fatalf("ProbeLockForTest pid = %d, want 0 (unknown)", got.PID)
+		t.Fatalf("ProbeLock pid = %d, want 0 (unknown)", got.PID)
 	}
 }
 
@@ -134,17 +131,16 @@ func TestProbeLockAmbiguousWriteFdHolders(t *testing.T) {
 	procRoot := t.TempDir()
 	fakeProcFd(t, procRoot, 111, "0", path, "0100002")
 	fakeProcFd(t, procRoot, 222, "0", path, "0100002")
-	t.Cleanup(statuscmd.SetTestProcRootForTest(procRoot))
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "held" {
-		t.Fatalf("ProbeLockForTest state = %q, want held", got.State)
+		t.Fatalf("ProbeLock state = %q, want held", got.State)
 	}
 	if !got.UnknownUID {
 		t.Fatalf("ambiguous write-fd holders reported as known: %+v", got)
 	}
 	if got.PID != 0 {
-		t.Fatalf("ProbeLockForTest pid = %d, want 0 (unknown)", got.PID)
+		t.Fatalf("ProbeLock pid = %d, want 0 (unknown)", got.PID)
 	}
 }
 
@@ -158,17 +154,16 @@ func TestProbeLockSkipsNonDirectoryProcEntry(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(procRoot, "333"), []byte("not a proc dir"), 0o644); err != nil {
 		t.Fatalf("write non-directory proc entry: %v", err)
 	}
-	t.Cleanup(statuscmd.SetTestProcRootForTest(procRoot))
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "held" {
-		t.Fatalf("ProbeLockForTest state = %q, want held", got.State)
+		t.Fatalf("ProbeLock state = %q, want held", got.State)
 	}
 	if got.UnknownUID {
 		t.Fatalf("non-directory proc entry forced unknown holder: %+v", got)
 	}
 	if got.PID != 111 {
-		t.Fatalf("ProbeLockForTest pid = %d, want 111", got.PID)
+		t.Fatalf("ProbeLock pid = %d, want 111", got.PID)
 	}
 }
 
@@ -182,17 +177,16 @@ func TestProbeLockSkipsVanishedPidDir(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(procRoot, "444"), 0o755); err != nil {
 		t.Fatalf("mkdir vanished pid dir: %v", err)
 	}
-	t.Cleanup(statuscmd.SetTestProcRootForTest(procRoot))
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "held" {
-		t.Fatalf("ProbeLockForTest state = %q, want held", got.State)
+		t.Fatalf("ProbeLock state = %q, want held", got.State)
 	}
 	if got.UnknownUID {
 		t.Fatalf("vanished pid dir forced unknown holder: %+v", got)
 	}
 	if got.PID != 111 {
-		t.Fatalf("ProbeLockForTest pid = %d, want 111", got.PID)
+		t.Fatalf("ProbeLock pid = %d, want 111", got.PID)
 	}
 }
 
@@ -200,19 +194,21 @@ func TestProbeLockSkipsVanishedPidDir(t *testing.T) {
 // still classified as an exclusive holder.
 func TestProbeLockClassifiesWrappedFlockErrors(t *testing.T) {
 	path := heldLock(t)
+	procRoot := t.TempDir()
+	fakeProcFd(t, procRoot, os.Getpid(), "3", path, "0100002")
 	for _, err := range []error{
 		fmt.Errorf("flock: %w", syscall.EWOULDBLOCK),
 		fmt.Errorf("flock: %w", syscall.EAGAIN),
 	} {
-		got := statuscmd.ClassifyFlockErrorForTest(err, path)
+		got := statuscmd.ClassifyFlockError(err, path, procRoot)
 		if got.State != "held" {
-			t.Errorf("ClassifyFlockErrorForTest(%v) state = %q, want held", err, got.State)
+			t.Errorf("ClassifyFlockError(%v) state = %q, want held", err, got.State)
 		}
 		if got.UnknownUID {
-			t.Errorf("ClassifyFlockErrorForTest(%v) marked the known holder unknown", err)
+			t.Errorf("ClassifyFlockError(%v) marked the known holder unknown", err)
 		}
 		if got.PID != os.Getpid() {
-			t.Errorf("ClassifyFlockErrorForTest(%v) pid = %d, want %d", err, got.PID, os.Getpid())
+			t.Errorf("ClassifyFlockError(%v) pid = %d, want %d", err, got.PID, os.Getpid())
 		}
 	}
 }
@@ -223,17 +219,16 @@ func TestProbeLockMatchesDeletedFdTarget(t *testing.T) {
 	path := heldLock(t)
 	procRoot := t.TempDir()
 	fakeProcFd(t, procRoot, 7171, "3", path+" (deleted)", "0100002")
-	t.Cleanup(statuscmd.SetTestProcRootForTest(procRoot))
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "held" {
-		t.Fatalf("ProbeLockForTest state = %q, want held", got.State)
+		t.Fatalf("ProbeLock state = %q, want held", got.State)
 	}
 	if got.UnknownUID {
 		t.Fatalf("deleted-target holder was reported unknown: %+v", got)
 	}
 	if got.PID != 7171 {
-		t.Fatalf("ProbeLockForTest pid = %d, want 7171", got.PID)
+		t.Fatalf("ProbeLock pid = %d, want 7171", got.PID)
 	}
 }
 
@@ -250,16 +245,18 @@ func TestProbeLockDetectsAHeldLock(t *testing.T) {
 	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatalf("take the lock: %v", err)
 	}
+	procRoot := t.TempDir()
+	fakeProcFd(t, procRoot, os.Getpid(), "3", path, "0100002")
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "held" {
-		t.Fatalf("ProbeLockForTest on a held lock = %q, want held", got.State)
+		t.Fatalf("ProbeLock on a held lock = %q, want held", got.State)
 	}
 	if got.UnknownUID {
-		t.Fatalf("ProbeLockForTest reported the holder as unknown; this process owns the lock")
+		t.Fatalf("ProbeLock reported the holder as unknown; this process owns the lock")
 	}
 	if got.PID != os.Getpid() {
-		t.Fatalf("ProbeLockForTest holder pid = %d, want %d", got.PID, os.Getpid())
+		t.Fatalf("ProbeLock holder pid = %d, want %d", got.PID, os.Getpid())
 	}
 }
 
@@ -270,13 +267,14 @@ func TestProbeLockFreeFileIsStale(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatalf("seed lock file: %v", err)
 	}
+	procRoot := t.TempDir()
 
-	got := statuscmd.ProbeLockForTest(path)
+	got := statuscmd.ProbeLock(path, procRoot)
 	if got.State != "stale" {
-		t.Fatalf("ProbeLockForTest on a free file = %q, want stale (no holder)", got.State)
+		t.Fatalf("ProbeLock on a free file = %q, want stale (no holder)", got.State)
 	}
 	if got.UnknownUID {
-		t.Fatalf("ProbeLockForTest on a free file claimed an unknown holder")
+		t.Fatalf("ProbeLock on a free file claimed an unknown holder")
 	}
 	if want := "stale (lock file present, no holder)"; got.Description != want {
 		t.Errorf("describe() = %q, want %q", got.Description, want)
@@ -285,9 +283,9 @@ func TestProbeLockFreeFileIsStale(t *testing.T) {
 
 // TestProbeLockMissingFileIsAbsent: no lock file at all is "not running".
 func TestProbeLockMissingFileIsAbsent(t *testing.T) {
-	got := statuscmd.ProbeLockForTest(filepath.Join(t.TempDir(), "absent.lock"))
+	got := statuscmd.ProbeLock(filepath.Join(t.TempDir(), "absent.lock"), t.TempDir())
 	if got.State != "absent" {
-		t.Fatalf("ProbeLockForTest on a missing file = %q, want absent", got.State)
+		t.Fatalf("ProbeLock on a missing file = %q, want absent", got.State)
 	}
 	if got.Description != "not running" {
 		t.Errorf("describe() = %q, want %q", got.Description, "not running")
@@ -330,7 +328,7 @@ func TestProbeLockClassifiesOpenErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := statuscmd.ClassifyLockOpenErrorForTest(tc.err)
+			got := statuscmd.ClassifyLockOpenError(tc.err)
 			if got.State != tc.want {
 				t.Errorf("state = %q, want %q", got.State, tc.want)
 			}
@@ -354,21 +352,23 @@ func TestProbeLockClassifiesFlockErrors(t *testing.T) {
 	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatalf("take the lock: %v", err)
 	}
+	procRoot := t.TempDir()
+	fakeProcFd(t, procRoot, os.Getpid(), "3", path, "0100002")
 
 	for _, err := range []error{syscall.EWOULDBLOCK, syscall.EAGAIN} {
-		got := statuscmd.ClassifyFlockErrorForTest(err, path)
+		got := statuscmd.ClassifyFlockError(err, path, procRoot)
 		if got.State != "held" {
-			t.Errorf("ClassifyFlockErrorForTest(%v) state = %q, want held", err, got.State)
+			t.Errorf("ClassifyFlockError(%v) state = %q, want held", err, got.State)
 		}
 		if got.UnknownUID {
-			t.Errorf("ClassifyFlockErrorForTest(%v) marked the known holder unknown", err)
+			t.Errorf("ClassifyFlockError(%v) marked the known holder unknown", err)
 		}
 		if got.PID != os.Getpid() {
-			t.Errorf("ClassifyFlockErrorForTest(%v) pid = %d, want %d", err, got.PID, os.Getpid())
+			t.Errorf("ClassifyFlockError(%v) pid = %d, want %d", err, got.PID, os.Getpid())
 		}
 	}
 
-	got := statuscmd.ClassifyFlockErrorForTest(syscall.EINVAL, path)
+	got := statuscmd.ClassifyFlockError(syscall.EINVAL, path, procRoot)
 	if got.State != "held" {
 		t.Errorf("non-EWOULDBLOCK flock error state = %q, want held", got.State)
 	}
@@ -380,11 +380,11 @@ func TestProbeLockClassifiesFlockErrors(t *testing.T) {
 // TestProbeLockDescribeHeldUnknown pins the existing unknown-holder wording and
 // the absent/stale wordings the pinned status tests rely on.
 func TestProbeLockDescribeHeldUnknown(t *testing.T) {
-	got := statuscmd.ClassifyLockOpenErrorForTest(&os.PathError{Op: "open", Path: "/x", Err: syscall.EACCES})
+	got := statuscmd.ClassifyLockOpenError(&os.PathError{Op: "open", Path: "/x", Err: syscall.EACCES})
 	if want := "held (holder's pid is not readable as this uid)"; got.Description != want {
 		t.Errorf("held-unknown describe() = %q, want %q", got.Description, want)
 	}
-	absent := statuscmd.ProbeLockForTest(filepath.Join(t.TempDir(), "absent.lock"))
+	absent := statuscmd.ProbeLock(filepath.Join(t.TempDir(), "absent.lock"), t.TempDir())
 	if absent.Description != "not running" {
 		t.Errorf("absent describe() = %q, want %q", absent.Description, "not running")
 	}
@@ -392,7 +392,7 @@ func TestProbeLockDescribeHeldUnknown(t *testing.T) {
 	if err := os.WriteFile(free, nil, 0o644); err != nil {
 		t.Fatalf("seed lock file: %v", err)
 	}
-	stale := statuscmd.ProbeLockForTest(free)
+	stale := statuscmd.ProbeLock(free, t.TempDir())
 	if stale.Description != "stale (lock file present, no holder)" {
 		t.Errorf("stale describe() = %q", stale.Description)
 	}

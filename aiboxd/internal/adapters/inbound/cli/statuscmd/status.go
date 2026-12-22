@@ -57,8 +57,14 @@ func statusPageFlagSet() *flag.FlagSet {
 }
 
 func Run(args []string, stdout, stderr io.Writer) int {
+	return RunWithConfigPath(args, options.DefaultConfigPath(), stdout, stderr)
+}
+
+// RunWithConfigPath is Run with an explicit default config path. An empty
+// defaultConfigPath disables discovery.
+func RunWithConfigPath(args []string, defaultConfigPath string, stdout, stderr io.Writer) int {
 	rootArgs, cmdArgs := options.SplitRootConfig(args)
-	rootArgs = options.ApplyDefaultConfig(rootArgs)
+	rootArgs = options.ApplyDefaultConfig(rootArgs, defaultConfigPath)
 	// --quiet is status's own flag, so it is declared on this command's set
 	// rather than in the shared registration: `run` does not accept it, and
 	// resolveConfig would refuse an argv carrying a flag it never declared.
@@ -72,7 +78,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 	// The LOCK first: it is the one check that separates "a daemon is running"
 	// from "a daemon once ran here".
-	rep.lock = probeLock(filepath.Join(opts.ChrootBase(), options.LockFileName))
+	rep.lock = ProbeLock(filepath.Join(opts.ChrootBase(), options.LockFileName), defaultProcRoot)
 
 	// The listener second: a live lock with a dead listener is a daemon that is
 	// starting, shutting down, or wedged, and the difference from the operator's
@@ -180,7 +186,7 @@ func (r *statusReport) fault() error {
 		return fmt.Errorf("no daemon is accepting on -%s=%s", options.HTTPFlagName(), r.opts.HTTPAddr())
 	}
 	if r.daemonExpected() {
-		switch r.lock.state {
+		switch r.lock.State {
 		case lockHeld:
 			// healthy: unreachable, kept for exhaustiveness.
 		case lockStale:

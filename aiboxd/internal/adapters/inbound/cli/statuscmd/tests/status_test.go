@@ -25,13 +25,13 @@ import (
 func cli(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	clearDaemonEnv(t)
-	t.Cleanup(options.SetTestDefaultConfigPath(""))
-	if token := options.DefaultTokenPath(); token == "" {
-		t.Cleanup(options.SetTestTokenPath(filepath.Join(t.TempDir(), "token")))
-	}
+	t.Setenv(options.TokenFileEnvName(), filepath.Join(t.TempDir(), "token"))
 	for name, value := range env {
 		t.Setenv(name, value)
 	}
+	// -config "" disables discovery so a host /etc/aiboxd/config.toml cannot
+	// leak into the test.
+	args = append([]string{"-config", ""}, args...)
 	var out, errb bytes.Buffer
 	code = rootcli.Run(args, &out, &errb)
 	return code, out.String(), errb.String()

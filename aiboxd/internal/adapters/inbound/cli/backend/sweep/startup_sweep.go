@@ -183,17 +183,22 @@ func StartupArtifactSweep(ctx context.Context, store SweepRecorder, liveSandboxe
 	return nil
 }
 
-// lockFile opens path and takes an exclusive, non-blocking flock on it.
+// LockFile opens path and takes an exclusive, non-blocking flock on it.
 //
 // LOCK_NB is what makes a second daemon FAIL rather than wait: a daemon blocking
 // forever on a held lock has not refused, and under a service manager that looks
 // like a slow start with no error at all.
 func LockFile(path string) (*os.File, error) {
+	return LockFileInProc(path, defaultProcRoot)
+}
+
+// LockFileInProc is LockFile with the procfs root supplied by the caller.
+func LockFileInProc(path, procRoot string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			if info, statErr := os.Stat(path); statErr == nil && info.Mode().IsRegular() {
-				if pid, unit, user, ok := systemdServiceProcess(); ok {
+				if pid, unit, user, ok := SystemdServiceProcess(procRoot); ok {
 					return nil, &systemdLockHeldError{pid: pid, unit: unit, user: user, path: path, cause: err}
 				}
 			}
@@ -203,7 +208,7 @@ func LockFile(path string) (*os.File, error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			if pid, unit, user, ok := systemdLockHolder(path); ok {
+			if pid, unit, user, ok := systemdLockHolder(path, procRoot); ok {
 				return nil, &systemdLockHeldError{pid: pid, unit: unit, user: user, path: path}
 			}
 			return nil, fmt.Errorf("%w: %s", ErrLockHeld, path)

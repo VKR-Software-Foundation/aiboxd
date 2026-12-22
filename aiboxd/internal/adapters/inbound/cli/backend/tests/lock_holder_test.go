@@ -88,9 +88,8 @@ func TestLockHeldBySystemdServiceNamesTheUnit(t *testing.T) {
 
 	procRoot := t.TempDir()
 	fakeProcEntry(t, procRoot, 4242, "0::/system.slice/aiboxd.service\n", lockPath)
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("a second LockFile succeeded while the lock was held")
 	}
@@ -122,9 +121,8 @@ func TestLockHeldByCustomSystemdUnitNamesThatUnit(t *testing.T) {
 
 	procRoot := t.TempDir()
 	fakeProcEntry(t, procRoot, 4343, "0::/system.slice/aiboxd-prod.service\n", lockPath)
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("a second LockFile succeeded while the lock was held")
 	}
@@ -156,9 +154,8 @@ func TestLockHeldByNonSystemdHolderKeepsRawMessage(t *testing.T) {
 
 	procRoot := t.TempDir()
 	fakeProcEntry(t, procRoot, 4444, "0::/system.slice/other.scope\n", lockPath)
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("a second LockFile succeeded while the lock was held")
 	}
@@ -185,9 +182,8 @@ func TestLockHeldWithNoMatchingHolderKeepsRawMessage(t *testing.T) {
 
 	procRoot := t.TempDir()
 	fakeProcEntry(t, procRoot, 4545, "0::/system.slice/aiboxd.service\n", filepath.Join(t.TempDir(), "unrelated"))
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("a second LockFile succeeded while the lock was held")
 	}
@@ -203,9 +199,9 @@ func TestLockHeldWithNoMatchingHolderKeepsRawMessage(t *testing.T) {
 	}
 }
 
-// TestSetTestProcRootRestoresThePreviousRoot: the restore func returned by
-// SetTestProcRoot puts the previous root back.
-func TestSetTestProcRootRestoresThePreviousRoot(t *testing.T) {
+// TestLockFileInProcUsesTheProvidedProcRoot: each call scans the procRoot it is
+// given, so two roots never share state.
+func TestLockFileInProcUsesTheProvidedProcRoot(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), options.LockFileName)
 	holdLock(t, lockPath)
 
@@ -214,26 +210,27 @@ func TestSetTestProcRootRestoresThePreviousRoot(t *testing.T) {
 	rootB := t.TempDir()
 	fakeProcEntry(t, rootB, 4747, "0::/system.slice/aiboxd-beta.service\n", lockPath)
 
-	restoreA := sweep.SetTestProcRoot(rootA)
-	t.Cleanup(restoreA)
-	restoreB := sweep.SetTestProcRoot(rootB)
-	restoreB() // must put rootA back
-
-	_, err := sweep.LockFile(lockPath)
-	if err == nil {
-		t.Fatal("a second LockFile succeeded while the lock was held")
-	}
-	if !errors.Is(err, sweep.ErrLockHeld) {
-		t.Fatalf("error %v does not wrap ErrLockHeld", err)
-	}
-	if !strings.Contains(err.Error(), "aiboxd-alpha.service") {
-		t.Errorf("message %q does not name the restored root's unit aiboxd-alpha.service", err.Error())
-	}
-
-	restoreA()
-	// Back on the real /proc: the refusal still wraps the sentinel.
-	if _, err := sweep.LockFile(lockPath); !errors.Is(err, sweep.ErrLockHeld) {
-		t.Fatalf("after restore, LockFile error = %v, want ErrLockHeld", err)
+	for _, tc := range []struct {
+		name string
+		root string
+		unit string
+	}{
+		{"root A", rootA, "aiboxd-alpha.service"},
+		{"root B", rootB, "aiboxd-beta.service"},
+		{"root A again", rootA, "aiboxd-alpha.service"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := sweep.LockFileInProc(lockPath, tc.root)
+			if err == nil {
+				t.Fatal("a second LockFileInProc succeeded while the lock was held")
+			}
+			if !errors.Is(err, sweep.ErrLockHeld) {
+				t.Fatalf("error %v does not wrap ErrLockHeld", err)
+			}
+			if !strings.Contains(err.Error(), tc.unit) {
+				t.Errorf("message %q does not name the given root's unit %s", err.Error(), tc.unit)
+			}
+		})
 	}
 }
 
@@ -248,9 +245,8 @@ func TestLockHeldByNestedUserSystemdServiceNamesLeafUnit(t *testing.T) {
 	fakeProcEntry(t, procRoot, 4848,
 		"0::/user.slice/user-1000.slice/user@1000.service/app.slice/aiboxd.service\n",
 		lockPath)
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("a second LockFile succeeded while the lock was held")
 	}
@@ -286,9 +282,8 @@ func TestLockHeldByReadOnlyOpenerKeepsRawMessage(t *testing.T) {
 		target: lockPath,
 		flags:  "0100000",
 	})
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("a second LockFile succeeded while the lock was held")
 	}
@@ -314,9 +309,8 @@ func TestLockHeldByMultipleWritableOpenersIsAmbiguous(t *testing.T) {
 	procRoot := t.TempDir()
 	fakeProcEntry(t, procRoot, 5001, "0::/system.slice/aiboxd.service\n", lockPath)
 	fakeProcEntry(t, procRoot, 5002, "0::/system.slice/aiboxd-other.service\n", lockPath)
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("a second LockFile succeeded while the lock was held")
 	}
@@ -345,9 +339,8 @@ func TestLockHeldByMultipleWritableOpenersPrefersUniqueAiboxd(t *testing.T) {
 		comm:   "other",
 	})
 	fakeProcEntry(t, procRoot, 5102, "0::/system.slice/aiboxd-prod.service\n", lockPath)
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("a second LockFile succeeded while the lock was held")
 	}
@@ -388,9 +381,8 @@ func TestSystemdServiceProcessFindsAiboxdService(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(procRoot, "5202", "fd")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("fake entry unexpectedly has an fd dir: %v", err)
 	}
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	pid, unit, user, ok := sweep.SystemdServiceProcessForTest()
+	pid, unit, user, ok := sweep.SystemdServiceProcess(procRoot)
 	if !ok {
 		t.Fatal("systemdServiceProcess found no aiboxd service process")
 	}
@@ -413,9 +405,8 @@ func TestSystemdServiceProcessReportsUserSliceUnit(t *testing.T) {
 		cgroup: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/aiboxd.service\n",
 		omitFD: true,
 	})
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	pid, unit, user, ok := sweep.SystemdServiceProcessForTest()
+	pid, unit, user, ok := sweep.SystemdServiceProcess(procRoot)
 	if !ok {
 		t.Fatal("systemdServiceProcess found no aiboxd user service process")
 	}
@@ -442,9 +433,8 @@ func TestSystemdServiceProcessSameUnitMultipleCandidates(t *testing.T) {
 		cgroup: "0::/system.slice/aiboxd.service\n",
 		omitFD: true,
 	})
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	pid, unit, _, ok := sweep.SystemdServiceProcessForTest()
+	pid, unit, _, ok := sweep.SystemdServiceProcess(procRoot)
 	if !ok {
 		t.Fatal("systemdServiceProcess found no aiboxd service process")
 	}
@@ -468,9 +458,8 @@ func TestSystemdServiceProcessDifferentUnitsIsAmbiguous(t *testing.T) {
 		cgroup: "0::/system.slice/aiboxd-b.service\n",
 		omitFD: true,
 	})
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	if _, _, _, ok := sweep.SystemdServiceProcessForTest(); ok {
+	if _, _, _, ok := sweep.SystemdServiceProcess(procRoot); ok {
 		t.Fatal("systemdServiceProcess identified a holder when two units matched")
 	}
 }
@@ -488,9 +477,8 @@ func TestSystemdServiceProcessMixedSystemAndUserSameUnitIsAmbiguous(t *testing.T
 		cgroup: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/aiboxd.service\n",
 		omitFD: true,
 	})
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	if _, _, _, ok := sweep.SystemdServiceProcessForTest(); ok {
+	if _, _, _, ok := sweep.SystemdServiceProcess(procRoot); ok {
 		t.Fatal("systemdServiceProcess identified a holder when system and user units shared a name")
 	}
 }
@@ -516,9 +504,8 @@ func TestLockFilePermissionErrorWithSystemdCandidatePreservesPermission(t *testi
 		cgroup: "0::/system.slice/aiboxd.service\n",
 		omitFD: true,
 	})
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("LockFile succeeded on an unreadable lock file")
 	}
@@ -556,9 +543,8 @@ func TestLockFilePermissionErrorWithNoSystemdCandidateReturnsRawError(t *testing
 	t.Cleanup(func() { os.Chmod(lockPath, 0o644) })
 
 	procRoot := t.TempDir()
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("LockFile succeeded on an unreadable lock file")
 	}
@@ -596,9 +582,8 @@ func TestLockFileNonexistentPathDoesNotUseSystemdFallback(t *testing.T) {
 		cgroup: "0::/system.slice/aiboxd.service\n",
 		omitFD: true,
 	})
-	t.Cleanup(sweep.SetTestProcRoot(procRoot))
 
-	_, err := sweep.LockFile(lockPath)
+	_, err := sweep.LockFileInProc(lockPath, procRoot)
 	if err == nil {
 		t.Fatal("LockFile succeeded in a read-only directory")
 	}

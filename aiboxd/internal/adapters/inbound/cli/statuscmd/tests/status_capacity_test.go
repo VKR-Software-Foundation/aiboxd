@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,9 +15,9 @@ import (
 // the output an operator sees.
 func runStatus(t *testing.T, argv ...string) (string, int) {
 	t.Helper()
-	t.Cleanup(options.SetTestDefaultConfigPath(""))
+	t.Setenv(options.TokenFileEnvName(), filepath.Join(t.TempDir(), "token"))
 	var buf bytes.Buffer
-	code := statuscmd.Run(argv, &buf, &buf)
+	code := statuscmd.RunWithConfigPath(argv, "", &buf, &buf)
 	return buf.String(), code
 }
 

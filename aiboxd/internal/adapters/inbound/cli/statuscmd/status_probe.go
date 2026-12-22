@@ -9,24 +9,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
 
-// procRoot is the procfs mount the lock-holder lookup reads. Tests point it at
-// a fake tree through SetTestProcRootForTest so the lookup does not depend on
-// the host's real processes.
-var (
-	procRootMu sync.RWMutex
-	procRoot   = "/proc"
-)
-
-func procRootPath() string {
-	procRootMu.RLock()
-	defer procRootMu.RUnlock()
-	return procRoot
-}
+// defaultProcRoot is the procfs mount production probes read. The lock probe
+// takes the root as a parameter so tests can pass their own fixture tree.
+const defaultProcRoot = "/proc"
 
 // This file is `status`'s PROBES: the lock file's holder, the listener's state and
 // the netns directory's shape.
@@ -38,37 +27,46 @@ func procRootPath() string {
 
 // --- the lock ----------------------------------------------------------------
 
-type lockStatus int
-
+// Lock status values: a lock file can be absent, stale (present with no holder)
+// or held by a live process.
 const (
-	lockAbsent lockStatus = iota
-	lockStale
-	lockHeld
+	lockAbsent = "absent"
+	lockStale  = "stale"
+	lockHeld   = "held"
 )
 
-type lockState struct {
-	state lockStatus
-	pid   int
-	// unknownUID is set when the lock IS held but the holder's fds are not
-	// readable (a different uid, or hidepid). pid is then 0 and the report says
-	// so rather than claiming the lock is free.
-	unknownUID bool
+// LockProbeResult is the observable outcome of probing a lock file. PID is 0
+// and UnknownUID is set when the lock IS held but the holder's fds are not
+// readable (a different uid, or hidepid), so the report says so rather than
+// claiming the lock is free.
+type LockProbeResult struct {
+	State       string
+	PID         int
+	UnknownUID  bool
+	Description string
 }
 
-func (s lockState) describe() string {
-	switch s.state {
+func newLockProbeResult(state string, pid int, unknown bool) LockProbeResult {
+	r := LockProbeResult{State: state, PID: pid, UnknownUID: unknown}
+	r.Description = r.describe()
+	return r
+}
+
+func (s LockProbeResult) describe() string {
+	switch s.State {
 	case lockHeld:
-		if s.unknownUID {
+		if s.UnknownUID {
 			return "held (holder's pid is not readable as this uid)"
 		}
-		return fmt.Sprintf("held by pid %d", s.pid)
+		return fmt.Sprintf("held by pid %d", s.PID)
 	case lockStale:
 		return statusStaleLock
 	}
 	return statusNotRunning
 }
 
-// probeLock asks whether a process holds an exclusive flock on path.
+// ProbeLock asks whether a process holds an exclusive flock on path, scanning
+// procRoot for the holder when it is held.
 //
 // The lock FILE existing proves nothing: `startupSweepLogged` creates it once with
 // O_CREATE and a crash, a `kill -9` and a clean shutdown all leave it behind. Only
@@ -78,44 +76,44 @@ func (s lockState) describe() string {
 // free and fails with EWOULDBLOCK when an exclusive holder has it, and it cannot
 // itself exclude anybody — taking LOCK_EX to ask the question would mean the
 // question, unheld, changed the state being inspected.
-func probeLock(path string) lockState {
+func ProbeLock(path, procRoot string) LockProbeResult {
 	// O_RDONLY: status is read-only and may run as a non-root on a lock file it
 	// can read but not write. LOCK_SH only needs a readable descriptor.
 	f, err := os.Open(path)
 	if err != nil {
-		return classifyLockOpenError(err)
+		return ClassifyLockOpenError(err)
 	}
 	defer f.Close()
 
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
-		return classifyFlockError(err, path)
+		return ClassifyFlockError(err, path, procRoot)
 	}
 	// We got it, so nobody holds it. Release immediately: this probe must not
 	// leave the state it observed changed.
 	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	return lockState{state: lockStale}
+	return newLockProbeResult(lockStale, 0, false)
 }
 
-// classifyLockOpenError turns an open failure into a lock state. Only ENOENT
+// ClassifyLockOpenError turns an open failure into a lock state. Only ENOENT
 // proves the lock is absent; any other failure (EACCES, EPERM, ...) may be a
 // live holder this uid cannot open, so it is reported as held-unknown.
-func classifyLockOpenError(err error) lockState {
+func ClassifyLockOpenError(err error) LockProbeResult {
 	if os.IsNotExist(err) {
-		return lockState{state: lockAbsent}
+		return newLockProbeResult(lockAbsent, 0, false)
 	}
-	return lockState{state: lockHeld, unknownUID: true}
+	return newLockProbeResult(lockHeld, 0, true)
 }
 
-// classifyFlockError turns a failed non-blocking LOCK_SH into a lock state.
+// ClassifyFlockError turns a failed non-blocking LOCK_SH into a lock state.
 // EWOULDBLOCK/EAGAIN means someone holds it exclusively; any other error is
 // still held-unknown and never absence.
-func classifyFlockError(err error, path string) lockState {
+func ClassifyFlockError(err error, path, procRoot string) LockProbeResult {
 	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 		// SOMEONE holds it exclusively. Find out who, if we may.
-		pid, unknown := lockHolder(path)
-		return lockState{state: lockHeld, pid: pid, unknownUID: unknown}
+		pid, unknown := lockHolder(path, procRoot)
+		return newLockProbeResult(lockHeld, pid, unknown)
 	}
-	return lockState{state: lockHeld, unknownUID: true}
+	return newLockProbeResult(lockHeld, 0, true)
 }
 
 // lockHolder finds the pid holding an exclusive flock on path, through
@@ -134,14 +132,16 @@ func classifyFlockError(err error, path string) lockState {
 // holder may be one of the hidden processes, and naming a readable bystander would
 // be wrong. A pid directory that vanished between the /proc listing and its fd
 // read is skipped, not treated as unreadable.
-func lockHolder(path string) (pid int, unknown bool) {
+func lockHolder(path, procRoot string) (pid int, unknown bool) {
 	want, err := filepath.Abs(path)
 	if err != nil {
 		want = path
 	}
+	if procRoot == "" {
+		procRoot = defaultProcRoot
+	}
 
-	root := procRootPath()
-	entries, err := os.ReadDir(root)
+	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return 0, true
 	}
@@ -155,7 +155,7 @@ func lockHolder(path string) (pid int, unknown bool) {
 		if err != nil || p <= 0 {
 			continue
 		}
-		procDir := filepath.Join(root, e.Name())
+		procDir := filepath.Join(procRoot, e.Name())
 		fdDir := filepath.Join(procDir, "fd")
 		fds, err := os.ReadDir(fdDir)
 		if err != nil {

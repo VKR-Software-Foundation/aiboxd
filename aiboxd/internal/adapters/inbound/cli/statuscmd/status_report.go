@@ -26,7 +26,7 @@ type statusReport struct {
 	out  io.Writer
 	// quiet suppresses the report; the exit code carries the answer alone.
 	quiet    bool
-	lock     lockState
+	lock     LockProbeResult
 	listener listenerState
 	assets   error
 	// assetProblems is every missing asset, in startup order; `assets` is their
@@ -179,7 +179,7 @@ func (r *statusReport) healthy() bool {
 	// asked for. A stale lock file in either case is a fault: something once ran
 	// here and did not clean up, which is exactly what an operator needs to know.
 	if r.daemonExpected() {
-		if r.lock.state != lockHeld {
+		if r.lock.State != lockHeld {
 			return false
 		}
 	}
@@ -200,7 +200,7 @@ func (r *statusReport) print() {
 		config = "(none)"
 	}
 	rows := [][2]string{
-		{statusLabels["lock"], r.lock.describe()},
+		{statusLabels["lock"], r.lock.Description},
 		{statusLabels["config"], config},
 		{statusLabels["backend"], r.opts.Backend()},
 		{statusLabels["listener"], r.listener.describe(r.opts.HTTPAddr())},
