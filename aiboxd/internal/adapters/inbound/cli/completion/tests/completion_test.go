@@ -14,19 +14,11 @@ func runCLI(args ...string) (code int, stdout, stderr string) {
 	return code, out.String(), errb.String()
 }
 
-// TestCompletionScriptsContainCommandsVerbsAndFlags pins the static script
-// content for every supported shell: root commands from the dispatch table,
-// sandbox verbs, sandbox-dev verbs, global -config and representative command
-// flags. It also pins deterministic, timestamp-free output.
+// TestCompletionScriptsContainCommandsVerbsAndFlags pins the generated scripts
+// as thin wrappers around the hidden __complete helper: every shell calls it,
+// writes nothing to stderr, and produces deterministic output.
 func TestCompletionScriptsContainCommandsVerbsAndFlags(t *testing.T) {
-	shells := []string{"bash", "zsh", "fish"}
-	wantTokens := []string{
-		"run", "sandbox", "sandbox-dev", "install", "uninstall", "status", "completion", "config", "version", "help",
-		"create", "ls", "inspect", "exec", "stop", "logs", "start", "stdin",
-		"list", "get", "fetch", "verify", "clean", "write", "read", "mkdir", "latest",
-		"-config", "-backend", "-image", "ps",
-	}
-	for _, shell := range shells {
+	for _, shell := range []string{"bash", "zsh", "fish"} {
 		t.Run(shell, func(t *testing.T) {
 			code, out1, err1 := runCLI("completion", shell)
 			if code != 0 {
@@ -38,10 +30,8 @@ func TestCompletionScriptsContainCommandsVerbsAndFlags(t *testing.T) {
 			if strings.TrimSpace(out1) == "" {
 				t.Fatalf("completion %s printed an empty script", shell)
 			}
-			for _, tok := range wantTokens {
-				if !strings.Contains(out1, tok) {
-					t.Errorf("completion %s script does not contain %q:\n%s", shell, tok, out1)
-				}
+			if !strings.Contains(out1, "__complete") {
+				t.Errorf("completion %s script does not call __complete:\n%s", shell, out1)
 			}
 			code2, out2, err2 := runCLI("completion", shell)
 			if code2 != 0 || err2 != "" {
@@ -55,15 +45,15 @@ func TestCompletionScriptsContainCommandsVerbsAndFlags(t *testing.T) {
 }
 
 // TestCompletionScriptShellMarkers pins each script's shell-specific entry
-// point and zsh's autoload-vs-source guard.
+// point, the dynamic __complete call, and zsh's autoload-vs-source guard.
 func TestCompletionScriptShellMarkers(t *testing.T) {
 	cases := []struct {
 		shell string
 		want  []string
 	}{
-		{shell: "bash", want: []string{"_aiboxd() {", "complete -F _aiboxd aiboxd"}},
-		{shell: "zsh", want: []string{"#compdef aiboxd", "_aiboxd() {", "compdef _aiboxd aiboxd", `$funcstack[1]`}},
-		{shell: "fish", want: []string{"complete -c aiboxd -f", "complete -c aiboxd -n"}},
+		{shell: "bash", want: []string{"_aiboxd() {", "complete -F _aiboxd aiboxd", "aiboxd __complete"}},
+		{shell: "zsh", want: []string{"#compdef aiboxd", "_aiboxd() {", "compdef _aiboxd aiboxd", `$funcstack[1]`, "aiboxd __complete"}},
+		{shell: "fish", want: []string{"complete -c aiboxd -f", "aiboxd __complete"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.shell, func(t *testing.T) {
@@ -80,8 +70,8 @@ func TestCompletionScriptShellMarkers(t *testing.T) {
 	}
 }
 
-// TestCompletionRootCommandsMatchDispatchTable keeps the scripts derived from
-// the root command table rather than a remembered list.
+// TestCompletionRootCommandsMatchDispatchTable keeps the dynamic completion
+// surface derived from the root dispatch table rather than a remembered list.
 func TestCompletionRootCommandsMatchDispatchTable(t *testing.T) {
 	for _, shell := range []string{"bash", "zsh", "fish"} {
 		t.Run(shell, func(t *testing.T) {
@@ -89,15 +79,22 @@ func TestCompletionRootCommandsMatchDispatchTable(t *testing.T) {
 			if code != 0 || errText != "" {
 				t.Fatalf("completion %s exited %d with stderr %q", shell, code, errText)
 			}
-			for name := range rootcli.Commands {
-				if !strings.Contains(out, name) {
-					t.Errorf("completion %s script does not contain dispatch command %q", shell, name)
-				}
-			}
-			if !strings.Contains(out, "help") {
-				t.Errorf("completion %s script does not contain the help pseudo-command", shell)
+			if !strings.Contains(out, "__complete") {
+				t.Errorf("completion %s script does not call __complete", shell)
 			}
 		})
+	}
+	code, stdout, stderr := runComplete(t, "")
+	if code != 0 || stderr != "" {
+		t.Fatalf("__complete exited %d with stderr %q, want 0 and empty", code, stderr)
+	}
+	for name := range rootcli.Commands {
+		if !hasCandidate(stdout, name) {
+			t.Errorf("__complete does not offer dispatch command %q:\n%s", name, stdout)
+		}
+	}
+	if !hasCandidate(stdout, "help") {
+		t.Errorf("__complete does not offer the help pseudo-command:\n%s", stdout)
 	}
 }
 

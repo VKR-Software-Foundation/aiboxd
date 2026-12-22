@@ -3,14 +3,13 @@ package completion
 import (
 	"fmt"
 	"io"
-	"strings"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
 )
 
-// This package prints static shell completion scripts for aiboxd. The scripts
-// are generated from the same dispatch, verb and flag tables the binary parses,
-// so a new command or flag cannot drift out of the completion surface.
+// This package prints dynamic shell completion scripts for aiboxd. The scripts
+// are thin wrappers around the hidden `__complete` helper, which derives its
+// candidates from the same dispatch, verb and flag tables the binary parses.
 
 var (
 	rootTable   func() (names, descs []string)
@@ -34,7 +33,7 @@ func Usage() string {
 	fs.Bool("h", false, "print this page")
 	fs.Bool("help", false, "print this page")
 	return options.PlainCommandPage("completion",
-		"Print a static shell completion script for bash, zsh or fish.",
+		"Print a shell completion script for bash, zsh or fish.",
 		fs, []string{
 			"  aiboxd completion bash",
 			"  eval \"$(aiboxd completion bash)\"",
@@ -72,14 +71,4 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	default:
 		return options.UsageError(stderr, "completion", fmt.Sprintf("unsupported shell %q (want bash, zsh or fish)", args[0]))
 	}
-}
-
-func shellSingleQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
-}
-
-func fishQuote(s string) string {
-	s = strings.ReplaceAll(s, "\\", "\\\\")
-	s = strings.ReplaceAll(s, "'", "\\'")
-	return "'" + s + "'"
 }

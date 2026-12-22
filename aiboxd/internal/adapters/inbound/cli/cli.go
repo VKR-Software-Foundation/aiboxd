@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"aiboxd/internal/adapters/inbound/cli/completion"
 	"aiboxd/internal/adapters/inbound/cli/configcmd"
@@ -190,12 +191,7 @@ func sortedCommandNames() []string {
 	for name := range commands {
 		names = append(names, name)
 	}
-	// Insertion sort: three entries, and the alternative is an import for it.
-	for i := 1; i < len(names); i++ {
-		for j := i; j > 0 && names[j] < names[j-1]; j-- {
-			names[j], names[j-1] = names[j-1], names[j]
-		}
-	}
+	slices.Sort(names)
 	return names
 }
 
@@ -240,6 +236,9 @@ func cliMain(args []string, stdout, stderr io.Writer) int {
 
 // cliMainWithStdin is cliMain with the reader the stdin-reading commands consume.
 func cliMainWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "__complete" {
+		return completion.Complete(args[1:], stdout)
+	}
 	// Top-level -h/--help/-help before anything is a page request.
 	if len(args) > 0 {
 		switch args[0] {

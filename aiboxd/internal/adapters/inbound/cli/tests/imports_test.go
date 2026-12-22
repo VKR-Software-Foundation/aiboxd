@@ -88,6 +88,7 @@ var cliPackages = []cliPkg{
 		dir:  "completion",
 		allowed: []string{
 			"aiboxd/internal/adapters/inbound/cli/options",
+			"aiboxd/internal/adapters/inbound/cli/daemonverbs/client",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/flags",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/help",
 			"aiboxd/internal/adapters/inbound/cli/sandboxverbs",
