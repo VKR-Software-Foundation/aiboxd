@@ -144,7 +144,7 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		}
 		return nil, err
 	}
-	ref, err := b.launcher.AwaitPidFile(ctx, spec.SandboxID, w)
+	ref, err := b.launcher.AwaitPidFile(ctx, spec.SandboxID, w, launch.WaitOptions{})
 	// The launch handle is only needed until the pid file has been read; after
 	// that the pid it names is the machine's identity and Stop needs no
 	// bookkeeping. It is dropped on both paths: holding one per attempt would

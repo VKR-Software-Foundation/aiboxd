@@ -88,6 +88,15 @@ func TestBootWaitsForAnEmptyPidFileToBeCompleted(t *testing.T) {
 	}
 }
 
+// TestAwaitPidFileTakesExplicitWaitOptions: WaitOptions is a required explicit
+// argument, not a variadic that silently ignores extra options.
+func TestAwaitPidFileTakesExplicitWaitOptions(t *testing.T) {
+	var method func(*launch.Launcher, context.Context, string, *launch.Watch, launch.WaitOptions) (model.MachineRef, error) = (*launch.Launcher).AwaitPidFile
+	if method == nil {
+		t.Fatal("AwaitPidFile method expression is nil")
+	}
+}
+
 // TestBootReportsAnEmptyPidFileAtTheDeadline: when the jailer creates the pid
 // file but never fills it before the wait budget expires, the error must say
 // the file exists but is empty, not that it never appeared.

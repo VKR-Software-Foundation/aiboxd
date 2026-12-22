@@ -80,10 +80,6 @@ type densityHost struct {
 	probed    bool
 }
 
-// hostWatch is the seam the density block reads through, so `status` tests can
-// substitute values instead of depending on the runner's limits and /proc.
-var hostWatch = host.System
-
 // collectDensity reads the host and the configured capacity for the report.
 //
 // It reads NOTHING when no capacity is configured: with no limit there is no
@@ -103,7 +99,7 @@ func (r *statusReport) collectDensity() {
 	if !capacity.Configured() {
 		return
 	}
-	h := hostWatch()
+	h := host.System()
 	r.density.host.probed = true
 	r.density.host.noFile, r.density.host.noFileErr = h.NoFileHard()
 	r.density.host.memMiB, r.density.host.memMiBErr = h.MemAvailableMiB()

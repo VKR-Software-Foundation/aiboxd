@@ -118,9 +118,10 @@ func (l *Launcher) PendingCount() int {
 	return len(l.pending)
 }
 
-// WaitOptions tunes the pid-file wait. It is real configuration, not a test
-// seam: a deployment may choose a different budget or poll cadence for its
-// host, and the zero value selects the production defaults.
+// WaitOptions tunes the pid-file wait. The zero value selects the production
+// defaults (DefaultPidWaitBudget and DefaultPidPollInterval); callers may
+// shorten the budget or poll interval (the boot tests do) without changing the
+// defaults Boot uses.
 type WaitOptions struct {
 	// Budget bounds how long AwaitPidFile waits for the jailer to write its
 	// pid file. Zero uses DefaultPidWaitBudget.
@@ -155,12 +156,8 @@ const (
 // The watch, not the sandbox id, names the launch being waited on: two boots of
 // one id must not answer for each other's process.
 //
-// At most one WaitOptions may be passed; none uses the production defaults.
-func (l *Launcher) AwaitPidFile(ctx context.Context, sandboxID string, w *Watch, opts ...WaitOptions) (model.MachineRef, error) {
-	var opt WaitOptions
-	if len(opts) > 0 {
-		opt = opts[0]
-	}
+// A zero-value WaitOptions uses the production defaults.
+func (l *Launcher) AwaitPidFile(ctx context.Context, sandboxID string, w *Watch, opt WaitOptions) (model.MachineRef, error) {
 	budget := opt.Budget
 	if budget <= 0 {
 		budget = DefaultPidWaitBudget
