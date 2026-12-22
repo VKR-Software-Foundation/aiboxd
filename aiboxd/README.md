@@ -106,10 +106,12 @@ Five adapters are real code rather than fakes:
   image, applies its layers into a rootfs, packs a raw ext4 and caches it by
   ref; it never reports a writable, because its result is shared. `Writable`
   reflink-clones that ext4 per sandbox to
-  `<cache-dir>/sandboxes/<sandboxID>/artifact.ext4`, failing rather than falling
-  back to a full copy. The `-cache-dir` filesystem is probed at startup; an
-  unsupported filesystem fails fast with a clear error, and there is intentionally
-  no deep-copy fallback. `Preserve` renames it to `snapshot.ext4` on stop,
+  `<cache-dir>/sandboxes/<sandboxID>/artifact.ext4`; on a filesystem without
+  reflink it removes the partial destination and retries with
+  `cp --reflink=never` as a full copy. The `-cache-dir` filesystem is probed at
+  startup; an unsupported filesystem emits an advisory naming the directory and
+  says the daemon will fall back to full copies, while a read-only or unwritable
+  directory fails the probe with the underlying I/O error. `Preserve` renames it to `snapshot.ext4` on stop,
   `Reopen` reflinks a fresh writable from that preserved disk on resume,
   `DiscardWritable` removes only the writable, and `SweepTransient` collects
   sandbox/snapshot trees no record references. `Discard` removes the whole
@@ -828,9 +830,16 @@ Every flag that exists under either backend, the `-backend=real`-only flags,
   address.
 - `-auth-token` — the shared bearer token. `AIBOXD_AUTH_TOKEN` is consulted when
   unset; if none of flag, env or config supplies one, `run` generates 32 random
-  bytes and persists them `0600` at the token file, printing only the path. An
-  existing file is reused byte-for-byte. There is no unauthenticated mode and no
-  default token; an explicitly empty value is an error. The value is never logged.
+  bytes and persists them `0600` at the token file, printing only the path. A
+  live `aiboxd install` pre-creates that file as `root:aiboxd` `0640`, so
+  members of the `aiboxd` group can run client verbs without `sudo` or
+  `AIBOXD_AUTH_TOKEN`. Group membership is privileged: `aiboxd` members can
+  read the token and therefore hold the daemon's full bearer credential —
+  root-equivalent API access, since the API creates and drives root-privileged
+  sandboxes; treat it like the `docker` group and add only trusted users.
+  An existing file is reused byte-for-byte. There is no
+  unauthenticated mode and no default token; an explicitly empty value is an
+  error. The value is never logged.
 - `-token-file` — resolution order `-token-file`, `AIBOXD_TOKEN_FILE`, the config
   file's `token-file` key, then `/var/lib/aiboxd/token`. Moving it off
   `/var/lib/aiboxd` means its directory must exist and be root-owned.
@@ -841,10 +850,11 @@ Every flag that exists under either backend, the `-backend=real`-only flags,
   fallback keeps the existing startup error; explicit loopback from `-dns`,
   `AIBOXD_DNS` or the config is refused with `ErrSystemdResolvedStub`).
 - `real` only, required with no default: `-chroot-base` and `-cache-dir`.
-  `-cache-dir` must be on a reflink-capable filesystem (Btrfs, or XFS with
+  Put `-cache-dir` on a reflink-capable filesystem (Btrfs, or XFS with
   `reflink=1`; ext4, overlayfs and tmpfs do not support reflink). The startup
-  preflight probes the directory and fails fast when it cannot reflink; there is
-  intentionally no deep-copy fallback. Also
+  preflight probes the directory and warns when it cannot reflink; per-sandbox
+  disks fall back to full copies, while a read-only or unwritable directory
+  still fails startup. Also
   `-jailer`, `-firecracker`, `-kernel`, `-rootfs`, `-netns-dir`
   (`/var/run/netns`), `-assets-dir` (`/usr/share/aiboxd/assets`), `-vmm-uid`,
   `-vmm-gid`.
@@ -1022,9 +1032,11 @@ The writable `vdb` is **not** an asset. It is generated at runtime from the OCI
 image by `internal/adapters/outbound/artifacts/ingest/build.go` (layers →
 `mkfs.ext4 -d`) and reflink-cloned per sandbox.
 
-The three other entries `realAssets()` checks are **not** fetched, because they
-are operator-created directories: `-chroot-base` and `-cache-dir` (both required,
-no default; `-cache-dir` must be on a reflink-capable filesystem) and `-netns-dir`.
+The three other entries `realAssets()` checks are **not** fetched: `-chroot-base`
+and `-cache-dir` are required directories with no default that `aiboxd install`
+creates under `-state-dir` (put `-cache-dir` on a reflink-capable filesystem for
+cheap clones, otherwise full copies are used), and `-netns-dir` is created by
+`run` if absent and it can.
 
 Nothing else from the kata tarball is installed: OVMF/edk2 `.fd`, `System.map-*`,
 `vmlinuz-*`, the initrds and `kata-containers*.img` have no code reference.
@@ -1042,30 +1054,51 @@ absolutely on `ExecStart`. `aiboxd install` is the step that puts it there:
 aiboxd install                                  # PREFIX=/usr/local, DESTDIR=
 aiboxd install -destdir /tmp/stage               # same tree under /tmp/stage
 aiboxd install -prefix /usr -assets-prefix /srv/aiboxd/assets
+aiboxd install -backend real                     # write backend = "real" into config
 ```
 
 It writes the binary (0755), the systemd unit generated from the embedded
 `contrib/aiboxd.service` (`<BINARY>`, `<CONFIG_PATH>`, `<ASSETS_DIR>`
-substituted), `config.toml.example`, `config.toml` on first install only, and
-the **five** assets (~138 MB) — not the 1.3 GB of `assets/`. `-state-dir`
+substituted), `config.toml.example`, `config.toml` on first install only, the
+**five** assets (~138 MB) — not the 1.3 GB of `assets/` — and the state
+directory with `jail/` and `cache/` subdirectories (0755). `-state-dir`
 (default `/var/lib/aiboxd`) and `-log-file` (default `/var/log/aiboxd.log`) set
 the paths written into the generated config example and first-install
-`config.toml`: `[log] file` is always active, the default state directory keeps
-token, jail and cache commented, and a custom `-state-dir` emits active
-`token-file`, `chroot-base` and `cache-dir` keys so the daemon and
-`uninstall -purge` agree. All layout paths (`-prefix`, `-unitdir`, `-configdir`,
-`-assets-prefix`, `-state-dir`, `-log-file`) must be absolute, clean, non-root
-paths without `..` segments or quotes, backslashes and control characters, and
-must resolve inside `-destdir` when set; invalid values are refused before any
-write. The unit's `StateDirectory=aiboxd` pre-creates only `/var/lib/aiboxd`,
-so a custom state directory must exist and be writable by the service; under
-`-backend=real` its `jail` and `cache` subdirectories (`chroot-base` and
-`cache-dir`) must exist too. An existing `config.toml` is never overwritten. It is
-idempotent,
-durable (temp file, `fsync`, rename, directory `fsync`), and fails before writing
-anything if any of the five is absent, but it only `Lstat`-checks presence and
-does not hash-verify: run `make assets-verify` first. `make uninstall` removes
-exactly the eight installed files and keeps config, state and log.
+`config.toml`: `[log] file`, `token-file`, `chroot-base`, `cache-dir` and
+`assets-dir` are always active, and `backend` is `"fake"` or `"real"` from
+`-backend` (default `fake`; any other value is refused). All layout paths
+(`-prefix`, `-unitdir`, `-configdir`, `-assets-prefix`, `-state-dir`,
+`-log-file`) must be absolute, clean, non-root paths without `..` segments or
+quotes, backslashes and control characters, and must resolve inside `-destdir`
+when set; invalid values are refused before any write. `install` creates the
+state, jail and cache directories (0755) through its filesystem seam, refusing
+a symlinked component under `-destdir`. An existing `config.toml` is never
+overwritten. It is idempotent, durable (temp file, `fsync`, rename, directory
+`fsync`), and fails before writing anything if any of the five is absent, but
+it only `Lstat`-checks presence and does not hash-verify: run
+`make assets-verify` first.
+
+A live install (no `-destdir`) also creates the `aiboxd` group idempotently
+(`groupadd --force`), pre-creates `<state-dir>/token` as `root:aiboxd` mode
+`0640` (or fixes an existing token's owner and mode, preserving its contents),
+prints a `sudo usermod -aG aiboxd <user>` instruction on every live install
+(joining the group is the one-time step; then re-login or `newgrp aiboxd`), and
+enables and restarts the service: `systemctl enable <unit
+path>`, `systemctl daemon-reload`, then `systemctl restart aiboxd.service`. A
+missing `groupadd` or `systemctl` warns and continues; any other failure fails
+the install. **`aiboxd` group membership is privileged:** members can read
+`/var/lib/aiboxd/token` and so hold the daemon's full bearer credential —
+root-equivalent API access, since the API creates and drives root-privileged
+sandboxes. Treat it like the `docker` group and add only trusted users.
+`-destdir` skips all of these live steps — no systemd, group or
+token work, and no root required — so packaging stages files only; a package
+that wants group access must create the `aiboxd` group itself and set the token
+`root:aiboxd` mode `0640`.
+
+`make uninstall` on a live system stops and disables `aiboxd.service` before
+removing the eight installed files and runs `systemctl daemon-reload` after; a
+`-destdir` uninstall makes no systemctl calls. It keeps config, state and log,
+and leaves the `aiboxd` group in place.
 `aiboxd uninstall --purge` (or `make uninstall-purge`) also removes
 `<configdir>/config.toml` (default `/etc/aiboxd/config.toml`), the state
 directory recursively (token, jail, cache) and the log file; those default to
@@ -1078,11 +1111,13 @@ Symlinked components under `-destdir` are refused during purge. All removals hon
 ignored, and symlinks are removed as links without traversal. `-config` is
 accepted but ignored, so purge uses `-configdir`, `-state-dir`, `-log-file` and
 the defaults and does not discover custom log or state paths from a config file.
+The `aiboxd` group is left in place even with `--purge`.
 `-assets-dir` is the daemon's root; `-assets-prefix` (default
 `/usr/share/aiboxd/assets`) is where the five land.
 
 Host runtime tools for `-backend=real` (`ip`, `iptables`/`nft`, `sysctl`,
-`cp --reflink=always`, `mkfs.ext4` from e2fsprogs >= 1.43.3, `systemd`),
+`cp --reflink=always` with `cp --reflink=never` fallback, `mkfs.ext4` from
+e2fsprogs >= 1.43.3, `systemd`),
 the full install table, what is deliberately not copied, and the checksum/TOFU
 provenance (Kata publishes no checksum file; `p1.erofs` is carved from partition
 1 of `kata-containers.img` and is not a tarball member) are in

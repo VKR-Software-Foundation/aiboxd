@@ -49,7 +49,7 @@ func TestInstallWritesOnlyThroughItsFilesystemSeam(t *testing.T) {
 				files = append(files, e.Name())
 			}
 		}
-		want := []string{"imports_test.go", "install_cmd_test.go", "install_durability_test.go", "install_hardening_test.go", "jailer_nofile_test.go"}
+		want := []string{"imports_test.go", "install_cmd_test.go", "install_durability_test.go", "install_group_test.go", "install_hardening_test.go", "install_runtime_test.go", "install_systemd_test.go", "jailer_nofile_test.go"}
 		if !sameStrings(files, want) {
 			t.Errorf("tests/ Go files = %v, want %v", files, want)
 		}
@@ -68,6 +68,8 @@ var forbiddenInstallCalls = map[string]string{
 	"os.Rename":    "call FS.Rename",
 	"os.Symlink":   "call FS.Symlink",
 	"os.RemoveAll": "uninstall removes exactly what install wrote, one path at a time",
+	"os.Chown":     "call FS.Chown so a test can fail the chown",
+	"os.Chmod":     "call FS.Chmod/ChmodPath so a test can fail the chmod",
 }
 
 // forbiddenInstallMethods are direct method calls on a file handle that would
@@ -79,7 +81,7 @@ var forbiddenInstallMethods = map[string]string{
 	"Chmod":       "call FS.Chmod so a test can fail the chmod",
 }
 
-var expectedInstallProd = []string{"atomic.go", "install.go", "jailer_nofile.go", "uninstall.go"}
+var expectedInstallProd = []string{"atomic.go", "config.go", "group.go", "install.go", "jailer_nofile.go", "preflight.go", "runtime.go", "systemd.go", "token.go", "uninstall.go"}
 var expectedInstallSkipped = []string{"fs.go"}
 
 // expectedInstallTestFiles is empty: the durability test moved to tests/ as

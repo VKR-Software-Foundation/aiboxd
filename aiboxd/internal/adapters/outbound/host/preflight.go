@@ -103,6 +103,9 @@ const (
 	AdvisoryMemory
 	// AdvisoryARP is a neighbour-table shortfall.
 	AdvisoryARP
+	// AdvisoryReflink is a cache dir whose filesystem cannot reflink; per-sandbox
+	// disks fall back to full copies.
+	AdvisoryReflink
 )
 
 func (k AdvisoryKind) String() string {
@@ -113,6 +116,8 @@ func (k AdvisoryKind) String() string {
 		return "memory"
 	case AdvisoryARP:
 		return "neighbour-table"
+	case AdvisoryReflink:
+		return "reflink"
 	}
 	return "advisory"
 }
@@ -121,6 +126,21 @@ func (k AdvisoryKind) String() string {
 type Advisory struct {
 	Kind    AdvisoryKind
 	Message string
+}
+
+// ReflinkAdvisory formats the advisory for a cache dir whose filesystem cannot
+// reflink. Cloning still works by falling back to full copies, so this never
+// refuses startup; it names the directory, the fallback and the filesystems
+// that do support reflink.
+func ReflinkAdvisory(dir string, cause error) Advisory {
+	return Advisory{
+		Kind: AdvisoryReflink,
+		Message: fmt.Sprintf(
+			"cache dir %s is not on a reflink-capable filesystem (%v); per-sandbox "+
+				"disks will fall back to full copies. Put -cache-dir on Btrfs, or on "+
+				"XFS with reflink=1; ext4, overlayfs and tmpfs do not support reflink",
+			dir, cause),
+	}
 }
 
 // Config is what preflight needs from the operator's settings.

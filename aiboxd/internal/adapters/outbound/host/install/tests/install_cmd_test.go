@@ -421,7 +421,7 @@ func TestInstallConfigWithCustomStateAndLogPassesDaemonValidation(t *testing.T) 
 		{
 			name:     "defaults",
 			wantTok:  "/var/lib/aiboxd/token",
-			wantJail: "",
+			wantJail: "/var/lib/aiboxd/jail",
 			wantLog:  "/var/log/aiboxd.log",
 		},
 		{
@@ -1222,16 +1222,87 @@ func TestInstallRefusesUnsafeAssetsPrefix(t *testing.T) {
 	}
 }
 
-// TestDefaultConfigExampleKeepsTokenFileCommented: the docs say the default
-// state directory keeps token, jail and cache commented; the example must carry
-// a commented token-file key too.
-func TestDefaultConfigExampleKeepsTokenFileCommented(t *testing.T) {
+// TestConfigExampleActivatesPathsAndBackend: the generated config always
+// activates the state paths, assets root, backend and log file, including the
+// default state directory.
+func TestConfigExampleActivatesPathsAndBackend(t *testing.T) {
 	cfg := install.ConfigExample("/usr/share/aiboxd/assets")
-	if !strings.Contains(cfg, `# token-file  = "/var/lib/aiboxd/token"`) {
-		t.Errorf("default config example has no commented token-file line:\n%s", cfg)
+	for _, want := range []string{
+		"\nbackend = \"fake\"\n",
+		"\ntoken-file = \"/var/lib/aiboxd/token\"\n",
+		"\nchroot-base = \"/var/lib/aiboxd/jail\"\n",
+		"\ncache-dir = \"/var/lib/aiboxd/cache\"\n",
+		"\nassets-dir = \"/usr/share/aiboxd/assets\"\n",
+		"\nfile = \"/var/log/aiboxd.log\"\n",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf("default config example does not carry the active line %q:\n%s", want, cfg)
+		}
 	}
-	if strings.Contains(cfg, "\ntoken-file =") {
-		t.Errorf("default config example activates token-file:\n%s", cfg)
+	if strings.Contains(cfg, "# token-file") {
+		t.Errorf("default config example still comments token-file:\n%s", cfg)
+	}
+}
+
+// TestInstallRejectsUnknownBackendBeforeWriting: a backend other than fake or
+// real is refused before any write.
+func TestInstallRejectsUnknownBackendBeforeWriting(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.Backend = "nope"
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "backend") || !strings.Contains(errb.String(), "nope") {
+		t.Errorf("failure does not name the invalid backend:\n%s", errb.String())
+	}
+	requireEmptyDir(t, dest)
+}
+
+// TestInstallConfigWritesResolvedBackend: the generated config carries the
+// backend install was given, and an empty Backend resolves to fake.
+func TestInstallConfigWritesResolvedBackend(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		backend string
+		want    string
+	}{
+		{name: "empty defaults to fake", backend: "", want: "fake"},
+		{name: "explicit fake", backend: "fake", want: "fake"},
+		{name: "explicit real", backend: "real", want: "real"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assets := seedInstallAssets(t)
+			bin := writeStandInBinary(t)
+			dest := t.TempDir()
+			opts := installOptions(assets, dest)
+			opts.BinarySource = bin
+			opts.Backend = tc.backend
+
+			var out, errb bytes.Buffer
+			if code := install.Run(opts, &out, &errb); code != 0 {
+				t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+			}
+			cfg := string(readFile(t, filepath.Join(dest, "etc/aiboxd/config.toml")))
+			if want := "\nbackend = \"" + tc.want + "\"\n"; !strings.Contains(cfg, want) {
+				t.Errorf("config.toml does not carry %q:\n%s", want, cfg)
+			}
+			for _, want := range []string{
+				"\ntoken-file = \"/var/lib/aiboxd/token\"\n",
+				"\nchroot-base = \"/var/lib/aiboxd/jail\"\n",
+				"\ncache-dir = \"/var/lib/aiboxd/cache\"\n",
+				"\nassets-dir = \"/usr/share/aiboxd/assets\"\n",
+			} {
+				if !strings.Contains(cfg, want) {
+					t.Errorf("config.toml does not carry active line %q:\n%s", want, cfg)
+				}
+			}
+		})
 	}
 }
 

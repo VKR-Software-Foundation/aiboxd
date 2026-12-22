@@ -142,16 +142,17 @@ func TestStartupPreflightReturnsAdvisories(t *testing.T) {
 	}
 }
 
-// TestStartupPreflightFailsOnUnsupportedReflink is the fail-fast rule: an
-// unsupported filesystem refuses startup with a humane error naming the cache
-// dir, Btrfs/XFS, reflink=1 and the unsupported filesystems. It runs even when
-// capacity is uncapped, because reflink is needed for every sandbox.
+// TestStartupPreflightAdvisoryOnUnsupportedReflink: an unsupported filesystem
+// does not refuse startup; it appends a reflink advisory naming the cache dir,
+// the full-copy fallback, Btrfs/XFS with reflink=1 and the unsupported
+// filesystems. The probe runs even when capacity is uncapped, because reflink
+// is needed for every sandbox.
 //
 // MUTATION: skip the probe when capacity == 0 -> red here.
-func TestStartupPreflightFailsOnUnsupportedReflink(t *testing.T) {
+func TestStartupPreflightAdvisoryOnUnsupportedReflink(t *testing.T) {
 	cacheDir := "/var/cache/aiboxd"
 	var probeDir string
-	_, err := backend.Preflight(backend.PreflightOptions{
+	adv, err := backend.Preflight(backend.PreflightOptions{
 		Backend:     options.BackendReal,
 		Capacity:    0,
 		MemMiBPerVM: 256,
@@ -164,26 +165,33 @@ func TestStartupPreflightFailsOnUnsupportedReflink(t *testing.T) {
 			return host.ReflinkUnsupportedError(dir, syscall.EOPNOTSUPP)
 		},
 	})
-	if err == nil {
-		t.Fatal("startup accepted a cache dir whose filesystem cannot reflink")
-	}
-	if !errors.Is(err, host.ErrReflinkUnsupported) {
-		t.Fatalf("err = %v, want errors.Is(..., host.ErrReflinkUnsupported)", err)
+	if err != nil {
+		t.Fatalf("unsupported reflink refused startup: %v", err)
 	}
 	if probeDir != cacheDir {
 		t.Errorf("probe dir = %q, want %q", probeDir, cacheDir)
 	}
-	msg := err.Error()
-	for _, want := range []string{cacheDir, "reflink=1", "ext4", "overlay", "tmpfs"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("startup refusal does not contain %q:\n%s", want, msg)
+	var found bool
+	for _, a := range adv {
+		if a.Kind != host.AdvisoryReflink {
+			continue
+		}
+		found = true
+		msg := a.Message
+		for _, want := range []string{cacheDir, "full copies", "reflink=1", "ext4", "overlay", "tmpfs"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("reflink advisory does not contain %q:\n%s", want, msg)
+			}
+		}
+		low := strings.ToLower(msg)
+		for _, want := range []string{"btrfs", "xfs", "fall back"} {
+			if !strings.Contains(low, want) {
+				t.Errorf("reflink advisory does not mention %q:\n%s", want, msg)
+			}
 		}
 	}
-	low := strings.ToLower(msg)
-	for _, want := range []string{"btrfs", "xfs"} {
-		if !strings.Contains(low, want) {
-			t.Errorf("startup refusal does not mention %q:\n%s", want, msg)
-		}
+	if !found {
+		t.Fatalf("no reflink advisory for an unsupported filesystem: %+v", adv)
 	}
 }
 

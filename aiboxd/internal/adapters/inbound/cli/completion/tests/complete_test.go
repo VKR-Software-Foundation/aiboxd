@@ -159,6 +159,15 @@ func TestCompleteStaticFlagsAndBackendValues(t *testing.T) {
 	if hasCandidate(filtered, "real") {
 		t.Errorf("-backend prefix 'f' offered real:\n%s", filtered)
 	}
+	code, installBackend, stderr := runComplete(t, "install", "-backend", "")
+	if code != 0 || stderr != "" {
+		t.Fatalf("__complete install -backend '' exited %d with stderr %q", code, stderr)
+	}
+	for _, want := range []string{"fake", "real"} {
+		if !hasCandidate(installBackend, want) {
+			t.Errorf("install -backend values lack %q:\n%s", want, installBackend)
+		}
+	}
 }
 
 func TestCompleteStaticFlagValueDirectives(t *testing.T) {

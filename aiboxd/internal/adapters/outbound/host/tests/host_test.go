@@ -289,6 +289,36 @@ func TestPreflightAdvisoryOnShortMemory(t *testing.T) {
 	}
 }
 
+// TestAdvisoryReflinkKindAndMessage pins the startup advisory: an unsupported
+// reflink filesystem is a warning, not a refusal. It names the directory, the
+// full-copy fallback, the supported filesystems and the unsupported ones.
+func TestAdvisoryReflinkKindAndMessage(t *testing.T) {
+	if got := host.AdvisoryReflink.String(); got != "reflink" {
+		t.Errorf("AdvisoryReflink.String() = %q, want %q", got, "reflink")
+	}
+	dir := "/var/cache/aiboxd"
+	cause := errors.New("operation not supported")
+	adv := host.ReflinkAdvisory(dir, cause)
+	if adv.Kind != host.AdvisoryReflink {
+		t.Errorf("ReflinkAdvisory kind = %v, want AdvisoryReflink", adv.Kind)
+	}
+	msg := adv.Message
+	if !strings.Contains(msg, dir) {
+		t.Errorf("advisory does not name %q:\n%s", dir, msg)
+	}
+	for _, want := range []string{"full copies", "reflink=1", "ext4", "overlay", "tmpfs"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("advisory does not contain %q:\n%s", want, msg)
+		}
+	}
+	low := strings.ToLower(msg)
+	for _, want := range []string{"btrfs", "xfs", "fall back", "operation not supported"} {
+		if !strings.Contains(low, want) {
+			t.Errorf("advisory does not mention %q:\n%s", want, msg)
+		}
+	}
+}
+
 // TestCheckTouchesNoHostWhenUncapped is the "-backend=fake never probes" rule at
 // this layer: an uncapped configuration reads NOTHING, so the fake path cannot fail
 // on a host fact.

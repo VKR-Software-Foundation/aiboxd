@@ -24,12 +24,12 @@ func IsUnsupportedReflinkErrno(errno syscall.Errno) bool {
 		errno == syscall.EXDEV || errno == syscall.ENOSYS
 }
 
-// ReflinkUnsupportedError formats the operator-facing refusal for dir. It names
-// the directory, the supported filesystems and the fact that a full copy is not
-// an acceptable fallback.
+// ReflinkUnsupportedError formats the operator-facing message for dir. It names
+// the directory, the supported filesystems and the fact that the daemon falls
+// back to full copies instead of refusing startup.
 func ReflinkUnsupportedError(dir string, cause error) error {
 	return fmt.Errorf("%w: cache dir %s is not on a reflink-capable filesystem (%v). "+
-		"Per-sandbox disks are cloned with reflink and there is no full-copy fallback. "+
+		"The daemon will fall back to full copies of per-sandbox disks. "+
 		"Put -cache-dir on Btrfs, or on XFS with reflink=1; ext4, overlayfs and tmpfs "+
 		"do not support reflink", ErrReflinkUnsupported, dir, cause)
 }

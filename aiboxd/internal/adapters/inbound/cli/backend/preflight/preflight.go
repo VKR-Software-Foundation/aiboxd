@@ -45,11 +45,13 @@ type Options struct {
 //
 // # Refusals, the rest reported
 //
-// A descriptor limit that cannot hold the configured sandboxes, or a cache dir on
-// a filesystem that cannot reflink, FAILS startup. Memory and the neighbour table
-// are returned as advisories for the caller to print: both are snapshots of
-// workload-dependent quantities, and refusing on them would block a host that
-// works.
+// A descriptor limit that cannot hold the configured sandboxes FAILS startup, as
+// does a reflink probe that fails for a reason other than unsupported reflink
+// (for example an unwritable cache dir). An unsupported-reflink filesystem is an
+// advisory: the cloner falls back to full copies, so refusing startup would block
+// a host that works. Memory and the neighbour table are returned as advisories
+// for the caller to print: both are snapshots of workload-dependent quantities,
+// and refusing on them would block a host that works.
 func Preflight(o Options) ([]host.Advisory, error) {
 	if o.Backend != options.BackendReal {
 		return nil, nil
@@ -80,7 +82,11 @@ func Preflight(o Options) ([]host.Advisory, error) {
 		probe = host.ProbeReflink
 	}
 	if err := probe(o.CacheDir); err != nil {
-		return nil, fmt.Errorf("startup preflight: %w", err)
+		if errors.Is(err, host.ErrReflinkUnsupported) {
+			advisories = append(advisories, host.ReflinkAdvisory(o.CacheDir, err))
+		} else {
+			return nil, fmt.Errorf("startup preflight: %w", err)
+		}
 	}
 	return advisories, nil
 }

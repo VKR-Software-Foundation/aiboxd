@@ -31,6 +31,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.ConfigDir, "configdir", opts.ConfigDir, "where config.toml and config.toml.example are installed")
 	fs.StringVar(&opts.StateDir, "state-dir", opts.StateDir, "daemon state directory written into config.toml")
 	fs.StringVar(&opts.LogFile, "log-file", opts.LogFile, "daemon log file written into config.toml")
+	fs.StringVar(&opts.Backend, "backend", opts.Backend, "daemon backend written into config.toml (fake or real)")
 	fs.StringVar(&opts.BinarySource, "binary", "", "the aiboxd binary to install (default: the running executable)")
 	var configPath string
 	fs.StringVar(&configPath, options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
@@ -122,6 +123,7 @@ func Usage() string {
 	fs.String("configdir", o.ConfigDir, "where config.toml and config.toml.example are installed")
 	fs.String("state-dir", o.StateDir, "daemon state directory written into config.toml")
 	fs.String("log-file", o.LogFile, "daemon log file written into config.toml")
+	fs.String("backend", o.Backend, "daemon backend written into config.toml (fake or real)")
 	fs.String("binary", "", "the aiboxd binary to install (default: the running executable)")
 	fs.String(options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
 	fs.Bool("h", false, "print this page")

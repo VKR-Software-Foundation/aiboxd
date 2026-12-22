@@ -37,7 +37,8 @@ func TestIsUnsupportedReflinkErrno(t *testing.T) {
 
 // TestReflinkUnsupportedErrorNamesPathAndRemedies is the operator-facing
 // message: it must name the directory and both supported filesystems, say XFS
-// needs reflink=1, and list the filesystems that cannot reflink.
+// needs reflink=1, say the daemon falls back to full copies, and list the
+// filesystems that cannot reflink.
 func TestReflinkUnsupportedErrorNamesPathAndRemedies(t *testing.T) {
 	dir := "/var/cache/aiboxd"
 	err := host.ReflinkUnsupportedError(dir, syscall.EOPNOTSUPP)
@@ -45,13 +46,13 @@ func TestReflinkUnsupportedErrorNamesPathAndRemedies(t *testing.T) {
 		t.Fatalf("ReflinkUnsupportedError = %v, want errors.Is(..., ErrReflinkUnsupported)", err)
 	}
 	msg := err.Error()
-	for _, want := range []string{dir, "reflink=1", "ext4", "overlay", "tmpfs"} {
+	for _, want := range []string{dir, "reflink=1", "full copies", "ext4", "overlay", "tmpfs"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message does not contain %q:\n%s", want, msg)
 		}
 	}
 	low := strings.ToLower(msg)
-	for _, want := range []string{"btrfs", "xfs"} {
+	for _, want := range []string{"btrfs", "xfs", "fall back"} {
 		if !strings.Contains(low, want) {
 			t.Errorf("message does not mention %q:\n%s", want, msg)
 		}

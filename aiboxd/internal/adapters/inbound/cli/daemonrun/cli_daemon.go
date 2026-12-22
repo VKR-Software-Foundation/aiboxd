@@ -54,7 +54,8 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 		// THE HOST PREFLIGHT. Real backend only: the fake doubles need nothing from
 		// the machine. An uncapped daemon (capacity 0) reads no capacity facts and
 		// refuses nothing on capacity, but preflight still requires -cache-dir and
-		// refuses startup when that directory cannot support reflink.
+		// checks whether that directory can support reflink (a clone that cannot
+		// reflink falls back to a full copy; the probe is advisory, not a refusal).
 		//
 		// The hard descriptor limit is read ONCE here and used for both decisions
 		// below: the preflight's requirement and the jailer's derived budget. Two

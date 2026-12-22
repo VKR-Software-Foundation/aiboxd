@@ -92,7 +92,7 @@ func TestInstallUsageDocumentsEveryAcceptedFlag(t *testing.T) {
 			page: inboundinstall.Usage(),
 			flags: []string{
 				"prefix", "destdir", "assets-prefix", "assets-dir", "unitdir",
-				"configdir", "binary", "state-dir", "log-file", "config", "h", "help",
+				"configdir", "binary", "backend", "state-dir", "log-file", "config", "h", "help",
 			},
 		},
 		{
@@ -495,6 +495,45 @@ func TestInstallRunRefusesSymlinkedDestDirComponent(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(stage, "usr")); !os.IsNotExist(err) {
 		t.Errorf("install wrote into DESTDIR despite refusing: %v", err)
+	}
+}
+
+// TestInstallRunWritesBackendFlagIntoConfig: -backend reaches the generated
+// config.toml, and an unknown value is refused before writing anything.
+func TestInstallRunWritesBackendFlagIntoConfig(t *testing.T) {
+	assets := seedStagedAssets(t)
+	dest := t.TempDir()
+	var out, errb bytes.Buffer
+	if code := inboundinstall.Run([]string{
+		"-destdir", dest, "-assets-dir", assets, "-backend", "real",
+	}, &out, &errb); code != 0 {
+		t.Fatalf("install -backend real exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	cfg, err := os.ReadFile(filepath.Join(dest, "etc/aiboxd/config.toml"))
+	if err != nil {
+		t.Fatalf("read generated config: %v", err)
+	}
+	if !strings.Contains(string(cfg), "\nbackend = \"real\"\n") {
+		t.Errorf("config.toml does not carry the -backend value:\n%s", cfg)
+	}
+
+	badDest := t.TempDir()
+	out.Reset()
+	errb.Reset()
+	if code := inboundinstall.Run([]string{
+		"-destdir", badDest, "-assets-dir", assets, "-backend", "nope",
+	}, &out, &errb); code == 0 {
+		t.Fatalf("install accepted -backend nope\n%s", out.String())
+	}
+	if !strings.Contains(errb.String(), "backend") || !strings.Contains(errb.String(), "nope") {
+		t.Errorf("failure does not name the invalid backend:\n%s", errb.String())
+	}
+	entries, err := os.ReadDir(badDest)
+	if err != nil {
+		t.Fatalf("read dest: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("install wrote into DESTDIR despite refusing -backend nope: %v", entries)
 	}
 }
 

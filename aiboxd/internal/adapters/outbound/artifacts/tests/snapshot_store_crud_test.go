@@ -242,13 +242,33 @@ func TestSnapshotStoreRestoreCreatesWritable(t *testing.T) {
 		t.Errorf("snapshot rootfs = %q after two restores, want it unchanged", got)
 	}
 
-	// Reflink-unsupported propagates through Restore unchanged: the app (and
-	// the HTTP layer) must be able to see the cause.
-	h.setRun(t, func(_ context.Context, _ string, _ ...string) error {
-		return &runner.CommandError{Name: "cp", Stderr: "Operation not supported", Err: testkit.ErrFakeExit1}
+	// Reflink-unsupported triggers the explicit full-copy fallback; when the
+	// fallback also fails, Restore surfaces ErrReflinkUnsupported and the app
+	// (and the HTTP layer) can see the cause. Both cp invocations must run and
+	// no partial destination may survive.
+	var fallbackArgv [][]string
+	h.setRun(t, func(_ context.Context, name string, args ...string) error {
+		fallbackArgv = append(fallbackArgv, append([]string{name}, args...))
+		if args[0] == "--reflink=always" {
+			return &runner.CommandError{Name: name, Args: args, Stderr: "Operation not supported", Err: testkit.ErrFakeExit1}
+		}
+		dst := args[len(args)-1]
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, []byte("partial fallback"), 0o644); err != nil {
+			return err
+		}
+		return &runner.CommandError{Name: name, Args: args, Stderr: "No space left on device", Err: testkit.ErrFakeExit1}
 	})
 	if _, err := h.store.Restore(ctx, "snap-1", "sb-4"); !errorsIsReflink(err) {
-		t.Fatalf("Restore on a non-reflink filesystem = %v, want ErrReflinkUnsupported", err)
+		t.Fatalf("Restore with a failing reflink fallback = %v, want ErrReflinkUnsupported", err)
+	}
+	if len(fallbackArgv) != 2 || fallbackArgv[0][1] != "--reflink=always" || fallbackArgv[1][1] != "--reflink=never" {
+		t.Fatalf("cp argv = %q, want --reflink=always then --reflink=never fallback", fallbackArgv)
+	}
+	if fileExists(t, filepath.Join(h.sandboxDir("sb-4"), "artifact.ext4")) {
+		t.Error("a partial writable survived a failed reflink fallback")
 	}
 
 	// A missing snapshot is refused rather than cloning nothing.

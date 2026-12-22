@@ -16,11 +16,18 @@
 # daemon's settings; see `aiboxd run -h` for every key, and `aiboxd help` for the
 # flag > env > config > default precedence.
 #
-# NOT ENABLED. This file is a template embedded in the binary: `aiboxd install`
-# (or `make install`, which calls it) substitutes the placeholders and installs
-# it, but nothing in the repository enables or starts it — run
-# `systemctl enable --now aiboxd` yourself. The installer also writes the config
-# file named by -config when it is absent, and never overwrites an existing one.
+# THE INSTALLER ACTIVATES IT ON A LIVE SYSTEM. This file is a template embedded
+# in the binary: `aiboxd install` (or `make install`, which calls it) substitutes
+# the placeholders and installs it. A live install (no -destdir) enables and
+# restarts the unit through systemctl: `systemctl enable <unit path>`,
+# `systemctl daemon-reload`, then `systemctl restart aiboxd.service`. `aiboxd
+# uninstall` stops and disables the unit before removing its files and runs
+# `systemctl daemon-reload` afterwards. A staged install (-destdir DIR) makes no
+# systemctl calls at all, so packaging can populate a root without touching the
+# build host. When systemctl is absent (for example in a container) the
+# installer warns and skips activation instead of failing. The installer also
+# writes the config file named by -config when it is absent, and never overwrites
+# an existing one.
 #
 # THE PRIVILEGES ARE READ FROM THE CODE, not guessed:
 #
@@ -133,10 +140,11 @@ WorkingDirectory=/
 # puts the tree.
 ExecStart=<BINARY> -config <CONFIG_PATH> run -assets-dir=<ASSETS_DIR>
 
-# The generated bearer token lives here. StateDirectory creates it root-owned
-# (0755) before ExecStart, which is what makes a token generated on first start
-# persist across restarts (mode 0600 inside it). It is the same directory
-# -chroot-base is usually pointed at in the config file.
+# The generated bearer token lives here. StateDirectory creates the directory
+# root-owned (0755) before ExecStart, which is what makes a token generated on
+# first start persist across restarts (0600 root:root by default; `aiboxd
+# install` widens it to 0640 root:aiboxd when the aiboxd group exists). It is
+# the same directory -chroot-base is usually pointed at in the config file.
 StateDirectory=aiboxd
 StateDirectoryMode=0755
 

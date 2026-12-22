@@ -22,19 +22,23 @@ import (
 // internal/adapters/outbound/host/install/tests enforces that with an AST walk
 // over this package's own source.
 type FSOps struct {
-	CreateTemp func(dir, pattern string) (*os.File, error)
-	SyncFile   func(f *os.File) error
-	CloseFile  func(f *os.File) error
-	WriteFile  func(f *os.File, body string) error
-	Chmod      func(f *os.File, mode os.FileMode) error
-	Open       func(path string) (*os.File, error)
-	Copy       func(dst, src *os.File) (int64, error)
-	Rename     func(oldpath, newpath string) error
-	SyncDir    func(path string) error
-	Symlink    func(target, linkPath string) error
-	Remove     func(path string) error
-	MkdirAll   func(path string, perm os.FileMode) error
-	Lstat      func(path string) (os.FileInfo, error)
+	CreateTemp   func(dir, pattern string) (*os.File, error)
+	SyncFile     func(f *os.File) error
+	CloseFile    func(f *os.File) error
+	WriteFile    func(f *os.File, body string) error
+	Chmod        func(f *os.File, mode os.FileMode) error
+	Fchown       func(f *os.File, uid, gid int) error
+	Fstat        func(f *os.File) (os.FileInfo, error)
+	OpenNoFollow func(path string) (*os.File, error)
+	Owner        func(fi os.FileInfo) (int, bool)
+	Open         func(path string) (*os.File, error)
+	Copy         func(dst, src *os.File) (int64, error)
+	Rename       func(oldpath, newpath string) error
+	SyncDir      func(path string) error
+	Symlink      func(target, linkPath string) error
+	Remove       func(path string) error
+	MkdirAll     func(path string, perm os.FileMode) error
+	Lstat        func(path string) (os.FileInfo, error)
 }
 
 // defaultFSOps is the production filesystem implementation.
@@ -47,7 +51,19 @@ func defaultFSOps() FSOps {
 			_, err := f.WriteString(body)
 			return err
 		},
-		Chmod:    func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) },
+		Chmod:  func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) },
+		Fchown: func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) },
+		Fstat:  func(f *os.File) (os.FileInfo, error) { return f.Stat() },
+		OpenNoFollow: func(path string) (*os.File, error) {
+			return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		},
+		Owner: func(fi os.FileInfo) (int, bool) {
+			st, ok := fi.Sys().(*syscall.Stat_t)
+			if !ok || st == nil {
+				return 0, false
+			}
+			return int(st.Uid), true
+		},
 		Open:     os.Open,
 		Copy:     func(dst, src *os.File) (int64, error) { return io.Copy(dst, src) },
 		Rename:   os.Rename,
@@ -81,6 +97,18 @@ func (o *Opts) fs() FSOps {
 	}
 	if out.Chmod == nil {
 		out.Chmod = def.Chmod
+	}
+	if out.Fchown == nil {
+		out.Fchown = def.Fchown
+	}
+	if out.Fstat == nil {
+		out.Fstat = def.Fstat
+	}
+	if out.OpenNoFollow == nil {
+		out.OpenNoFollow = def.OpenNoFollow
+	}
+	if out.Owner == nil {
+		out.Owner = def.Owner
 	}
 	if out.Open == nil {
 		out.Open = def.Open

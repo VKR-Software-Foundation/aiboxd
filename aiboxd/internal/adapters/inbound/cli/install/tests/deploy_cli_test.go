@@ -171,13 +171,23 @@ func TestContribServiceUnitIsSimpleAndRunsThePrimitive(t *testing.T) {
 		}
 	}
 	// The header must say the two things an operator asks of a service file: that
-	// no nohup/setsid is needed, and that it is not enabled by the repository.
+	// no nohup/setsid is needed, and how activation works now that a live install
+	// drives systemctl while a staged install does not.
 	if !strings.Contains(src, "nohup") || !strings.Contains(src, "setsid") {
 		t.Errorf("the header does not explain that nohup/setsid are never needed; the reader " +
 			"who expects to add them is exactly who this file must answer")
 	}
-	if !strings.Contains(src, "NOT ENABLED") {
-		t.Errorf("the header does not say the unit is not enabled by the repository")
+	unitHeader := src
+	if i := strings.Index(src, "[Unit]"); i >= 0 {
+		unitHeader = src[:i]
+	}
+	for _, want := range []string{"systemctl", "-destdir", "warns"} {
+		if !strings.Contains(unitHeader, want) {
+			t.Errorf("the header does not document live systemd activation (missing %q)", want)
+		}
+	}
+	if strings.Contains(unitHeader, "NOT ENABLED") {
+		t.Errorf("the header still says the unit is NOT ENABLED; a live install now enables and restarts it")
 	}
 }
 

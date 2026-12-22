@@ -131,7 +131,7 @@ func buildSpec() *completionSpec {
 		case "install":
 			cs.Flags = mergeFlags(global,
 				valueFlags("prefix", "destdir", "assets-prefix", "assets-dir", "unitdir",
-					"configdir", "state-dir", "log-file", "binary", "config"),
+					"configdir", "state-dir", "log-file", "backend", "binary", "config"),
 				boolFlags("h", "help"))
 		case "uninstall":
 			cs.Flags = mergeFlags(global,

@@ -71,7 +71,7 @@ shows the daemon's `RUN OPTIONS`, and the root page shows `GLOBAL OPTIONS` and
 | `-gid-policy` | `root` or `from-uid`, for an image whose `User` names only a uid; `AIBOXD_GID_POLICY` is consulted when the flag was not set explicitly; validated at startup and carried into the container spec and the artifact store |
 | `-http` | listen address for the Vercel-compatible API (e.g. `127.0.0.1:8081`); empty runs the demo instead. The server serves only the API — the demo's sandbox is not created, so a list does not depend on whether the demo ran. `AIBOXD_HTTP` is consulted when the flag was not set explicitly. The daemon-client verbs (`create`, `list`, `get`, `exec`, `stop`, `start`, `stdin`, `logs`, `fs` and the `sandbox` group) read the same chain — `-http`, then `AIBOXD_HTTP`, then the config file's `http` (auto-discovering `/etc/aiboxd/config.toml` when present and no explicit `-config` is given) — and dial `127.0.0.1:8081` when none of them supplies an address, so `aiboxd list` works against the installed service with no environment |
 | `-image-map` | path to an `imagemap.json` replacing the compiled-in table; the map is loaded before anything else so a bad table fails startup with the entry named |
-| `-auth-token` | the shared bearer token every request must present as `Authorization: Bearer <token>`. `AIBOXD_AUTH_TOKEN` is consulted when the flag was not set explicitly; the flag wins if both are. **If none of flag, env or config supplies one, `run` generates 32 random bytes and persists them `0600` at the token file** (default `/var/lib/aiboxd/token`, see `-token-file`), printing only the path — so there is nothing to invent or paste. An existing file is reused byte-for-byte across restarts. A supplied token wins over the file. There is no unauthenticated mode and no default token; an explicitly empty value is an error, not "generate instead". The value is never logged |
+| `-auth-token` | the shared bearer token every request must present as `Authorization: Bearer <token>`. `AIBOXD_AUTH_TOKEN` is consulted when the flag was not set explicitly; the flag wins if both are. **If none of flag, env or config supplies one, `run` generates 32 random bytes and persists them `0600` at the token file** (default `/var/lib/aiboxd/token`, see `-token-file`), printing only the path — so there is nothing to invent or paste. A live `aiboxd install` pre-creates that file as `root:aiboxd` mode `0640` (or fixes an existing token's owner and mode), so members of the `aiboxd` group can read it without `sudo`; the client verbs auto-discover the config and token file. Group membership is privileged: `aiboxd` members can read the token and therefore hold the daemon's full bearer credential — root-equivalent API access, since the API creates and drives root-privileged sandboxes; treat it like the `docker` group and add only trusted users. An existing file is reused byte-for-byte across restarts. A supplied token wins over the file. There is no unauthenticated mode and no default token; an explicitly empty value is an error, not "generate instead". The value is never logged |
 | `-token-file` | path of the token file `run` generates or reads and the daemon clients read. Resolution order: `-token-file`, then `AIBOXD_TOKEN_FILE`, then the config file's `token-file` key, then `/var/lib/aiboxd/token`. Moving it off `/var/lib/aiboxd` means its directory must exist and be root-owned (the unit's `StateDirectory=aiboxd` only creates `/var/lib/aiboxd`) |
 | `-dns` | the guest's resolver list. Repeatable and comma-separated (`-dns A,B -dns C` accumulates **in order**, because resolv.conf is tried front to back — a plain `StringVar` would keep only the last). Resolution order: `-dns` when set, else `AIBOXD_DNS`, else derived from `/etc/resolv.conf`, **skipping every `127.0.0.0/8` entry** as unreachable from a sandbox netns. When `/etc/resolv.conf` yields only loopback nameservers, the daemon falls back to `/run/systemd/resolve/resolv.conf` and uses its non-loopback nameservers; if that file is absent, unreadable or loopback-only, the previous startup error remains, naming `/etc/resolv.conf` and the `-dns`/`AIBOXD_DNS`/config remedy. A list that leaves nothing usable is a startup error naming the flag and the variable, not an empty resolver. Loopback is refused from `-dns`, `AIBOXD_DNS` and the config file's `dns` with the same named sentinel error (`ErrSystemdResolvedStub`) |
 
@@ -86,25 +86,25 @@ constructed:
 | `-jailer`, `-firecracker` | the two binaries the runtime adapter execs; the firecracker basename names the jail and the pid file |
 | `-kernel`, `-rootfs` | the guest kernel and the **kata guest rootfs** (`vda`), both booted read-only. Neither is the OCI image: the image is packed into the per-sandbox `vdb` — see [The three drives](../aiboxd/README.md#the-three-drives) |
 | `-chroot-base` | **required, no default**: the jailer's `--chroot-base-dir`. `-backend=real` claims this directory **exclusively** for the process lifetime — see [Startup](#startup-the-chroot-base-lock-and-the-orphan-sweep) |
-| `-cache-dir` | **required, no default**: the OCI artifact cache. It must be on a reflink-capable filesystem — Btrfs, or XFS with `reflink=1`; ext4, overlayfs and tmpfs do not support reflink. Startup probes this directory and fails fast with a clear error when it cannot reflink; there is intentionally no deep-copy fallback |
+| `-cache-dir` | **required, no default**: the OCI artifact cache. Put it on a reflink-capable filesystem — Btrfs, or XFS with `reflink=1`; ext4, overlayfs and tmpfs do not support reflink. Startup probes this directory and warns when it cannot reflink; per-sandbox disks then fall back to full copies, and a read-only or unwritable cache directory still fails the probe with the underlying I/O error |
 | `-netns-dir` | where `ip netns` keeps namespace handles (default `/var/run/netns`); created by `run` if absent and it can |
 | `-assets-dir` | the root the four asset paths derive from (default `/usr/share/aiboxd/assets`). Absolute; a relative value is made absolute once against the CWD. A supplied `-jailer`/`-kernel`/etc. wins over the derived path |
 | `-vmm-uid`, `-vmm-gid` | one pair, passed to the jailer **and** to the TAP owner, so they cannot drift |
 
-### `-cache-dir` must be on a reflink-capable filesystem
+### `-cache-dir` and reflink
 
 Per-sandbox writable disks and snapshots are created with `cp --reflink=always`.
-There is intentionally no deep-copy fallback: silently copying a full image
-artifact per sandbox would turn a metadata-cost clone into a multi-megabyte write,
-so a filesystem that cannot reflink is refused rather than accepted.
+When the filesystem cannot reflink, the cloner removes the partial destination
+and retries with `cp --reflink=never`, so a sandbox still runs on a full copy —
+correct, but multi-megabyte per clone instead of a metadata-cost clone.
 
 Use Btrfs, or XFS with `reflink=1` (check an existing XFS mount with `xfs_info`).
 ext4, overlayfs and tmpfs do not support reflink. At startup on `-backend=real`,
 aiboxd probes the configured `-cache-dir` with a temporary clone. On an
-unsupported filesystem it fails fast with an error naming the directory and the
-remedy, and it removes the temporary probe files. A read-only or unwritable cache
-directory fails the same preflight with the underlying I/O error instead of a
-reflink-capability message.
+unsupported filesystem it emits an advisory naming the directory and saying the
+daemon will fall back to full copies, and it removes the temporary probe files.
+A read-only or unwritable cache directory still fails the preflight with the
+underlying I/O error instead of an advisory.
 
 ### ARM64 (aarch64) hosts
 
@@ -164,6 +164,7 @@ absolutely on `ExecStart`. `aiboxd install` is the step that puts it there.
 aiboxd install                                  # PREFIX=/usr/local, DESTDIR=
 aiboxd install -destdir /tmp/stage               # same tree under /tmp/stage
 aiboxd install -prefix /usr -assets-prefix /srv/aiboxd/assets
+aiboxd install -backend real                     # write backend = "real" into config
 ```
 
 With no `-binary`, `aiboxd install` installs the executable that is running the
@@ -171,7 +172,8 @@ command; `-unitdir` defaults to `<prefix>/lib/systemd/system`, so a `-prefix`
 install puts the unit under the same prefix as the binary. The systemd unit
 template is embedded in the binary (`contrib/embed.go`), so an installed binary
 needs no checkout beside it. `make install` is a wrapper around this, so the
-Makefile variables `PREFIX`, `DESTDIR` and `ASSETS_PREFIX` still work.
+Makefile variables `PREFIX`, `DESTDIR` and `ASSETS_PREFIX` still work; it uses
+the defaults for `-state-dir`, `-log-file` and `-backend`.
 
 | what | where | how |
 |---|---|---|
@@ -180,6 +182,7 @@ Makefile variables `PREFIX`, `DESTDIR` and `ASSETS_PREFIX` still work.
 | a config example | `$(DESTDIR)/etc/aiboxd/config.toml.example` | mode 0644, always written |
 | the config | `$(DESTDIR)/etc/aiboxd/config.toml` | mode 0644, written on first install only when absent and never overwritten; the installed unit reads this path |
 | the assets | `$(DESTDIR)$(ASSETS_PREFIX)/` | **five files only**, ~138 MB |
+| the state directory | `$(DESTDIR)<state-dir>/` | mode 0755, with `jail/` and `cache/` subdirectories; `<state-dir>` defaults to `/var/lib/aiboxd` |
 
 `ASSETS_PREFIX` defaults to `/usr/share/aiboxd/assets` — the binary's own
 default, hard-coded in the Makefile rather than derived from `PREFIX`. Deriving
@@ -189,26 +192,43 @@ exists to prevent. Change it only together with `assets-dir` in the config.
 
 `-state-dir` (default `/var/lib/aiboxd`) and `-log-file` (default
 `/var/log/aiboxd.log`) are written into the generated config example and, on
-first install, `config.toml`. `[log] file` is always active. With the default
-state directory the token, jail and cache paths stay commented and agree with
-the daemon defaults; a custom `-state-dir` emits active `token-file`,
-`chroot-base` and `cache-dir` keys so the daemon uses the same paths that
-`uninstall -purge` removes. All layout paths (`-prefix`, `-unitdir`, `-configdir`,
-`-assets-prefix`, `-state-dir`, `-log-file`) must be absolute, clean, non-root
-paths with no `..` segment and no quotes, backslashes or control characters, and
-must resolve inside `-destdir` when set; invalid values are refused before any
-write. The unit's `StateDirectory=aiboxd` still pre-creates only
-`/var/lib/aiboxd`, so a custom state directory must exist and be writable by
-the service; under `-backend=real` its `jail` and `cache` subdirectories
-(`chroot-base` and `cache-dir`) must exist too. An existing `config.toml` is never overwritten, so
-a later install changes only `config.toml.example`.
+first install, `config.toml`. `[log] file` is always active; the generated
+config also always emits active `token-file`, `chroot-base`, `cache-dir` and
+`assets-dir` keys, plus `backend = "fake"` or `"real"` from `-backend`, so the
+daemon uses the same paths `install` created and `uninstall -purge` removes.
+All layout paths (`-prefix`, `-unitdir`, `-configdir`, `-assets-prefix`,
+`-state-dir`, `-log-file`) must be absolute, clean, non-root paths with no `..`
+segment and no quotes, backslashes or control characters, and must resolve
+inside `-destdir` when set; invalid values are refused before any write.
+`install` creates the state, jail and cache directories (0755) through its
+filesystem seam and refuses a symlinked component under `-destdir`. An existing
+`config.toml` is never overwritten, so a later install changes only
+`config.toml.example`; `-backend` only affects the first install's file.
+
+A live install (no `-destdir`) also creates the `aiboxd` group idempotently
+(`groupadd --force`), pre-creates `<state-dir>/token` as `root:aiboxd` mode
+`0640` (or fixes an existing token's owner and mode while preserving its
+contents), prints a `sudo usermod -aG aiboxd <user>` instruction on every live
+install (joining the group is the one-time step; then re-login or `newgrp
+aiboxd`), and enables and restarts the service:
+`systemctl enable <unit path>`, `systemctl daemon-reload`, then
+`systemctl restart aiboxd.service`. A missing `groupadd` or `systemctl` warns
+and continues; any other failure fails the install. **`aiboxd` group membership
+is privileged:** members can read `/var/lib/aiboxd/token` and so hold the
+daemon's full bearer credential — root-equivalent API access, since the API
+creates and drives root-privileged sandboxes. Treat it like the `docker` group
+and add only trusted users. A staged install (`-destdir`) makes no systemctl
+calls and skips group and token work entirely, so it needs no root; a package
+that wants group access must create the `aiboxd` group itself and set the token
+`root:aiboxd` mode `0640`.
 
 **Host runtime dependencies and packaging.** At runtime `-backend=real` invokes
 these host tools: `ip` (`iproute2`) for netns, veth, TAP and route lookup;
 `nft` (`nftables`) for egress NAT, with `iptables` (`iptables`) as the fallback
 when `nft` is not installed; `sysctl` (`procps-ng` on Arch, `procps` on
 Debian) for forwarding and proxy-ARP; `cp --reflink=always` (`coreutils`) for
-per-sandbox disk reflinks; `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI
+per-sandbox disk reflinks (falling back to `cp --reflink=never` full copies when
+reflink is unsupported); `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI
 layers into ext4 artifacts; and `systemd` for the unit. The Debian and Arch
 templates in `../packaging/` (see [`../packaging/README.md`](../packaging/README.md))
 list those dependencies. The Arch `PKGBUILD` hash-pins the Firecracker tarball
@@ -367,13 +387,17 @@ interrupted install cannot leave a half-written binary, unit or link (the
 directory `fsync` ignores `EINVAL`/`ENOTSUP`). The config file is the one write
 guarded by an existence check: an existing `config.toml` is never overwritten.
 
-`make uninstall` removes the eight installed files it wrote (binary, unit,
-config example and five assets) and leaves empty directories in place. It never
-`rm -rf`s the asset root: that path may hold an operator's own files, and
-deleting the wrong tree is worse than having no uninstall. `/etc/aiboxd/config.toml`,
-`/var/lib/aiboxd` (the generated token, the jail) and `/var/log/aiboxd.log` are
-kept for the same reason — they are state or operator settings, not
-installation.
+`make uninstall` on a live system first stops and disables `aiboxd.service`
+(`systemctl stop aiboxd.service`, `systemctl disable aiboxd.service`), removes
+the eight installed files it wrote (binary, unit, config example and five
+assets), then runs `systemctl daemon-reload`; a `-destdir` uninstall makes no
+systemctl calls. A missing `systemctl` warns and continues. It leaves empty
+directories in place and never `rm -rf`s the asset root: that path may hold an
+operator's own files, and deleting the wrong tree is worse than having no
+uninstall. `/etc/aiboxd/config.toml`, `/var/lib/aiboxd` (the generated token,
+the jail) and `/var/log/aiboxd.log` are kept for the same reason — they are
+state or operator settings, not installation. The `aiboxd` group is
+intentionally left in place.
 
 `aiboxd uninstall --purge` (or `make uninstall-purge`) performs the same
 eight-file removal and then additionally removes `<configdir>/config.toml`
@@ -389,8 +413,8 @@ under `-destdir` are refused during purge. Every removal honors `-destdir`, the 
 directories are kept, missing paths are ignored so a second purge is a no-op,
 and symlinks are removed as links without traversal. `-config` is accepted but
 ignored: purge uses `-configdir`, `-state-dir`, `-log-file` and the defaults and
-does not discover custom log or state paths from a config file. Default
-`uninstall` without `--purge` is unchanged and still keeps those paths.
+does not discover custom log or state paths from a config file. The `aiboxd`
+group is left in place even with `--purge`.
 
 ### Checksums
 

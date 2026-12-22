@@ -1,7 +1,6 @@
 package install
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -102,6 +101,9 @@ type Opts struct {
 	// LogFile is the daemon's log file, as an absolute path. Uninstall -purge
 	// removes it.
 	LogFile string
+	// Backend is the daemon backend written into config.toml: "fake" or "real".
+	// Empty resolves to "fake".
+	Backend string
 	// BinarySource is the already-built aiboxd to install. Empty means the
 	// running executable (the command surface fills this in).
 	BinarySource string
@@ -111,6 +113,14 @@ type Opts struct {
 	FetchDeps fetch.Deps                          // fetch deps for the arch check; zero is production
 	FS        *FSOps                              // filesystem seam; nil means real os operations
 	SameFile  func(os.FileInfo, os.FileInfo) bool // directory identity check; nil means os.SameFile
+	// Systemd runs one systemctl argument sequence. Nil means the real
+	// systemctl via exec.LookPath and exec.Command, with no shell.
+	Systemd func(args ...string) error
+	// LookupGroup resolves a group name to its gid. Nil means os/user.LookupGroup.
+	LookupGroup func(string) (int, error)
+	// GroupAdd creates a group. Nil means `groupadd --force <name>` via
+	// exec.LookPath and exec.Command, with no shell.
+	GroupAdd func(name string) error
 }
 
 // DefaultOpts is the Makefile's default layout, so `aiboxd install` with no flags
@@ -125,6 +135,7 @@ func DefaultOpts() *Opts {
 		ConfigDir:    "/etc/aiboxd",
 		StateDir:     defaultStateDir,
 		LogFile:      defaultLogFile,
+		Backend:      BackendFake,
 	}
 }
 
@@ -172,7 +183,15 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return ExitFail
 	}
 
+	if err := validateBackend(opts); err != nil {
+		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
+		return ExitFail
+	}
 	if err := validateOptsPaths(opts); err != nil {
+		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
+		return ExitFail
+	}
+	if err := validateRuntimeDirs(opts); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
 		return ExitFail
 	}
@@ -227,7 +246,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return code
 	}
 	// 3. The config example, and the real config when absent.
-	configBody := configExampleWithPaths(opts.AssetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts))
+	configBody := configExampleWithPaths(opts.AssetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts), resolvedBackend(opts))
 	if code := content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"), configBody, 0o644, stderr); code != 0 {
 		return code
 	}
@@ -261,6 +280,24 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return ExitFail
 	}
 
+	if err := createRuntimeDirs(opts); err != nil {
+		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
+		return ExitFail
+	}
+	groupReady := false
+	if opts.DestDir == "" {
+		gid, ready, code := ensureGroup(opts, stderr)
+		if code != ExitOK {
+			return code
+		}
+		groupReady = ready
+		if ready {
+			if code := ensureToken(opts, gid, stderr); code != ExitOK {
+				return code
+			}
+		}
+	}
+
 	fmt.Fprintln(stdout, "\ninstalled:")
 	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.Prefix, "bin", "aiboxd")))
 	fmt.Fprintf(stdout, "  %s  (ExecStart=%s)\n", opts.Under(filepath.Join(unitDir, "aiboxd.service")), execStart)
@@ -269,81 +306,13 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  %s\n", opts.Under(configPath))
 	}
 	fmt.Fprintf(stdout, "  %s/  (5 files)\n\n", opts.Under(opts.AssetsPrefix))
-	return ExitOK
-}
-
-// preflightAssets refuses a missing, non-regular or unreadable asset and a
-// dangling kernel link before any write, so a failed install leaves nothing
-// behind.
-func preflightAssets(opts *Opts, stderr io.Writer) int {
-	failed := false
-	for _, rel := range planAssetsFor(opts) {
-		p := filepath.Join(opts.AssetsDir, rel)
-		fi, err := os.Lstat(p)
-		if err != nil {
-			fmt.Fprintf(stderr, "MISSING: %s\n", p)
-			failed = true
-			continue
-		}
-		if rel == kernelLinkRel {
-			if _, err := os.Stat(p); err != nil {
-				fmt.Fprintf(stderr, "MISSING: %s (dangling kernel symlink: %v)\n", p, err)
-				failed = true
-			}
-			continue
-		}
-		if !fi.Mode().IsRegular() {
-			fmt.Fprintf(stderr, "BAD: %s is not a regular file (mode %v)\n", p, fi.Mode())
-			failed = true
-			continue
-		}
-		f, err := os.Open(p)
-		if err != nil {
-			fmt.Fprintf(stderr, "UNREADABLE: %s: %v\n", p, err)
-			failed = true
-			continue
-		}
-		f.Close()
+	if opts.DestDir == "" && groupReady {
+		printGroupInstruction(stdout)
 	}
-	if failed {
-		fmt.Fprintf(stderr, "FAILED: the asset tree %s/ is incomplete; run 'aiboxd assets fetch'\n", opts.AssetsDir)
-		fmt.Fprintln(stderr, "        (installing a unit now would give systemd a service that cannot start)")
-		return ExitFail
+	if opts.DestDir == "" {
+		if code := activateUnit(opts, filepath.Join(unitDir, "aiboxd.service"), stderr); code != ExitOK {
+			return code
+		}
 	}
 	return ExitOK
-}
-
-// preflightConfig checks config.toml before any write: absent means it will be
-// created; an existing path must resolve (no dangling symlink) to a readable
-// regular file, which an upgrade preserves. It reports whether a valid config
-// already exists.
-func preflightConfig(opts *Opts, stderr io.Writer) (bool, int) {
-	full := opts.Under(filepath.Join(opts.ConfigDir, "config.toml"))
-	fi, err := opts.fs().Lstat(full)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, ExitOK
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: stat %s: %v\n", full, err)
-		return false, ExitFail
-	}
-	if fi.Mode()&os.ModeSymlink != 0 {
-		target, serr := os.Stat(full)
-		if serr != nil {
-			fmt.Fprintf(stderr, "aiboxd install: %s is a dangling symlink: %v\n", full, serr)
-			return false, ExitFail
-		}
-		fi = target
-	}
-	if !fi.Mode().IsRegular() {
-		fmt.Fprintf(stderr, "aiboxd install: %s exists but is not a regular file (mode %v)\n", full, fi.Mode())
-		return false, ExitFail
-	}
-	f, err := os.Open(full)
-	if err != nil {
-		fmt.Fprintf(stderr, "aiboxd install: %s exists but is not readable: %v\n", full, err)
-		return false, ExitFail
-	}
-	f.Close()
-	return true, ExitOK
 }

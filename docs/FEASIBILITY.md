@@ -158,7 +158,7 @@ list.
 | containerd | hard requirement | **dropped from the lifecycle path** | Vercel's own explainer says its infrastructure is independent of Kata; containerd's unique contribution reduces to refcounted GC/leases and pull robustness, which are available as libraries; the shim is the largest single work item; and two sources of truth create the orphan-reaper race |
 | containerd shim | write `containerd-shim-<name>-v2` translating `TaskService` → `AgentService` | **write a supervisor that speaks `AgentService` directly** | removes a translation layer; halves processes per VM; `GET /v1/vms` becomes a journal read |
 | devmapper | required once OCI images are in scope | **not required** | pull → merge → `mkfs.ext4 -d` → virtio-blk needs no device-mapper; the direct path was run end to end with no devmapper, snapshotter or containerd daemon |
-| writable layer | pack overlayfs directory to ext4 per boot | **reflink clone from a cached ext4 artifact** | measured 23 ms for a 4 GiB clone on XFS versus 1,737 ms on ext4; needs nothing in the guest; the reflinked file is itself the snapshot delta; requires XFS or btrfs |
+| writable layer | pack overlayfs directory to ext4 per boot | **reflink clone from a cached ext4 artifact** | measured 23 ms for a 4 GiB clone on XFS versus 1,737 ms on ext4; needs nothing in the guest; the reflinked file is itself the snapshot delta; XFS or btrfs for reflink, otherwise falls back to a full copy |
 | warm pool | pool of pre-booted leased VMs, 5-minute lease TTL | **dropped; warm snapshot cache with on-demand restore** | neither Vercel nor E2B runs a pool of leased running VMs; cold boot is small relative to a session; a 5-minute TTL cannot bound a 1–24 hour session |
 | memory snapshot/restore | deferred to v2 | **not needed for Vercel parity** | Vercel's `stop()` snapshots the filesystem only; resume boots a fresh session from that artifact; lazy memory restore is out of scope, not deferred |
 | density | ~337 VMs per 64 GiB host for idle snapshot-restored forks | **~34 concurrent agentic sessions per 64 GiB host, RAM-bound in practice** | guest pages never return to the host; `-max-sandboxes` is the only admission check; `aiboxd status` reports the bounds side by side |
@@ -562,9 +562,11 @@ is constructed. Four are downloadable files, in two upstream releases:
 `p1.erofs` is the shared read-only `vda` and is download-only: it is a prebuilt
 Kata guest OS that needs Kata's osbuilder toolchain to build, and it is copied
 into every jail rather than cloned. The writable `vdb` is not an asset — it is
-built at runtime from the OCI image and reflink-cloned per sandbox. The three
-remaining checked entries are operator-created directories (`-chroot-base`,
-`-cache-dir`, `-netns-dir`). OVMF/edk2, `System.map-*`, `vmlinuz-*`, initrds and
+built at runtime from the OCI image and reflink-cloned per sandbox (falling back
+to a full copy when reflink is unsupported). The two required directories
+`-chroot-base` and `-cache-dir` are created by `aiboxd install` under its state
+directory; `-netns-dir` is created by `run` if absent and it can. OVMF/edk2,
+`System.map-*`, `vmlinuz-*`, initrds and
 `kata-containers*.img` have no code reference: Firecracker boots with `--no-api`
 and direct kernel boot, so there is no firmware stage.
 

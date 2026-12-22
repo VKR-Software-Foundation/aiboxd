@@ -26,9 +26,18 @@ Maintainer contact in every file is
 
 There is deliberately **no `debian/install`**. `debian/rules`'s
 `override_dh_auto_install` invokes `aiboxd install -destdir debian/aiboxd`,
-which writes the binary, unit, config example and five assets directly into the
-package staging directory. No files are left in `debian/tmp`, so `dh_install`
-has nothing to copy and `dh_missing` has nothing to report.
+which writes the binary, unit, config example, state directory and five assets
+directly into the package staging directory. A `-destdir` install stages files
+only: it makes no systemctl calls and skips the live `aiboxd` group and token
+setup, so a package that wants group access must create the `aiboxd` group
+itself as a follow-up and set the token `root:aiboxd` mode `0640` (and stage
+the active config paths accordingly). `aiboxd` group membership is privileged:
+members can read `/var/lib/aiboxd/token` and so hold the daemon's full bearer
+credential — root-equivalent API access, since the API creates and drives
+root-privileged sandboxes; treat it like the `docker` group and add only
+trusted users. No files
+are left in `debian/tmp`, so `dh_install` has nothing to copy and `dh_missing`
+has nothing to report.
 
 ## Supported architecture
 
@@ -64,7 +73,7 @@ The daemon invokes these host tools at runtime:
 | `ip` — `iproute2` | netns, veth, TAP and default-route lookup |
 | `nft` and/or `iptables` — `nftables`, `iptables` | egress NAT; the daemon prefers nft and falls back to iptables |
 | `sysctl` — `procps` (Debian) / `procps-ng` (Arch) | forwarding and proxy-ARP host knobs |
-| `cp --reflink=always` — `coreutils` | per-sandbox disk reflinks |
+| `cp --reflink=always` — `coreutils` | per-sandbox disk reflinks; falls back to `cp --reflink=never` full copies when reflink is unsupported |
 | `mkfs.ext4` — `e2fsprogs >= 1.43.3` | packing OCI layer trees into ext4 artifacts |
 | `systemd` | `aiboxd.service` unit |
 

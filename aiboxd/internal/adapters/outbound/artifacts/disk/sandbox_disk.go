@@ -16,30 +16,43 @@ import (
 )
 
 // ErrReflinkUnsupported is returned when the destination filesystem cannot
-// reflink. It is a NAMED error on purpose: cloning must fail loudly rather than
-// silently falling back to a full copy of a 64 MiB artifact per sandbox
-// (demo/cmd/reflink/main.go:62-65 treats a cp failure as fatal for the same
-// reason).
+// reflink AND the explicit full-copy fallback also fails. The fallback is loud,
+// not silent: cp --reflink=always is tried first so a reflink-capable filesystem
+// never copies, and only an unsupported-reflink failure triggers the
+// cp --reflink=never retry.
 var ErrReflinkUnsupported = errors.New("artifact filesystem does not support reflink")
 
-// clone gives one sandbox its own writable artifact at metadata cost.
+// clone gives one sandbox its own writable artifact, at metadata cost when the
+// filesystem supports reflink.
 //
-// --reflink=always is mandatory: it makes cp FAIL rather than fall back to a
-// full copy when the filesystem cannot reflink (demo/cmd/reflink/main.go:62-65
-// treats that failure as fatal). A silent fallback would turn a ~1 ms clone of
-// 64 MiB into a 64 MiB copy per sandbox.
+// --reflink=always is tried first: it makes cp FAIL rather than silently fall
+// back to a full copy when the filesystem cannot reflink. On that specific
+// failure the partial destination is removed and an explicit, operator-visible
+// cp --reflink=never retry runs; if the retry also fails the error wraps
+// ErrReflinkUnsupported and the fallback error. Non-reflink cp failures (missing
+// source, permissions, I/O) never trigger the fallback.
 //
 // This is exposed for the runtime-side caller that materialises per-sandbox
 // disks; Materialize itself returns a shared, cached artifact and cannot mint a
 // per-sandbox path.
 func (c *Cloner) clone(ctx context.Context, src, dst string) error {
 	if err := c.run(ctx, "cp", "--reflink=always", src, dst); err != nil {
-		if isReflinkUnsupported(err) {
-			return fmt.Errorf("%w (%s -> %s): %v; put the artifact root on a "+
-				"reflink-capable filesystem (btrfs/xfs) — a full copy per sandbox is not "+
-				"an acceptable fallback", ErrReflinkUnsupported, src, dst, err)
+		if !isReflinkUnsupported(err) {
+			return fmt.Errorf("clone %s -> %s: %w", src, dst, err)
 		}
-		return fmt.Errorf("clone %s -> %s: %w", src, dst, err)
+		if rmErr := os.Remove(dst); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return fmt.Errorf("%w: %s -> %s: remove partial destination before full-copy fallback: %w",
+				ErrReflinkUnsupported, src, dst, rmErr)
+		}
+		if fbErr := c.run(ctx, "cp", "--reflink=never", src, dst); fbErr != nil {
+			if rmErr := os.Remove(dst); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				return fmt.Errorf("%w: %s -> %s: reflink unsupported (%v); full-copy fallback failed: %w; remove partial destination: %v",
+					ErrReflinkUnsupported, src, dst, err, fbErr, rmErr)
+			}
+			return fmt.Errorf("%w: %s -> %s: reflink unsupported (%v); full-copy fallback failed: %w",
+				ErrReflinkUnsupported, src, dst, err, fbErr)
+		}
+		return nil
 	}
 	return nil
 }
@@ -58,8 +71,9 @@ func NewCloner(r runner.Runner) *Cloner {
 	return &Cloner{run: r}
 }
 
-// Clone copies src to dst with cp --reflink=always, failing with
-// ErrReflinkUnsupported when the destination filesystem cannot reflink.
+// Clone copies src to dst with cp --reflink=always, falling back explicitly to
+// cp --reflink=never after removing any partial destination when the filesystem
+// cannot reflink. A failed fallback wraps ErrReflinkUnsupported.
 func (c *Cloner) Clone(ctx context.Context, src, dst string) error { return c.clone(ctx, src, dst) }
 
 // isReflinkUnsupported reports whether cp failed because the filesystem cannot
@@ -69,10 +83,12 @@ func isReflinkUnsupported(err error) bool {
 	if !errors.As(err, &ce) {
 		return false
 	}
-	low := strings.ToLower(ce.StderrText())
-	return strings.Contains(low, "operation not supported") ||
-		strings.Contains(low, "invalid argument") ||
-		strings.Contains(low, "reflink")
+	low := strings.ToLower(strings.TrimSpace(ce.StderrText()))
+	if strings.Contains(low, "failed to clone") {
+		return strings.Contains(low, "operation not supported") ||
+			strings.Contains(low, "invalid argument")
+	}
+	return low == "operation not supported"
 }
 
 // Writable mints one sandbox's writable disk from the image artifact.
@@ -83,7 +99,8 @@ func isReflinkUnsupported(err error) bool {
 // sandbox id can make a clone land among cached images (see layout.ImageRoot).
 // The clone is a reflink (cp --reflink=always, via Cloner), so a 64 MiB image
 // costs metadata rather than 64 MiB per sandbox — and when the filesystem cannot
-// reflink it FAILS with ErrReflinkUnsupported instead of quietly copying.
+// reflink the Cloner falls back explicitly to a full copy, failing with
+// ErrReflinkUnsupported if that fallback also fails.
 //
 // It is a no-op with an error when art carries no image: cloning "" would either
 // be refused by cp or, worse, produce a missing path the VMM then rejects with

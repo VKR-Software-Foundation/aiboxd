@@ -536,10 +536,11 @@ trees named by live records are kept). Non-settled sandboxes are reconciled to
 fails startup before the sweep. `-backend=fake` remains ephemeral, and command
 logs/ledger stay ephemeral. Sync on stop — plain stop *and* an explicit capture —
 is best-effort, so a crash between the last guest write and the bounded `sync`
-can lose that write (the failure the resume spike observed on its first run). The backing store is assumed to be
-**reflink-capable** (XFS/btrfs); on a filesystem without reflink the copy is a
-full copy — correct, but not cheap — and the store reports the error rather than
-silently degrading.
+can lose that write (the failure the resume spike observed on its first run).
+The backing store is reflink-capable on XFS/btrfs; on a filesystem without
+reflink the cloner removes the partial destination and retries with a full copy
+— correct, but not cheap — and the startup preflight emits an advisory naming
+the directory. Real probe I/O errors still fail startup.
 
 **Internal `meta.json` sizeBytes is 0.** The manifest the store writes beside a
 snapshot's disk (last, atomically, after the rootfs) carries `sizeBytes:0`: it is
