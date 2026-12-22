@@ -211,13 +211,11 @@ func TestSnapshotImportsOnlyStdlibAndAllowed(t *testing.T) {
 
 // TestSnapshotHasOneExportTestFile is the test-placement and root-shape rule for
 // this slice: behaviour tests live in internal/domain/snapshot/tests (package
-// tests), no production subpackage carries a test file, the root carries at most
-// one export_test.go for the identifiers an external test package cannot reach,
-// and the root stays thin: at most four production files, 600 lines total, and
-// no production file over 350 lines.
+// tests), no production directory carries a test file — the root included — and
+// the root stays thin: at most four production files, 600 lines total, and no
+// production file over 350 lines.
 func TestSnapshotHasOneExportTestFile(t *testing.T) {
-	// No test file may live in a production subpackage, and the root may carry
-	// at most its single export_test.go.
+	// No test file may live in a production directory, the root included.
 	for _, dir := range prodDirs {
 		full := filepath.Join(snapshotRoot, dir)
 		entries, err := os.ReadDir(full)
@@ -228,12 +226,9 @@ func TestSnapshotHasOneExportTestFile(t *testing.T) {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), "_test.go") {
 				continue
 			}
-			if dir == "" && e.Name() == "export_test.go" {
-				continue
-			}
 			if dir == "" {
 				t.Errorf("internal/snapshot carries test file %s; behaviour tests belong in "+
-					"internal/snapshot/tests and the slice may carry only one export_test.go", e.Name())
+					"internal/snapshot/tests and the root carries no test files", e.Name())
 				continue
 			}
 			t.Errorf("%s/%s is a test file in a production directory; move it to %s/tests as "+

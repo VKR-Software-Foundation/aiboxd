@@ -1,16 +1,15 @@
-package daemon
+package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon/handlers"
-	"aiboxd/internal/adapters/inbound/daemon/httpx"
-	"aiboxd/internal/adapters/inbound/daemon/views"
-	"aiboxd/internal/domain/command"
 	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 )
 
 // TestEveryRouteRejectsAMissingToken is the table the whole feature is for: for
@@ -23,24 +22,24 @@ import (
 // served" is not an escape hatch: they answer 401 here, never 501, because a
 // route with no handler must not become an unauthenticated hole.
 func TestEveryRouteRejectsAMissingToken(t *testing.T) {
-	table := newHarness(t).srv.table
-	if len(table) == 0 {
+	routes := newHarness(t).srv.Routes()
+	if len(routes) == 0 {
 		t.Fatal("route table is empty; this walk would pass on nothing")
 	}
-	for _, rt := range table {
-		t.Run(rt.method+" "+rt.pattern, func(t *testing.T) {
+	for _, rt := range routes {
+		t.Run(rt.Method+" "+rt.Pattern, func(t *testing.T) {
 			fresh := newHarness(t)
 			// The harness authenticates by default; this test is about the
 			// ABSENCE of the credential, so it is turned off here.
 			fresh.SetAuth(false)
-			rec := fresh.do(t, rt.method, fillParams(rt.pattern), bodyFor(rt))
+			rec := fresh.do(t, rt.Method, fillParams(rt.Pattern), bodyFor(rt.Method, rt.Pattern))
 
 			wantStatus(t, rec, http.StatusUnauthorized)
-			if got := errorCode(t, rec); got != CodeUnauthorized {
+			if got := errorCode(t, rec); got != daemon.CodeUnauthorized {
 				t.Fatalf("%s %s without a token: error.code = %q, want %q; body %s",
-					rt.method, rt.pattern, got, CodeUnauthorized, rec.Body.String())
+					rt.Method, rt.Pattern, got, daemon.CodeUnauthorized, rec.Body.String())
 			}
-			assertNoSideEffect(t, fresh, rt.method+" "+rt.pattern)
+			assertNoSideEffect(t, fresh, rt.Method+" "+rt.Pattern)
 		})
 	}
 }
@@ -49,18 +48,19 @@ func TestEveryRouteRejectsAMissingToken(t *testing.T) {
 // The same walk with the header must NOT be a 401, or the gate would be a door
 // with no key.
 func TestEveryRouteAcceptsTheToken(t *testing.T) {
-	for _, rt := range routes() {
-		t.Run(rt.method+" "+rt.pattern, func(t *testing.T) {
+	for _, rt := range newHarness(t).srv.Routes() {
+		t.Run(rt.Method+" "+rt.Pattern, func(t *testing.T) {
 			h := newHarness(t)
-			r := authed(httptest.NewRequest(rt.method, fillParams(rt.pattern), bytes.NewReader(bodyFor(rt))))
-			if bodyFor(rt) != nil {
+			body := bodyFor(rt.Method, rt.Pattern)
+			r := authed(httptest.NewRequest(rt.Method, fillParams(rt.Pattern), bytes.NewReader(body)))
+			if body != nil {
 				r.Header.Set("Content-Type", "application/json")
 			}
 			rec := httptest.NewRecorder()
 			h.srv.ServeHTTP(rec, r)
 			if rec.Code == http.StatusUnauthorized {
 				t.Fatalf("%s %s WITH the correct token answered 401: %s",
-					rt.method, rt.pattern, rec.Body.String())
+					rt.Method, rt.Pattern, rec.Body.String())
 			}
 		})
 	}
@@ -89,8 +89,8 @@ func TestWrongTokenIsRejected(t *testing.T) {
 			h.srv.ServeHTTP(rec, r)
 
 			wantStatus(t, rec, http.StatusUnauthorized)
-			if got := errorCode(t, rec); got != CodeUnauthorized {
-				t.Errorf("error.code = %q, want %q; body %s", got, CodeUnauthorized, rec.Body.String())
+			if got := errorCode(t, rec); got != daemon.CodeUnauthorized {
+				t.Errorf("error.code = %q, want %q; body %s", got, daemon.CodeUnauthorized, rec.Body.String())
 			}
 			if strings.Contains(rec.Body.String(), testToken) {
 				t.Errorf("the 401 body echoes the configured token: %s", rec.Body.String())
@@ -233,19 +233,19 @@ func TestUnauthenticatedCreateHasNoSideEffects(t *testing.T) {
 // string a client can match, and statusForCode is the single place it acquires
 // 401.
 func TestUnauthorizedCodeMapsTo401(t *testing.T) {
-	if CodeUnauthorized == "" {
+	if daemon.CodeUnauthorized == "" {
 		t.Fatal("CodeUnauthorized is empty")
 	}
-	if got := httpx.StatusForCode(CodeUnauthorized); got != http.StatusUnauthorized {
-		t.Fatalf("statusForCode(%q) = %d, want 401", CodeUnauthorized, got)
+	if got := httpx.StatusForCode(daemon.CodeUnauthorized); got != http.StatusUnauthorized {
+		t.Fatalf("statusForCode(%q) = %d, want 401", daemon.CodeUnauthorized, got)
 	}
 	// The 401 must not have become a control signal: the SDK's withResume
 	// retries only on 410 and the two 422 codes (sandbox.js:35-49), and a code
 	// outside resumeSignalCodes must never carry one of those statuses.
-	if resumeSignalCodes[CodeUnauthorized] {
-		t.Fatalf("CodeUnauthorized (%q) is one of the SDK's resume codes", CodeUnauthorized)
+	if resumeSignalCodes[daemon.CodeUnauthorized] {
+		t.Fatalf("CodeUnauthorized (%q) is one of the SDK's resume codes", daemon.CodeUnauthorized)
 	}
-	if got := httpx.StatusForCode(CodeUnauthorized); got == http.StatusGone || got == http.StatusUnprocessableEntity {
+	if got := httpx.StatusForCode(daemon.CodeUnauthorized); got == http.StatusGone || got == http.StatusUnprocessableEntity {
 		t.Fatalf("the 401 path maps to %d; 410 and 422 are the SDK's resume signals", got)
 	}
 }
@@ -255,24 +255,9 @@ func TestUnauthorizedCodeMapsTo401(t *testing.T) {
 // It is defence in depth for the startup check — a caller that constructs the
 // server some other way than the binary does cannot end up with an open
 // listener.
-//
-// The state is built by copying the harness's table onto a zero token rather
-// than by calling SetAuthToken(""), because that setter PANICS on an empty
-// value (a wiring bug must fail at the call that expresses it). What is under
-// test is the server that exists without one, which is the zero value.
 func TestServerWithoutATokenRefuses(t *testing.T) {
 	h := newHarness(t)
-	bare := &Server{
-		table: h.srv.table,
-		deps: &handlers.Deps{
-			Create:   h.createUC,
-			Repo:     h.repo,
-			Views:    views.NewStore(),
-			Commands: command.NewCommandRegistry(),
-			Records:  handlers.NewRecordView(),
-		},
-		// token is deliberately the zero value.
-	}
+	bare := daemon.NewSandboxServer(h.createUC, h.repo, h.imageMap, daemon.ServerOptions{})
 
 	// Even a request that presents the empty token is refused: "" is not a
 	// credential, and there is nothing to compare against.
@@ -300,9 +285,9 @@ func TestUnauthorizedBodyIsTheEnvelope(t *testing.T) {
 
 	assertEnvelope(t, "GET /v2/sandboxes without a token", rec)
 	var body struct {
-		Error   *ErrorBody       `json:"error"`
-		Code    *json.RawMessage `json:"code"`
-		Message *json.RawMessage `json:"message"`
+		Error   *daemon.ErrorBody `json:"error"`
+		Code    *json.RawMessage  `json:"code"`
+		Message *json.RawMessage  `json:"message"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("401 body %s is not JSON: %v", rec.Body.String(), err)
@@ -311,7 +296,7 @@ func TestUnauthorizedBodyIsTheEnvelope(t *testing.T) {
 		t.Errorf("the 401 body has top-level code/message keys; the SDK reads them under error: %s",
 			rec.Body.String())
 	}
-	if body.Error == nil || body.Error.Code != CodeUnauthorized {
-		t.Errorf("error.code = %+v, want %q", body.Error, CodeUnauthorized)
+	if body.Error == nil || body.Error.Code != daemon.CodeUnauthorized {
+		t.Errorf("error.code = %+v, want %q", body.Error, daemon.CodeUnauthorized)
 	}
 }

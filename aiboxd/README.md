@@ -233,9 +233,12 @@ internal/adapters/inbound/cli ──▶ internal/domain/sandbox/usecase ──�
 internal/adapters/outbound/fake ──▶ internal/domain/*/ports, internal/domain
 
 internal/adapters/inbound/daemon ──▶ internal/domain/{command,sandbox}, and its
-                              own subpackages (dto, handlers, httpx, views;
-                              handlers is a thin root over shared plus the
-                              sandbox/command/snapshot/fs feature packages).
+                              own subpackages (dto, handlers, httpx, router,
+                              views; handlers is a thin root over shared plus
+                              the sandbox/command/snapshot/fs feature packages;
+                              handlers and views also depend on
+                              internal/domain/{guestfs,snapshot} and
+                              internal/shared/{image,kernel}).
                               Every production directory has a closed allow-list
                               and no subpackage imports the root:
                               TestDaemonImportsOnlyItsAllowedSlices

@@ -1,6 +1,6 @@
 //go:build linux
 
-package manifest_test
+package tests
 
 import "golang.org/x/sys/unix"
 

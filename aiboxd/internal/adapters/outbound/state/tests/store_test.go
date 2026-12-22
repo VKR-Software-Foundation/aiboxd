@@ -454,3 +454,62 @@ func TestSaveErrorIsReportedToOnError(t *testing.T) {
 		t.Fatal("a save failure was not reported to the error handler")
 	}
 }
+
+func persistTestRecord(t *testing.T, id string) sandbox.Record {
+	t.Helper()
+	return sandbox.Record{
+		ID:           id,
+		Image:        testImage(t, "alpine:3.20"),
+		MemoryMiB:    sandbox.MemoryMiB(256),
+		VCPUs:        sandbox.VCPUs(1),
+		State:        sandbox.StateStopped,
+		SessionEpoch: 1,
+	}
+}
+
+// TestPersistSerializesCollectionAndWrite pins that snapshot collection happens
+// inside the persist lock: an older save that is still collecting must finish
+// writing before a newer save collects and writes, so an older snapshot can
+// never overwrite a newer manifest.
+func TestPersistSerializesCollectionAndWrite(t *testing.T) {
+	store := state.NewStore(t.TempDir())
+	oldRec := persistTestRecord(t, "sb-old")
+	newRec := persistTestRecord(t, "sb-new")
+
+	collecting := make(chan struct{})
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	var oldErr, newErr error
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		oldErr = store.SaveSandboxesFrom(func() []sandbox.Record {
+			close(collecting)
+			<-release
+			return []sandbox.Record{oldRec}
+		})
+	}()
+	<-collecting // the older save holds the persist lock while collecting
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		newErr = store.SaveSandboxesFrom(func() []sandbox.Record {
+			return []sandbox.Record{newRec}
+		})
+	}()
+	close(release)
+	wg.Wait()
+	if oldErr != nil || newErr != nil {
+		t.Fatalf("persist errors = old %v, new %v", oldErr, newErr)
+	}
+
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(loaded.Sandboxes) != 1 || loaded.Sandboxes[0].ID != "sb-new" {
+		t.Fatalf("persisted sandboxes = %+v, want the newer record sb-new", loaded.Sandboxes)
+	}
+}

@@ -1,9 +1,6 @@
-package daemon
+package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon/handlers"
-	"aiboxd/internal/domain/sandbox"
-	"aiboxd/internal/domain/snapshot"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +8,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/handlers"
+	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/snapshot"
 )
 
 // TestSnapshotRoutesNotShadowedByNameRoute walks the table the way the
@@ -38,13 +40,13 @@ func TestSnapshotRoutesNotShadowedByNameRoute(t *testing.T) {
 	}
 	h := newHarness(t)
 	for _, tc := range cases {
-		p, rt, err := h.srv.lookup(httptest.NewRequest(tc.method, tc.target, nil))
+		p, rt, err := h.srv.Lookup(httptest.NewRequest(tc.method, tc.target, nil))
 		if err != nil {
 			t.Errorf("%s %s: lookup: %v", tc.method, tc.target, err)
 			continue
 		}
-		if rt.pattern != tc.pattern || rt.method != tc.method {
-			t.Errorf("%s %s resolved to %s %s, want %s", tc.method, tc.target, rt.method, rt.pattern, tc.pattern)
+		if rt.Pattern != tc.pattern || rt.Method != tc.method {
+			t.Errorf("%s %s resolved to %s %s, want %s", tc.method, tc.target, rt.Method, rt.Pattern, tc.pattern)
 			continue
 		}
 		for k, want := range tc.params {
@@ -58,8 +60,8 @@ func TestSnapshotRoutesNotShadowedByNameRoute(t *testing.T) {
 	// routes, with the method the literal route does not own: a GET of a
 	// sandbox named "snapshots" is the LIST, by contract, precisely because the
 	// list is registered first — that is the trade this ordering makes.
-	if _, rt, err := h.srv.lookup(httptest.NewRequest(http.MethodPost, "/v2/sandboxes/snapshots", nil)); err == nil {
-		t.Errorf("POST /v2/sandboxes/snapshots resolved to %s %s; there is no such route", rt.method, rt.pattern)
+	if _, rt, err := h.srv.Lookup(httptest.NewRequest(http.MethodPost, "/v2/sandboxes/snapshots", nil)); err == nil {
+		t.Errorf("POST /v2/sandboxes/snapshots resolved to %s %s; there is no such route", rt.Method, rt.Pattern)
 	}
 }
 
@@ -79,7 +81,7 @@ func TestSnapshotSessionReturnsSnapshotAndStoppedSession(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	var body CreateSnapshotResponse
+	var body daemon.CreateSnapshotResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -138,7 +140,7 @@ func TestSnapshotDTOCarriesEveryZodField(t *testing.T) {
 	required := []string{"id", "sourceSessionId", "region", "status",
 		"sizeBytes", "createdAt", "updatedAt"}
 
-	dto := SnapshotDTO{
+	dto := daemon.SnapshotDTO{
 		ID:              "snap-1",
 		SourceSessionID: "sess_a",
 		Region:          "iad1",
@@ -223,7 +225,7 @@ func TestSnapshotDTOCarriesEveryZodField(t *testing.T) {
 // createError produces is an *APIError, so a sentinel that is not mapped would
 // still render as the generic 500 rather than reaching a client raw.
 func TestSnapshotHandleErrorsNeverLeakARawError(t *testing.T) {
-	var apiErr *APIError
+	var apiErr *daemon.APIError
 	for _, err := range []error{
 		sandbox.ErrImageAndSource,
 		snapshot.ErrSnapshotNotFound,
@@ -244,8 +246,8 @@ func TestStopErrorRefusesNoFailedState(t *testing.T) {
 	if err == nil {
 		t.Fatal("stopError returned nil for a surviving process")
 	}
-	apiErr, ok := err.(*APIError)
-	if !ok || apiErr.Err.Code == CodeSandboxNotResumable {
+	apiErr, ok := err.(*daemon.APIError)
+	if !ok || apiErr.Err.Code == daemon.CodeSandboxNotResumable {
 		t.Fatalf("stopError(ErrProcessSurvived) = %#v; a surviving VMM is cleanable, not terminal", err)
 	}
 }

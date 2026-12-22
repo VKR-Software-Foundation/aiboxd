@@ -56,7 +56,7 @@ func TestConfigIsALeafOnTheStandardLibrary(t *testing.T) {
 	seen := map[string][]string{}
 	for _, e := range entries {
 		name := e.Name()
-		if !e.IsDir() && strings.HasSuffix(name, "_test.go") && name != "export_test.go" {
+		if !e.IsDir() && strings.HasSuffix(name, "_test.go") {
 			t.Errorf("%s/%s is a test file in a production directory; move it to tests/ as package tests",
 				dir, name)
 			continue

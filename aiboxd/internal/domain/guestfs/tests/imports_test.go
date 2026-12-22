@@ -212,10 +212,10 @@ func TestGuestfsImportsOnlyStdlibAndAllowed(t *testing.T) {
 
 // TestGuestfsHasOneExportTestFile is the test-placement and root-shape rule for
 // this slice: behaviour tests live in internal/domain/guestfs/tests (package
-// tests), no production directory carries a test file, the root carries NO
-// export_test.go (the decode probe is driven through exported
-// model.DecompressedCounter), and the root stays thin: at most four production
-// files, 600 lines total, and no production file over 350 lines.
+// tests), no production directory carries a test file — the root included (the
+// decode probe is driven through exported model.DecompressedCounter) — and the
+// root stays thin: at most four production files, 600 lines total, and no
+// production file over 350 lines.
 func TestGuestfsHasOneExportTestFile(t *testing.T) {
 	for _, dir := range prodDirs {
 		full := filepath.Join(guestfsRoot, dir)
@@ -229,7 +229,7 @@ func TestGuestfsHasOneExportTestFile(t *testing.T) {
 			}
 			if dir == "" {
 				t.Errorf("internal/guestfs carries test file %s; behaviour tests belong in "+
-					"internal/guestfs/tests and the root carries no export_test.go", e.Name())
+					"internal/guestfs/tests and the root carries no test files", e.Name())
 				continue
 			}
 			t.Errorf("%s/%s is a test file in a production directory; move it to %s/tests as "+

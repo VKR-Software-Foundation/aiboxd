@@ -97,10 +97,12 @@ var bannedSuffixBasenames = []string{
 // isBannedBasename implements R2 from 06-convention.md: generic bucket names
 // anywhere under internal/ and cmd/, excluding generated *.pb.go, doc.go,
 // errors.go, dispatch.go/exports.go (exempt at any depth; real files live in
-// cli/daemonverbs), and *_test.go helpers.
+// cli/daemonverbs). Among *_test.go names, the export suite family
+// (export_test.go / export_*_test.go) is banned outright; production
+// directories may not contain any *_test.go at all (TestNoRootTestFiles).
 func isBannedBasename(name string) bool {
 	if strings.HasSuffix(name, "_test.go") {
-		return false
+		return strings.HasPrefix(name, "export_")
 	}
 	if strings.HasSuffix(name, ".pb.go") {
 		return false
@@ -321,44 +323,18 @@ func TestSliceRootsStayThin(t *testing.T) {
 	})
 }
 
-// isExportTestFile reports whether name is one of the white-box export test
-// files allowed at a slice root: export_test.go or export_<group>_test.go.
-func isExportTestFile(name string) bool {
-	return strings.HasPrefix(name, "export_") && strings.HasSuffix(name, "_test.go")
-}
-
-// TestNoRootTestFiles keeps wire tests in tests/ and allows only the bounded
-// white-box export suite at a slice root: export_test.go and behaviour-named
-// export_*_test.go siblings, capped per root so the suite cannot grow back into
-// a monolith.
+// TestNoRootTestFiles keeps all tests in tests/ packages: no *_test.go may
+// live in a production directory.
 func TestNoRootTestFiles(t *testing.T) {
-	const maxExportFilesPerRoot = 16
 	scan := scanModule(t)
-	seenExports := 0
 	for _, rel := range sortedProdDirs(scan) {
-		info := scan.dirs[rel]
-		exports := 0
-		for _, name := range info.testFiles {
-			if isExportTestFile(name) {
-				exports++
-				seenExports++
-				if !isSliceRoot(rel, scan.dirs) {
-					t.Errorf("%s/%s: export test files are only allowed at a slice root", rel, name)
-				}
-				continue
-			}
-			if legacyRootTestDirs[rel] {
-				continue
-			}
+		if legacyRootTestDirs[rel] {
+			continue
+		}
+		for _, name := range scan.dirs[rel].testFiles {
 			t.Errorf("%s/%s: *_test.go in a production directory (move it to %s/tests as package tests)",
 				rel, name, rel)
 		}
-		if exports > maxExportFilesPerRoot {
-			t.Errorf("%s: %d export test files; at most %d per slice root", rel, exports, maxExportFilesPerRoot)
-		}
-	}
-	if seenExports == 0 {
-		t.Fatal("no export test files found; the slice-root allow rule would pass vacuously")
 	}
 	for rel := range legacyRootTestDirs {
 		info := scan.dirs[rel]
@@ -366,13 +342,7 @@ func TestNoRootTestFiles(t *testing.T) {
 			t.Errorf("legacy root-test exemption %s is not a production dir; remove stale entry", rel)
 			continue
 		}
-		hasRootTest := false
-		for _, name := range info.testFiles {
-			if !isExportTestFile(name) {
-				hasRootTest = true
-			}
-		}
-		if !hasRootTest {
+		if len(info.testFiles) == 0 {
 			t.Errorf("legacy root-test exemption %s has no root *_test.go; remove stale entry", rel)
 		}
 	}
@@ -504,6 +474,7 @@ func TestLayoutGuardInspectedSlices(t *testing.T) {
 		"helpers.go", "foo_helpers.go", "common.go", "util.go", "foo_util.go",
 		"shared.go", "misc.go", "other.go", "miscellaneous.go",
 		"foo_bodies.go", "foo_paths.go", "types.go", "for_tests.go", "assertions.go",
+		"export_test.go", "export_auth_test.go",
 	} {
 		if !isBannedBasename(name) {
 			t.Errorf("isBannedBasename(%q) = false; want true", name)

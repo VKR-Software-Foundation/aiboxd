@@ -217,13 +217,13 @@ func (s *Store) SaveSnapshots(records []snapshot.Snapshot) error {
 	return s.persist(snapshotsFile, func() any { return encodeSnapshots(records) })
 }
 
-// saveSandboxesFrom collects and writes the sandbox manifest under one lock.
-func (s *Store) saveSandboxesFrom(records func() []sandbox.Record) error {
+// SaveSandboxesFrom collects and writes the sandbox manifest under one lock.
+func (s *Store) SaveSandboxesFrom(records func() []sandbox.Record) error {
 	return s.persist(sandboxesFile, func() any { return encodeSandboxes(records()) })
 }
 
-// saveSnapshotsFrom collects and writes the snapshot manifest under one lock.
-func (s *Store) saveSnapshotsFrom(records func() []snapshot.Snapshot) error {
+// SaveSnapshotsFrom collects and writes the snapshot manifest under one lock.
+func (s *Store) SaveSnapshotsFrom(records func() []snapshot.Snapshot) error {
 	return s.persist(snapshotsFile, func() any { return encodeSnapshots(records()) })
 }
 
@@ -232,9 +232,9 @@ func (s *Store) saveSnapshotsFrom(records func() []snapshot.Snapshot) error {
 // concurrent hooks from writing their snapshots out of order.
 func (s *Store) Wire(repo *sandbox.Repo, reg *snapshot.SnapshotRegistry) {
 	repo.SetOnChange(func() {
-		_ = s.saveSandboxesFrom(repo.Records)
+		_ = s.SaveSandboxesFrom(repo.Records)
 	})
 	reg.SetOnChange(func() {
-		_ = s.saveSnapshotsFrom(reg.Records)
+		_ = s.SaveSnapshotsFrom(reg.Records)
 	})
 }

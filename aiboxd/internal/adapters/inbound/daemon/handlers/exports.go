@@ -11,8 +11,8 @@ import (
 	domainsnapshot "aiboxd/internal/domain/snapshot"
 )
 
-// The wire exports the root package and the white-box suite spell: aliases and
-// forwarders onto the feature packages, not second implementations.
+// The wire exports the root package spells: aliases and forwarders onto the
+// feature packages, not second implementations.
 
 // Defaults for the wire fields a client may omit.
 const (

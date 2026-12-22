@@ -1,10 +1,6 @@
-package daemon
+package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon/dto"
-	"aiboxd/internal/adapters/inbound/daemon/handlers"
-	"aiboxd/internal/adapters/inbound/daemon/httpx"
-	"aiboxd/internal/domain/sandbox"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,17 +8,24 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/dto"
+	"aiboxd/internal/adapters/inbound/daemon/handlers"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
+	"aiboxd/internal/adapters/inbound/daemon/router"
+	"aiboxd/internal/domain/sandbox"
 )
 
 // TestPathEscapesBaseIsNotAResumeSignal keeps the traversal refusal inside the
 // set of statuses the SDK does not retry: it is a 400, and 400 is not a resume
 // code (sandbox.js:35-49).
 func TestPathEscapesBaseIsNotAResumeSignal(t *testing.T) {
-	if resumeSignalCodes[CodePathEscapesBase] {
-		t.Fatalf("%q is a resume signal; the traversal refusal must not be", CodePathEscapesBase)
+	if resumeSignalCodes[daemon.CodePathEscapesBase] {
+		t.Fatalf("%q is a resume signal; the traversal refusal must not be", daemon.CodePathEscapesBase)
 	}
-	if httpx.StatusForCode(CodePathEscapesBase) != http.StatusBadRequest {
-		t.Fatalf("statusForCode(%q) = %d, want 400", CodePathEscapesBase, httpx.StatusForCode(CodePathEscapesBase))
+	if httpx.StatusForCode(daemon.CodePathEscapesBase) != http.StatusBadRequest {
+		t.Fatalf("statusForCode(%q) = %d, want 400", daemon.CodePathEscapesBase, httpx.StatusForCode(daemon.CodePathEscapesBase))
 	}
 }
 
@@ -42,14 +45,14 @@ func TestPathEscapesBaseIsNotAResumeSignal(t *testing.T) {
 // stdin. This test is the one place that pair is asserted, because the handler
 // delegates the status to statusForCode rather than choosing it.
 func TestCommandStdinUnavailableIs400(t *testing.T) {
-	if got := httpx.StatusForCode(CodeCommandStdinUnavailable); got != http.StatusBadRequest {
+	if got := httpx.StatusForCode(daemon.CodeCommandStdinUnavailable); got != http.StatusBadRequest {
 		t.Fatalf("statusForCode(%q) = %d, want 400: pipe-stdin.js:93-97 matches "+
 			"`status === 400 && code === \"command_stdin_unavailable\"` and nothing else",
-			CodeCommandStdinUnavailable, got)
+			daemon.CodeCommandStdinUnavailable, got)
 	}
-	if CodeCommandStdinUnavailable != "command_stdin_unavailable" {
+	if daemon.CodeCommandStdinUnavailable != "command_stdin_unavailable" {
 		t.Fatalf("CodeCommandStdinUnavailable = %q, want the exact string pipe-stdin.js:96 compares",
-			CodeCommandStdinUnavailable)
+			daemon.CodeCommandStdinUnavailable)
 	}
 }
 
@@ -58,12 +61,12 @@ func TestCommandStdinUnavailableIs400(t *testing.T) {
 // (sandbox.js:35-49); this code must be none of them, and it must not acquire
 // one of those statuses either.
 func TestCommandStdinUnavailableIsNotAResumeCode(t *testing.T) {
-	if resumeSignalCodes[CodeCommandStdinUnavailable] {
-		t.Fatalf("%q is one of the SDK's resume codes (sandbox.js:35-49)", CodeCommandStdinUnavailable)
+	if resumeSignalCodes[daemon.CodeCommandStdinUnavailable] {
+		t.Fatalf("%q is one of the SDK's resume codes (sandbox.js:35-49)", daemon.CodeCommandStdinUnavailable)
 	}
-	switch got := httpx.StatusForCode(CodeCommandStdinUnavailable); got {
+	switch got := httpx.StatusForCode(daemon.CodeCommandStdinUnavailable); got {
 	case http.StatusGone, http.StatusUnprocessableEntity:
-		t.Fatalf("statusForCode(%q) = %d; 410 and 422 are the resume signals", CodeCommandStdinUnavailable, got)
+		t.Fatalf("statusForCode(%q) = %d; 410 and 422 are the resume signals", daemon.CodeCommandStdinUnavailable, got)
 	}
 }
 
@@ -74,11 +77,11 @@ func TestCommandStdinUnavailableIsNotAResumeCode(t *testing.T) {
 // first is a state to recover from at the sandbox level, the second is "your
 // stdin is gone, stop piping".
 func TestCommandStdinUnavailableIsNotAConflict(t *testing.T) {
-	if httpx.StatusForCode(CodeCommandStdinUnavailable) == httpx.StatusForCode(CodeSandboxStopped) {
+	if httpx.StatusForCode(daemon.CodeCommandStdinUnavailable) == httpx.StatusForCode(daemon.CodeSandboxStopped) {
 		t.Fatal("command_stdin_unavailable and sandbox_stopped share a status; the SDK treats " +
 			"them differently (pipe-stdin.js:93-97 vs sandbox.js:35-49)")
 	}
-	if CodeCommandStdinUnavailable == CodeCommandNotFound {
+	if daemon.CodeCommandStdinUnavailable == daemon.CodeCommandNotFound {
 		t.Fatal("an unwritable pipe and an unknown command share a code; the first is 400 and " +
 			"the second is 404 command_not_found")
 	}
@@ -89,12 +92,12 @@ func TestCommandStdinUnavailableIsNotAConflict(t *testing.T) {
 // written down.
 func TestCapacityExhaustedCodeIsNotAResumeSignal(t *testing.T) {
 	for _, reserved := range []string{"snapshot_not_found", "sandbox_stopping", "sandbox_snapshotting"} {
-		if CodeSandboxCapacityExhausted == reserved {
+		if daemon.CodeSandboxCapacityExhausted == reserved {
 			t.Fatalf("%q collides with a withResume control signal", reserved)
 		}
 	}
-	if got := httpx.StatusForCode(CodeSandboxCapacityExhausted); got != http.StatusServiceUnavailable {
-		t.Errorf("statusForCode(%q) = %d, want 503", CodeSandboxCapacityExhausted, got)
+	if got := httpx.StatusForCode(daemon.CodeSandboxCapacityExhausted); got != http.StatusServiceUnavailable {
+		t.Errorf("statusForCode(%q) = %d, want 503", daemon.CodeSandboxCapacityExhausted, got)
 	}
 }
 
@@ -103,7 +106,7 @@ func TestCapacityExhaustedCodeIsNotAResumeSignal(t *testing.T) {
 // default would turn every validation failure into a 500.
 func TestCreateErrorKeepsValidationAt400OnceCapacityExists(t *testing.T) {
 	err := handlers.CreateError("sb", errors.Join(sandbox.ErrAtCapacity, errors.New("detail")))
-	if got := httpx.StatusForCode(err.(*APIError).Err.Code); got != http.StatusServiceUnavailable {
+	if got := httpx.StatusForCode(err.(*httpx.APIError).Err.Code); got != http.StatusServiceUnavailable {
 		t.Errorf("ErrAtCapacity mapped to %d, want 503", got)
 	}
 }
@@ -115,8 +118,8 @@ func TestErrorStatusMapsTheLostHandle(t *testing.T) {
 	if status != http.StatusConflict {
 		t.Errorf("status = %d, want %d", status, http.StatusConflict)
 	}
-	if body.Err.Code != CodeSandboxNotReady {
-		t.Errorf("error.code = %q, want %q", body.Err.Code, CodeSandboxNotReady)
+	if body.Err.Code != daemon.CodeSandboxNotReady {
+		t.Errorf("error.code = %q, want %q", body.Err.Code, daemon.CodeSandboxNotReady)
 	}
 }
 
@@ -206,21 +209,21 @@ func TestStatusForCodeResumeSignals(t *testing.T) {
 		code string
 		want int
 	}{
-		{CodeSandboxStopped, http.StatusGone},
-		{CodeSnapshotNotFound, http.StatusGone},
-		{CodeSandboxStopping, http.StatusUnprocessableEntity},
-		{CodeSandboxSnapshotting, http.StatusUnprocessableEntity},
-		{CodeSandboxNotResumable, http.StatusConflict},
-		{CodeSandboxNotReady, http.StatusConflict},
-		{CodeSandboxExists, http.StatusConflict},
-		{CodeCommandNotFinished, http.StatusConflict},
-		{CodeGuestCommandFailed, http.StatusConflict},
+		{daemon.CodeSandboxStopped, http.StatusGone},
+		{daemon.CodeSnapshotNotFound, http.StatusGone},
+		{daemon.CodeSandboxStopping, http.StatusUnprocessableEntity},
+		{daemon.CodeSandboxSnapshotting, http.StatusUnprocessableEntity},
+		{daemon.CodeSandboxNotResumable, http.StatusConflict},
+		{daemon.CodeSandboxNotReady, http.StatusConflict},
+		{daemon.CodeSandboxExists, http.StatusConflict},
+		{daemon.CodeCommandNotFinished, http.StatusConflict},
+		{daemon.CodeGuestCommandFailed, http.StatusConflict},
 		// Unchanged neighbours, asserted so a re-shuffle of the switch cannot
 		// move them silently.
-		{CodeSandboxNotFound, http.StatusNotFound},
-		{CodeCommandStdinUnavailable, http.StatusBadRequest},
-		{CodeUnauthorized, http.StatusUnauthorized},
-		{CodeSandboxCapacityExhausted, http.StatusServiceUnavailable},
+		{daemon.CodeSandboxNotFound, http.StatusNotFound},
+		{daemon.CodeCommandStdinUnavailable, http.StatusBadRequest},
+		{daemon.CodeUnauthorized, http.StatusUnauthorized},
+		{daemon.CodeSandboxCapacityExhausted, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		if got := httpx.StatusForCode(tc.code); got != tc.want {
@@ -237,12 +240,12 @@ func TestErrorEnvelopeForGoneAnd422(t *testing.T) {
 		code string
 		want int
 	}{
-		{CodeSandboxStopped, http.StatusGone},
-		{CodeSnapshotNotFound, http.StatusGone},
-		{CodeSandboxStopping, http.StatusUnprocessableEntity},
-		{CodeSandboxSnapshotting, http.StatusUnprocessableEntity},
-		{CodeSandboxNotResumable, http.StatusConflict},
-		{CodeSandboxExists, http.StatusConflict},
+		{daemon.CodeSandboxStopped, http.StatusGone},
+		{daemon.CodeSnapshotNotFound, http.StatusGone},
+		{daemon.CodeSandboxStopping, http.StatusUnprocessableEntity},
+		{daemon.CodeSandboxSnapshotting, http.StatusUnprocessableEntity},
+		{daemon.CodeSandboxNotResumable, http.StatusConflict},
+		{daemon.CodeSandboxExists, http.StatusConflict},
 	}
 	for _, tc := range cases {
 		t.Run(tc.code, func(t *testing.T) {
@@ -266,7 +269,7 @@ func TestErrorEnvelopeForGoneAnd422(t *testing.T) {
 			if !ok {
 				t.Fatalf("body %s has no top-level \"error\" object", rec.Body.String())
 			}
-			var body ErrorBody
+			var body daemon.ErrorBody
 			if err := json.Unmarshal(inner, &body); err != nil {
 				t.Fatalf("error object %s: %v", inner, err)
 			}
@@ -353,18 +356,20 @@ func TestResumeSignalsAreScoped(t *testing.T) {
 		{"no route", http.MethodGet, "/v2/nowhere", nil},
 	}
 
+	srv := newTestServer(t)
+
 	// Every registered route must be exercised, so the invariant is total.
 	covered := map[string]bool{}
 	for _, tr := range triggers {
-		for _, rt := range routes() {
-			if _, ok := matchPath(rt.segments(), tr.target); ok && rt.method == tr.method {
-				covered[rt.method+" "+rt.pattern] = true
+		for _, rt := range srv.Routes() {
+			if _, ok := router.MatchPath(rt.Segments(), tr.target); ok && rt.Method == tr.method {
+				covered[rt.Method+" "+rt.Pattern] = true
 			}
 		}
 	}
-	for _, rt := range routes() {
-		if !covered[rt.method+" "+rt.pattern] {
-			t.Errorf("no trigger exercises %s %s", rt.method, rt.pattern)
+	for _, rt := range srv.Routes() {
+		if !covered[rt.Method+" "+rt.Pattern] {
+			t.Errorf("no trigger exercises %s %s", rt.Method, rt.Pattern)
 		}
 	}
 

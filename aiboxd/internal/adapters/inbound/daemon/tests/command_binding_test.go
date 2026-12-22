@@ -1,4 +1,4 @@
-package daemon
+package tests
 
 import (
 	"context"
@@ -38,7 +38,7 @@ func TestCommandStartBindsTheStreamsExecID(t *testing.T) {
 		t.Fatal("the command handler recorded no command")
 	}
 
-	execID := h.srv.execIDOf(cmdID)
+	execID := h.execIDOf(cmdID)
 	if execID == "" {
 		t.Fatal("the command is not bound to an exec id; the stdin route has no process to address, " +
 			"and the stream that could have named it is closed by the time the handler returns")
@@ -70,8 +70,8 @@ func TestCommandStartBindsEachCommandToItsOwnExecID(t *testing.T) {
 	}
 
 	var execIDs []string
-	for _, id := range h.srv.deps.Records.IDs() {
-		execIDs = append(execIDs, h.srv.execIDOf(id))
+	for _, id := range h.srv.Records.IDs() {
+		execIDs = append(execIDs, h.execIDOf(id))
 	}
 
 	if len(execIDs) != 2 {
@@ -98,10 +98,9 @@ func TestCommandStartWithoutAStdinWriterStillBinds(t *testing.T) {
 		t.Fatalf("start: status = %d; body %s", rec.Code, rec.Body.String())
 	}
 	cmdID := h.onlyCommandID()
-	if h.srv.execIDOf(cmdID) == "" {
+	if h.execIDOf(cmdID) == "" {
 		t.Fatal("a command started before SetStdinWriter is unbound; a later wiring would never reach it")
 	}
-	_ = context.Background
 }
 
 // emptyExecIDStream hides the inner stream's exec id, producing the wiring bug
@@ -137,7 +136,7 @@ func TestCommandBindFailureMarksRecordFailed(t *testing.T) {
 	if cmdID == "" {
 		t.Fatal("the command handler recorded no command")
 	}
-	record := h.srv.deps.Commands.Get("live", cmdID)
+	record := h.srv.Commands.Get("live", cmdID)
 	if record == nil {
 		t.Fatalf("command %q is not in the registry", cmdID)
 	}

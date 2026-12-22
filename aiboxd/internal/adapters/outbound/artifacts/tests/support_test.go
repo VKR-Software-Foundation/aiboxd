@@ -354,7 +354,7 @@ func canChownTo(uid, gid int) bool {
 
 // requireApplyCapable skips t when this process cannot chown to arbitrary uids,
 // which archive.Apply needs to preserve a layer's ownership. Mirrors
-// demo/internal/layers/apply_test.go:13-28: run `unshare -r go test ./...`
+// demo/internal/layers/tests/apply_test.go:14-29: run `unshare -r go test ./...`
 // when not root.
 func requireApplyCapable(t *testing.T) {
 	t.Helper()

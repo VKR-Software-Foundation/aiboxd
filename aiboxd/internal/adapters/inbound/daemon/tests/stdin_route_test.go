@@ -1,9 +1,11 @@
-package daemon
+package tests
 
 import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/daemon"
 )
 
 // TestStdinRouteGoneOrResumeCodeWalk: whatever the stdin route answers for its
@@ -40,7 +42,7 @@ func TestStdinProbeAnswersTheTotal(t *testing.T) {
 	if got.Code != http.StatusOK {
 		t.Fatalf("probe: status = %d; body %s", got.Code, got.Body.String())
 	}
-	var body CommandStdinResponse
+	var body daemon.CommandStdinResponse
 	if err := json.Unmarshal(got.Body.Bytes(), &body); err != nil {
 		t.Fatalf("probe: %v; body %s", err, got.Body.String())
 	}
@@ -64,7 +66,7 @@ func TestStdinWriteDecodesBase64AndTracksTheTotal(t *testing.T) {
 	if got.Code != http.StatusOK {
 		t.Fatalf("write: status = %d; body %s", got.Code, got.Body.String())
 	}
-	var body CommandStdinResponse
+	var body daemon.CommandStdinResponse
 	if err := json.Unmarshal(got.Body.Bytes(), &body); err != nil {
 		t.Fatalf("write: %v; body %s", err, got.Body.String())
 	}
@@ -102,7 +104,7 @@ func TestStdinResendDoesNotDuplicateBytes(t *testing.T) {
 	if got.Code != http.StatusOK {
 		t.Fatalf("resend: status = %d; body %s", got.Code, got.Body.String())
 	}
-	var body CommandStdinResponse
+	var body daemon.CommandStdinResponse
 	if err := json.Unmarshal(got.Body.Bytes(), &body); err != nil {
 		t.Fatalf("resend: %v", err)
 	}
@@ -152,8 +154,8 @@ func TestStdinWriteAfterCloseIsUnavailable(t *testing.T) {
 	if got.Code != http.StatusBadRequest {
 		t.Fatalf("write after close: status = %d, want 400; body %s", got.Code, got.Body.String())
 	}
-	if code := errorCode(t, got); code != CodeCommandStdinUnavailable {
-		t.Fatalf("error.code = %q, want %q", code, CodeCommandStdinUnavailable)
+	if code := errorCode(t, got); code != daemon.CodeCommandStdinUnavailable {
+		t.Fatalf("error.code = %q, want %q", code, daemon.CodeCommandStdinUnavailable)
 	}
 }
 
@@ -169,7 +171,7 @@ func TestStdinShortWriteIsReportedAndPoisonsThePipe(t *testing.T) {
 	if got.Code != http.StatusOK {
 		t.Fatalf("short write: status = %d; body %s", got.Code, got.Body.String())
 	}
-	var body CommandStdinResponse
+	var body daemon.CommandStdinResponse
 	if err := json.Unmarshal(got.Body.Bytes(), &body); err != nil {
 		t.Fatalf("short write: %v", err)
 	}
@@ -180,13 +182,13 @@ func TestStdinShortWriteIsReportedAndPoisonsThePipe(t *testing.T) {
 	// The next write can only start at 3, and the bytes at 3..8 are gone, so
 	// anything that needs to write is refused.
 	got = h.post(t, "/v2/sandboxes/sessions/sess_live/cmd/cmd_1/stdin", []byte(`{"data":"aGVsbG8=","offset":3}`))
-	if got.Code != http.StatusBadRequest || errorCode(t, got) != CodeCommandStdinUnavailable {
+	if got.Code != http.StatusBadRequest || errorCode(t, got) != daemon.CodeCommandStdinUnavailable {
 		t.Fatalf("write after a short write: status = %d, code = %q; want 400 %q",
-			got.Code, errorCode(t, got), CodeCommandStdinUnavailable)
+			got.Code, errorCode(t, got), daemon.CodeCommandStdinUnavailable)
 	}
 }
 
-// TestStdinResponseHasTheExactlyTwoKeys: CommandStdinResponse is {command,
+// TestStdinResponseHasExactlyTheTwoKeys: CommandStdinResponse is {command,
 // bytesWritten} (validators.js:162 and api-client.js:49). A renamed or extra key
 // breaks the SDK's parse.
 func TestStdinResponseHasExactlyTheTwoKeys(t *testing.T) {

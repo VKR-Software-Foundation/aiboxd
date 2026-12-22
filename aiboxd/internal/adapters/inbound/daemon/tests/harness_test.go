@@ -2,6 +2,7 @@ package tests
 
 import (
 	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 
 	"aiboxd/internal/domain/command"
 	commandstore "aiboxd/internal/domain/command/store"
@@ -13,10 +14,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"aiboxd/internal/adapters/outbound/fake"
+)
+
+// The wire status literals the assertions read. They are the strings the SDK
+// accepts (validators.js:84-92), spelled once so a test cannot pass on a typo.
+const (
+	wireRunning = "running"
+	wireStopped = "stopped"
+	wireFailed  = "failed"
 )
 
 // harness is one server wired against the in-memory fakes: a real
@@ -326,4 +337,142 @@ func (h *harness) servedThenStopped(t *testing.T, name string) string {
 	created := h.create(t, name)
 	h.stopSession(t, created.Session.ID)
 	return created.Session.ID
+}
+
+// wantStatus fails with the body attached: a 401 assertion whose failure shows
+// only "got 200" hides whether a handler ran.
+func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if rec.Code != want {
+		t.Fatalf("status = %d, want %d; body %s", rec.Code, want, rec.Body.String())
+	}
+}
+
+// bindTestCommand puts a record in the registry, bound to the guest keys, and
+// returns it. No command is actually started: what is under test is the route,
+// and a running exec is what the binding describes.
+func bindTestCommand(t *testing.T, h *harness, sandboxID, commandID, execID string) *command.CommandRecord {
+	t.Helper()
+	dto := daemon.CommandDTO{ID: commandID, SessionID: "sess_" + sandboxID}
+	rec := h.srv.Commands.Put(sandboxID, command.Meta{ID: commandID})
+	h.srv.Records.Put(rec, dto)
+	if err := h.srv.Commands.BindStdin(rec, execID); err != nil {
+		t.Fatalf("BindStdin: %v", err)
+	}
+	return rec
+}
+
+// bindLiveCommand records a command on the `live` sandbox bound to execID. The
+// sandbox id is the one the route computes from sess_live, not a literal: the
+// registry key must be the same on both sides or every test would 404.
+func bindLiveCommand(t *testing.T, h *harness, execID string) *command.CommandRecord {
+	t.Helper()
+	return bindTestCommand(t, h, "live", "cmd_1", execID)
+}
+
+// onlyCommandID returns the single command id the registry holds, or "" if there
+// is none or more than one. The command tests start exactly one command per
+// sandbox, so "the only one" is unambiguous and needs no bookkeeping.
+func (h *harness) onlyCommandID() string {
+	ids := h.srv.Records.IDs()
+	if len(ids) != 1 {
+		return ""
+	}
+	return ids[0]
+}
+
+// execIDOf is the test-side lookup for "which guest exec is this command's stdin
+// bound to": the binding is the registry's, reached through the record the
+// handler stored, and no route exposes it.
+func (h *harness) execIDOf(commandID string) string {
+	for _, id := range h.srv.Records.IDs() {
+		if id != commandID {
+			continue
+		}
+		rec := h.srv.Records.RecordFor(id)
+		if rec == nil {
+			return ""
+		}
+		return rec.StdinExecID()
+	}
+	return ""
+}
+
+// waitForSignal blocks until sig is closed, failing after a bound that only
+// prevents a hang. A timeout here is a FAILURE, never a pass.
+func waitForSignal(t *testing.T, sig <-chan struct{}, msg string) {
+	t.Helper()
+	select {
+	case <-sig:
+	case <-time.After(3 * time.Second):
+		t.Fatal(msg)
+	}
+}
+
+// bodyFor is the request body a route needs to get past its own decoding, so a
+// 401 is not confused with a 400. An empty body is correct for every route that
+// takes none (the stop route sends content-length 0, capture.jsonl:21).
+func bodyFor(method, pattern string) []byte {
+	if method != http.MethodPost {
+		return nil
+	}
+	switch pattern {
+	case "/v3/sandboxes":
+		return []byte(`{"projectId":"prj_x","image":"vercel/sandbox/universal:latest"}`)
+	case "/v2/sandboxes/sessions/{sessionID}/fs/read",
+		"/v2/sandboxes/sessions/{sessionID}/fs/mkdir":
+		return []byte(`{"path":"/x"}`)
+	default:
+		return []byte(`{}`)
+	}
+}
+
+// assertNoSideEffect is the one place "nothing ran" is checked: no adapter was
+// touched, no sandbox was registered, and no view was written.
+func assertNoSideEffect(t *testing.T, h *harness, where string) {
+	t.Helper()
+	if calls := h.rec.Calls(); len(calls) != 0 {
+		t.Errorf("%s: the fakes recorded %v; the request was refused after dispatch, "+
+			"so a handler had already reached the ports", where, calls)
+	}
+	if ids := h.repo.IDs(); len(ids) != 0 {
+		t.Errorf("%s: the repo holds %v; a refused request must not create a sandbox", where, ids)
+	}
+	if n := len(h.srv.Views.All()); n != 0 {
+		t.Errorf("%s: the view store holds %d records; a refused request must not write one", where, n)
+	}
+	if n := len(h.runtime.Specs()); n != 0 {
+		t.Errorf("%s: the runtime booted %d machines; a refused request must not boot one", where, n)
+	}
+	if n := len(h.artifacts.Materialized()); n != 0 {
+		t.Errorf("%s: the artifact store materialized %d images", where, n)
+	}
+}
+
+// routeRequest issues the request that exercises a route: the pattern with a
+// well-formed stand-in for each parameter, and a body for the methods that take
+// one. Without a body a POST route fails at decode ("unexpected end of JSON
+// input"), which is an error too — but not the one the route's own logic
+// produces, so it would prove less.
+func routeRequest(t *testing.T, srv *daemon.Server, method, pattern string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	var req *http.Request
+	target := fillParams(pattern)
+	if method == http.MethodPost {
+		req = httptest.NewRequest(method, target, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+	} else {
+		req = httptest.NewRequest(method, target, nil)
+	}
+	authed(req)
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func renderDisagreement(t *testing.T, method, pattern string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	httpx.WriteError(rec, &daemon.DisagreementError{Pattern: pattern, Registered: method, Request: http.MethodPatch})
+	return rec
 }

@@ -2,10 +2,12 @@
 // it owns the HTTP adapter: server, route table, handlers, DTOs and wire views.
 // It may depend on the domain slices and its own subpackages; the rule is enforced by internal/adapters/inbound/daemon/tests/imports_test.go.
 //
-// It is the HTTP adapter's ROOT. It owns the Server, the route table, the
-// dispatcher and the composition seam; everything a route DOES lives in the
-// handlers subpackage and its feature packages, the error envelope and the gate
-// in httpx, the wire bodies in dto, and the per-sandbox wire state in views.
+// It is the HTTP adapter's ROOT. It owns the Server, the route table and the
+// composition seam; the generic dispatcher, path matching, auth gate, body cap
+// and route-scoped read deadlines live in the router subpackage; everything a
+// route DOES lives in the handlers subpackage and its feature packages, the
+// error envelope and the gate in httpx, the wire bodies in dto, and the
+// per-sandbox wire state in views.
 //
 // # Why the root is this thin
 //

@@ -27,8 +27,11 @@ type gatedStream struct {
 	waitRelease chan struct{}
 	waitStarted chan struct{}
 	exitCode    kernel.ExitCode
+	waitErr     error
 	waitOnce    sync.Once
 	closeOnce   sync.Once
+	mu          sync.Mutex
+	closes      int
 }
 
 func newGatedStream() *gatedStream {
@@ -62,10 +65,24 @@ func (s *gatedStream) Wait(ctx context.Context) (command.ExecResult, error) {
 	case <-ctx.Done():
 		return command.ExecResult{}, ctx.Err()
 	}
+	if s.waitErr != nil {
+		return command.ExecResult{}, s.waitErr
+	}
 	return command.ExecResult{ExitCode: s.exitCode}, nil
 }
 
-func (s *gatedStream) Close() error { return nil }
+func (s *gatedStream) Close() error {
+	s.mu.Lock()
+	s.closes++
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *gatedStream) closeCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closes
+}
 
 // wireStreamer replaces the harness's command streamer with streamer, keeping
 // the rest of the wiring (repo, machines, locks, runtime) the same.

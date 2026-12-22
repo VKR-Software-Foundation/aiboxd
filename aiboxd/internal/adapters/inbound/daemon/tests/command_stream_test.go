@@ -1,9 +1,6 @@
-package daemon
+package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon/handlers"
-	"aiboxd/internal/domain/command"
-	"aiboxd/internal/domain/sandbox"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -12,6 +9,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/handlers"
+	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
 )
 
 // TestCommandDefaultsCwdToTheSandboxCwd: cwd is a required string
@@ -59,7 +61,7 @@ func TestDetachedCommandDefaultsCwdToo(t *testing.T) {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 
-	var body CommandResponse
+	var body daemon.CommandResponse
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode detached body: %v", err)
 	}
@@ -178,7 +180,7 @@ func TestCommandWaitOverlapsCloseOnDisconnect(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("finish marker status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	var got CommandResponse
+	var got daemon.CommandResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode finish marker: %v", err)
 	}
@@ -297,7 +299,7 @@ func TestCommandClientDisconnectDoesNotCloseTheStream(t *testing.T) {
 	if marker.Code != http.StatusOK {
 		t.Fatalf("finish marker status = %d, want 200; body %s", marker.Code, marker.Body.String())
 	}
-	var got CommandResponse
+	var got daemon.CommandResponse
 	if err := json.Unmarshal(marker.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode finish marker: %v", err)
 	}

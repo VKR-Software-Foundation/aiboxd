@@ -1,9 +1,7 @@
-package daemon
+package tests
 
 import (
-	"aiboxd/internal/adapters/outbound/fake"
-	"aiboxd/internal/domain/command"
-	"aiboxd/internal/domain/sandbox"
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -12,7 +10,47 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
+	"aiboxd/internal/adapters/outbound/fake"
+	"aiboxd/internal/adapters/outbound/runtime/kata"
+	"aiboxd/internal/domain/command"
+	"aiboxd/internal/domain/sandbox"
 )
+
+// failAfterWriter is an http.ResponseWriter that accepts n Writes and then
+// returns an error, exactly as a socket write does once the peer is gone.
+type failAfterWriter struct {
+	mu        sync.Mutex
+	header    http.Header
+	buf       bytes.Buffer
+	okWrites  int
+	remaining int
+}
+
+func (w *failAfterWriter) Header() http.Header { return w.header }
+func (w *failAfterWriter) WriteHeader(int)     {}
+
+func (w *failAfterWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.remaining <= 0 {
+		return 0, errors.New("write: broken pipe")
+	}
+	w.remaining--
+	n, err := w.buf.Write(p)
+	w.okWrites++
+	return n, err
+}
+
+func (w *failAfterWriter) Flush() {}
+
+func (w *failAfterWriter) body() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
 
 // signalDeadlineContext reports DeadlineExceeded from a channel the test closes
 // only after Drain has begun waiting, keeping the deadline assertion without a
@@ -49,6 +87,76 @@ func (c *signalDeadlineContext) Err() error {
 }
 
 func (c *signalDeadlineContext) expire() { c.doneOnce.Do(func() { close(c.done) }) }
+
+// failOnDrainStreamer is the fake's streamer with a Wait that answers only when
+// the test releases it, and with handshakes that locate the handler precisely:
+//
+//   - drainEntered is closed once the FIRST chunk has been consumed by the
+//     handler. With a writer that fails on that record, consuming it is what
+//     sends the handler into detachRest, so the signal means "the drain has
+//     begun" without polling the registry.
+//   - chunkDrained is closed once detachRest has taken a chunk of its own, i.e.
+//     the handler is inside detachRest's loop with `done` still open. Failing the
+//     Wait after this point is what makes the in-loop `case c, ok := <-done` the
+//     arm that receives the closed channel.
+type failOnDrainStreamer struct {
+	inner        command.ExecStreamer
+	release      <-chan struct{}
+	drainEntered chan struct{}
+	chunkDrained chan struct{}
+}
+
+func (s *failOnDrainStreamer) Start(ctx context.Context, m sandbox.Machine, c command.Command) (command.ExecStream, error) {
+	inner, err := s.inner.Start(ctx, m, c)
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan []byte)
+	go func() {
+		defer close(out)
+		sent := 0
+		for chunk := range inner.Stdout() {
+			// The concatenation is not available, so the CHUNK COUNT is the
+			// handshake: the handler takes chunks in order, one at a time.
+			select {
+			case out <- chunk:
+			case <-ctx.Done():
+				return
+			}
+			sent++
+			switch sent {
+			case 1:
+				close(s.drainEntered)
+			case 2:
+				close(s.chunkDrained)
+			}
+		}
+	}()
+	return &failOnDrainStream{inner: inner, release: s.release, stdout: out}, nil
+}
+
+type failOnDrainStream struct {
+	inner   command.ExecStream
+	release <-chan struct{}
+	stdout  <-chan []byte
+}
+
+func (s *failOnDrainStream) Stdout() <-chan []byte { return s.stdout }
+func (s *failOnDrainStream) Stderr() <-chan []byte { return s.inner.Stderr() }
+
+func (s *failOnDrainStream) ContainerID() string { return s.inner.ContainerID() }
+func (s *failOnDrainStream) ExecID() string      { return s.inner.ExecID() }
+
+func (s *failOnDrainStream) Close() error { return s.inner.Close() }
+
+func (s *failOnDrainStream) Wait(ctx context.Context) (command.ExecResult, error) {
+	select {
+	case <-s.release:
+		return command.ExecResult{}, kata.ErrStreamReadFailed
+	case <-ctx.Done():
+		return command.ExecResult{}, ctx.Err()
+	}
+}
 
 // TestDetachedDrainRecordsAFailedWaitAsTheOutcome: a Wait that fails while the
 // handler is collecting a stream whose client is gone must still give the record
@@ -101,7 +209,7 @@ func TestDetachedDrainRecordsAFailedWaitAsTheOutcome(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- h.srv.deps.BindCommand()(w, req, Params{"sessionID": sessionID})
+		done <- h.srv.BindCommand()(w, req, httpx.Params{"sessionID": sessionID})
 	}()
 
 	// The handler cannot hand the stream to the drain until it has taken the
@@ -141,7 +249,7 @@ func TestDetachedDrainRecordsAFailedWaitAsTheOutcome(t *testing.T) {
 	if cmdID == "" {
 		t.Fatal("no command recorded")
 	}
-	rec := h.srv.deps.Commands.Get("drain-failed", cmdID)
+	rec := h.srv.Commands.Get("drain-failed", cmdID)
 	if rec == nil {
 		t.Fatal("the command record vanished")
 	}
@@ -153,8 +261,8 @@ func TestDetachedDrainRecordsAFailedWaitAsTheOutcome(t *testing.T) {
 	if failed == nil {
 		t.Fatal("the command finished with no failure recorded; a failed Wait leaves no exit code")
 	}
-	if failed.Code != CodeInternal {
-		t.Fatalf("failure code = %q, want %q", failed.Code, CodeInternal)
+	if failed.Code != daemon.CodeInternal {
+		t.Fatalf("failure code = %q, want %q", failed.Code, daemon.CodeInternal)
 	}
 	if !strings.Contains(failed.Message, "exit code could not be obtained") {
 		t.Fatalf("failure message = %q, want it to state that the exit code could not be "+
@@ -167,21 +275,21 @@ func TestDetachedDrainRecordsAFailedWaitAsTheOutcome(t *testing.T) {
 	mw := httptest.NewRecorder()
 	getReq := authed(httptest.NewRequest(http.MethodGet,
 		cmdPath(sessionID)+"/"+cmdID+"?wait=true", nil))
-	err := h.srv.deps.BindCommandGet()(mw, getReq, Params{"sessionID": sessionID, "cmdID": cmdID})
+	err := h.srv.BindCommandGet()(mw, getReq, httpx.Params{"sessionID": sessionID, "cmdID": cmdID})
 	if err == nil {
 		t.Fatalf("the finish marker answered %d with no error body %q; a failed Wait has no "+
 			"exit code to give", mw.Code, mw.Body.String())
 	}
-	var apiErr2 *APIError
+	var apiErr2 *daemon.APIError
 	if !errors.As(err, &apiErr2) {
 		t.Fatalf("finish marker error = %v (%T), want *APIError", err, err)
 	}
-	if apiErr2.Err.Code == CodeCommandNotFinished {
+	if apiErr2.Err.Code == daemon.CodeCommandNotFinished {
 		t.Fatalf("the finish marker answered %q for a command that already failed; a client "+
 			"retries that until pollTimeout", apiErr2.Err.Code)
 	}
-	if apiErr2.Err.Code != CodeInternal {
-		t.Errorf("marker error code = %q, want %q", apiErr2.Err.Code, CodeInternal)
+	if apiErr2.Err.Code != daemon.CodeInternal {
+		t.Errorf("marker error code = %q, want %q", apiErr2.Err.Code, daemon.CodeInternal)
 	}
 	if !strings.Contains(apiErr2.Err.Message, cmdID) {
 		t.Errorf("marker message = %q, want it to name command %q", apiErr2.Err.Message, cmdID)
@@ -245,7 +353,7 @@ func TestCommandStreamDisconnectDoesNotPinHandler(t *testing.T) {
 	if !ok {
 		t.Fatalf("session id %q is not parseable", sessionID)
 	}
-	rec := h.srv.deps.Commands.Get(sandboxID, cmdID)
+	rec := h.srv.Commands.Get(sandboxID, cmdID)
 	if rec == nil {
 		t.Fatal("the command record vanished")
 	}
@@ -320,7 +428,7 @@ func TestCommandStreamDisconnectDuringDrainDoesNotPinHandler(t *testing.T) {
 	if !ok {
 		t.Fatalf("session id %q is not parseable", sessionID)
 	}
-	rec := h.srv.deps.Commands.Get(sandboxID, cmdID)
+	rec := h.srv.Commands.Get(sandboxID, cmdID)
 	if rec == nil {
 		t.Fatal("the command record vanished")
 	}
@@ -397,7 +505,7 @@ func TestDetachedCommandIsTrackedByServerDrain(t *testing.T) {
 	if !ok {
 		t.Fatalf("session id %q is not parseable", sessionID)
 	}
-	record := h.srv.deps.Commands.Get(sandboxID, cmdID)
+	record := h.srv.Commands.Get(sandboxID, cmdID)
 	if record == nil {
 		t.Fatal("the command record vanished")
 	}
@@ -480,7 +588,7 @@ func TestDetachRecordsFinishOnlyAfterLogsDrained(t *testing.T) {
 	if !ok {
 		t.Fatalf("session id %q is not parseable", sessionID)
 	}
-	record := h.srv.deps.Commands.Get(sandboxID, cmdID)
+	record := h.srv.Commands.Get(sandboxID, cmdID)
 	if record == nil {
 		t.Fatal("the command record vanished")
 	}

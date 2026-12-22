@@ -1,4 +1,4 @@
-package layers
+package tests
 
 import (
 	"archive/tar"
@@ -7,19 +7,21 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/aiboxd/aiboxd/demo/internal/layers"
 )
 
 func TestSynthIsDeterministic(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := WriteSynth(dir); err != nil {
+	if _, err := layers.WriteSynth(dir); err != nil {
 		t.Fatalf("WriteSynth: %v", err)
 	}
-	for _, l := range SynthLayers {
+	for _, l := range layers.SynthLayers {
 		first, err := os.ReadFile(filepath.Join(dir, l.Name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, err := SynthBytes(l.Name)
+		second, err := layers.SynthBytes(l.Name)
 		if err != nil {
 			t.Fatalf("SynthBytes(%s): %v", l.Name, err)
 		}
@@ -28,10 +30,10 @@ func TestSynthIsDeterministic(t *testing.T) {
 		}
 	}
 	dir2 := t.TempDir()
-	if _, err := WriteSynth(dir2); err != nil {
+	if _, err := layers.WriteSynth(dir2); err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range SynthLayers {
+	for _, l := range layers.SynthLayers {
 		a, err := os.ReadFile(filepath.Join(dir, l.Name))
 		if err != nil {
 			t.Fatal(err)
@@ -50,10 +52,10 @@ func TestSynthParsesWithArchiveTar(t *testing.T) {
 	want := map[string][]string{
 		"01-base.tar":     {"a/", "a/gone", "a/stays", "b/", "b/stays", "etc/", "etc/hostname"},
 		"02-whiteout.tar": {"a/.wh.gone"},
-		"03-opaque.tar":   {"b/", "b/" + OpaqueWhiteout, "b/new"},
+		"03-opaque.tar":   {"b/", "b/" + layers.OpaqueWhiteout, "b/new"},
 	}
 	for name, names := range want {
-		b, err := SynthBytes(name)
+		b, err := layers.SynthBytes(name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -81,7 +83,7 @@ func TestSynthParsesWithArchiveTar(t *testing.T) {
 }
 
 func TestMetaLayerCarriesExpectedAttributes(t *testing.T) {
-	b, err := SynthBytes("04-meta.tar")
+	b, err := layers.SynthBytes("04-meta.tar")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,14 +167,14 @@ func TestMetaLayerCarriesExpectedAttributes(t *testing.T) {
 }
 
 func TestSynthLayersArePlainTar(t *testing.T) {
-	b, err := SynthBytes("01-base.tar")
+	b, err := layers.SynthBytes("01-base.tar")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(b) > 2 && b[0] == 0x1f && b[1] == 0x8b {
 		t.Fatal("base layer is gzipped; -from-tar must consume plain tar")
 	}
-	if _, err := CountEntries(bytes.NewReader(b)); err != nil {
+	if _, err := layers.CountEntries(bytes.NewReader(b)); err != nil {
 		t.Fatalf("CountEntries: %v", err)
 	}
 }

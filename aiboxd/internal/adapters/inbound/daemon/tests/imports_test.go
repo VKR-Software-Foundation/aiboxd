@@ -12,10 +12,10 @@ package tests
 //  2. no production file in the daemon adapter's directories (root + subpackages)
 //     imports the module's fake; module-wide decoupling from fake is deferred
 //     (wiring/cli still import it);
-//  3. the wire tests live in this directory, not beside the production files;
-//  4. the white-box remainder stays capped in number across every registered
-//     production directory (one level per directory, not recursive), so a
-//     subpackage cannot reintroduce one-file-per-source as a new directory.
+//  3. all tests live in tests/ packages, never beside the production files;
+//  4. every production directory under the daemon tree is registered in
+//     allowedImports — the walk discovers directories, so an unregistered one
+//     fails rather than silently going unchecked.
 
 import (
 	"go/parser"
@@ -63,7 +63,13 @@ var allowedImports = map[string]map[string]bool{
 		"aiboxd/internal/adapters/inbound/daemon/dto":      true,
 		"aiboxd/internal/adapters/inbound/daemon/handlers": true,
 		"aiboxd/internal/adapters/inbound/daemon/httpx":    true,
+		"aiboxd/internal/adapters/inbound/daemon/router":   true,
 		"aiboxd/internal/adapters/inbound/daemon/views":    true,
+	},
+	// router is the generic dispatcher/route/body-limit policy: it knows the
+	// error envelope and nothing else about the daemon.
+	"router": {
+		"aiboxd/internal/adapters/inbound/daemon/httpx": true,
 	},
 	// httpx maps the domain sentinels onto their codes, so it names those two
 	// domain packages and nothing else: it imports no adapter package at all.
@@ -194,29 +200,96 @@ func productionImports(t *testing.T, dir string) []string {
 	return out
 }
 
+// daemonWalk is the result of walking the daemon adapter tree: every
+// production directory (relative to the adapter root), the production files it
+// holds, and any *_test.go files found outside a tests/ directory.
+type daemonWalk struct {
+	prodDirs  map[string]bool
+	prodFiles map[string][]string
+	testFiles map[string][]string
+}
+
+// walkDaemon walks the daemon adapter tree, skipping test-only tests/
+// directories, so the guards discover the real layout rather than trusting the
+// allow-list map.
+func walkDaemon(t *testing.T) daemonWalk {
+	t.Helper()
+	w := daemonWalk{
+		prodDirs:  map[string]bool{},
+		prodFiles: map[string][]string{},
+		testFiles: map[string][]string{},
+	}
+	err := filepath.WalkDir(daemonDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "tests" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		relDir, err := filepath.Rel(daemonDir, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		relDir = filepath.ToSlash(relDir)
+		if strings.HasSuffix(name, "_test.go") {
+			w.testFiles[relDir] = append(w.testFiles[relDir], name)
+			return nil
+		}
+		w.prodDirs[relDir] = true
+		w.prodFiles[relDir] = append(w.prodFiles[relDir], name)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", daemonDir, err)
+	}
+	return w
+}
+
+func daemonDirPath(rel string) string {
+	if rel == "." {
+		return daemonDir
+	}
+	return filepath.Join(daemonDir, rel)
+}
+
 // TestDaemonImportsOnlyItsAllowedSlices is the layering guard, applied to every
 // production directory in the adapter. It replaced TestHTTPAPIImportsNoAdapter
 // when the adapter moved here, and now enforces the shape the horizontal split
 // established: the root may depend on its subpackages, and no subpackage may
-// depend on the root.
+// depend on the root. The walk discovers directories, so an unregistered
+// production package fails instead of escaping the allow-list.
 func TestDaemonImportsOnlyItsAllowedSlices(t *testing.T) {
+	walk := walkDaemon(t)
 	// Non-vacuity: a walk over no directories would pass on nothing.
-	if len(allowedImports) == 0 {
-		t.Fatal("no directories registered; this walk would pass on nothing")
+	if len(allowedImports) == 0 || len(walk.prodDirs) == 0 {
+		t.Fatal("no production directories found; this walk would pass on nothing")
+	}
+	for rel := range walk.prodDirs {
+		if _, ok := allowedImports[rel]; !ok {
+			t.Errorf("internal/daemon/%s has production Go files but no entry in allowedImports; register a closed allow-list for it", rel)
+		}
+	}
+	for rel := range allowedImports {
+		if !walk.prodDirs[rel] {
+			t.Errorf("allowedImports has stale entry %q: no production Go files found there", rel)
+		}
 	}
 	for rel, allowed := range allowedImports {
-		dir := filepath.Join(daemonDir, rel)
-		if rel == "." {
-			dir = daemonDir
+		if !walk.prodDirs[rel] {
+			continue
 		}
-		if _, err := os.Stat(dir); err != nil {
-			t.Fatalf("registered directory %q does not exist: %v", rel, err)
-		}
+		dir := daemonDirPath(rel)
 		got := productionImports(t, dir)
-		// Non-vacuity per directory: httpx is exempted because its only internal
-		// imports are the two domain sentinel packages; a scanner that returned
-		// nothing for httpx is not caught by this loop (Wave 3 guard tightening).
-		if rel != "httpx" && len(got) == 0 {
+		// Non-vacuity per directory: every production directory imports at
+		// least one internal slice, so an empty result means the scanner broke.
+		if len(got) == 0 {
 			t.Errorf("%s: no internal imports found; the scanner is broken for this directory and would pass vacuously", dir)
 		}
 		for _, path := range got {
@@ -251,19 +324,25 @@ func TestOkImportRefusesAdapterImports(t *testing.T) {
 }
 
 // TestNoSubpackageImportsTheRoot states the direction explicitly, so a failure
-// names the rule rather than "not on the allow-list".
+// names the rule rather than "not on the allow-list". The list of subpackages
+// comes from the walk, so a new package is covered without editing the test.
 func TestNoSubpackageImportsTheRoot(t *testing.T) {
-	for _, rel := range []string{
-		"httpx", "dto", "views", "handlers",
-		"handlers/shared", "handlers/sandbox", "handlers/command",
-		"handlers/snapshot", "handlers/fs",
-	} {
-		for _, path := range productionImports(t, filepath.Join(daemonDir, rel)) {
+	walk := walkDaemon(t)
+	checked := 0
+	for rel := range walk.prodDirs {
+		if rel == "." {
+			continue
+		}
+		checked++
+		for _, path := range productionImports(t, daemonDirPath(rel)) {
 			if path == "aiboxd/internal/adapters/inbound/daemon" {
 				t.Errorf("internal/daemon/%s imports the root daemon package; the "+
 					"adapters depend inwards, never back", rel)
 			}
 		}
+	}
+	if checked == 0 {
+		t.Fatal("no subpackage production directories found; the direction guard would pass vacuously")
 	}
 }
 
@@ -273,12 +352,12 @@ func TestNoSubpackageImportsTheRoot(t *testing.T) {
 // means no testkit; the daemon production files still must not import the fake
 // even in its production home.
 func TestDaemonProductionFilesDoNotImportFakes(t *testing.T) {
-	for rel := range allowedImports {
-		dir := filepath.Join(daemonDir, rel)
-		if rel == "." {
-			dir = daemonDir
-		}
-		for _, path := range productionImports(t, dir) {
+	walk := walkDaemon(t)
+	if len(walk.prodDirs) == 0 {
+		t.Fatal("no production directories found; the fake guard would pass vacuously")
+	}
+	for rel := range walk.prodDirs {
+		for _, path := range productionImports(t, daemonDirPath(rel)) {
 			if path == "aiboxd/internal/adapters/outbound/fake" {
 				t.Errorf("internal/daemon/%s imports aiboxd/internal/adapters/outbound/fake from a non-test file", rel)
 			}
@@ -286,76 +365,16 @@ func TestDaemonProductionFilesDoNotImportFakes(t *testing.T) {
 	}
 }
 
-// isExportTestFile reports whether name is one of the white-box export test
-// files allowed at the daemon slice root: export_test.go or export_<group>_test.go.
-func isExportTestFile(name string) bool {
-	return strings.HasPrefix(name, "export_") && strings.HasSuffix(name, "_test.go")
-}
-
 // TestWireTestsAreInTheTestsDirectory: the request/response assertions belong
-// to package tests, one directory below the subject. A _test.go file in ANY
-// production directory means the packing slipped; the daemon slice root may
-// keep its export_test.go / export_*_test.go white-box suite instead, and no
-// subpackage production directory may keep any _test.go file.
+// to package tests, one directory below the subject. No production directory
+// may hold a *_test.go file — there is no white-box export suite exemption.
 func TestWireTestsAreInTheTestsDirectory(t *testing.T) {
-	for rel := range allowedImports {
-		dir := filepath.Join(daemonDir, rel)
-		if rel == "." {
-			dir = daemonDir
+	walk := walkDaemon(t)
+	for rel, names := range walk.testFiles {
+		for _, name := range names {
+			t.Errorf("%s is a _test.go file in a production directory; tests "+
+				"belong in internal/daemon/tests or a feature's tests/ package",
+				filepath.Join(daemonDirPath(rel), name))
 		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatalf("read %s: %v", dir, err)
-		}
-		for _, e := range entries {
-			name := e.Name()
-			if e.IsDir() || !strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-			if rel == "." && isExportTestFile(name) {
-				continue
-			}
-			t.Errorf("%s is a _test.go file in a production directory; wire tests "+
-				"belong in internal/daemon/tests and the only white-box files allowed "+
-				"are export_test.go / export_*_test.go at the daemon slice root", filepath.Join(dir, name))
-		}
-	}
-}
-
-// TestDaemonWhiteBoxFileCountIsCapped is a defensive assertion on the white-box
-// remainder. Growth back into the one-file-per-source layout is prevented by
-// TestWireTestsAreInTheTestsDirectory's allow rule (only export_test.go /
-// export_*_test.go at the adapter root), and this cap bounds the number of
-// files per production directory.
-//
-// The count spans every registered production directory, one level each (it is
-// NOT recursive: os.ReadDir does not descend into subdirectories), because the
-// split created new directories: capping only the root would let a subpackage
-// grow a white-box suite of its own without bound.
-func TestDaemonWhiteBoxFileCountIsCapped(t *testing.T) {
-	const capPerDir = 16
-	seen := 0
-	for rel := range allowedImports {
-		dir := filepath.Join(daemonDir, rel)
-		if rel == "." {
-			dir = daemonDir
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatalf("read %s: %v", dir, err)
-		}
-		var names []string
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
-				names = append(names, filepath.Join(dir, e.Name()))
-			}
-		}
-		seen += len(names)
-		if len(names) > capPerDir {
-			t.Fatalf("%s: %d white-box _test.go files (cap %d): %v", rel, len(names), capPerDir, names)
-		}
-	}
-	if seen == 0 {
-		t.Fatal("found no white-box _test.go files; the cap would pass vacuously")
 	}
 }

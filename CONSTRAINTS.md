@@ -117,14 +117,14 @@ The layout rule the restructure is built on:
   and import the slice's exported API only.
 - Naming is by BEHAVIOUR (`image_ref_parse_test.go`, `user_group_policy_test.go`),
   not one file per source file.
-- NO `*_test.go` directly in `internal/shared/kernel/` or `internal/shared/image/`.
-- White-box export tests are allowed only at a slice root, and only when a test
-  genuinely cannot be written against the exported API: `export_test.go` plus
-  behaviour-named `export_*_test.go` siblings, capped at 16 files per root
-  (non-vacuous: the guard fails if none exist). `TestNoRootTestFiles` enforces
-  this repo-wide; the daemon slice enforces the same allow rule and cap in
-  `tests/imports_test.go`. The daemon slice root's former monolithic
-  `export_test.go` is split into behaviour-named `export_*_test.go` files.
+- NO `*_test.go` directly in any production directory under `internal/` or
+  `cmd/`: every test lives in a sibling `tests/` package. White-box export
+  seams are not supported; tests use the exported API, and a legitimate
+  exported API may be added when a test genuinely needs it.
+  `TestNoRootTestFiles` enforces this repo-wide, and each slice's
+  `tests/imports_test.go` rejects root test files in its production
+  directories. `export_test.go` and `export_*_test.go` are banned by name and
+  must not return.
 - Thin slice roots: a library slice root under `internal/` holds at most 4
   production files and 600 production lines (`cmd/` entry points are checked by
   the other rules); no production file under `internal/` or `cmd/` exceeds 350
@@ -134,16 +134,19 @@ The layout rule the restructure is built on:
   `internal/adapters/outbound/fake` (the in-memory backend at 9 files/~1284
   lines), and `internal/tools/resumespike` — is exempt from the thin-root rule
   only, and every entry is checked to be a slice root that exceeds the cap. The
-  daemon slice root (`internal/adapters/inbound/daemon`) is a thin root of four
-  production files, and its route bodies live in `handlers` feature subpackages
-  (`shared`, `sandbox`, `command`, `snapshot`, `fs`).
+  daemon slice root (`internal/adapters/inbound/daemon`) is a thin root of three
+  production files (`doc.go`, `server.go`, `router_routes.go`); its
+  dispatcher/route policy lives in the `router` subpackage and its route bodies
+  live in `handlers` feature subpackages (`shared`, `sandbox`, `command`,
+  `snapshot`, `fs`).
 - Banned generic bucket basenames under `internal/` and `cmd/`: `support.go`,
   `support_shared.go`, `*_support.go`, `*_shared.go`, `helpers.go`,
   `*_helpers.go`, `common.go`, `util.go`, `*_util.go`, `shared.go`, `misc.go`,
   `other.go`, `miscellaneous.go`, `*_bodies.go`, `*_paths.go`, non-generated
   `types.go`, `for_tests.go`, `assertions.go`; `doc.go`, `errors.go`,
   `dispatch.go`/`exports.go` (exempt at any depth) and generated `*.pb.go` are
-  allowed. The one closed content-named exception is
+  allowed. `export_test.go` and `export_*_test.go` are banned by name too. The
+  one closed content-named exception is
   `internal/adapters/outbound/runtime/kata/payload/payload_guest_paths.go`.
 - No subpackage imports its slice root.
 - Test-only `testkit/` trees (`adapters/outbound/{artifacts,network}/testkit`)

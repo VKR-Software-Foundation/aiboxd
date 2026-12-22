@@ -1,4 +1,4 @@
-package layers
+package tests
 
 import (
 	"bytes"
@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/aiboxd/aiboxd/demo/internal/layers"
 	"github.com/containerd/containerd/v2/pkg/archive"
 )
 
@@ -29,7 +30,7 @@ func requireApplyCapable(t *testing.T) {
 
 func applyNamed(t *testing.T, dir, name string) {
 	t.Helper()
-	b, err := SynthBytes(name)
+	b, err := layers.SynthBytes(name)
 	if err != nil {
 		t.Fatalf("SynthBytes(%s): %v", name, err)
 	}
@@ -65,7 +66,7 @@ func TestWhiteoutResolution(t *testing.T) {
 	if exists("a/.wh.gone") {
 		t.Error("the whiteout file itself is visible on disk; it must be consumed")
 	}
-	if exists("b/" + OpaqueWhiteout) {
+	if exists("b/" + layers.OpaqueWhiteout) {
 		t.Error("the opaque whiteout marker is visible on disk; it must be consumed")
 	}
 	if !exists("etc/hostname") {

@@ -4,6 +4,7 @@ import (
 	"aiboxd/internal/adapters/inbound/daemon/dto"
 	"aiboxd/internal/adapters/inbound/daemon/handlers"
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
+	"aiboxd/internal/adapters/inbound/daemon/router"
 	"aiboxd/internal/adapters/inbound/daemon/views"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
@@ -14,27 +15,19 @@ import (
 // Set* options, Drain and the Bind* route constructors — onto *Server.
 type deps = handlers.Deps
 
-// Server dispatches to the route table. It implements http.Handler so it can be
-// mounted by the binary without a second entry point.
+// Server is the composition seam for the HTTP adapter: it embeds the generic
+// router (which owns dispatch, path matching, the auth gate, the body cap and
+// the route-scoped read deadline) and the handler wiring the table binds
+// against. It implements http.Handler so it can be mounted by the binary
+// without a second entry point.
 //
-// It is deliberately thin: the table and the matched-route dispatcher are here
-// (they are what "a route" means), and everything a route DOES, everything it
-// reads, and everything it renders lives in the subpackages behind deps. Keeping
-// the wiring in one struct here is what lets the handler package be tested
-// without a Server and the Server be tested without a use case.
+// Everything a route DOES, everything it reads, and everything it renders lives
+// in the subpackages behind deps. Keeping the wiring in one struct here is what
+// lets the handler package be tested without a Server and the Server be tested
+// without a use case.
 type Server struct {
-	table []route
+	*router.Server[deps]
 	*deps
-	// token is kept beside deps rather than only inside it because the
-	// DISPATCHER reads it, before any route is chosen: the gate is a property of
-	// serving, not of a handler.
-	//
-	// It is a CONSTRUCTOR argument rather than a Set... method because a server
-	// built without it refuses every request: making it optional would create a
-	// window in which a caller had a Server it could serve. The empty value is
-	// still handled — httpx.Authorize refuses everything — so the failure mode of
-	// a zero Server is "closed", never "open".
-	token string
 }
 
 // ServerOptions carries what the composition root installs on a Server at
@@ -70,36 +63,27 @@ func NewSandboxServer(create *sandbox.CreateSandbox, repo *sandbox.Repo, images 
 	if len(images.Images) == 0 {
 		panic("daemon: NewSandboxServer needs a non-empty image map")
 	}
-	s := &Server{
-		table: routes(),
-		deps: &handlers.Deps{
-			Create: create,
-			Repo:   repo,
-			Images: images,
-			Views:  views.NewStore(),
-			// The command registry is minted here and lives as long as the
-			// server; run is nil until SetCommandRunner, and the command routes
-			// refuse until then.
-			Commands:   command.NewCommandRegistry(),
-			Records:    handlers.NewRecordView(),
-			CommandIDs: &handlers.CommandIDs{},
-			// An empty token is carried as the empty string, not rejected here:
-			// httpx.Authorize refuses every request when it is empty, which fails
-			// CLOSED. Rejecting it at construction would only move the failure
-			// earlier without closing anything.
-			Token: opts.AuthToken,
-		},
-		token: opts.AuthToken,
+	d := &handlers.Deps{
+		Create: create,
+		Repo:   repo,
+		Images: images,
+		Views:  views.NewStore(),
+		// The command registry is minted here and lives as long as the
+		// server; run is nil until SetCommandRunner, and the command routes
+		// refuse until then.
+		Commands:   command.NewCommandRegistry(),
+		Records:    handlers.NewRecordView(),
+		CommandIDs: &handlers.CommandIDs{},
+		// An empty token is carried as the empty string, not rejected here:
+		// httpx.Authorize refuses every request when it is empty, which fails
+		// CLOSED. Rejecting it at construction would only move the failure
+		// earlier without closing anything.
+		Token: opts.AuthToken,
 	}
-	// Every route binds unconditionally; the handlers themselves refuse with 501
-	// while their use case is nil, which keeps "not wired" and "not served"
-	// distinguishable in the table.
-	for i := range s.table {
-		if s.table[i].bind != nil {
-			s.table[i].handler = s.table[i].bind(s.deps)
-		}
+	return &Server{
+		Server: router.New(routes(), d, opts.AuthToken),
+		deps:   d,
 	}
-	return s
 }
 
 // NewSandboxServerWithCommandRegistry builds a Server over an existing command
@@ -216,13 +200,4 @@ type (
 	SandboxListResponse = dto.SandboxListResponse
 	// CursorPagination is dto.CursorPagination.
 	CursorPagination = dto.CursorPagination
-)
-
-// The command-record view, re-exported from handlers so the white-box suite can
-// keep spelling it here.
-type (
-	// RecordView is handlers.RecordView.
-	RecordView = handlers.RecordView
-	// CommandIDs is handlers.CommandIDs.
-	CommandIDs = handlers.CommandIDs
 )

@@ -1,14 +1,16 @@
-package daemon
+package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/daemon/handlers"
-	"aiboxd/internal/domain/sandbox"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/daemon"
+	"aiboxd/internal/adapters/inbound/daemon/handlers"
+	"aiboxd/internal/domain/sandbox"
 )
 
 // TestCreateReturnsSandboxSessionRoutes: the create body is capture.jsonl:1's
@@ -34,7 +36,7 @@ func TestCreateReturnsSandboxSessionRoutes(t *testing.T) {
 		t.Errorf("create: top-level keys = %v, want exactly sandbox, session, routes", keys)
 	}
 
-	var body CreateSandboxResponse
+	var body daemon.CreateSandboxResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("create: body %s is not the create response: %v", rec.Body.String(), err)
 	}
@@ -89,7 +91,7 @@ func TestGetStoppedSandboxIs200(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	var body SandboxAndSessionResponse
+	var body daemon.SandboxAndSessionResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -121,7 +123,7 @@ func TestGetResumeOnStoppedIsANewEpoch(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("resume on stopped: status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	var body SandboxAndSessionResponse
+	var body daemon.SandboxAndSessionResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -191,7 +193,7 @@ func TestStopReturnsTheSessionAsStopped(t *testing.T) {
 		t.Fatalf("body has keys %v, want [session]", keysOf(keys))
 	}
 
-	var body SessionResponse
+	var body daemon.SessionResponse
 	if err := json.Unmarshal(raw, &body); err != nil {
 		t.Fatalf("body %q is not a SessionResponse: %v", raw, err)
 	}
@@ -244,7 +246,7 @@ func TestStopIsIdempotent(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("stop #%d: status = %d, want 200; body %s", i, resp.StatusCode, body)
 		}
-		var got SessionResponse
+		var got daemon.SessionResponse
 		if err := json.Unmarshal(body, &got); err != nil {
 			t.Fatalf("stop #%d: body %q is not a SessionResponse: %v", i, body, err)
 		}
@@ -278,7 +280,7 @@ func TestStopMakesAGetReturn200Stopped(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET after stop: status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	var got SandboxAndSessionResponse
+	var got daemon.SandboxAndSessionResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("GET after stop: body %q is not a sandbox+session: %v", rec.Body.String(), err)
 	}
@@ -311,7 +313,7 @@ func TestStopMakesResumeReturnTheNextEpoch(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET ?resume=true after stop: status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	var got SandboxAndSessionResponse
+	var got daemon.SandboxAndSessionResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode resume body: %v", err)
 	}
@@ -340,7 +342,7 @@ func TestGetResumeReturnsANewEpoch(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("resume: status = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
-	var body SandboxAndSessionResponse
+	var body daemon.SandboxAndSessionResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -402,7 +404,7 @@ func TestPlainGetIsUnchangedByResume(t *testing.T) {
 					t.Errorf("a plain GET carries \"resumed\"; only ?resume=true may answer it")
 				}
 			}
-			var body SandboxAndSessionResponse
+			var body daemon.SandboxAndSessionResponse
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("unmarshal: %v", err)
 			}
@@ -432,8 +434,8 @@ func TestStaleSessionIDOnStopIs410(t *testing.T) {
 	if rec.Code != http.StatusGone {
 		t.Fatalf("stale stop: status = %d, want 410; body %s", rec.Code, rec.Body.String())
 	}
-	if code := errorCode(t, rec); code != CodeSandboxStopped {
-		t.Errorf("error.code = %q, want %q", code, CodeSandboxStopped)
+	if code := errorCode(t, rec); code != daemon.CodeSandboxStopped {
+		t.Errorf("error.code = %q, want %q", code, daemon.CodeSandboxStopped)
 	}
 	// The live sandbox survived the stale stop.
 	if live := h.statusOf(t, "s"); live != wireRunning {

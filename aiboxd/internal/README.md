@@ -81,8 +81,8 @@ aiboxd/internal/
   Its `TestLayoutGuardInspectedSlices` / `production files do not import testkit`
   subtest enforces that testkit is test-only. The root-test and banned-name
   legacy exemption lists are empty, and the daemon slice root is a thin root
-  (four production files) whose route bodies live in `handlers` feature
-  subpackages.
+  (three production files) whose dispatcher/route policy lives in `router` and
+  whose route bodies live in `handlers` feature subpackages.
 - `CONSTRAINTS.md` records the gates and their measured baselines; `make test` runs
   them in CI.
 - Generated bindings (`*.pb.go`) are exempt from the hand-written dependency rule;
@@ -91,5 +91,6 @@ aiboxd/internal/
 - Closed leaf exemptions from the thin-root rule: `shared/kernel`,
   `shared/config`, `adapters/outbound/fake`, and `tools/resumespike` (each is
   checked to be a slice root that exceeds the cap). The daemon slice root
-  (`adapters/inbound/daemon`) is a thin root of four production files, with
-  its route bodies in `handlers/{shared,sandbox,command,snapshot,fs}`.
+  (`adapters/inbound/daemon`) is a thin root of three production files, with
+  its dispatcher/route policy in `router` and its route bodies in
+  `handlers/{shared,sandbox,command,snapshot,fs}`.
