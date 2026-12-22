@@ -245,11 +245,17 @@ loudly before writing anything if any of the five assets is absent, but it only
 (or `aiboxd assets verify`) first to refuse stale or corrupted assets.
 `-state-dir` (default `/var/lib/aiboxd`) and `-log-file` (default
 `/var/log/aiboxd.log`) set the paths written into the generated
-`config.toml.example` and into `config.toml` on first install: the `[log] file`
-value and the commented token, jail and cache paths under the state directory.
-An existing `config.toml` is never overwritten, so these flags only affect the
-first install's file and the always-written example; `make install` passes
-neither and uses the defaults.
+`config.toml.example` and into `config.toml` on first install. `[log] file` is
+always active; the default state directory keeps the token, jail and cache keys
+commented (matching the daemon defaults), while a custom `-state-dir` emits
+active `token-file`, `chroot-base` and `cache-dir` keys so the daemon uses the
+same paths `uninstall -purge` removes. Both values must be absolute, non-root
+paths without `..` segments or quotes, backslashes and control characters;
+invalid values are refused before any write. The unit's `StateDirectory=aiboxd`
+pre-creates only `/var/lib/aiboxd`, so a custom state directory must exist and
+be writable by the service. An existing `config.toml` is never overwritten, so
+these flags only affect the first install's file and the always-written
+example; `make install` passes neither and uses the defaults.
 `make uninstall` removes the eight installed files (the binary, unit, config
 example and five assets) and keeps an existing `config.toml`, the state
 directory and the log. `aiboxd uninstall --purge` (or `make uninstall-purge`)
@@ -257,7 +263,9 @@ additionally removes `<configdir>/config.toml` (default
 `/etc/aiboxd/config.toml`), the state directory recursively (token, jail,
 cache) and the log file; the state directory and log file default to
 `/var/lib/aiboxd` and `/var/log/aiboxd.log`, and `uninstall -state-dir` /
-`-log-file` override them (the `make` wrapper uses the defaults). Every removal
+`-log-file` override them (the `make` wrapper uses the defaults). Relative,
+root, `..` and TOML-unsafe paths are refused before any removal, and every
+purge target must resolve inside `-destdir` when it is set. Every removal
 honors `-destdir`, the asset root and parent directories are kept, missing
 paths are ignored, and symlinks are removed as links without traversal.
 `-config` is accepted but ignored, so purge uses `-configdir`, `-state-dir`,

@@ -143,9 +143,16 @@ exists to prevent. Change it only together with `assets-dir` in the config.
 
 `-state-dir` (default `/var/lib/aiboxd`) and `-log-file` (default
 `/var/log/aiboxd.log`) are written into the generated config example and, on
-first install, `config.toml`: the `[log] file` value and the commented token,
-jail and cache paths under the state directory. An existing `config.toml` is
-never overwritten, so a later install changes only `config.toml.example`.
+first install, `config.toml`. `[log] file` is always active. With the default
+state directory the token, jail and cache paths stay commented and agree with
+the daemon defaults; a custom `-state-dir` emits active `token-file`,
+`chroot-base` and `cache-dir` keys so the daemon uses the same paths that
+`uninstall -purge` removes. Both flags must be absolute, non-root paths with no
+`..` segment and no quotes, backslashes or control characters; invalid values
+are refused before any write. The unit's `StateDirectory=aiboxd` still
+pre-creates only `/var/lib/aiboxd`, so a custom state directory must exist and
+be writable by the service. An existing `config.toml` is never overwritten, so
+a later install changes only `config.toml.example`.
 
 **Host runtime dependencies and packaging.** At runtime `-backend=real` invokes
 these host tools: `ip` (`iproute2`) for netns, veth, TAP and route lookup;
@@ -206,7 +213,10 @@ eight-file removal and then additionally removes `<configdir>/config.toml`
 generated token, jail and cache) and the log file. Those two default to
 `/var/lib/aiboxd` and `/var/log/aiboxd.log`; `uninstall -state-dir` and
 `-log-file` override them for the purge, and the `make` wrapper uses the
-defaults. Every removal honors `-destdir`, the asset root and parent
+defaults. The same path rules apply: relative, root, `..` and TOML-unsafe
+values are refused before anything is removed, and every purge target must
+resolve inside `-destdir` when it is set (a target that escapes it is refused
+before any removal). Every removal honors `-destdir`, the asset root and parent
 directories are kept, missing paths are ignored so a second purge is a no-op,
 and symlinks are removed as links without traversal. `-config` is accepted but
 ignored: purge uses `-configdir`, `-state-dir`, `-log-file` and the defaults and

@@ -1017,8 +1017,14 @@ substituted), `config.toml.example`, `config.toml` on first install only, and
 the **five** assets (~138 MB) — not the 1.3 GB of `assets/`. `-state-dir`
 (default `/var/lib/aiboxd`) and `-log-file` (default `/var/log/aiboxd.log`) set
 the paths written into the generated config example and first-install
-`config.toml` (`[log] file` and the commented token, jail and cache paths); an
-existing `config.toml` is never overwritten. It is idempotent,
+`config.toml`: `[log] file` is always active, the default state directory keeps
+token, jail and cache commented, and a custom `-state-dir` emits active
+`token-file`, `chroot-base` and `cache-dir` keys so the daemon and
+`uninstall -purge` agree. Both must be absolute, non-root paths without `..`
+segments or quotes, backslashes and control characters; invalid values are
+refused before any write, and the unit's `StateDirectory=aiboxd` pre-creates
+only `/var/lib/aiboxd`. An existing `config.toml` is never overwritten. It is
+idempotent,
 durable (temp file, `fsync`, rename, directory `fsync`), and fails before writing
 anything if any of the five is absent, but it only `Lstat`-checks presence and
 does not hash-verify: run `make assets-verify` first. `make uninstall` removes
@@ -1027,9 +1033,11 @@ exactly the eight installed files and keeps config, state and log.
 `<configdir>/config.toml` (default `/etc/aiboxd/config.toml`), the state
 directory recursively (token, jail, cache) and the log file; those default to
 `/var/lib/aiboxd` and `/var/log/aiboxd.log`, and `uninstall -state-dir` /
-`-log-file` override them (the `make` wrapper uses the defaults). All removals
-honor `-destdir`, the asset root and parent directories are kept, missing paths
-are ignored, and symlinks are removed as links without traversal. `-config` is
+`-log-file` override them (the `make` wrapper uses the defaults). Relative,
+root, `..` and TOML-unsafe paths are refused before any removal, and every
+purge target must resolve inside `-destdir` when it is set. All removals honor
+`-destdir`, the asset root and parent directories are kept, missing paths are
+ignored, and symlinks are removed as links without traversal. `-config` is
 accepted but ignored, so purge uses `-configdir`, `-state-dir`, `-log-file` and
 the defaults and does not discover custom log or state paths from a config file.
 `-assets-dir` is the daemon's root; `-assets-prefix` (default
