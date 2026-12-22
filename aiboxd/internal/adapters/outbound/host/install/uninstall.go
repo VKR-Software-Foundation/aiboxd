@@ -42,9 +42,68 @@ func Uninstall(opts *Opts, stdout, stderr io.Writer) int {
 			return ExitFail
 		}
 	}
+	if opts.Purge {
+		for _, p := range purgePaths(opts) {
+			full := opts.Under(p)
+			removed, err := removeTree(full)
+			if err != nil {
+				fmt.Fprintf(stderr, "aiboxd uninstall: purge %s: %v\n", full, err)
+				return ExitFail
+			}
+			if removed {
+				fmt.Fprintf(stdout, "purged: %s\n", full)
+			} else {
+				fmt.Fprintf(stdout, "already absent: %s\n", full)
+			}
+		}
+		return ExitOK
+	}
 	fmt.Fprintf(stdout, "kept on purpose: the daemon's state directory (token, jail), its log file, and %s\n",
 		filepath.Join(opts.ConfigDir, "config.toml"))
 	return ExitOK
+}
+
+// purgePaths is what -purge adds to the normal uninstall: the operator config,
+// the daemon state tree (token, jail, cache) and its log file. Parent
+// directories and the asset root are never named.
+func purgePaths(opts *Opts) []string {
+	return []string{
+		filepath.Join(opts.ConfigDir, "config.toml"),
+		"/var/lib/aiboxd",
+		"/var/log/aiboxd.log",
+	}
+}
+
+// removeTree removes path and, when it is a directory, its contents. Lstat runs
+// before ReadDir so a symlink is removed as a link and never followed. A
+// missing path is not an error, which makes a second purge a no-op.
+func removeTree(path string) (bool, error) {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+		return true, nil
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if _, err := removeTree(filepath.Join(path, e.Name())); err != nil {
+			return false, err
+		}
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	return true, nil
 }
 
 // ConfigExample is the generated /etc/aiboxd/config.toml.example. It names the

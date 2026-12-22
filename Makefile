@@ -28,7 +28,7 @@ LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)
 # and the driver both read this one value, so a conflict cannot silently pass.
 pick-port = $(shell $(NODE) -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
 
-.PHONY: help conformance conformance-deps conformance-guest conformance-fs test test-demo check-protos vet layout-guard cover check check-full race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall
+.PHONY: help conformance conformance-deps conformance-guest conformance-fs test test-demo check-protos vet layout-guard cover check check-full race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall uninstall-purge
 
 help: ## List the targets.
 	@printf '%-19s %s\n' \
@@ -58,7 +58,8 @@ help: ## List the targets.
 	  'assets-clean-all' 'Remove what fetch produced AND the downloaded archives: the next fetch needs network.' \
 	  'sdk-latest'    'Report the pinned @vercel/sandbox version, the lockfile-resolved version and the registry latest (network; always exits 0).' \
 	  'install'       'Install the binary, unit, config example and assets (PREFIX=/usr/local, DESTDIR=, ASSETS_PREFIX=/usr/share/aiboxd/assets).' \
-	  'uninstall'     'Remove exactly the files `install` wrote (same PREFIX/DESTDIR/ASSETS_PREFIX); never a directory tree.'
+	  'uninstall'     'Remove exactly the files `install` wrote (same PREFIX/DESTDIR/ASSETS_PREFIX); keeps config.toml, state and log.' \
+	  'uninstall-purge' 'uninstall plus config.toml, the daemon state directory (/var/lib/aiboxd) and its log (/var/log/aiboxd.log).'
 
 # Shared prerequisite for every target that imports @vercel/sandbox. It checks
 # Node >= NODE_MIN and, only when @vercel/sandbox does not resolve from
@@ -753,3 +754,7 @@ install: ## Install the binary, unit, config and assets.
 uninstall: ## Remove exactly what `install` wrote.
 	$(INSTALL_CMD) uninstall -prefix "$(PREFIX)" -destdir "$(DESTDIR)" \
 	  -assets-prefix "$(ASSETS_PREFIX)" -unitdir "$(UNITDIR)" -configdir "$(CONFIGDIR)"
+
+uninstall-purge: ## uninstall plus config.toml, the state directory and the log file.
+	$(INSTALL_CMD) uninstall -prefix "$(PREFIX)" -destdir "$(DESTDIR)" \
+	  -assets-prefix "$(ASSETS_PREFIX)" -unitdir "$(UNITDIR)" -configdir "$(CONFIGDIR)" -purge

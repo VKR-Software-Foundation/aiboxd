@@ -68,6 +68,48 @@ func TestMakefileDefinesVerificationGates(t *testing.T) {
 	}
 }
 
+// TestMakefileUninstallPurgeTarget: the separate uninstall-purge target must
+// reuse the shared install layout variables and pass -purge, without changing
+// the plain uninstall target.
+func TestMakefileUninstallPurgeTarget(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
+	mk := string(readFileTest(t, filepath.Join(root, "Makefile")))
+
+	phony := ""
+	for _, line := range strings.Split(mk, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), ".PHONY:") {
+			phony += " " + strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), ".PHONY:"))
+		}
+	}
+	if !containsToken(phony, "uninstall-purge") {
+		t.Errorf(".PHONY does not list \"uninstall-purge\"; a stale file named uninstall-purge would satisfy make")
+	}
+
+	help := makeTargetBlock(mk, "help")
+	if !strings.Contains(help, "uninstall-purge") {
+		t.Errorf("help does not list the uninstall-purge target:\n%s", help)
+	}
+
+	recipe := makeTargetBlock(mk, "uninstall-purge")
+	for _, want := range []string{
+		"uninstall", "-purge",
+		`-prefix "$(PREFIX)"`,
+		`-destdir "$(DESTDIR)"`,
+		`-assets-prefix "$(ASSETS_PREFIX)"`,
+		`-unitdir "$(UNITDIR)"`,
+		`-configdir "$(CONFIGDIR)"`,
+	} {
+		if !strings.Contains(recipe, want) {
+			t.Errorf("uninstall-purge recipe does not contain %q:\n%s", want, recipe)
+		}
+	}
+
+	uninstall := makeTargetBlock(mk, "uninstall")
+	if strings.Contains(uninstall, "-purge") {
+		t.Errorf("plain uninstall target must not pass -purge:\n%s", uninstall)
+	}
+}
+
 func TestGiteaWorkflowRunsVerificationGates(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
 	wf := string(readFileTest(t, filepath.Join(root, ".gitea", "workflows", "ci.yml")))

@@ -79,6 +79,7 @@ func UninstallRun(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.AssetsPrefix, "assets-prefix", opts.AssetsPrefix, "where the five assets were installed")
 	fs.StringVar(&opts.UnitDir, "unitdir", opts.UnitDir, "where aiboxd.service was installed (default <prefix>/lib/systemd/system)")
 	fs.StringVar(&opts.ConfigDir, "configdir", opts.ConfigDir, "where config.toml and config.toml.example were installed")
+	fs.BoolVar(&opts.Purge, "purge", false, "also remove config.toml, the daemon state directory and its log file")
 	var configPath string
 	fs.StringVar(&configPath, options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
 	help := false
@@ -137,9 +138,10 @@ func UninstallUsage() string {
 	fs.String("assets-prefix", o.AssetsPrefix, "where the five assets were installed")
 	fs.String("unitdir", o.UnitDir, "where aiboxd.service was installed (default <prefix>/lib/systemd/system)")
 	fs.String("configdir", o.ConfigDir, "where config.toml and config.toml.example were installed")
+	fs.Bool("purge", false, "also remove config.toml, the daemon state directory (/var/lib/aiboxd) and its log file (/var/log/aiboxd.log)")
 	fs.String(options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
 	fs.Bool("h", false, "print this page")
 	fs.Bool("help", false, "print this page")
-	return options.PlainCommandPage("uninstall", "Remove exactly what install wrote.",
-		fs, []string{"  aiboxd uninstall"})
+	return options.PlainCommandPage("uninstall", "Remove exactly what install wrote. With -purge, also remove config.toml, the daemon state directory and its log file.",
+		fs, []string{"  aiboxd uninstall", "  aiboxd uninstall -purge"})
 }

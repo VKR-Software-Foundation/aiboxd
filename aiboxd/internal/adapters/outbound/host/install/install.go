@@ -92,6 +92,9 @@ type Opts struct {
 	// BinarySource is the already-built aiboxd to install. Empty means the
 	// running executable (the command surface fills this in).
 	BinarySource string
+	// Purge makes uninstall also remove config.toml, the daemon state tree and
+	// its log file. False keeps them, which is the default uninstall contract.
+	Purge bool
 }
 
 // DefaultOpts is the Makefile's default layout, so `aiboxd install` with no flags

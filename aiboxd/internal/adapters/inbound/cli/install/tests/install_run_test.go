@@ -100,7 +100,7 @@ func TestInstallUsageDocumentsEveryAcceptedFlag(t *testing.T) {
 			page: inboundinstall.UninstallUsage(),
 			flags: []string{
 				"prefix", "destdir", "assets-prefix", "unitdir", "configdir",
-				"config", "h", "help",
+				"config", "purge", "h", "help",
 			},
 		},
 	} {
@@ -111,6 +111,51 @@ func TestInstallUsageDocumentsEveryAcceptedFlag(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestUninstallRunPurgeRemovesStagedConfigStateAndLog: `aiboxd uninstall
+// -destdir DIR -purge` removes the staged config/state/log and never touches
+// the live host paths.
+func TestUninstallRunPurgeRemovesStagedConfigStateAndLog(t *testing.T) {
+	dest := t.TempDir()
+	staged := []string{
+		"etc/aiboxd/config.toml",
+		"var/lib/aiboxd/token",
+		"var/log/aiboxd.log",
+	}
+	for _, rel := range staged {
+		p := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+
+	hostPaths := []string{"/etc/aiboxd/config.toml", "/var/lib/aiboxd", "/var/log/aiboxd.log"}
+	before := make([]bool, len(hostPaths))
+	for i, p := range hostPaths {
+		_, err := os.Lstat(p)
+		before[i] = err == nil
+	}
+
+	var out, errb bytes.Buffer
+	code := inboundinstall.UninstallRun([]string{"-destdir", dest, "-purge"}, &out, &errb)
+	if code != 0 {
+		t.Fatalf("uninstall -destdir ... -purge exited %d, want 0 (stdout %q stderr %q)", code, out.String(), errb.String())
+	}
+	for _, rel := range staged {
+		if _, err := os.Lstat(filepath.Join(dest, rel)); err == nil {
+			t.Errorf("uninstall -purge left staged %s behind", rel)
+		}
+	}
+	for i, p := range hostPaths {
+		_, err := os.Lstat(p)
+		if (err == nil) != before[i] {
+			t.Errorf("uninstall -destdir ... -purge changed host path %s", p)
+		}
 	}
 }
 

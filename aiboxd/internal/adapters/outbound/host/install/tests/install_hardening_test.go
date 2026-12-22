@@ -110,6 +110,49 @@ func TestUninstallRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
 	}
 }
 
+// TestUninstallPurgeRefusesUnsupportedArchBeforeRemoving: purge is part of the
+// same command, so an unsupported arch must refuse before removing config,
+// state or log too.
+func TestUninstallPurgeRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
+	dest := t.TempDir()
+	paths := []string{
+		"etc/aiboxd/config.toml",
+		"var/lib/aiboxd/token",
+		"var/log/aiboxd.log",
+	}
+	for _, rel := range paths {
+		p := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+	opts := uninstallOptions(dest)
+	opts.Purge = true
+
+	prev := fetch.HostArch
+	fetch.HostArch = "arm64"
+	defer func() { fetch.HostArch = prev }()
+
+	var out, errb bytes.Buffer
+	code := install.Uninstall(opts, &out, &errb)
+	if code != install.ExitFail {
+		t.Fatalf("uninstall -purge exited %d, want %d\nstdout:\n%s\nstderr:\n%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	msg := errb.String()
+	if !strings.Contains(msg, "arm64") || !strings.Contains(msg, "amd64") {
+		t.Errorf("arch refusal does not name observed and supported architectures:\n%s", msg)
+	}
+	for _, rel := range paths {
+		p := filepath.Join(dest, rel)
+		if _, err := os.Lstat(p); err != nil {
+			t.Errorf("uninstall -purge removed %s despite the unsupported arch: %v", p, err)
+		}
+	}
+}
+
 // TestInstallStreamsFileBodiesThroughTheSeam: binary and regular assets are
 // copied through FS.Open + FS.Copy (bounded memory) rather than read whole
 // into a string, while string bodies use FS.WriteFile.

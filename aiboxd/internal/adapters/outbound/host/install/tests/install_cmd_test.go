@@ -493,3 +493,168 @@ func TestUninstallDoesNotClaimHardcodedKeptPaths(t *testing.T) {
 		t.Errorf("uninstall claims hardcoded kept paths the options do not imply:\n%s", msg)
 	}
 }
+
+// TestUninstallPurgeRemovesConfigStateAndLog: -purge is the opt-in that removes
+// what plain uninstall keeps on purpose: config.toml, the daemon state tree and
+// the log. The asset root and anything else an operator put there still survive,
+// and parent directories are not removed.
+func TestUninstallPurgeRemovesConfigStateAndLog(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+
+	for _, rel := range []string{
+		"var/lib/aiboxd/token",
+		"var/lib/aiboxd/jail/rootfs.img",
+		"var/lib/aiboxd/cache/p1.erofs",
+	} {
+		p := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte("state"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+	logPath := filepath.Join(dest, "var/log/aiboxd.log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		t.Fatalf("mkdir log: %v", err)
+	}
+	if err := os.WriteFile(logPath, []byte("log\n"), 0o644); err != nil {
+		t.Fatalf("seed log: %v", err)
+	}
+	sentinel := filepath.Join(dest, "usr/share/aiboxd/assets/operator-sentinel")
+	if err := os.WriteFile(sentinel, []byte("keep"), 0o644); err != nil {
+		t.Fatalf("seed sentinel: %v", err)
+	}
+
+	purgeOpts := uninstallOptions(dest)
+	purgeOpts.Purge = true
+	out.Reset()
+	errb.Reset()
+	if code := install.Uninstall(purgeOpts, &out, &errb); code != 0 {
+		t.Fatalf("uninstall -purge exited %d\n%s%s", code, out.String(), errb.String())
+	}
+
+	gone := []string{
+		"usr/local/bin/aiboxd",
+		"usr/local/lib/systemd/system/aiboxd.service",
+		"etc/aiboxd/config.toml.example",
+		"etc/aiboxd/config.toml",
+		"var/lib/aiboxd",
+		"var/log/aiboxd.log",
+	}
+	for _, rel := range install.Assets {
+		gone = append(gone, filepath.Join("usr/share/aiboxd/assets", rel))
+	}
+	for _, rel := range gone {
+		if _, err := os.Lstat(filepath.Join(dest, rel)); err == nil {
+			t.Errorf("uninstall -purge left %s behind", rel)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dest, "usr/share/aiboxd/assets")); err != nil {
+		t.Errorf("uninstall -purge removed the asset root directory: %v", err)
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Errorf("uninstall -purge removed an operator file in the asset root: %v", err)
+	}
+	if strings.Contains(out.String(), "kept on purpose") {
+		t.Errorf("uninstall -purge still claims to keep config/state/log:\n%s", out.String())
+	}
+	for _, rel := range []string{"etc/aiboxd", "var/lib", "var/log"} {
+		if _, err := os.Stat(filepath.Join(dest, rel)); err != nil {
+			t.Errorf("uninstall -purge removed parent directory %s: %v", rel, err)
+		}
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := install.Uninstall(purgeOpts, &out, &errb); code != 0 {
+		t.Fatalf("second uninstall -purge exited %d\n%s%s", code, out.String(), errb.String())
+	}
+}
+
+// TestUninstallPurgeRemovesSymlinkWithoutFollowingIt: a symlink inside the
+// state directory is removed as a link; the external target it points at must
+// survive.
+func TestUninstallPurgeRemovesSymlinkWithoutFollowingIt(t *testing.T) {
+	dest := t.TempDir()
+	externalDir := t.TempDir()
+	sentinel := filepath.Join(externalDir, "external-sentinel")
+	if err := os.WriteFile(sentinel, []byte("outside"), 0o600); err != nil {
+		t.Fatalf("write external sentinel: %v", err)
+	}
+	link := filepath.Join(dest, "var/lib/aiboxd/jail/escape")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.Symlink(externalDir, link); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	opts := uninstallOptions(dest)
+	opts.Purge = true
+	var out, errb bytes.Buffer
+	if code := install.Uninstall(opts, &out, &errb); code != 0 {
+		t.Fatalf("uninstall -purge exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	if _, err := os.Lstat(link); err == nil {
+		t.Errorf("uninstall -purge left the symlink %s behind", link)
+	}
+	if got := string(readFile(t, sentinel)); got != "outside" {
+		t.Errorf("uninstall -purge followed the symlink and changed its target: %q", got)
+	}
+}
+
+// TestUninstallWithoutPurgeKeepsConfigStateAndLog: the default uninstall must
+// keep config.toml, the state directory and the log; only -purge removes them.
+func TestUninstallWithoutPurgeKeepsConfigStateAndLog(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := filepath.Join(t.TempDir(), "aiboxd")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != 0 {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	for _, rel := range []string{"var/lib/aiboxd/token", "var/log/aiboxd.log"} {
+		p := filepath.Join(dest, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(p, []byte("kept"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := install.Uninstall(uninstallOptions(dest), &out, &errb); code != 0 {
+		t.Fatalf("uninstall exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	for _, rel := range []string{
+		"etc/aiboxd/config.toml",
+		"var/lib/aiboxd/token",
+		"var/log/aiboxd.log",
+	} {
+		if _, err := os.Stat(filepath.Join(dest, rel)); err != nil {
+			t.Errorf("plain uninstall removed %s: %v", rel, err)
+		}
+	}
+	if !strings.Contains(out.String(), "kept on purpose") {
+		t.Errorf("plain uninstall no longer says what it kept:\n%s", out.String())
+	}
+}
