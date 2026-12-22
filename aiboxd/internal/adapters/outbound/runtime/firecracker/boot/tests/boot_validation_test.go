@@ -66,6 +66,24 @@ func TestBootFailsWhenThePidFileIsNotAPid(t *testing.T) {
 	}
 }
 
+// TestBootWaitsForAnEmptyPidFileToBeCompleted: a pid file observed mid-write
+// (empty or whitespace-only) is transient, not a failed boot. The fake jailer
+// publishes an empty file first and completes it after a delay; Boot must keep
+// polling and return the pid rather than failing on the partial read.
+func TestBootWaitsForAnEmptyPidFileToBeCompleted(t *testing.T) {
+	h := newHarness(t, map[string]string{
+		"FAKE_EMPTY_PID_FIRST": "1",
+		"FAKE_EMPTY_PID_DELAY": "0.3",
+	})
+	m, err := h.rt.Boot(context.Background(), h.spec)
+	if err != nil {
+		t.Fatalf("Boot with a transient empty pid file: %v", err)
+	}
+	if got := m.Ref(); got != provenPid {
+		t.Fatalf("Ref() = %v, want %v from the completed pid file", got, provenPid)
+	}
+}
+
 // TestNewRejectsIncompleteConfig: the jailer and exec paths are the injected
 // seam, so an unset one is a wiring bug caught at construction.
 func TestNewRejectsIncompleteConfig(t *testing.T) {

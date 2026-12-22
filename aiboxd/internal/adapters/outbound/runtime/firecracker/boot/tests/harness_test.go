@@ -42,6 +42,12 @@ const (
 // receives. Its order is record-argv, write-pid-file, write-console, so the
 // pid file is already in place when the process exits.
 //
+// The pid file is written atomically (temp in the same directory, then mv), so
+// a reader never observes a truncated file. FAKE_EMPTY_PID_FIRST=1 deliberately
+// publishes an empty pid file first, for FAKE_EMPTY_PID_DELAY seconds (default
+// 0.3), before the completed one, so a test can model a transient empty read
+// deterministically.
+//
 // FAKE_CONSOLE_EXIT=1 moves the console write BEFORE the exit branch, so a test
 // can model a VMM that printed to the serial log and then died.
 const fakeJailer = `#!/bin/sh
@@ -63,7 +69,13 @@ if [ "$FAKE_CONSOLE" != "none" ]; then
 fi
 if [ "$FAKE_PID" != "none" ]; then
   mkdir -p "$(dirname "$FAKE_PIDFILE")"
-  printf '%s\n' "$FAKE_PID" > "$FAKE_PIDFILE"
+  if [ "$FAKE_EMPTY_PID_FIRST" = "1" ]; then
+    : > "$FAKE_PIDFILE"
+    sleep "${FAKE_EMPTY_PID_DELAY:-0.3}"
+  fi
+  tmp="$FAKE_PIDFILE.tmp.$$"
+  printf '%s\n' "$FAKE_PID" > "$tmp"
+  mv "$tmp" "$FAKE_PIDFILE"
 fi
 exit 0
 `

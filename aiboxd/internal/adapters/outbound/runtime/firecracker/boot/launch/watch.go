@@ -137,11 +137,17 @@ func (l *Launcher) AwaitPidFile(ctx context.Context, sandboxID string, w *Watch)
 	defer tick.Stop()
 	for {
 		if data, err := os.ReadFile(path); err == nil {
-			ref, perr := config.ParsePid(data)
-			if perr != nil {
-				return 0, fmt.Errorf("%w: %s", perr, path)
+			// An empty or whitespace-only file is transient: a writer that
+			// creates then fills the file can be observed mid-write, so keep
+			// polling until it is completed or the deadline/jailer-exit says
+			// otherwise. Non-empty garbage is still an immediate failure.
+			if strings.TrimSpace(string(data)) != "" {
+				ref, perr := config.ParsePid(data)
+				if perr != nil {
+					return 0, fmt.Errorf("%w: %s", perr, path)
+				}
+				return ref, nil
 			}
-			return ref, nil
 		}
 		if exitErr := l.JailerExited(sandboxID, w); exitErr != nil {
 			return 0, exitErr
