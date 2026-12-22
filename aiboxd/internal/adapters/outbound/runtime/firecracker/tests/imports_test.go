@@ -145,6 +145,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 		"fmt":           true,
 		"os":            true,
 		"path/filepath": true,
+		"runtime":       true,
 
 		"aiboxd/internal/domain/sandbox/ports": true,
 

@@ -106,6 +106,32 @@ remedy, and it removes the temporary probe files. A read-only or unwritable cach
 directory fails the same preflight with the underlying I/O error instead of a
 reflink-capability message.
 
+### ARM64 (aarch64) hosts
+
+The real backend supports `amd64` and `arm64` hosts; any other host
+architecture is refused at startup with the observed and supported
+architectures named. Startup preflight also checks the `-kernel` format against
+the host architecture, reading only the kernel header:
+
+* On `amd64`, the kernel must be an x86_64 `bzImage` (the `0xAA55` boot
+  signature with `HdrS`) or an ELF64 x86_64 `vmlinux`.
+* On `arm64`, the kernel must be a **PE-format ARM64 Image**
+  (`arch/arm64/boot/Image`, which the arm64 Kata guest assets ship as
+  `vmlinux-*`). An ELF `vmlinux` is refused with
+  `aarch64 Firecracker requires a PE-format ARM64 Image kernel, not an ELF vmlinux`.
+
+The guest `boot_args` are unchanged on `amd64`. On `arm64` they prepend
+`keep_bootcon` so early boot output survives until the console driver binds.
+The serial console stays `console=ttyS0` on both architectures: Firecracker's
+arm64 FDT describes the serial device as `ns16550a`, which Linux binds as
+`ttyS0`.
+
+Snapshots on `arm64` include the GIC (interrupt controller) state. Per the
+[Firecracker v1.17.0 snapshotting documentation](https://github.com/firecracker-microvm/firecracker/blob/v1.17.0/docs/snapshotting/snapshot-support.md),
+snapshotting works for both GICv2- and GICv3-enabled guests, but a snapshot can
+be restored only on a host with the same GIC version (GICv2 or GICv3) as the
+host that created it; restoring across differing GIC versions is not possible.
+
 ### Why `-backend` defaults to `fake`
 
 The default is what `make conformance` exercises: the target starts the daemon
@@ -323,7 +349,7 @@ something the daemon reads:
 
 | in `assets/` | size | copied? |
 |---|---|---|
-| `kata/kata-static-4.4.0-amd64.tar.zst` | 999 MB | **no** — an input (`InputArchives`); re-fetched, not installed |
+| `kata/kata-static-4.4.0-amd64.tar.zst` or `kata/kata-static-4.4.0-arm64.tar.zst` | 999 MB (amd64) | **no** — an input (`InputArchives`); re-fetched, not installed |
 | `kata/rootfs-extracted/` | 156 MB | **no** — scratch from an extraction |
 | `boot/`, `firecracker/`, `rpm/` | small | **no** — scratch/local notes and scratch |
 | the five `INSTALL_ASSETS` files | 138 MB | **yes** |
@@ -368,7 +394,7 @@ does not discover custom log or state paths from a config file. Default
 
 ### Checksums
 
-`aiboxd assets fetch` verifies every asset against a hash pinned in `internal/adapters/outbound/host/assets/fetch/model.go` — never against a Makefile variable, so the checksum and the code enforcing it cannot drift apart. The Firecracker tarball is verified against the checksum published in the release's `firecracker-v1.17.0-x86_64.tgz.sha256.txt` asset before extraction, and its two binaries against the hashes from the release's own `SHA256SUMS` after extraction; both are pinned in `fetch/model.go`. **Kata publishes no checksum file**, so the kata artifacts (tarball, vmlinux, p1.erofs) are **TOFU (trust-on-first-use)**: the observed sha256 was pinned on 2026-12-18 with the date recorded. A pinned TOFU hash still catches a corrupted download, which is the point — but it does not prove the upstream artifact untampered.
+`aiboxd assets fetch` verifies every asset against a per-architecture hash pinned in `internal/adapters/outbound/host/assets/fetch/pins.go` — never against a Makefile variable, so the checksum and the code enforcing it cannot drift apart. The Firecracker tarball is verified against the checksum published in the release's `firecracker-v1.17.0-<arch>.tgz.sha256.txt` asset (`-x86_64` or `-aarch64`) before extraction, and its two binaries against the hashes from the release's own `SHA256SUMS` after extraction; both are pinned per architecture in `fetch/pins.go`. **Kata publishes no checksum file**, so the kata artifacts (tarball, vmlinux, p1.erofs) are **TOFU (trust-on-first-use)**: the observed sha256 was pinned on 2026-12-18 for amd64 and 2026-12-22 for arm64, with the dates recorded. A pinned TOFU hash still catches a corrupted download, which is the point — but it does not prove the upstream artifact untampered.
 
 **`p1.erofs` is not a member of the kata tarball.** Listing
 `kata-static-4.4.0-amd64.tar.zst` with `tar --zstd -tf` shows no `.erofs`

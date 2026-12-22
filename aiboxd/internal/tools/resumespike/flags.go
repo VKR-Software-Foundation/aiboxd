@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/shared/image"
 	"aiboxd/internal/shared/kernel"
@@ -14,14 +15,16 @@ import (
 
 // The asset tree's layout, the same relative defaults the daemon derives from
 // -assets-dir (internal/adapters/inbound/cli/options/assets/assetroot.go).
-const (
-	defaultAssetsDir = "/usr/share/aiboxd/assets"
+const defaultAssetsDir = "/usr/share/aiboxd/assets"
 
-	demoFirecrackerRel = "firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64"
-	demoJailerRel      = "firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64"
-	demoKernelRel      = "kata/root/opt/kata/share/kata-containers/vmlinux.container"
-	demoRootFSRel      = "kata/p1.erofs"
+var (
+	demoFirecrackerRel, demoJailerRel, demoKernelRel, demoRootFSRel = hostAssetRels()
 )
+
+func hostAssetRels() (firecracker, jailer, kernel, rootfs string) {
+	fc, j, k, r, _ := fetch.DefaultRels("")
+	return fc, j, k, r
+}
 
 // errUsage marks a command-line fault, which exits 2.
 var errUsage = errors.New("usage")

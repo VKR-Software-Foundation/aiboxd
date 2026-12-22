@@ -46,10 +46,10 @@ const (
 // It is the same set Makefile's INSTALL_ASSETS names, and
 // TestInstallTargetPathsAgreeWithTheUnit reads the Makefile to keep the two in
 // step. Kept as a var so a test can iterate it rather than restate it.
-var Assets = planAssets()
+var Assets = planAssetsFor(&Opts{})
 
-func planAssets() []string {
-	plan := fetch.Plan("")
+func planAssetsFor(opts *Opts) []string {
+	plan := opts.FetchDeps.Plan("")
 	out := make([]string, 0, len(plan))
 	for _, a := range plan {
 		out = append(out, filepath.ToSlash(a.Path))
@@ -239,7 +239,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		configWritten = true
 	}
 	// 4. The five assets, the kernel link last and as a LINK.
-	for _, rel := range Assets {
+	for _, rel := range planAssetsFor(opts) {
 		src := filepath.Join(opts.AssetsDir, rel)
 		dst := filepath.Join(opts.AssetsPrefix, rel)
 		if rel == kernelLinkRel {
@@ -277,7 +277,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 // behind.
 func preflightAssets(opts *Opts, stderr io.Writer) int {
 	failed := false
-	for _, rel := range Assets {
+	for _, rel := range planAssetsFor(opts) {
 		p := filepath.Join(opts.AssetsDir, rel)
 		fi, err := os.Lstat(p)
 		if err != nil {

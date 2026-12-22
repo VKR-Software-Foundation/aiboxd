@@ -58,7 +58,7 @@ func (d Deps) InputArchives(dir string) []string {
 	}
 	return []string{
 		filepath.Join(dir, "kata", "kata-static-"+KataVersion+"-"+arch.Kata+".tar.zst"),
-		filepath.Join(dir, "firecracker-1.17",
+		filepath.Join(dir, FirecrackerDirName(),
 			"firecracker-v"+FirecrackerVersion+"-"+arch.Firecracker+".tgz"),
 	}
 }

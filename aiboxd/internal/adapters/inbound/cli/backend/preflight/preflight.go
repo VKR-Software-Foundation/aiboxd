@@ -18,6 +18,12 @@ type Options struct {
 	// probe runs against this exact directory.
 	CacheDir string
 	Host     host.Host
+	// KernelPath is the guest kernel (-kernel). The real backend checks its
+	// format against the host architecture before anything boots.
+	KernelPath string
+	// Arch overrides runtime.GOARCH for the architecture checks; empty means
+	// the running host's architecture.
+	Arch string
 	// ReflinkProbe verifies CacheDir's filesystem supports reflink.
 	ReflinkProbe func(dir string) error
 }
@@ -48,6 +54,10 @@ func Preflight(o Options) ([]host.Advisory, error) {
 	if o.Backend != options.BackendReal {
 		return nil, nil
 	}
+	arch := resolveArch(o.Arch)
+	if err := checkSupportedArch(arch); err != nil {
+		return nil, err
+	}
 	advisories, err := host.Check(o.Host, host.Config{
 		Capacity:       o.Capacity,
 		PerSandboxFds:  host.EstimatedFdsPerSandbox,
@@ -58,6 +68,12 @@ func Preflight(o Options) ([]host.Advisory, error) {
 	}
 	if o.CacheDir == "" {
 		return nil, errors.New("startup preflight: -cache-dir is required for the real backend")
+	}
+	if o.KernelPath == "" {
+		return nil, errors.New("startup preflight: -kernel is required for the real backend")
+	}
+	if err := validateKernel(o.KernelPath, arch); err != nil {
+		return nil, err
 	}
 	probe := o.ReflinkProbe
 	if probe == nil {

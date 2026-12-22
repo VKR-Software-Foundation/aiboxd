@@ -8,7 +8,15 @@ set -u
 # ROOT is derived from this script's own location, so the tree can be checked
 # out anywhere. Absolute either way, so every path below keeps its meaning.
 ROOT=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." && pwd)
-FC=$ROOT/assets/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64
+HOST_ARCH=$(uname -m)
+case "$HOST_ARCH" in
+  x86_64) FC_ARCH=x86_64 ;;
+  aarch64|arm64) FC_ARCH=aarch64 ;;
+  *) echo "unsupported host architecture: $HOST_ARCH (supported: x86_64/amd64 and aarch64/arm64)" >&2; exit 1 ;;
+esac
+FC_VERSION=1.17.0
+FC_SERIES=1.17
+FC=$ROOT/assets/firecracker-$FC_SERIES/release-v$FC_VERSION-$FC_ARCH/firecracker-v$FC_VERSION-$FC_ARCH
 CFG=$ROOT/assets/boot/boot-4-exec.json
 SOCK=$ROOT/assets/boot/fc-4.sock
 API=$ROOT/assets/boot/fc-4-api.sock

@@ -47,8 +47,16 @@ set -u
 # below inspects /proc/$FC_PID/root against "$ROOT", which is only meaningful
 # when it begins with a slash.
 ROOT=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../.." && pwd)
-FC=$ROOT/assets/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64
-JAILER=$ROOT/assets/firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64
+HOST_ARCH=$(uname -m)
+case "$HOST_ARCH" in
+  x86_64) FC_ARCH=x86_64; GO_ARCH=amd64 ;;
+  aarch64|arm64) FC_ARCH=aarch64; GO_ARCH=arm64 ;;
+  *) echo "unsupported host architecture: $HOST_ARCH (supported: x86_64/amd64 and aarch64/arm64)" >&2; exit 1 ;;
+esac
+FC_VERSION=1.17.0
+FC_SERIES=1.17
+FC=$ROOT/assets/firecracker-$FC_SERIES/release-v$FC_VERSION-$FC_ARCH/firecracker-v$FC_VERSION-$FC_ARCH
+JAILER=$ROOT/assets/firecracker-$FC_SERIES/release-v$FC_VERSION-$FC_ARCH/jailer-v$FC_VERSION-$FC_ARCH
 KERNEL=$ROOT/assets/kata/root/opt/kata/share/kata-containers/vmlinux.container
 ROOTFS=$ROOT/assets/kata/p1.erofs
 ARTIFACT=$ROOT/demo/work/alpine.ext4
@@ -620,7 +628,7 @@ elif [ -d "$PROBE_SRC" ]; then
   then re-run this script."
 	(
 		cd "$PROBE_SRC" &&
-			CGO_ENABLED=0 GOOS=linux GOARCH=amd64 "$GO" build -o "$PROBE" .
+			CGO_ENABLED=0 GOOS=linux GOARCH=$GO_ARCH "$GO" build -o "$PROBE" .
 	) || die "go build of the probe failed in $PROBE_SRC (go=$GO)"
 	[ -x "$PROBE" ] || die "probe did not build at $PROBE"
 	pass "probe built at $PROBE with $GO"

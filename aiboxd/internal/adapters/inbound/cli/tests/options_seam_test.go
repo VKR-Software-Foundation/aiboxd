@@ -263,9 +263,9 @@ func recvTypeName(recv *ast.FieldList) string {
 // production files must be listed here, so a new exported method, var, const or
 // type cannot slip past the guard unaccounted.
 var optionsPublicExports = map[string]bool{
-	// options.go: re-exported constants and sentinels, types and accessors.
-	"const:DemoFirecrackerRel": true, "const:DemoJailerRel": true,
-	"const:DemoKernelRel": true, "const:DemoRootFSRel": true,
+	// options.go: re-exported constants, vars and sentinels, types and accessors.
+	"var:DemoFirecrackerRel": true, "var:DemoJailerRel": true,
+	"var:DemoKernelRel": true, "var:DemoRootFSRel": true,
 	"const:KindString": true, "const:KindInt": true,
 	"const:KindArray": true, "const:KindBool": true,
 	"const:ExitOK": true, "const:ExitFail": true, "const:ExitUsage": true,

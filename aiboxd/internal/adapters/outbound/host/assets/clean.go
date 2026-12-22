@@ -43,7 +43,7 @@ func cmdClean(dir string, args []string, stdout, stderr io.Writer) int {
 	all := cli.BoolValue(fs, "all")
 
 	// The five derived paths are removed as PATHS, never as whole directories:
-	// firecracker-1.17/ also holds the input .tgz, so removing the tree would
+	// firecracker-<major.minor>/ also holds the input .tgz, so removing the tree would
 	// delete an input and make `-all` indistinguishable from the default.
 	removedDerived := removeEach(derivedPaths(dir), stdout, stderr)
 	if removedDerived < 0 {
@@ -133,7 +133,7 @@ func plural(n int, one, many string) string {
 // assetDirs is the per-version directories clean removes wholesale.
 func assetDirs(dir string) []string {
 	return []string{
-		filepath.Join(dir, "firecracker-1.17"),
+		filepath.Join(dir, fetch.FirecrackerDirName()),
 		filepath.Join(dir, "kata", "root"),
 	}
 }

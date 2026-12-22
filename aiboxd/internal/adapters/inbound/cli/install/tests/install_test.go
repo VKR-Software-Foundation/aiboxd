@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
 // The `make install` target is the deployment's other half: a unit file is only
@@ -169,29 +171,61 @@ func TestInstallAssetsAreTheDaemonsDefaults(t *testing.T) {
 	// The install target's recipe names the five outputs relative to the asset
 	// tree. Naming them as a make VARIABLE list is what makes the set checkable,
 	// so the test asserts on the variable's contents rather than scraping a
-	// shell glob.
+	// shell glob. The list is arch- and version-derived, so the test expands it
+	// for both supported architectures and compares against fetch.Plan.
 	vars := makeVariable(mk, "INSTALL_ASSETS")
 	if vars == "" {
 		t.Fatal("the Makefile has no INSTALL_ASSETS variable; the set of files " +
 			"installed under the asset root is then invisible to a reader and to " +
 			"this test")
 	}
-	for _, want := range []string{
-		"firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64",
-		"firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64",
-		"kata/root/opt/kata/share/kata-containers/vmlinux-6.18.62-211",
-		"kata/root/opt/kata/share/kata-containers/vmlinux.container",
-		"kata/p1.erofs",
+	uname := makeVariable(mk, "UNAME_M")
+	if !strings.Contains(uname, "uname -m") {
+		t.Errorf("UNAME_M = %q, want the host architecture probed with uname -m", uname)
+	}
+	fcSeries := makeVariable(mk, "FC_SERIES")
+	if !strings.Contains(fcSeries, "FIRECRACKER_VERSION") {
+		t.Errorf("FC_SERIES = %q, want it derived from FIRECRACKER_VERSION", fcSeries)
+	}
+	fcVersion := makeVariable(mk, "FIRECRACKER_VERSION")
+	if fcVersion == "" {
+		t.Fatal("the Makefile does not define FIRECRACKER_VERSION")
+	}
+	parts := strings.Split(fcVersion, ".")
+	if len(parts) < 2 {
+		t.Fatalf("FIRECRACKER_VERSION = %q has no major.minor", fcVersion)
+	}
+	series := parts[0] + "." + parts[1]
+	for _, arch := range []struct{ goarch, fcArch string }{
+		{"amd64", "x86_64"},
+		{"arm64", "aarch64"},
 	} {
-		if !strings.Contains(vars, want) {
-			t.Errorf("INSTALL_ASSETS does not name %q, one of the five outputs of "+
-				"aiboxd assets' fetch.Plan; the daemon resolves it under -assets-dir and "+
-				"would report it missing at startup", want)
+		expanded := strings.Fields(strings.NewReplacer(
+			"$(FIRECRACKER_VERSION)", fcVersion,
+			"$(FC_SERIES)", series,
+			"$(ASSET_ARCH)", arch.fcArch,
+		).Replace(vars))
+		plan := fetch.Deps{Arch: arch.goarch}.Plan("")
+		if len(plan) != 5 {
+			t.Fatalf("fetch.Plan(%s) returned %d assets, want 5", arch.goarch, len(plan))
+		}
+		want := make([]string, 0, len(plan))
+		for _, a := range plan {
+			want = append(want, filepath.ToSlash(a.Path))
+		}
+		if strings.Join(expanded, " ") != strings.Join(want, " ") {
+			t.Errorf("INSTALL_ASSETS for %s = %v, want the five fetch.Plan outputs %v",
+				arch.goarch, expanded, want)
 		}
 	}
 	if strings.Contains(vars, "kata-static-") || strings.Contains(vars, "rootfs-extracted") {
 		t.Errorf("INSTALL_ASSETS names an INPUT of aiboxd assets (%q); the archives and "+
 			"the extracted tree are not read by the daemon", vars)
+	}
+	for _, token := range []string{"x86_64", "aarch64", "arm64", "amd64"} {
+		if !strings.Contains(mk, token) {
+			t.Errorf("the Makefile does not name %q; it must select the release spelling for both supported architectures", token)
+		}
 	}
 }
 

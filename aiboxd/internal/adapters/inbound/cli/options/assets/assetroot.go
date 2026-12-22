@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"aiboxd/internal/adapters/inbound/cli/options/model"
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
 const (
@@ -19,16 +20,25 @@ func AssetsDirFlagName() string { return assetsDirFlag }
 // InstalledAssetsDir is the default asset root: where an install puts them.
 func InstalledAssetsDir() string { return installedAssetsDir }
 
-const (
-	demoFirecrackerRel = "firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64"
-	demoJailerRel      = "firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64"
-	demoKernelRel      = "kata/root/opt/kata/share/kata-containers/vmlinux.container"
-	demoRootFSRel      = "kata/p1.erofs"
+var (
+	demoFirecrackerRel, demoJailerRel, demoKernelRel, demoRootFSRel = hostDefaultRels()
 )
+
+// AssetRelsFor is the four relative defaults for goarch ("" means the host
+// architecture), derived from the fetch plan so the daemon and the provisioner
+// cannot disagree about the layout.
+func AssetRelsFor(goarch string) (firecracker, jailer, kernel, rootfs string, err error) {
+	return fetch.DefaultRels(goarch)
+}
+
+func hostDefaultRels() (firecracker, jailer, kernel, rootfs string) {
+	fc, j, k, r, _ := fetch.DefaultRels("")
+	return fc, j, k, r
+}
 
 // The four relative defaults, exported for the tests that assert the help pages
 // derive them from the registration rather than restating them.
-const (
+var (
 	DemoFirecrackerRel = demoFirecrackerRel
 	DemoJailerRel      = demoJailerRel
 	DemoKernelRel      = demoKernelRel

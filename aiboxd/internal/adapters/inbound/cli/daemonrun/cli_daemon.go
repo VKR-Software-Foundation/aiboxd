@@ -80,6 +80,7 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 			Capacity:    uint64(capacity),
 			MemMiBPerVM: uint64(opts.MemMiB()),
 			CacheDir:    opts.CacheDir(),
+			KernelPath:  opts.KernelPath(),
 			Host: host.Host{
 				NoFileHard:          func() (uint64, error) { return hard, nil },
 				MemAvailableMiB:     host.MemAvailableMiB,

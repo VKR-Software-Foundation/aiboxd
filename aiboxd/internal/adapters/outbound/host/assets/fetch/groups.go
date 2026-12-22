@@ -35,14 +35,18 @@ func (d Deps) FetchFirecrackerGroup(dir string, force bool, stdout io.Writer) er
 	if err != nil {
 		return err
 	}
-	fcRel := filepath.Join(dir, "firecracker-1.17", "release-v"+FirecrackerVersion+"-"+arch.Firecracker)
-	archive := filepath.Join(dir, "firecracker-1.17",
+	pins, err := pinsFor(arch)
+	if err != nil {
+		return err
+	}
+	fcRel := filepath.Join(dir, FirecrackerDirName(), "release-v"+FirecrackerVersion+"-"+arch.Firecracker)
+	archive := filepath.Join(dir, FirecrackerDirName(),
 		"firecracker-v"+FirecrackerVersion+"-"+arch.Firecracker+".tgz")
 
 	if err := os.MkdirAll(fcRel, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", fcRel, err)
 	}
-	want := d.ArchivePin(archive, FirecrackerTarballSHA256)
+	want := d.ArchivePin(archive, pins.FirecrackerTarball)
 	url := d.ArchiveURL(archive, firecrackerURLFor(arch))
 	if err := d.ensureArchive(archive, url, "firecracker tarball", want, force, stdout); err != nil {
 		return err
@@ -79,6 +83,10 @@ func (d Deps) FetchKataGroup(dir string, force bool, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	pins, err := pinsFor(arch)
+	if err != nil {
+		return err
+	}
 	archive := filepath.Join(dir, "kata", "kata-static-"+KataVersion+"-"+arch.Kata+".tar.zst")
 	kernelDir := filepath.Join(dir, "kata", "root", filepath.FromSlash(KataMembersDir))
 	erofsPath := filepath.Join(dir, "kata", "p1.erofs")
@@ -86,13 +94,13 @@ func (d Deps) FetchKataGroup(dir string, force bool, stdout io.Writer) error {
 	if err := os.MkdirAll(kernelDir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", kernelDir, err)
 	}
-	wantArchive := d.ArchivePin(archive, KataTarballSHA256)
+	wantArchive := d.ArchivePin(archive, pins.KataTarball)
 	url := d.ArchiveURL(archive, kataURLFor(arch))
 	if err := d.ensureArchive(archive, url, "kata tarball", wantArchive, force, stdout); err != nil {
 		return err
 	}
 
-	kernelAsset := Asset{Path: kernelPathOf(kernelDir), Pin: KataVmlinuxSHA256}
+	kernelAsset := Asset{Path: kernelPathOf(kernelDir), Pin: pins.KataVmlinux}
 	kernelOK := false
 	if state, _, _ := d.Inspect(kernelAsset); state == StateOK && !force {
 		kernelOK = true
@@ -117,7 +125,7 @@ func (d Deps) FetchKataGroup(dir string, force bool, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "installed %s\n", linkPath)
 
 	// The carve.
-	erofsAsset := Asset{Path: erofsPath, Pin: KataErofsSHA256}
+	erofsAsset := Asset{Path: erofsPath, Pin: pins.KataErofs}
 	if state, _, _ := d.Inspect(erofsAsset); state == StateOK && !force {
 		fmt.Fprintf(stdout, "verified p1.erofs\n")
 		return nil

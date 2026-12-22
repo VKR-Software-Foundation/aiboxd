@@ -51,6 +51,7 @@ var bootSliceDirs = map[string]bootDirSpec{
 			"fmt",
 			"os",
 			"path/filepath",
+			"runtime",
 			"aiboxd/internal/domain/sandbox/ports",
 			"aiboxd/internal/adapters/outbound/runtime/firecracker/config",
 		},

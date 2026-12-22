@@ -46,6 +46,8 @@ func TestPreflightRunsOnlyForTheRealBackend(t *testing.T) {
 		CacheDir:     "/var/cache/aiboxd",
 		Host:         h,
 		ReflinkProbe: func(string) error { probeCalls++; return nil },
+		KernelPath:   "/does/not/exist/kernel",
+		Arch:         "riscv64",
 	})
 	if err != nil {
 		t.Fatalf("fake backend preflight: %v", err)
@@ -68,6 +70,8 @@ func TestPreflightRefusesTheRealBackendWithTooFewDescriptors(t *testing.T) {
 		CacheDir:     "/var/cache/aiboxd",
 		Host:         fakeHost(20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
 		ReflinkProbe: reflinkOK,
+		KernelPath:   amd64KernelPath(t),
+		Arch:         "amd64",
 	})
 	if err == nil {
 		t.Fatal("real backend started with a hard limit of 20 for 8 x 3 descriptors")
@@ -97,6 +101,8 @@ func TestPreflightUncappedSkipsCapacityReadsButChecksReflink(t *testing.T) {
 		MemMiBPerVM: 256,
 		CacheDir:    "/var/cache/aiboxd",
 		Host:        h,
+		KernelPath:  amd64KernelPath(t),
+		Arch:        "amd64",
 		ReflinkProbe: func(dir string) error {
 			probeDir = dir
 			return nil
@@ -125,6 +131,8 @@ func TestStartupPreflightReturnsAdvisories(t *testing.T) {
 		CacheDir:     "/var/cache/aiboxd",
 		Host:         fakeHost(1<<20, 512, host.Thresholds{First: 1, Second: 2, Third: 3}),
 		ReflinkProbe: reflinkOK,
+		KernelPath:   amd64KernelPath(t),
+		Arch:         "amd64",
 	})
 	if err != nil {
 		t.Fatalf("advisories refused startup: %v", err)
@@ -149,6 +157,8 @@ func TestStartupPreflightFailsOnUnsupportedReflink(t *testing.T) {
 		MemMiBPerVM: 256,
 		CacheDir:    cacheDir,
 		Host:        fakeHost(1<<20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		KernelPath:  amd64KernelPath(t),
+		Arch:        "amd64",
 		ReflinkProbe: func(dir string) error {
 			probeDir = dir
 			return host.ReflinkUnsupportedError(dir, syscall.EOPNOTSUPP)
@@ -188,6 +198,8 @@ func TestStartupPreflightPassesOnSupportedReflink(t *testing.T) {
 		MemMiBPerVM: 256,
 		CacheDir:    cacheDir,
 		Host:        fakeHost(1<<20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		KernelPath:  amd64KernelPath(t),
+		Arch:        "amd64",
 		ReflinkProbe: func(dir string) error {
 			probeDir = dir
 			return nil
@@ -211,6 +223,8 @@ func TestStartupPreflightRejectsAnEmptyCacheDir(t *testing.T) {
 		MemMiBPerVM: 256,
 		CacheDir:    "",
 		Host:        fakeHost(1<<20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		KernelPath:  amd64KernelPath(t),
+		Arch:        "amd64",
 		ReflinkProbe: func(string) error {
 			probeCalled = true
 			return nil
@@ -240,6 +254,8 @@ func TestStartupPreflightReportsProbeIOErrorDistinctFromUnsupported(t *testing.T
 		MemMiBPerVM: 256,
 		CacheDir:    cacheDir,
 		Host:        fakeHost(1<<20, 1<<20, host.Thresholds{First: 1, Second: 2, Third: 3}),
+		KernelPath:  amd64KernelPath(t),
+		Arch:        "amd64",
 		ReflinkProbe: func(dir string) error {
 			return errors.New("cache dir " + dir + ": read-only file system")
 		},

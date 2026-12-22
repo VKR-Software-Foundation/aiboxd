@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 	"aiboxd/internal/shared/kernel"
 	"aiboxd/internal/tools/resumespike"
 )
@@ -287,16 +288,20 @@ func (m *emptyListingMode) Exec(ctx context.Context, machine resumespike.Machine
 // explicit path still wins.
 func TestRealAssetPathsDeriveFromAssetsDir(t *testing.T) {
 	const defaultRoot = "/usr/share/aiboxd/assets"
+	fc, jailerRel, kernelRel, rootfsRel, err := fetch.DefaultRels("")
+	if err != nil {
+		t.Fatalf("fetch.DefaultRels(host): %v", err)
+	}
 	o, err := resumespike.Parse(nil)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
 	jailer, firecracker, kernelPath, rootfs := o.AssetPaths()
 	want := []string{
-		defaultRoot + "/firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64",
-		defaultRoot + "/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64",
-		defaultRoot + "/kata/root/opt/kata/share/kata-containers/vmlinux.container",
-		defaultRoot + "/kata/p1.erofs",
+		defaultRoot + "/" + jailerRel,
+		defaultRoot + "/" + fc,
+		defaultRoot + "/" + kernelRel,
+		defaultRoot + "/" + rootfsRel,
 	}
 	got := []string{jailer, firecracker, kernelPath, rootfs}
 	for i := range want {
@@ -317,9 +322,9 @@ func TestRealAssetPathsDeriveFromAssetsDir(t *testing.T) {
 	got = []string{jailer, firecracker, kernelPath, rootfs}
 	want = []string{
 		"/opt/jailer",
-		"/srv/aiboxd/assets/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64",
+		"/srv/aiboxd/assets/" + fc,
 		"/opt/kernel",
-		"/srv/aiboxd/assets/kata/p1.erofs",
+		"/srv/aiboxd/assets/" + rootfsRel,
 	}
 	for i := range want {
 		if got[i] != want[i] {

@@ -664,7 +664,7 @@ unprivileged user namespaces).
 | `google.golang.org/protobuf` | the generated agent message types |
 | `github.com/containerd/containerd/v2` | **`pkg/archive` only** — applying an OCI diff tar (whiteouts, hardlinks, xattrs, ownership). It also *can* create device nodes, which is why ingest has to refuse them; see "Ingest strips privileged metadata" |
 | `github.com/google/go-containerregistry` | **OCI pull only** — registry token exchange, manifest-list selection, per-blob digest verification |
-| `github.com/klauspost/compress` | **`zstd` only, and `internal/adapters/outbound/host/assets` ONLY** — decompressing the kata release archive (`kata-static-<v>-amd64.tar.zst`), which has no gzip fallback. No package in the daemon imports it; it was already an indirect dependency of `containerd/v2` before being promoted, so promoting it changes no build graph. The alternative is shelling out to a `zstd` binary, which makes asset provisioning depend on a tool the operator may not have and cannot pin |
+| `github.com/klauspost/compress` | **`zstd` only, and `internal/adapters/outbound/host/assets` ONLY** — decompressing the kata release archive (`kata-static-<v>-<arch>.tar.zst`, amd64 or arm64), which has no gzip fallback. No package in the daemon imports it; it was already an indirect dependency of `containerd/v2` before being promoted, so promoting it changes no build graph. The alternative is shelling out to a `zstd` binary, which makes asset provisioning depend on a tool the operator may not have and cannot pin |
 | `github.com/moby/sys/userns` | the user-namespace predicate — used by the ingest artifact tests, whose arbitrary-uid `chown` needs that privilege. It is **not** a control on device nodes: ingest refuses those itself, on every host |
 
 Three different counts get quoted for this module, and they measure three
@@ -977,15 +977,18 @@ The four paths derive from `-assets-dir` (default `/usr/share/aiboxd/assets`),
 resolved once after the flag/env/config chain. They are **not** relative to the
 working directory, so `systemctl start` and `sudo` work without chdir.
 
-The pinned assets support **amd64 / x86_64 only**: Firecracker ships x86_64
-binaries and the Kata archive is amd64. `aiboxd assets` refuses any other host
-architecture with an error naming the observed and supported architectures.
+The pinned assets support **amd64 / x86_64 and arm64 / aarch64**: Firecracker
+ships x86_64 or aarch64 binaries and the Kata archive is amd64 or arm64, each
+with its own pinned hashes. `aiboxd assets` selects the release spelling and
+hashes for the host architecture and refuses any other with an error naming the
+observed and supported architectures. Packaging metadata, CI and real arm64
+bring-up remain separate follow-ups.
 
 | file | what it is for | source |
 |---|---|---|
-| `firecracker-v1.17.0-x86_64` | the VMM the jailer execs (`-firecracker`); its basename names the jail and the pid file | Firecracker release v1.17.0 |
-| `jailer-v1.17.0-x86_64` | the jailer that sets up the chroot and drops privileges (`-jailer`) | same release |
-| `vmlinux.container` → `vmlinux-6.18.62-211` | the guest kernel (`-kernel`), booted as a raw bzImage | kata-containers 4.4.0 static tarball |
+| `firecracker-v1.17.0-x86_64` or `firecracker-v1.17.0-aarch64` | the VMM the jailer execs (`-firecracker`); its basename names the jail and the pid file | Firecracker release v1.17.0 |
+| `jailer-v1.17.0-x86_64` or `jailer-v1.17.0-aarch64` | the jailer that sets up the chroot and drops privileges (`-jailer`) | same release |
+| `vmlinux.container` → `vmlinux-6.18.62-211` | the guest kernel (`-kernel`), booted as a raw bzImage on amd64 or a PE-format ARM64 Image on arm64 | kata-containers 4.4.0 static tarball |
 | `p1.erofs` | the **shared read-only `vda`** (`-rootfs`): the kata guest rootfs, booted `root=/dev/vda ro rootfstype=erofs` | kata-containers 4.4.0 static tarball |
 
 - Firecracker: <https://github.com/firecracker-microvm/firecracker/releases/tag/v1.17.0>

@@ -596,6 +596,11 @@ production packages with `-coverpkg`, excluding generated kata protocols from th
 denominator; `make check` runs `fmt vet test test-demo check-protos layout-guard
 cover`, and `make check-full` adds `race` and `test-userns`.
 
+Architecture coverage is split: the asset fetch, install and default-path unit
+tests derive both the amd64 and arm64 plans, per-architecture pins and release
+spellings, and they run on the amd64 host. Real arm64 boot, packaging metadata
+and arm64 CI are not exercised here and remain follow-ups.
+
 The hand-rolled alternative was **considered and not taken**, and the reason is
 a trade, not a proven outcome: no prototype exists and none was measured, so
 nothing is claimed about how it would have performed. What is claimed is the

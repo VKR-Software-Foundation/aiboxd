@@ -362,8 +362,8 @@ check-protos: ## Detect drift between the two vendored kata protocol trees (read
 #
 #   $(AIBOXD_DIR)/resume-spike -backend=real \
 #     -assets-dir assets \
-#     -jailer assets/firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64 \
-#     -firecracker assets/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64 \
+#     -jailer assets/firecracker-$(FC_SERIES)/release-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH)/jailer-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH) \
+#     -firecracker assets/firecracker-$(FC_SERIES)/release-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH)/firecracker-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH) \
 #     -kernel assets/kata/root/opt/kata/share/kata-containers/vmlinux.container \
 #     -rootfs assets/kata/p1.erofs \
 #     -chroot-base <reflink dir> -cache-dir <reflink dir> -dns <nameserver>
@@ -564,8 +564,8 @@ stdin-probe: ## Measure the stdin route against a REAL aiboxd.
 # internal/adapters/inbound/cli/options/assets/assets.go checks them with
 # os.Stat before anything is constructed. Only FOUR are downloadable files:
 #
-#   1 -firecracker  assets/firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64
-#   2 -jailer       assets/firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64
+#   1 -firecracker  assets/firecracker-$(FC_SERIES)/release-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH)/firecracker-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH)
+#   2 -jailer       assets/firecracker-$(FC_SERIES)/release-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH)/jailer-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH)
 #   3 -kernel       assets/kata/root/opt/kata/share/kata-containers/vmlinux.container
 #                   (a symlink -> vmlinux-6.18.62-211, both from the kata tarball)
 #   4 -rootfs       assets/kata/p1.erofs
@@ -596,6 +596,24 @@ stdin-probe: ## Measure the stdin route against a REAL aiboxd.
 FIRECRACKER_VERSION = 1.17.0
 # Provenance: https://github.com/kata-containers/kata-containers/releases/tag/4.4.0
 KATA_VERSION = 4.4.0
+
+# Firecracker publishes x86_64/aarch64 archives while Kata publishes
+# amd64/arm64 archives. Detect the host once so the asset paths below and the
+# Go build architecture are not tied to one host.
+UNAME_M := $(shell uname -m)
+ifeq ($(filter aarch64 arm64,$(UNAME_M)),)
+ASSET_ARCH := x86_64
+GO_ARCH := amd64
+KATA_ARCH := amd64
+else
+ASSET_ARCH := aarch64
+GO_ARCH := arm64
+KATA_ARCH := arm64
+endif
+
+# The firecracker-<major.minor> series directory, derived from the version so a
+# bump does not leave a second literal behind.
+FC_SERIES := $(word 1,$(subst ., ,$(FIRECRACKER_VERSION))).$(word 2,$(subst ., ,$(FIRECRACKER_VERSION)))
 
 # ASSETS_DIR is the only knob the targets below pass. The pinned checksums,
 # the source URLs and the carve live in the binary (internal/adapters/outbound/host/assets/fetch): they are
@@ -730,8 +748,8 @@ CONFIGDIR ?= /etc/aiboxd
 # exactly those, and TestInstallTargetPathsAgreeWithTheUnit reads this variable to
 # keep the two in step. There is no shell loop over it any more.
 INSTALL_ASSETS := \
-	firecracker-1.17/release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64 \
-	firecracker-1.17/release-v1.17.0-x86_64/jailer-v1.17.0-x86_64 \
+	firecracker-$(FC_SERIES)/release-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH)/firecracker-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH) \
+	firecracker-$(FC_SERIES)/release-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH)/jailer-v$(FIRECRACKER_VERSION)-$(ASSET_ARCH) \
 	kata/root/opt/kata/share/kata-containers/vmlinux-6.18.62-211 \
 	kata/root/opt/kata/share/kata-containers/vmlinux.container \
 	kata/p1.erofs

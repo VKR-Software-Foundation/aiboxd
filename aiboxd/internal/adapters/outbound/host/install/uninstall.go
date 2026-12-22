@@ -98,7 +98,7 @@ func UninstallPaths(opts *Opts) []string {
 		filepath.Join(opts.ResolvedUnitDir(), "aiboxd.service"),
 		filepath.Join(opts.ConfigDir, "config.toml.example"),
 	}
-	for _, rel := range Assets {
+	for _, rel := range planAssetsFor(opts) {
 		paths = append(paths, filepath.Join(opts.AssetsPrefix, rel))
 	}
 	return paths

@@ -43,6 +43,7 @@ var resumeSpikeAllowed = map[string]bool{
 	"aiboxd/internal/domain/guestfs": true, "aiboxd/internal/adapters/outbound/host": true,
 	"aiboxd/internal/shared/image": true, "aiboxd/internal/shared/kernel": true,
 	"aiboxd/internal/domain/sandbox": true, "aiboxd/internal/composition/wiring": true,
+	"aiboxd/internal/adapters/outbound/host/assets/fetch": true,
 }
 
 var resumeSpikeExpectedFiles = []string{

@@ -49,8 +49,10 @@ func ArchFor(goarch string) (Arch, error) {
 	switch goarch {
 	case "amd64":
 		return Arch{GOARCH: "amd64", Firecracker: "x86_64", Kata: "amd64"}, nil
+	case "arm64":
+		return Arch{GOARCH: "arm64", Firecracker: "aarch64", Kata: "arm64"}, nil
 	}
-	return Arch{}, fmt.Errorf("unsupported host architecture %q: the pinned VM assets support only amd64 (x86_64)", goarch)
+	return Arch{}, fmt.Errorf("unsupported host architecture %q: the pinned VM assets support only amd64 (x86_64) and arm64 (aarch64)", goarch)
 }
 
 // arch resolves the host GOARCH this dependency set targets.
@@ -218,8 +220,12 @@ func (d Deps) Plan(dir string) []Asset {
 	if err != nil {
 		return nil
 	}
+	pins, err := pinsFor(arch)
+	if err != nil {
+		return nil
+	}
 	fcSuffix := "-" + arch.Firecracker
-	fcRel := filepath.Join("firecracker-1.17", "release-v"+FirecrackerVersion+fcSuffix)
+	fcRel := filepath.Join(FirecrackerDirName(), "release-v"+FirecrackerVersion+fcSuffix)
 	fcURL := firecrackerURLFor(arch)
 	kataURL := kataURLFor(arch)
 	kernelDir := filepath.Join("kata", "root", filepath.FromSlash(KataMembersDir))
@@ -229,21 +235,21 @@ func (d Deps) Plan(dir string) []Asset {
 			Name:  "firecracker-v" + FirecrackerVersion + fcSuffix,
 			Path:  filepath.Join(dir, fcRel, "firecracker-v"+FirecrackerVersion+fcSuffix),
 			URL:   fcURL,
-			Pin:   FirecrackerSHA256,
+			Pin:   pins.Firecracker,
 			Group: GroupFirecracker,
 		},
 		{
 			Name:  "jailer-v" + FirecrackerVersion + fcSuffix,
 			Path:  filepath.Join(dir, fcRel, "jailer-v"+FirecrackerVersion+fcSuffix),
 			URL:   fcURL,
-			Pin:   JailerSHA256,
+			Pin:   pins.Jailer,
 			Group: GroupFirecracker,
 		},
 		{
 			Name:  KataKernelName,
 			Path:  filepath.Join(dir, kernelDir, KataKernelName),
 			URL:   kataURL,
-			Pin:   KataVmlinuxSHA256,
+			Pin:   pins.KataVmlinux,
 			Group: GroupKata,
 		},
 		{
@@ -258,7 +264,7 @@ func (d Deps) Plan(dir string) []Asset {
 			Name:  "p1.erofs",
 			Path:  filepath.Join(dir, "kata", "p1.erofs"),
 			URL:   kataURL,
-			Pin:   KataErofsSHA256,
+			Pin:   pins.KataErofs,
 			Group: GroupKata,
 		},
 	}

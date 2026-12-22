@@ -38,8 +38,8 @@ type (
 	Section              = help.Section
 )
 
-// Re-exported constants.
-const (
+// Re-exported variables (arch-derived defaults).
+var (
 	DemoFirecrackerRel = assets.DemoFirecrackerRel
 	DemoJailerRel      = assets.DemoJailerRel
 	DemoKernelRel      = assets.DemoKernelRel

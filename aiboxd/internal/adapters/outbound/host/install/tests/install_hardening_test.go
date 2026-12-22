@@ -52,7 +52,7 @@ func TestInstallRunRefusesUnsupportedArchBeforeWriting(t *testing.T) {
 	dest := t.TempDir()
 	opts := installOptions(assets, dest)
 	opts.BinarySource = bin
-	opts.FetchDeps = fetch.Deps{Arch: "arm64"}
+	opts.FetchDeps = fetch.Deps{Arch: "riscv64"}
 
 	var out, errb bytes.Buffer
 	code := install.Run(opts, &out, &errb)
@@ -60,8 +60,10 @@ func TestInstallRunRefusesUnsupportedArchBeforeWriting(t *testing.T) {
 		t.Fatalf("install exited %d, want %d\nstdout:\n%s\nstderr:\n%s", code, install.ExitFail, out.String(), errb.String())
 	}
 	msg := errb.String()
-	if !strings.Contains(msg, "arm64") || !strings.Contains(msg, "amd64") {
-		t.Errorf("arch refusal does not name observed and supported architectures:\n%s", msg)
+	for _, want := range []string{"riscv64", "amd64", "x86_64", "arm64", "aarch64"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("arch refusal does not name %q:\n%s", want, msg)
+		}
 	}
 	requireEmptyDir(t, dest)
 }
@@ -87,7 +89,7 @@ func TestUninstallRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
 		t.Fatalf("write example: %v", err)
 	}
 
-	opts.FetchDeps = fetch.Deps{Arch: "arm64"}
+	opts.FetchDeps = fetch.Deps{Arch: "riscv64"}
 
 	var out, errb bytes.Buffer
 	code := install.Uninstall(opts, &out, &errb)
@@ -95,8 +97,10 @@ func TestUninstallRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
 		t.Fatalf("uninstall exited %d, want %d\nstdout:\n%s\nstderr:\n%s", code, install.ExitFail, out.String(), errb.String())
 	}
 	msg := errb.String()
-	if !strings.Contains(msg, "arm64") || !strings.Contains(msg, "amd64") {
-		t.Errorf("arch refusal does not name observed and supported architectures:\n%s", msg)
+	for _, want := range []string{"riscv64", "amd64", "x86_64", "arm64", "aarch64"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("arch refusal does not name %q:\n%s", want, msg)
+		}
 	}
 	for _, p := range []string{bin, example} {
 		if _, err := os.Lstat(p); err != nil {
@@ -126,7 +130,7 @@ func TestUninstallPurgeRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
 	}
 	opts := uninstallOptions(dest)
 	opts.Purge = true
-	opts.FetchDeps = fetch.Deps{Arch: "arm64"}
+	opts.FetchDeps = fetch.Deps{Arch: "riscv64"}
 
 	var out, errb bytes.Buffer
 	code := install.Uninstall(opts, &out, &errb)
@@ -134,13 +138,92 @@ func TestUninstallPurgeRefusesUnsupportedArchBeforeRemoving(t *testing.T) {
 		t.Fatalf("uninstall -purge exited %d, want %d\nstdout:\n%s\nstderr:\n%s", code, install.ExitFail, out.String(), errb.String())
 	}
 	msg := errb.String()
-	if !strings.Contains(msg, "arm64") || !strings.Contains(msg, "amd64") {
-		t.Errorf("arch refusal does not name observed and supported architectures:\n%s", msg)
+	for _, want := range []string{"riscv64", "amd64", "x86_64", "arm64", "aarch64"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("arch refusal does not name %q:\n%s", want, msg)
+		}
 	}
 	for _, rel := range paths {
 		p := filepath.Join(dest, rel)
 		if _, err := os.Lstat(p); err != nil {
 			t.Errorf("uninstall -purge removed %s despite the unsupported arch: %v", p, err)
+		}
+	}
+}
+
+// seedInstallAssetsFor writes the five plan outputs for one GOARCH into a temp
+// asset root, preserving the kernel symlink. It returns the root and the
+// relative paths.
+func seedInstallAssetsFor(t *testing.T, goarch string) (string, []string) {
+	t.Helper()
+	root := t.TempDir()
+	plan := fetch.Deps{Arch: goarch}.Plan("")
+	if len(plan) != 5 {
+		t.Fatalf("fetch.Plan for %s has %d assets, want 5", goarch, len(plan))
+	}
+	rels := make([]string, 0, len(plan))
+	for _, a := range plan {
+		rel := filepath.ToSlash(a.Path)
+		rels = append(rels, rel)
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir for %s: %v", rel, err)
+		}
+		if a.IsSymlink() {
+			if err := os.Symlink(a.LinkTarget, p); err != nil {
+				t.Fatalf("symlink %s: %v", rel, err)
+			}
+			continue
+		}
+		if err := os.WriteFile(p, []byte("asset:"+rel), 0o755); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	return root, rels
+}
+
+// TestInstallAndUninstallFollowFetchDepsArch: opts.FetchDeps selects the plan
+// install and uninstall act on, not the host-architecture package Assets var.
+// On an amd64 host an arm64 install must still copy the aarch64/arm64 plan.
+//
+// Mutation that makes it red: iterating the package Assets in Run/preflight/
+// UninstallPaths instead of deriving from opts.FetchDeps.
+func TestInstallAndUninstallFollowFetchDepsArch(t *testing.T) {
+	assets, rels := seedInstallAssetsFor(t, "arm64")
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.FetchDeps = fetch.Deps{Arch: "arm64"}
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("arm64 install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	for _, rel := range rels {
+		if _, err := os.Lstat(filepath.Join(dest, "usr/share/aiboxd/assets", rel)); err != nil {
+			t.Errorf("arm64 install did not write %s: %v", rel, err)
+		}
+	}
+	for _, a := range (fetch.Deps{Arch: "amd64"}).Plan("") {
+		if a.Group != fetch.GroupFirecracker {
+			continue // the kata members and rootfs are shared across architectures
+		}
+		rel := filepath.ToSlash(a.Path)
+		if _, err := os.Lstat(filepath.Join(dest, "usr/share/aiboxd/assets", rel)); err == nil {
+			t.Errorf("arm64 install also wrote the amd64 firecracker path %s", rel)
+		}
+	}
+
+	uopts := uninstallOptions(dest)
+	uopts.FetchDeps = fetch.Deps{Arch: "arm64"}
+	var uout, uerrb bytes.Buffer
+	if code := install.Uninstall(uopts, &uout, &uerrb); code != install.ExitOK {
+		t.Fatalf("arm64 uninstall exited %d\n%s%s", code, uout.String(), uerrb.String())
+	}
+	for _, rel := range rels {
+		if _, err := os.Lstat(filepath.Join(dest, "usr/share/aiboxd/assets", rel)); err == nil {
+			t.Errorf("arm64 uninstall left %s behind", rel)
 		}
 	}
 }

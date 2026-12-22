@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // VMMConfig is the fc.json Firecracker is started with, field for field as
@@ -65,6 +66,17 @@ type serial struct {
 const bootArgs = "console=ttyS0 root=/dev/vda ro rootfstype=erofs init=/sbin/init " +
 	"agent.log_vport=1025 agent.log=debug panic=1"
 
+// BootArgs returns the guest boot_args for goarch. The amd64 argument list is
+// the proven demo string unchanged. On arm64 Firecracker's getting-started flow
+// prepends keep_bootcon so early boot messages survive before the console
+// driver binds; the FDT serial is ns16550a, so console=ttyS0 stays the same.
+func BootArgs(goarch string) string {
+	if goarch == "arm64" {
+		return "keep_bootcon " + bootArgs
+	}
+	return bootArgs
+}
+
 // ifaceID is the demo's iface_id (run.sh's fc.json `iface_id`).
 const ifaceID = "eth0"
 
@@ -96,7 +108,7 @@ func Build(spec ports.BootSpec, kernelArg, rootFSArg, writableArg string) VMMCon
 		})
 	}
 	return VMMConfig{
-		BootSource: bootSource{KernelImagePath: kernelArg, BootArgs: bootArgs},
+		BootSource: bootSource{KernelImagePath: kernelArg, BootArgs: BootArgs(runtime.GOARCH)},
 		Drives:     drives,
 		MachineConfig: machineConfig{
 			VCPUCount:  int(spec.VCPUs),

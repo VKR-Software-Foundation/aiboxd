@@ -44,7 +44,7 @@ func (m memberMatch) String() string {
 //  2. Sole base name: otherwise, members whose BASE NAME equals the wanted
 //     name's base name are collected. Exactly one is a match — this is what
 //     makes a flat archive (name at the root) and the firecracker tgz (every
-//     member under release-v1.17.0-x86_64/, derived from whatever prefix the
+//     member under release-v<version>-<arch>/, derived from whatever prefix the
 //     archive happens to use) both resolve without hardcoding that prefix.
 //  3. Several distinct candidates is an error naming all of them. Picking one
 //     would be arbitrary, and which one is picked must never be an accident of

@@ -7,7 +7,7 @@ official Vercel Sandbox SDK at an `aiboxd` daemon instead of Vercel's API and th
 same SDK code runs your agent commands inside your own Kata Containers guest, on
 your own hardware. Each sandbox is a microVM, not a container.
 
-`AGPL-3.0-only` · `Go 1.27.5` · `@vercel/sandbox 5.4.0` · `amd64/x86_64` —
+`AGPL-3.0-only` · `Go 1.27.5` · `@vercel/sandbox 5.4.0` · `amd64/x86_64` · `arm64/aarch64` —
 Licensed **AGPL-3.0-only**. Copyright (C) 2026 VKR Foundation LLC. Author:
 Valentin Kostuykovskiy Ramanovich.
 
@@ -173,10 +173,12 @@ you care what the command printed.
   forwarding and proxy-ARP; `cp --reflink=always` (`coreutils`) for per-sandbox
   disk reflinks; `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI layers into
   ext4 artifacts; and `systemd` for the unit.
-- **Architecture.** The pinned VM assets support **amd64 / x86_64 only**:
-  Firecracker ships x86_64 binaries and the Kata archive is amd64. `aiboxd
-  assets` refuses any other host architecture with an error naming the observed
-  and supported architectures.
+- **Architecture.** The pinned VM assets support **amd64 / x86_64 and
+  arm64 / aarch64**: Firecracker ships x86_64 or aarch64 binaries and the Kata
+  archive is amd64 or arm64, each with its own pinned hashes. `aiboxd assets`
+  selects the release spelling and hashes for the host architecture and refuses
+  any other with an error naming the observed and supported architectures.
+  Packaging metadata, CI and real arm64 bring-up remain separate follow-ups.
 - **Packaging templates.** `packaging/` holds Debian (`packaging/debian/`) and
   Arch (`packaging/arch/PKGBUILD`) templates with a pinned asset manifest
   (`packaging/assets.sha256`) and a runtime-dependency list; see
@@ -201,9 +203,10 @@ make assets-status   # read-only: present/absent, hash-match/mismatch
 make assets-verify   # read-only: offline hash check, no network, no writes
 ```
 
-`aiboxd assets fetch` verifies every asset against a hash pinned in the code;
-the erofs rootfs is carved out of partition 1 of `kata-containers.img` by the
-provisioner. Each installed asset is written to a temp file, `fsync`'d, renamed
+`aiboxd assets fetch` verifies every asset against a hash pinned in the code
+for the host architecture (amd64/x86_64 or arm64/aarch64); the installed layout
+is the same on both. The erofs rootfs is carved out of partition 1 of
+`kata-containers.img` by the provisioner. Each installed asset is written to a temp file, `fsync`'d, renamed
 into place, and its destination directory is `fsync`'d — so an interrupted fetch
 cannot leave a half-written file under a final name. `assets-status` and
 `assets-verify` are read-only. See

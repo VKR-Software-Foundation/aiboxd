@@ -79,6 +79,7 @@ var sliceDirs = map[string]sliceDirSpec{
 		allowed: []string{
 			sliceImportPath + "/model",
 			"aiboxd/internal/domain/sandbox",
+			"aiboxd/internal/adapters/outbound/host/assets/fetch",
 		},
 	},
 	"../auth": {

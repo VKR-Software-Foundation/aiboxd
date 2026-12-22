@@ -551,11 +551,13 @@ is constructed. Four are downloadable files, in two upstream releases:
 
 - **Firecracker v1.17.0** —
   <https://github.com/firecracker-microvm/firecracker/releases/tag/v1.17.0> —
-  supplies `firecracker-v1.17.0-x86_64` and `jailer-v1.17.0-x86_64`.
+  supplies `firecracker-v1.17.0-<arch>` and `jailer-v1.17.0-<arch>`, where
+  `<arch>` is `x86_64` on amd64 or `aarch64` on arm64.
 - **kata-containers 4.4.0** —
   <https://github.com/kata-containers/kata-containers/releases/tag/4.4.0> —
   supplies the guest kernel `vmlinux.container` (a symlink to
-  `vmlinux-6.18.62-211`).
+  `vmlinux-6.18.62-211`) in `kata-static-4.4.0-amd64.tar.zst` or
+  `kata-static-4.4.0-arm64.tar.zst`.
 
 `p1.erofs` is the shared read-only `vda` and is download-only: it is a prebuilt
 Kata guest OS that needs Kata's osbuilder toolchain to build, and it is copied
@@ -570,13 +572,16 @@ and direct kernel boot, so there is no firmware stage.
 `make assets` wraps), not committed. The command is a verb of the one `aiboxd`
 binary (`fetch` / `verify` / `status` / `clean`), not a shell recipe — the
 erofs cannot be fetched from a URL. It pins `firecracker 1.17.0` and
-`kata 4.4.0` and verifies every asset against a hash compiled into the program,
-so checksum and enforcer cannot drift. Firecracker's two binaries use hashes
-from the release's own `SHA256SUMS`. **Kata publishes no checksum file**, so
-its artifacts are **TOFU (trust-on-first-use)**: the observed sha256 was pinned
-on 2026-12-18 with the date recorded.
+`kata 4.4.0` and verifies every asset against a per-architecture hash compiled
+into the program, so checksum and enforcer cannot drift. The host architecture
+selects the release spelling and pins (`amd64`/`x86_64` or `arm64`/`aarch64`);
+an unsupported architecture is refused before any path is planned.
+Firecracker's two binaries use hashes from the release's own `SHA256SUMS`.
+**Kata publishes no checksum file**, so its artifacts are **TOFU
+(trust-on-first-use)**: the amd64 observed sha256 was pinned on 2026-12-18 and
+the arm64 observed sha256 on 2026-12-22, with the dates recorded.
 
-`p1.erofs` is not a member of `kata-static-4.4.0-amd64.tar.zst`: the tarball
+`p1.erofs` is not a member of the kata static tarball (amd64 or arm64): the tarball
 lists `kata-containers*.img` and no `.erofs` file. It is carved instead: the
 image is an MBR disk whose partition 1 (type `0x83`, first LBA 6144, 190464
 sectors = 97,517,568 bytes) is an erofs filesystem. The provisioner parses the
