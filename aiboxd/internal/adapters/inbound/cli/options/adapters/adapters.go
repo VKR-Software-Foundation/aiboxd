@@ -24,6 +24,7 @@ func FirecrackerConfig(o *model.Options, uid, gid uint32, hostHard uint64) firec
 		RunGID:     gid,
 		ResourceLimit: fmt.Sprintf("no-file=%d",
 			jailer.JailerNoFile(uint64(o.VMMNoFile), uint64(o.VMMNoFileCeiling), hostHard)),
+		Cgroup: firecracker.SelfCgroupConfig(),
 	}
 }
 

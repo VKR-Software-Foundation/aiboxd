@@ -2,10 +2,12 @@ package tests
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
+	"aiboxd/internal/adapters/outbound/runtime/firecracker"
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
 	"aiboxd/internal/domain/sandbox/model"
 	"aiboxd/internal/domain/sandbox/ports"
@@ -261,5 +263,92 @@ func TestConfigCgroupPathsAreDeterministicAndNeverTheParent(t *testing.T) {
 		if _, err := cfg.CgroupPaths(bad); err == nil {
 			t.Errorf("CgroupPaths(%q) = nil error, want refusal", bad)
 		}
+	}
+}
+
+// TestCgroupParentForSelf pins the derivation from /proc/self/cgroup: a
+// daemon in a systemd unit's delegated cgroup must create its parent cgroup
+// inside that subtree, not at the host-wide /sys/fs/cgroup/aiboxd root.
+func TestCgroupParentForSelf(t *testing.T) {
+	for name, tc := range map[string]struct{ self, want string }{
+		"systemd unit":            {"1:net_cls:/\n0::/system.slice/aiboxd.service\n", "system.slice/aiboxd.service/aiboxd"},
+		"delegate subgroup":       {"0::/system.slice/aiboxd.service/daemon\n", "system.slice/aiboxd.service/aiboxd"},
+		"delegate subgroup slash": {"0::/system.slice/aiboxd.service/daemon/\n", "system.slice/aiboxd.service/aiboxd"},
+		"subgroup only":           {"0::/daemon\n", ""},
+		"user scope":              {"0::/user.slice/user-1000.slice/session-1.scope\n", "user.slice/user-1000.slice/session-1.scope/aiboxd"},
+		"trailing slash":          {"0::/system.slice/aiboxd.service/\n", "system.slice/aiboxd.service/aiboxd"},
+		"root cgroup":             {"0::/\n", ""},
+		"no v2 line":              {"12:memory:/\n", ""},
+		"empty":                   {"", ""},
+		"relative":                {"0::system.slice/aiboxd.service\n", ""},
+		"parent escape":           {"0::/system.slice/../aiboxd.service\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := config.CgroupParentForSelf(tc.self); got != tc.want {
+				t.Errorf("CgroupParentForSelf(%q) = %q, want %q", tc.self, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCgroupDelegateSubgroup pins the unit's DelegateSubgroup name so the
+// contrib unit and the derivation cannot drift.
+func TestCgroupDelegateSubgroup(t *testing.T) {
+	if config.DelegateSubgroup != "daemon" {
+		t.Errorf("DelegateSubgroup = %q, want %q", config.DelegateSubgroup, "daemon")
+	}
+}
+
+// TestConfigCgroupDerivedParentFlowsToArgsAndPaths pins that a derived parent
+// reaches both the jailer's --parent-cgroup flag and CgroupPaths, so boot and
+// cleanup agree on the delegated leaf path. The input is the real unit path
+// with DelegateSubgroup=daemon appended by systemd.
+func TestConfigCgroupDerivedParentFlowsToArgsAndPaths(t *testing.T) {
+	const wantParent = "system.slice/aiboxd.service/aiboxd"
+	c := baseConfig()
+	c.Cgroup.Parent = config.CgroupParentForSelf("0::/system.slice/aiboxd.service/daemon\n")
+	c.Cgroup.Root = "/tmp/cgroup-test"
+	cfg, err := config.New(c)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	args, err := cfg.CgroupArgs(cgroupSpec(2, model.MinMemoryMiB))
+	if err != nil {
+		t.Fatalf("CgroupArgs: %v", err)
+	}
+	found := false
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--parent-cgroup" {
+			found = true
+			if args[i+1] != wantParent {
+				t.Errorf("--parent-cgroup = %q, want %q", args[i+1], wantParent)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("CgroupArgs = %q, want --parent-cgroup", args)
+	}
+	paths, err := cfg.CgroupPaths("sb-1")
+	if err != nil {
+		t.Fatalf("CgroupPaths: %v", err)
+	}
+	want := []string{"/tmp/cgroup-test/" + wantParent + "/sb-1"}
+	if !reflect.DeepEqual(paths, want) {
+		t.Fatalf("CgroupPaths = %q, want %q", paths, want)
+	}
+}
+
+// TestSelfCgroupConfigMatchesProcSelfCgroup pins that the adapter-level helper
+// the composition root calls reads /proc/self/cgroup and carries the same
+// derived parent, or the zero config when no non-root v2 path exists.
+func TestSelfCgroupConfigMatchesProcSelfCgroup(t *testing.T) {
+	raw, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		t.Skipf("/proc/self/cgroup unavailable: %v", err)
+	}
+	cfg := firecracker.SelfCgroupConfig()
+	want := config.CgroupParentForSelf(string(raw))
+	if cfg.Parent != want {
+		t.Errorf("SelfCgroupConfig().Parent = %q, want %q", cfg.Parent, want)
 	}
 }

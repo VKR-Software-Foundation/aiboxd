@@ -85,6 +85,7 @@ func RealAdapters(c RealConfig) (Adapters, error) {
 		RunUID:        c.RunUID,
 		RunGID:        c.RunGID,
 		ResourceLimit: c.NoFileLimit,
+		Cgroup:        firecracker.SelfCgroupConfig(),
 	})
 	if err != nil {
 		return Adapters{}, fmt.Errorf("construct the firecracker runtime: %w", err)

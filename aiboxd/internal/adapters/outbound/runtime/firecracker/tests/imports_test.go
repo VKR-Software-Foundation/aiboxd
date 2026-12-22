@@ -79,6 +79,7 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 	// because composing them is its whole job.
 	rootAllowed := map[string]bool{
 		"context": true,
+		"os":      true,
 
 		"aiboxd/internal/domain/sandbox/model": true,
 		"aiboxd/internal/domain/sandbox/ports": true,

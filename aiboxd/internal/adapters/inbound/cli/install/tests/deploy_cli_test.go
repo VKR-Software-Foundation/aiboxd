@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
 )
 
 // TestConformanceInvokesRunWithAConfig pins the Makefile, which no Go test would
@@ -265,7 +267,7 @@ func TestContribServiceUnitHardeningDirectives(t *testing.T) {
 		"ProtectKernelModules=yes",
 		"ProtectKernelLogs=yes",
 		"ProtectKernelTunables=no",
-		"ProtectControlGroups=yes",
+		"ProtectControlGroups=no",
 		"ProtectClock=yes",
 		"ProtectHostname=yes",
 		"RestrictNamespaces=net mnt",
@@ -275,16 +277,23 @@ func TestContribServiceUnitHardeningDirectives(t *testing.T) {
 		"RestrictRealtime=yes",
 		"SystemCallArchitectures=native",
 		"Delegate=yes",
+		"DelegateSubgroup=" + config.DelegateSubgroup,
 	} {
 		if !exact[want] {
 			t.Errorf("contrib/aiboxd.service does not contain directive %q", want)
 		}
+	}
+	if !strings.Contains(directives(src), "DelegateSubgroup="+config.DelegateSubgroup) {
+		t.Errorf("contrib/aiboxd.service does not set DelegateSubgroup=%s; the daemon must run "+
+			"in a process-free parent cgroup so the jailer can enable controllers in "+
+			"aiboxd.service/cgroup.subtree_control", config.DelegateSubgroup)
 	}
 
 	allows := directiveLines(src, "DeviceAllow=")
 	wantAllows := map[string]bool{
 		"DeviceAllow=/dev/char/10:232 rwm": false,
 		"DeviceAllow=/dev/char/10:200 rwm": false,
+		"DeviceAllow=/dev/char/10:257 rwm": false,
 	}
 	for _, line := range allows {
 		if _, ok := wantAllows[line]; ok {
@@ -305,6 +314,10 @@ func TestContribServiceUnitHardeningDirectives(t *testing.T) {
 		if strings.Contains(d, forbidden) {
 			t.Errorf("contrib/aiboxd.service sets %q; the hardening pass deliberately omits it", forbidden)
 		}
+	}
+	if strings.Contains(d, "ProtectControlGroups=yes") {
+		t.Errorf("contrib/aiboxd.service sets ProtectControlGroups=yes: that mounts /sys/fs/cgroup " +
+			"read-only, so the jailer cannot create per-VM cgroups under the Delegate=yes subtree")
 	}
 
 	for _, directive := range []string{"AmbientCapabilities=", "CapabilityBoundingSet="} {

@@ -9,6 +9,7 @@ import (
 	"aiboxd/internal/domain/sandbox/model"
 	"aiboxd/internal/domain/sandbox/ports"
 	"context"
+	"os"
 )
 
 // Config is the adapter's configuration; see the config package.
@@ -31,6 +32,24 @@ var (
 
 // JailerExitError reports a jailer that exited before its pid file appeared.
 type JailerExitError = config.JailerExitError
+
+// SelfCgroupConfig returns the cgroup configuration for this process's cgroup
+// v2 delegation: when the daemon runs inside a systemd unit's delegated subtree
+// (/system.slice/aiboxd.service), the jailer's parent cgroup is derived from
+// /proc/self/cgroup so per-VM leaves are created where the unit can write. On
+// hosts without a non-root v2 path it returns the zero config, keeping the
+// defaults (/sys/fs/cgroup/aiboxd).
+func SelfCgroupConfig() config.CgroupConfig {
+	b, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return config.CgroupConfig{}
+	}
+	parent := config.CgroupParentForSelf(string(b))
+	if parent == "" {
+		return config.CgroupConfig{}
+	}
+	return config.CgroupConfig{Parent: parent}
+}
 
 // Machine is the handle to one booted VM.
 type Machine = boot.Machine

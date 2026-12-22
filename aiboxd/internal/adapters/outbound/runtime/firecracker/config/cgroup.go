@@ -39,7 +39,54 @@ const (
 	DefaultCgroupRoot            = "/sys/fs/cgroup"
 	DefaultCgroupPidsMax         = 1024
 	DefaultCgroupCPUPeriodMicros = 100000
+	// DelegateSubgroup is the systemd DelegateSubgroup= name in
+	// contrib/aiboxd.service. The daemon runs in <unit>/<subgroup> so the
+	// unit's own cgroup stays process-free and the jailer can enable
+	// controllers in <unit>/cgroup.subtree_control.
+	DelegateSubgroup = "daemon"
 )
+
+// CgroupParentForSelf derives the jailer's --parent-cgroup path from the
+// contents of /proc/self/cgroup. On a cgroup v2 host the unified line is
+// "0::<path>"; when the daemon runs inside a systemd unit's delegated subtree
+// (for example /system.slice/aiboxd.service or, with DelegateSubgroup=daemon,
+// /system.slice/aiboxd.service/daemon), the parent must live under the unit's
+// cgroup rather than at the host-wide /sys/fs/cgroup/aiboxd the unit cannot
+// write. A trailing DelegateSubgroup segment is stripped before appending
+// DefaultCgroupParent, so both forms yield system.slice/aiboxd.service/aiboxd.
+// The returned path is <unit>/aiboxd, or "" when there is no non-root v2 path
+// to derive from (callers keep DefaultCgroupParent).
+func CgroupParentForSelf(selfCgroup string) string {
+	for _, line := range strings.Split(selfCgroup, "\n") {
+		if !strings.HasPrefix(line, "0::") {
+			continue
+		}
+		p := strings.TrimSpace(strings.TrimPrefix(line, "0::"))
+		if p == "" || p == "/" || !strings.HasPrefix(p, "/") {
+			return ""
+		}
+		rel := strings.Trim(strings.TrimPrefix(p, "/"), "/")
+		if rel == "" || filepath.IsAbs(rel) || filepath.Clean(rel) != rel {
+			return ""
+		}
+		for _, part := range strings.Split(rel, "/") {
+			if part == "" || part == "." || part == ".." {
+				return ""
+			}
+		}
+		if rel == DelegateSubgroup {
+			return ""
+		}
+		if strings.HasSuffix(rel, "/"+DelegateSubgroup) {
+			rel = strings.TrimSuffix(rel, "/"+DelegateSubgroup)
+			if rel == "" {
+				return ""
+			}
+		}
+		return rel + "/" + DefaultCgroupParent
+	}
+	return ""
+}
 
 // effectiveCgroup fills zero values with defaults without mutating the config,
 // so a directly constructed Config behaves like one from New.

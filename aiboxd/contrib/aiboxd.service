@@ -186,8 +186,9 @@ CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_CHOWN CAP_MKNOD CAP_SETUID
 # RuntimeDirectory=netns creates /run/netns (0755, removed on stop, not
 # preserved) before ExecStart, so `ip netns add` has its mount point.
 # RestrictNamespaces allows only net and mnt — the two the daemon creates.
-# DevicePolicy=closed denies all devices except the two char devices the daemon
-# touches: /dev/char/10:232 (kvm) and /dev/char/10:200 (tun). PrivateDevices=,
+# DevicePolicy=closed denies all devices except the three char devices the
+# daemon and jailer touch: /dev/char/10:232 (kvm), /dev/char/10:200 (tun) and
+# /dev/char/10:257 (userfaultfd). PrivateDevices=,
 # ProtectProc=, ProcSubset= and RestrictSUIDSGID= are deliberately omitted: the
 # first would hide /dev/kvm and /dev/net/tun from the jailer, the proc ones
 # would break the /proc/<pid> confinement probes, and the daemon needs no
@@ -203,7 +204,11 @@ NoNewPrivileges=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectKernelTunables=no
-ProtectControlGroups=yes
+# ProtectControlGroups=yes mounts /sys/fs/cgroup read-only, so the jailer cannot
+# create per-VM cgroups under the subtree Delegate=yes gives the unit. The
+# daemon derives its parent cgroup from /proc/self/cgroup instead of using the
+# host-wide /sys/fs/cgroup/aiboxd path.
+ProtectControlGroups=no
 ProtectClock=yes
 ProtectHostname=yes
 RestrictNamespaces=net mnt
@@ -211,12 +216,23 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 DevicePolicy=closed
 DeviceAllow=/dev/char/10:232 rwm
 DeviceAllow=/dev/char/10:200 rwm
+# Firecracker 1.17's jailer mknods /dev/userfaultfd inside the jail; without
+# this the mknod fails EPERM under DevicePolicy=closed (misc minor 257).
+DeviceAllow=/dev/char/10:257 rwm
 LockPersonality=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
 # Delegate=yes hands the unit its own cgroup subtree, so the jailer can create
-# per-VM cgroups under it (cpu, memory, pids). See docs/OPERATIONS.md.
+# per-VM cgroups under it (cpu, memory, pids). DelegateSubgroup=daemon moves the
+# daemon into aiboxd.service/daemon, leaving aiboxd.service itself process-free
+# (the no-internal-process rule): a cgroup with processes cannot enable
+# controllers for its children, so without the subgroup the jailer's write to
+# aiboxd.service/cgroup.subtree_control fails EBUSY. The daemon derives the
+# --parent-cgroup path from /proc/self/cgroup (its unit's delegated subtree),
+# stripping the trailing daemon subgroup so per-VM leaves live under
+# aiboxd.service/aiboxd/<id>. See docs/OPERATIONS.md.
 Delegate=yes
+DelegateSubgroup=daemon
 
 [Install]
 WantedBy=multi-user.target
