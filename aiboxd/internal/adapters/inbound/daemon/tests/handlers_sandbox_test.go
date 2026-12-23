@@ -361,6 +361,61 @@ func TestListFiltersByProjectQueryKey(t *testing.T) {
 	}
 }
 
+// TestListServesSandboxesRecordedBeforeThisProcess is the restart regression.
+//
+// The views store is per-process and the repo is the collection the manifest is
+// restored into, so a list that iterated the views dropped every sandbox a
+// restart had persisted: `get` on such a sandbox answered 200 (it degrades to a
+// default view) while `list` did not name it at all. The second server here is
+// built over the SAME repo and mints its own empty store, which is exactly the
+// state a restart produces.
+//
+// MUTATION that makes this red: iterate d.Views.All() again. The second server
+// then answers zero sandboxes and every assertion below fails.
+func TestListServesSandboxesRecordedBeforeThisProcess(t *testing.T) {
+	h := newHarness(t)
+	h.createIn(t, "before-1", "prj_a")
+	h.createIn(t, "before-2", "prj_b")
+
+	// The restart: same repo (the restored state), a fresh server and therefore
+	// a fresh empty views store.
+	restarted := daemon.NewSandboxServer(h.createUC, h.repo, h.imageMap, daemon.ServerOptions{AuthToken: testToken})
+	if n := len(restarted.Views.All()); n != 0 {
+		t.Fatalf("the restarted server holds %d views; the fixture must reproduce a reset store", n)
+	}
+
+	rec := doOn(t, restarted, http.MethodGet, "/v2/sandboxes?teamId=t", nil)
+	wantStatus(t, rec, http.StatusOK)
+	var body daemon.SandboxListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	var got []string
+	for _, sb := range body.Sandboxes {
+		got = append(got, sb.Name)
+	}
+	sort.Strings(got)
+	if want := "before-1,before-2"; strings.Join(got, ",") != want {
+		t.Errorf("names after a restart = %v, want %s; a persisted sandbox must be listed", got, want)
+	}
+	if body.Pagination.Count != len(got) {
+		t.Errorf("pagination.count = %d, want %d", body.Pagination.Count, len(got))
+	}
+
+	// We do not know the project of a sandbox whose view was lost, so a filter
+	// must exclude it rather than invent one. An unfiltered list still serves it.
+	rec = doOn(t, restarted, http.MethodGet, "/v2/sandboxes?teamId=t&project=prj_a", nil)
+	wantStatus(t, rec, http.StatusOK)
+	var filtered daemon.SandboxListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &filtered); err != nil {
+		t.Fatalf("unmarshal filtered: %v", err)
+	}
+	if len(filtered.Sandboxes) != 0 {
+		t.Errorf("?project=prj_a on a reset store = %d sandboxes, want 0 (no view, no known project)",
+			len(filtered.Sandboxes))
+	}
+}
+
 // --- session id ------------------------------------------------------------
 
 // TestSessionIDIsDerivedFromSandboxID: the FIRST boot's id is "sess_" +
