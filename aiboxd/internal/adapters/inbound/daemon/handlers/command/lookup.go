@@ -32,6 +32,14 @@ func (s Deps) commandLookup(p httpx.Params) (sandboxID, sessionID string, err er
 // command itself or a race the use case caught. The stopped sentinel stays 410
 // — the resume signal — for the race: the sandbox went Stopped between the
 // state check and Start.
+//
+// A race is delivered JOINED with the transport failure
+// (usecase.RunCommand: errors.Join(stateErr, err)), so the arm has to read the
+// sentinel through errors.Is out of a composite. All four racing sentinels that
+// reach this route are answered by shared.RaceError; leaving any of them to the
+// default would wrap it in an *httpx.APIError and lock in a 500, because
+// httpx.ErrorStatus matches that wrapper before it ever consults its own
+// sentinel table.
 func commandError(err error, sessionID string) error {
 	switch {
 	case errors.Is(err, sandbox.ErrSandboxStopped):
@@ -43,12 +51,13 @@ func commandError(err error, sessionID string) error {
 		return httpx.Errorf(httpx.CodeSandboxNotFound, "session %q: sandbox not found", sessionID)
 	case errors.Is(err, sandbox.ErrNotReady):
 		return httpx.Errorf(httpx.CodeSandboxNotReady, "session %q: %v", sessionID, err)
-	case errors.Is(err, sandbox.ErrMachineNotFound):
-		// A Ready aggregate whose handle is gone: 409, the same answer the stop
-		// route gives. A command that raced a stop is re-read by state in the use
-		// case and arrives here as ErrSandboxStopped/Stopping/Snapshotting.
-		return httpx.Errorf(httpx.CodeSandboxNotReady, "session %q: %v", sessionID, err)
-	default:
-		return httpx.Errorf(httpx.CodeInternal, "run command in session %q: %v", sessionID, err)
 	}
+	// A Ready aggregate whose handle is gone is 409 here, the same answer the
+	// stop route gives; the three transient states are 422/409 through the
+	// shared table. A command that raced a stop is re-read by state in the use
+	// case and arrives JOINED, so both are matched through errors.Is.
+	if raced := shared.RaceError(err, "run command in session", sessionID); raced != nil {
+		return raced
+	}
+	return httpx.Errorf(httpx.CodeInternal, "run command in session %q: %v", sessionID, err)
 }

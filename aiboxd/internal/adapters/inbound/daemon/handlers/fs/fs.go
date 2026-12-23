@@ -198,7 +198,21 @@ func (s Deps) discardStaging(r *http.Request, sessionID, tmp string) {
 
 // fsWriteError maps a use case or channel error to the client-facing one, with
 // the same status reasoning as commandError.
+//
+// The three states that answer a request losing its race — Stopping,
+// Snapshotting, and a Stopped-or-Failed sandbox with no disk to resume — and a
+// vanished machine handle go through shared.RaceError, so fs cannot drift from
+// command and stop about the same condition.
+//
+// An error that is ALREADY an *httpx.APIError is returned unchanged. This mapper
+// runs twice on one failure: guestExec maps the channel error, guestfs hands that
+// value back out of Mkdir/ReadFile, and the handler maps the result again. Without
+// this arm the second pass wrapped the first pass's code in a CodeInternal.
 func fsWriteError(err error, sessionID string) error {
+	var apiErr *httpx.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr
+	}
 	switch {
 	case errors.Is(err, sandbox.ErrSandboxStopped):
 		return httpx.Errorf(httpx.CodeSandboxStopped,
@@ -207,9 +221,11 @@ func fsWriteError(err error, sessionID string) error {
 		return httpx.Errorf(httpx.CodeSandboxNotFound, "session %q: sandbox not found", sessionID)
 	case errors.Is(err, sandbox.ErrNotReady):
 		return httpx.Errorf(httpx.CodeSandboxNotReady, "session %q: %v", sessionID, err)
-	default:
-		return httpx.Errorf(httpx.CodeInternal, "write files in session %q: %v", sessionID, err)
 	}
+	if raced := shared.RaceError(err, "write files in session", sessionID); raced != nil {
+		return raced
+	}
+	return httpx.Errorf(httpx.CodeInternal, "write files in session %q: %v", sessionID, err)
 }
 
 // emptyResponse is the fs/write success body: `{}`.
