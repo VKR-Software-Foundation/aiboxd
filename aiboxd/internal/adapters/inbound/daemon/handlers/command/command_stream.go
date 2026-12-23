@@ -103,7 +103,7 @@ func (s Deps) detachRest(st drainState, rec *cmdp.CommandRecord) {
 // marker and every recovery path say the same thing about the same command.
 func (s Deps) failRecord(rec *cmdp.CommandRecord) *httpx.APIError {
 	apiErr := s.failureError(rec)
-	rec.Fail(&cmdp.Failure{Code: apiErr.Err.Code, Message: apiErr.Err.Message})
+	rec.Fail(failureFor(apiErr))
 	return apiErr
 }
 

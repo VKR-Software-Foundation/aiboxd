@@ -2,9 +2,11 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
+	"aiboxd/internal/adapters/inbound/daemon/httpx"
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
 )
@@ -140,8 +142,19 @@ func TestCommandBindFailureMarksRecordFailed(t *testing.T) {
 	if record == nil {
 		t.Fatalf("command %q is not in the registry", cmdID)
 	}
-	if record.Failure() == nil {
+	failure := record.Failure()
+	if failure == nil {
 		t.Fatal("BindStdin failure left the record without a terminal failure")
+	}
+	var env httpx.APIError
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode bind failure body %q: %v", rec.Body.String(), err)
+	}
+	if failure.Code != env.Err.Code || failure.Code != httpx.CodeInternal {
+		t.Errorf("record failure code = %q, want %q (the code the client saw)", failure.Code, env.Err.Code)
+	}
+	if failure.Message != env.Err.Message || failure.Message == "" {
+		t.Errorf("record failure message = %q, want %q (the message the client saw)", failure.Message, env.Err.Message)
 	}
 	if _, _, finished := record.Snapshot(); !finished {
 		t.Fatal("BindStdin failure left the record unfinished; the finish marker would answer 409")

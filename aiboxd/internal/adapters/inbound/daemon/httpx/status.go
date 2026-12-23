@@ -187,7 +187,8 @@ func ErrorStatus(err error) (int, *APIError) {
 	)
 	switch {
 	case err == nil:
-		return http.StatusInternalServerError, &APIError{ErrorBody{CodeInternal, "no error was supplied"}}
+		code := CodeInternal
+		return StatusForCode(code), &APIError{ErrorBody{code, "no error was supplied"}}
 	case errors.As(err, &apiErr):
 		return StatusForCode(apiErr.Err.Code), apiErr
 	case errors.Is(err, sandbox.ErrSandboxStopping):
@@ -195,30 +196,39 @@ func ErrorStatus(err error) (int, *APIError) {
 		// status the resume contract assigns it rather than a 500. The handler
 		// that should have translated it is still responsible for the message,
 		// but a missed translation must not become "server bug".
-		return http.StatusUnprocessableEntity, &APIError{ErrorBody{CodeSandboxStopping, err.Error()}}
+		code := CodeSandboxStopping
+		return StatusForCode(code), &APIError{ErrorBody{code, err.Error()}}
 	case errors.Is(err, sandbox.ErrSandboxSnapshotting):
-		return http.StatusUnprocessableEntity, &APIError{ErrorBody{CodeSandboxSnapshotting, err.Error()}}
+		code := CodeSandboxSnapshotting
+		return StatusForCode(code), &APIError{ErrorBody{code, err.Error()}}
 	case errors.Is(err, sandbox.ErrSandboxFailed):
 		// The teardown that moved it there did not finish. 409, not 500: the
 		// daemon is fine and the sandbox is addressable — a stop of it retries the
 		// cleanup.
-		return http.StatusConflict, &APIError{ErrorBody{CodeSandboxNotReady, err.Error()}}
+		code := CodeSandboxNotReady
+		return StatusForCode(code), &APIError{ErrorBody{code, err.Error()}}
 	case errors.Is(err, snapshot.ErrSnapshotNotFound):
-		return http.StatusGone, &APIError{ErrorBody{CodeSnapshotNotFound, err.Error()}}
+		code := CodeSnapshotNotFound
+		return StatusForCode(code), &APIError{ErrorBody{code, err.Error()}}
 	case errors.Is(err, sandbox.ErrSandboxNotResumable):
-		return http.StatusConflict, &APIError{ErrorBody{CodeSandboxNotResumable, err.Error()}}
+		code := CodeSandboxNotResumable
+		return StatusForCode(code), &APIError{ErrorBody{code, err.Error()}}
 	case errors.Is(err, sandbox.ErrMachineNotFound):
 		// The aggregate says Ready while its handle is gone: a wiring fault, and
 		// a conflict the client can wait out or repair. 409 and not 422: not one
 		// of the SDK's retry signals, and a 500 would invite a retry of a
 		// condition only the daemon can clear.
-		return http.StatusConflict, &APIError{ErrorBody{CodeSandboxNotReady, err.Error()}}
+		code := CodeSandboxNotReady
+		return StatusForCode(code), &APIError{ErrorBody{code, err.Error()}}
 	case errors.Is(err, sandbox.ErrSandboxExists):
-		return http.StatusConflict, &APIError{ErrorBody{CodeSandboxExists, err.Error()}}
+		code := CodeSandboxExists
+		return StatusForCode(code), &APIError{ErrorBody{code, err.Error()}}
 	case errors.As(err, &disagree):
-		return http.StatusInternalServerError, &APIError{ErrorBody{CodeInternal, disagree.Error()}}
+		code := CodeInternal
+		return StatusForCode(code), &APIError{ErrorBody{code, disagree.Error()}}
 	default:
-		return http.StatusInternalServerError, &APIError{ErrorBody{CodeInternal, err.Error()}}
+		code := CodeInternal
+		return StatusForCode(code), &APIError{ErrorBody{code, err.Error()}}
 	}
 }
 

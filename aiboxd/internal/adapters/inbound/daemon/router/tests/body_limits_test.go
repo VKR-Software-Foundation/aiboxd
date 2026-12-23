@@ -46,7 +46,7 @@ func TestRouteReadDeadlinesAreRouteScoped(t *testing.T) {
 	bind := func(*struct{}) httpx.HandlerFunc { return handler }
 	srv := router.New([]router.Route[struct{}]{
 		{Method: http.MethodGet, Pattern: "/v2/sandboxes", Bind: bind},
-		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/fs/write", Bind: bind},
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/fs/write", Bind: bind, FS: true},
 	}, &struct{}{}, testToken)
 
 	jsonW := &deadlineCapturingWriter{}

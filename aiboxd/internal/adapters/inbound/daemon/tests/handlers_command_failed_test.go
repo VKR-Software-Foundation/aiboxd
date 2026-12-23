@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"aiboxd/internal/adapters/outbound/runtime/kata"
+	"aiboxd/internal/domain/sandbox"
 )
 
 // The command route's FAILED form: the exit code could not be obtained away
@@ -185,6 +186,25 @@ func TestFinishMarkerAnswersTheFailureNot409(t *testing.T) {
 	if !strings.Contains(env.Err.Message, "exit code could not be obtained") {
 		t.Errorf("marker message = %q, want it to state that the exit code could not be obtained",
 			env.Err.Message)
+	}
+
+	sandboxID, _, ok := sandbox.ParseSessionID(sessionID)
+	if !ok {
+		t.Fatalf("session id %q does not parse", sessionID)
+	}
+	record := cs.h.srv.Commands.Get(sandboxID, cmdID)
+	if record == nil {
+		t.Fatalf("command %q is not in the registry", cmdID)
+	}
+	failure := record.Failure()
+	if failure == nil {
+		t.Fatal("failed Wait left the record without a terminal failure")
+	}
+	if failure.Code != env.Err.Code {
+		t.Errorf("record failure code = %q, want %q (the code the client saw)", failure.Code, env.Err.Code)
+	}
+	if failure.Message != env.Err.Message {
+		t.Errorf("record failure message = %q, want %q (the message the client saw)", failure.Message, env.Err.Message)
 	}
 }
 

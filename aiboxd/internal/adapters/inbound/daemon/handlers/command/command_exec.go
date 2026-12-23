@@ -97,7 +97,7 @@ func (s Deps) handleCommand(w http.ResponseWriter, r *http.Request, p httpx.Para
 	// guest does not have.
 	if err := s.Commands.BindStdin(rec, stream.ExecID()); err != nil {
 		apiErr := httpx.Errorf(httpx.CodeInternal, "record command %q: %v", cmdDTO.ID, err)
-		rec.Fail(&cmdp.Failure{Code: apiErr.Err.Code, Message: apiErr.Err.Message})
+		rec.Fail(failureFor(apiErr))
 		_ = stream.Close()
 		return apiErr
 	}

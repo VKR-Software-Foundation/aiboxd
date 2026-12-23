@@ -21,6 +21,11 @@ type Route[D any] struct {
 	// That is the ONLY thing that makes a route 501, so "known but refused" is
 	// represented structurally rather than by a string compare.
 	handler httpx.HandlerFunc
+	// FS marks a route whose body is a guest file-system payload rather than a
+	// JSON request. It is set in the route table (router_routes.go) and is the
+	// ONLY source IsFsRoute reads: adding a fourth fs route is one table entry
+	// with FS: true, never a second path-segment match.
+	FS bool
 }
 
 // Status is what a request to this route answers when no handler is attached.
@@ -37,23 +42,12 @@ func (rt Route[D]) Status() int {
 // The fs routes are the only ones whose body is not a small JSON object: fs/write
 // carries a tar.gz and read/mkdir carry {path, cwd}. They own their size bounds
 // in the handler (guestfs.MaxBody, fsRequestMaxBytes), so the router must not
-// impose the JSON RequestBodyMaxBytes on them. The match is exact on the three
-// registered fs routes rather than a substring of "/fs/": a future route that
-// merely contains that segment must keep the JSON cap.
+// impose the JSON RequestBodyMaxBytes on them. The route table is the single
+// source of this fact: IsFsRoute reads the FS field rather than matching path
+// segments, so a route added to the table with FS: true cannot drift from the
+// cap and deadline applied here.
 func (rt Route[D]) IsFsRoute() bool {
-	if rt.Method != http.MethodPost {
-		return false
-	}
-	segs := rt.Segments()
-	if len(segs) != 6 {
-		return false
-	}
-	return segs[0] == "v2" &&
-		segs[1] == "sandboxes" &&
-		segs[2] == "sessions" &&
-		segs[3] == "{sessionID}" &&
-		segs[4] == "fs" &&
-		(segs[5] == "write" || segs[5] == "read" || segs[5] == "mkdir")
+	return rt.FS
 }
 
 // Segments splits a pattern into its literal and parameter parts.

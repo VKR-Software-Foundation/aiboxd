@@ -81,16 +81,16 @@ func routes() []router.Route[deps] {
 
 		// POST .../fs/write — tar.gz body, x-cwd header, "{}" response
 		// (capture.jsonl:7-8).
-		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/fs/write", Bind: (*deps).BindFsWrite},
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/fs/write", Bind: (*deps).BindFsWrite, FS: true},
 
 		// POST .../fs/read — body {path, cwd}, response application/octet-stream
 		// with the raw bytes, 404 for a missing file (capture.jsonl:9-10,
 		// api-client.js:410-437).
-		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/fs/read", Bind: (*deps).BindFsRead},
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/fs/read", Bind: (*deps).BindFsRead, FS: true},
 
 		// POST .../fs/mkdir — body {path, cwd}, "{}" response
 		// (capture.jsonl:11-12, api-client.js:338-347).
-		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/fs/mkdir", Bind: (*deps).BindFsMkdir},
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/fs/mkdir", Bind: (*deps).BindFsMkdir, FS: true},
 
 		// POST .../stop — bodyless, content-length 0 (capture.jsonl:21). The
 		// response carries ONLY {"session": {...}} (capture.jsonl:22): no

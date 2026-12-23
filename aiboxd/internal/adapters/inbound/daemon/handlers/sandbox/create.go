@@ -99,6 +99,29 @@ type createSource struct {
 	SnapshotID string `json:"snapshotId"`
 }
 
+// newCreateView builds the view for a sandbox created right now. Both create
+// routes use it so the image and snapshot paths cannot drift field by field:
+// the only difference between them is sourceSnapshotID, which is empty for an
+// image create and the captured disk's id for a snapshot create.
+func newCreateView(req createRequest, teamID string, now int64, sourceSnapshotID string) views.View {
+	v := views.View{
+		Region:           shared.DefaultRegion,
+		Timeout:          req.Timeout,
+		Cwd:              shared.DefaultCwd,
+		RequestedAt:      now,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+		TeamID:           teamID,
+		ProjectID:        req.ProjectID,
+		Env:              req.Env,
+		SourceSnapshotID: sourceSnapshotID,
+	}
+	if v.Timeout == 0 {
+		v.Timeout = shared.DefaultTimeoutMS
+	}
+	return v
+}
+
 // handleCreate serves POST /v3/sandboxes (capture.jsonl:1).
 func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Params) error {
 	var req createRequest
@@ -175,20 +198,7 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 	now := views.NowMillis()
 	// Re-apply: the use case may have minted the id when none was supplied.
 	name = sb.ID()
-	v := views.View{
-		Region:      shared.DefaultRegion,
-		Timeout:     req.Timeout,
-		Cwd:         shared.DefaultCwd,
-		RequestedAt: now,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		TeamID:      r.URL.Query().Get("teamId"),
-		ProjectID:   req.ProjectID,
-		Env:         req.Env,
-	}
-	if v.Timeout == 0 {
-		v.Timeout = shared.DefaultTimeoutMS
-	}
+	v := newCreateView(req, r.URL.Query().Get("teamId"), now, "")
 	d.Views.Put(name, v)
 	d.Repo.Put(sb)
 
@@ -253,23 +263,10 @@ func (d Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req cre
 
 	now := views.NowMillis()
 	name = sb.ID()
-	v := views.View{
-		Region:      shared.DefaultRegion,
-		Timeout:     req.Timeout,
-		Cwd:         shared.DefaultCwd,
-		RequestedAt: now,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		TeamID:      r.URL.Query().Get("teamId"),
-		ProjectID:   req.ProjectID,
-		Env:         req.Env,
-		// Recorded so the session DTO reports the disk this sandbox booted
-		// from; the aggregate carries the same id on currentSnapshotId.
-		SourceSnapshotID: req.Source.SnapshotID,
-	}
-	if v.Timeout == 0 {
-		v.Timeout = shared.DefaultTimeoutMS
-	}
+	// SourceSnapshotID is recorded so the session DTO reports the disk this
+	// sandbox booted from; the aggregate carries the same id on
+	// currentSnapshotId.
+	v := newCreateView(req, r.URL.Query().Get("teamId"), now, req.Source.SnapshotID)
 	d.Views.Put(name, v)
 	d.Repo.Put(sb)
 
