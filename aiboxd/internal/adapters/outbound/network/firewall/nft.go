@@ -75,14 +75,13 @@ func (nft) DelMasquerade(ctx context.Context, run ports.RunFunc, subnet, uplink 
 }
 
 // deleteNftRuleUntilAbsent removes every copy of every wanted rule body from
-// chain, one handle per iteration, bounded by masqueradeDeleteCap.
-//
-// nft 1.x has no body-match delete, so the handle is a rule's only identifier:
-// one handle removes one rule, a repeated identical body carries its own handle
-// each time, and the loop re-lists until no wanted body is left. A missing chain
-// is the converged end state; any other list or exec error is propagated rather
-// than mistaken for absence. A delete reporting the rule gone is confirmed by
-// confirmNftAbsent.
+// chain, one handle per iteration, bounded by masqueradeDeleteCap. The handle is a
+// rule's only identifier — nft 1.x has no body-match delete — one handle removes
+// one rule, a repeated identical body carries its own handle each time, and the
+// loop re-lists until no wanted body is left. A missing chain is the converged end
+// state; any other list or exec error is propagated rather than mistaken for
+// absence. A delete reporting the rule gone is confirmed by confirmNftAbsent, and
+// an exhausted bound by confirmNftBoundSpent.
 func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain string, want [][]string) error {
 	for i := 0; i < masqueradeDeleteCap; i++ {
 		out, err := listChain(ctx, run, chain)
@@ -113,7 +112,10 @@ func deleteNftRuleUntilAbsent(ctx context.Context, run ports.RunFunc, chain stri
 			}
 		}
 	}
-	return fmt.Errorf("the nft rule is still present after %d deletes: %w", masqueradeDeleteCap, ports.ErrEgress)
+	if err := confirmNftBoundSpent(ctx, run, chain, want); err != nil {
+		return err
+	}
+	return nil
 }
 
 // nftRuleHandle returns the handle of the first listed rule whose body BEGINS
@@ -272,14 +274,12 @@ func fieldsContain(fields, want []string) bool {
 //	table  — the same `ip aiboxd` table, created once and shared
 //	chain  — a typed hook chain, `type filter hook forward`, the filter
 //	         counterpart of the masquerade chain's postrouting hook
-//	rule   — the same match, `ip saddr` for the outbound packet and `ip daddr`
-//	         for the reply
+//	rule   — the same match, `ip saddr` outbound and `ip daddr` for the reply
 //
 // The forward chain carries an explicit negative priority so it is evaluated
-// BEFORE competing filter base chains at the standard priority 0 (a host
-// firewall or container engine's DROP chain among them). Equal-priority base
-// chains have no guaranteed relative order, so omitting the priority could let
-// a DROP chain run first and drop the sandbox's traffic before this ACCEPT.
+// BEFORE competing filter base chains at priority 0 (a host firewall or container
+// engine's DROP chain): equal-priority chains have no guaranteed relative order, so
+// omitting it could let a DROP chain drop the traffic before this ACCEPT.
 //
 // Idempotency uses nft's own semantics: a rule added twice is two rules, so the
 // chain is listed first and a rule already present is skipped. `nft list chain`

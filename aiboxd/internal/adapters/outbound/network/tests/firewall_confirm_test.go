@@ -395,6 +395,88 @@ func TestNftForwardTeardownConfirmingAGoneBodyIsBounded(t *testing.T) {
 	}
 }
 
+// TestNftTeardownConvergesOnExactlyTheCap pins the OFF-BY-ONE on the nft side: a
+// chain carrying exactly masqueradeDeleteCapForTest copies of the wanted body
+// must converge, not report failure.
+//
+// The loop lists, then deletes one handle, so a removal is only visible on the
+// NEXT listing: N copies used to need N+1 iterations, so at exactly the cap every
+// copy was gone, ZERO was left in the chain, and the exhausted bound still
+// returned "still present" — a false failure of a clean stop.
+//
+// Mutation that reddens this: the exhausted bound returning the still-present
+// error with no post-loop re-list.
+func TestNftTeardownConvergesOnExactlyTheCap(t *testing.T) {
+	rec := &testkit.Runner{}
+	f := &nftFixture{}
+	nftBackend(rec, f)
+	testkit.UplinkTo(rec)
+	body := masqueradeBody(t)
+	for i := 0; i < masqueradeDeleteCapForTest; i++ {
+		f.rules = f.add(f.rules, body)
+	}
+	deleted := nftDeleteModels(rec, &f.rules)
+
+	errs := detachNftMasquerade(t, rec)
+	if len(errs) != 0 {
+		t.Fatalf("teardown with exactly %d copies seeded: %v, want nil: every copy went, so the "+
+			"exhausted bound is the clean stop and not a failure", masqueradeDeleteCapForTest, errs)
+	}
+	if len(f.rules) != 0 {
+		t.Fatalf("%d masquerade rule(s) survived a teardown that returned nil (%v)",
+			len(f.rules), nftBodies(f.rules))
+	}
+	if deleted.n != masqueradeDeleteCapForTest {
+		t.Errorf("teardown emitted %d handle delete(s), want %d: the post-loop re-list is not "+
+			"a delete", deleted.n, masqueradeDeleteCapForTest)
+	}
+}
+
+// The NEGATIVE CONTROL for the nft half: a wanted body that CANNOT be removed
+// must still be reported as a stuck teardown after the post-loop check exists.
+//
+// Every delete answers nft's not-found message and removes nothing, so the body
+// is listed on every listing and the bound is genuinely exhausted with the rule
+// still there. A post-loop check that returned nil whenever the cap was reached —
+// the loose shape of the off-by-one fix — turns a genuinely stuck teardown into a
+// success, and `stop` exits 0 over a live masquerade rule.
+//
+// Mutation that reddens this: `return nil` after the loop without re-listing, or
+// a post-loop check that reads a value from the last iteration instead of asking
+// the host again.
+//
+// SCOPE: this case does NOT distinguish `state == absentConfirmed` from the looser
+// `state != stillPresentConfirmed`. Every listing here lists the body, so the
+// post-loop read answers still-present and the two conditions agree. It pins that
+// a stuck teardown stays a teardown failure; the exactness of the absent test is
+// pinned by the two converge cases, which require nil when nothing is left.
+func TestNftTeardownStillReportsABodyThatCannotBeRemoved(t *testing.T) {
+	rec := &testkit.Runner{}
+	f := &nftFixture{}
+	nftBackend(rec, f)
+	testkit.UplinkTo(rec)
+	f.rules = []nftRule{{handle: 7, body: masqueradeBody(t)}}
+	deleted := nftDeleteModels(rec, &f.rules)
+	deleted.err = errors.New(nftGoneMessage)
+
+	errs := detachNftMasquerade(t, rec)
+	if len(errs) == 0 {
+		t.Fatal("teardown returned nil while the wanted body was still listed after the full " +
+			"bound; the post-loop check must not turn a stuck teardown into a success")
+	}
+	if joined := errText(errs); !strings.Contains(joined, "still present") {
+		t.Errorf("teardown errors = %q, want the still-present report", joined)
+	}
+	if len(f.rules) != 1 {
+		t.Errorf("fixture holds %d masquerade rule(s), want the one that could not be removed: "+
+			"the case proves nothing if the body goes", len(f.rules))
+	}
+	if deleted.n != masqueradeDeleteCapForTest {
+		t.Errorf("teardown emitted %d handle delete(s), want the full bound %d",
+			deleted.n, masqueradeDeleteCapForTest)
+	}
+}
+
 // errText joins the accumulated errors so an assertion can read them.
 func errText(errs []error) string {
 	parts := make([]string, 0, len(errs))
@@ -412,7 +494,14 @@ func errText(errs []error) string {
 // DelMasquerade paths confirm internally and return only real failures, so no
 // model of a real host can reach the caller's own tolerance. That is precisely
 // why the tolerance was invisible to this suite.
-type teardownGoneDelMasquerade struct{ delCalls int }
+//
+// BOTH deletes answer the same gone-classified error, because DetachRule's two
+// deletes are two separate call sites and a fake whose DelForwardAccept returned
+// nil left the second one ungated.
+type teardownGoneDelMasquerade struct {
+	delCalls int
+	fwdCalls int
+}
 
 func (*teardownGoneDelMasquerade) Name() string { return "fakenft" }
 
@@ -433,8 +522,9 @@ func (*teardownGoneDelMasquerade) AddForwardAccept(context.Context, ports.RunFun
 	return nil
 }
 
-func (*teardownGoneDelMasquerade) DelForwardAccept(context.Context, ports.RunFunc, string) error {
-	return nil
+func (f *teardownGoneDelMasquerade) DelForwardAccept(context.Context, ports.RunFunc, string) error {
+	f.fwdCalls++
+	return errors.New(nftGoneMessage)
 }
 
 // TestDetachRuleReportsAGoneClassifiedErrorFromTheTool pins the CALLER side of
@@ -445,6 +535,10 @@ func (*teardownGoneDelMasquerade) DelForwardAccept(context.Context, ports.RunFun
 // confirmation happened anywhere — the tool returned it, so for all the caller
 // knows a rule survived. `derr != nil && !firewall.IsRuleGone(derr)` discarded it,
 // and `stop` reported a cleaned-up sandbox on the strength of a message.
+//
+// BOTH deletes fail, so both caller paths are gated: a fake whose
+// DelForwardAccept returned nil left the FORWARD assertion — the same swallow,
+// one call later — uncovered.
 //
 // Mutation that reddens this: restoring `&& !firewall.IsRuleGone(derr)` — the
 // error is swallowed and DetachRule accumulates nothing.
@@ -474,5 +568,13 @@ func TestDetachRuleReportsAGoneClassifiedErrorFromTheTool(t *testing.T) {
 		!strings.Contains(joined, nftGoneMessage) {
 		t.Errorf("DetachRule errors = %q, want the masquerade removal reported with the tool's "+
 			"own message; the operator has to see what the firewall said", joined)
+	}
+	if tool.fwdCalls != 1 {
+		t.Fatalf("DelForwardAccept ran %d time(s), want 1: the FORWARD failure never reached "+
+			"the caller", tool.fwdCalls)
+	}
+	if joined := errText(errs); !strings.Contains(joined, "remove the FORWARD ACCEPT rules") {
+		t.Errorf("DetachRule errors = %q, want the FORWARD removal reported too: its delete "+
+			"returned a gone-classified error and nothing confirmed the rule was gone", joined)
 	}
 }

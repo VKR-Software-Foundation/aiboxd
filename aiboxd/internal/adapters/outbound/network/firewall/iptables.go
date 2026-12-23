@@ -150,6 +150,16 @@ func deleteUntilAbsent(ctx context.Context, run ports.RunFunc, present, remove [
 			continue
 		}
 	}
+	// Absence is only visible at the TOP of a SUBSEQUENT iteration, so the
+	// delete that emptied the chain is the LAST one the bound allows and the
+	// loop exits before the probe can say so: at exactly the cap every copy is
+	// gone and this would otherwise report a failure over a clean host.
+	if state, cerr := confirmIptablesAbsent(ctx, run, present); cerr != nil {
+		errs = append(errs, cerr)
+		return errors.Join(errs...)
+	} else if state == absentConfirmed {
+		return nil
+	}
 	return fmt.Errorf("the rule is still present after %d deletes: %w", masqueradeDeleteCap, ports.ErrEgress)
 }
 

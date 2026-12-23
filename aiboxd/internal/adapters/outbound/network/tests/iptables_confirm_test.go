@@ -383,6 +383,68 @@ func TestIptablesMasqueradeConfirmingAnUnreadableProbeIsAnError(t *testing.T) {
 	}
 }
 
+// TestIptablesMasqueradeConvergesOnExactlyTheCap pins the OFF-BY-ONE: a host
+// carrying exactly masqueradeDeleteCapForTest copies must converge, not report
+// failure.
+//
+// The loop probes and deletes, and absence is only visible at the TOP of a
+// SUBSEQUENT iteration, so N copies used to need N+1 iterations: at exactly the
+// cap every copy was deleted, ZERO was left on the host, and the exhausted bound
+// still returned "still present". DetachRule appends that error and `stop` exits
+// non-zero on a host with nothing left to remove — a false failure of a clean
+// stop.
+//
+// The delete count is pinned to the cap as well: a fix that converged by raising
+// the bound would emit more.
+//
+// Mutation that reddens this: the loop ending at the bound with the still-present
+// error and no post-loop probe — measured as seeded=8 deletes=8 remaining=0
+// err=the rule is still present after 8 deletes.
+func TestIptablesMasqueradeConvergesOnExactlyTheCap(t *testing.T) {
+	rec := &testkit.Runner{}
+	key := masqueradeRuleKey(t)
+	f := iptablesMasqueradeProbes(rec, &forwardTable{
+		entries: map[string]int{key: masqueradeDeleteCapForTest}}, key)
+
+	if err := delIptablesMasquerade(t, rec); err != nil {
+		t.Fatalf("DelMasquerade with exactly %d copies seeded = %v, want nil: every copy went, "+
+			"so the exhausted bound is the clean stop and not a failure",
+			masqueradeDeleteCapForTest, err)
+	}
+	if n := f.table.entries[key]; n != 0 {
+		t.Errorf("%d copy/copies of the MASQUERADE rule survived", n)
+	}
+	if f.deletes != masqueradeDeleteCapForTest {
+		t.Errorf("DelMasquerade emitted %d deletes, want %d: the bound is not raised by the "+
+			"post-loop probe", f.deletes, masqueradeDeleteCapForTest)
+	}
+}
+
+// TestIptablesMasqueradeConvergesOnOneUnderTheCap is the CONTROL for the test
+// above: one copy fewer converges too, and it converged BEFORE the fix.
+//
+// It is what stops the off-by-one fix from being a loosening: a loop that simply
+// returned nil at the bound would pass the cap case while accepting a teardown
+// that left a copy behind, and this case alone cannot tell the two apart.
+func TestIptablesMasqueradeConvergesOnOneUnderTheCap(t *testing.T) {
+	rec := &testkit.Runner{}
+	key := masqueradeRuleKey(t)
+	f := iptablesMasqueradeProbes(rec, &forwardTable{
+		entries: map[string]int{key: masqueradeDeleteCapForTest - 1}}, key)
+
+	if err := delIptablesMasquerade(t, rec); err != nil {
+		t.Fatalf("DelMasquerade with %d copies seeded = %v, want nil",
+			masqueradeDeleteCapForTest-1, err)
+	}
+	if n := f.table.entries[key]; n != 0 {
+		t.Errorf("%d copy/copies of the MASQUERADE rule survived", n)
+	}
+	if f.deletes != masqueradeDeleteCapForTest-1 {
+		t.Errorf("DelMasquerade emitted %d deletes, want %d: one copy per delete, no more",
+			f.deletes, masqueradeDeleteCapForTest-1)
+	}
+}
+
 // TestConfirmedAbsentStatesReadAsTheirMeaning pins the three values a delete's
 // classification can be worth once the host has been asked, and in particular
 // that "nobody read the host" is a state of its OWN.

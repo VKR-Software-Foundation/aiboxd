@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"context"
+	"fmt"
 
 	"aiboxd/internal/adapters/outbound/network/ports"
 )
@@ -65,6 +66,43 @@ func confirmNftAbsent(ctx context.Context, run ports.RunFunc, chain string, want
 		return stillPresentConfirmed, nil
 	}
 	return absentConfirmed, nil
+}
+
+// confirmNftExhausted is the post-loop check of the nft teardown: the bound is
+// spent, and the chain is asked ONCE more whether any wanted body is left.
+//
+// The delete of one handle is only visible on the NEXT listing, so a chain
+// holding exactly masqueradeDeleteCap copies converges on the LAST delete the
+// bound allows and the loop exits before a listing can say so — at exactly the
+// cap every copy was gone, ZERO was left, and the exhausted bound still reported
+// "still present". Asking here separates "the bound ran out with the rule gone"
+// from "the bound ran out with the rule still there".
+//
+// It reuses confirmNftAbsent, so a body that survived under a NEW handle is still
+// found, a missing chain is absence, and a listing that fails for a real reason is
+// returned as an error rather than read as convergence. The still-present error is
+// the caller's to word, so this returns only the state and any read failure.
+func confirmNftExhausted(ctx context.Context, run ports.RunFunc, chain string, want [][]string) (confirmedAbsent, error) {
+	return confirmNftAbsent(ctx, run, chain, want)
+}
+
+// confirmNftBoundSpent is the exhausted-bound verdict for the nft delete loop: it
+// returns nil when the chain holds no wanted body any more, and the loop's own
+// still-present error (wrapping ports.ErrEgress) when one survived.
+//
+// It exists so the loop body stays a delete loop: the off-by-one fix is a
+// post-loop re-read, and keeping that read here means nft.go gains no lines —
+// its 350-line cap would otherwise have to be paid for out of the doc comments
+// that state the delete contract.
+func confirmNftBoundSpent(ctx context.Context, run ports.RunFunc, chain string, want [][]string) error {
+	state, cerr := confirmNftExhausted(ctx, run, chain, want)
+	if cerr != nil {
+		return cerr
+	}
+	if state == absentConfirmed {
+		return nil
+	}
+	return fmt.Errorf("the nft rule is still present after %d deletes: %w", masqueradeDeleteCap, ports.ErrEgress)
 }
 
 // confirmIptablesAbsent re-runs the presence probe and reports whether the rule
