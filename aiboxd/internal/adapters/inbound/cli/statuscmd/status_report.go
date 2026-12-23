@@ -25,7 +25,9 @@ type statusReport struct {
 	root options.RootConfig
 	out  io.Writer
 	// quiet suppresses the report; the exit code carries the answer alone.
-	quiet    bool
+	quiet bool
+	// verbose restores the long-form detail the default output keeps terse.
+	verbose  bool
 	lock     LockProbeResult
 	listener listenerState
 	assets   error
@@ -53,14 +55,15 @@ type statusReport struct {
 // up saying "8" while naming a constraint derived from "0".
 type densityReport struct {
 	// capacity is the operator's -max-sandboxes after domain validation. Its zero
-	// value is UNCAPPED, which is printed as the literal word rather than as a
+	// value is UNCAPPED, printed as the terse fact 0 (uncapped) rather than as a
 	// derived number: a guess cannot be told from a configured value once the
 	// report is pasted into a bug report.
 	capacity sandbox.MaxSandboxes
-	// live is the most recent count of sandboxes this report could SEE, or -1
-	// when the path holds no repository to count. It is never reported as a
-	// capacity.
-	live int
+	// live is the count of sandboxes the daemon reported, or -1 when the count
+	// could not be read. liveReason names why it was unavailable so the report
+	// can distinguish a dead daemon from an unreadable token and a client error.
+	live       int
+	liveReason string
 	// host is what could be read about the machine. A field that was not read is
 	// reported as unread, never as zero.
 	host densityHost
@@ -94,7 +97,7 @@ func (r *statusReport) collectDensity() {
 		capacity = 0
 	}
 	r.density.capacity = capacity
-	r.density.live = liveSandboxes()
+	r.density.live, r.density.liveReason = r.countSandboxes()
 	r.density.memMiBPerGuest = uint64(r.opts.MemMiB())
 	if !capacity.Configured() {
 		return
@@ -106,47 +109,56 @@ func (r *statusReport) collectDensity() {
 	r.density.host.neigh, r.density.host.neighErr = h.NeighbourThresholds()
 }
 
-// liveSandboxes is how many sandboxes the operator could see from here.
-//
-// `status` does not own a repository: it resolves configuration and reports. The
-// in-process count is only ever non-zero within a process that created sandboxes,
-// which `status` is not, so this reports -1 ("unavailable") rather than a
-// confident 0 that would read as "no sandboxes are running".
-func liveSandboxes() int { return -1 }
-
 // statusLabels are the report's first column, one per check. They are constants
 // so the status column cannot drift by a space per call site.
 var statusLabels = map[string]string{
-	"lock":       "lock",
-	"config":     "config",
-	"backend":    "backend",
-	"assets-dir": "assets-dir",
-	"listener":   "listener",
-	"netns-dir":  "netns-dir",
-	"assets":     "assets",
-	"token":      "token",
+	"lock":       "Lock",
+	"config":     "Config",
+	"backend":    "Backend",
+	"assets-dir": "Asset Dir",
+	"listener":   "Listener",
+	"netns-dir":  "Netns Dir",
+	"assets":     "Assets",
+	"token":      "Token",
 	// The density block. These five are the bounds an operator must reconcile
 	// before a capacity number means anything, so they are rows of the same
 	// report rather than a paragraph in a wiki.
-	"sandboxes": "sandboxes",
-	"capacity":  "capacity",
-	"nofile":    "nofile",
-	"memory":    "memory",
-	"binding":   "binding",
+	"sandboxes": "Sandboxes",
+	"capacity":  "Capacity",
+	"nofile":    "Nofile",
+	"memory":    "Memory",
+	"binding":   "Binding",
 }
 
-// statusColumns lays the report out as one aligned row per check: the label,
-// then one separated status column. Facts, not verdicts.
-func statusColumns(rows [][2]string) []string {
+// statusRow is one report line: a label, its value, and whether it is a
+// sub-detail indented one level deeper than the row above it.
+type statusRow struct {
+	label string
+	value string
+	sub   bool
+}
+
+// statusColumns lays the report out as one aligned `Key: value` row per check.
+// Facts, not verdicts.
+func statusColumns(rows []statusRow) []string {
 	width := 0
 	for _, r := range rows {
-		if len(r[0]) > width {
-			width = len(r[0])
+		indent := 1
+		if r.sub {
+			indent = 2
+		}
+		if n := indent + len(r.label); n > width {
+			width = n
 		}
 	}
 	out := make([]string, len(rows))
 	for i, r := range rows {
-		out[i] = "  " + r[0] + strings.Repeat(" ", width-len(r[0])) + "  " + r[1]
+		indent := " "
+		if r.sub {
+			indent = "  "
+		}
+		prefix := indent + r.label
+		out[i] = prefix + ":" + strings.Repeat(" ", width-len(prefix)+2) + r.value
 	}
 	return out
 }
@@ -187,29 +199,37 @@ func (r *statusReport) daemonExpected() bool {
 	return r.opts.Backend() == options.BackendReal || r.opts.HTTPAddr() != ""
 }
 
-// print is the report: one aligned row per check, in the order the exit rule
-// reads them. A missing asset is its own row, so the count of rows is the count
-// of problems rather than a sentence about them.
+// print is the report: one aligned `Key: value` row per check under a Server:
+// section header, in the order the exit rule reads them. A missing asset is its
+// own row, so the count of rows is the count of problems rather than a sentence
+// about them.
 func (r *statusReport) print() {
 	config := r.root.ConfigPath()
 	if config == "" {
 		config = "(none)"
 	}
-	rows := [][2]string{
-		{statusLabels["lock"], r.lock.Description},
-		{statusLabels["config"], config},
-		{statusLabels["backend"], r.opts.Backend()},
-		{statusLabels["listener"], r.listener.describe(r.opts.HTTPAddr())},
-		{statusLabels["netns-dir"], r.netNS.describe(r.opts.NetNSDir())},
-		{statusLabels["token"], r.tokenFile.Row(r.tokenSource)},
+	rows := []statusRow{
+		{label: statusLabels["backend"], value: r.opts.Backend()},
+		{label: statusLabels["listener"], value: r.listener.describe(r.opts.HTTPAddr(), r.verbose)},
+		{label: statusLabels["config"], value: config},
+		{label: statusLabels["lock"], value: r.lock.Description},
+		{label: statusLabels["netns-dir"], value: r.netNS.describe(r.opts.NetNSDir())},
+		{label: statusLabels["token"], value: r.tokenFile.Row(r.tokenSource)},
 		// The density block. It follows the daemon's own facts and precedes the
 		// asset detail: it answers "how many can this host hold", the question
 		// the rows above only establish the conditions for.
-		{statusLabels["sandboxes"], r.density.sandboxesRow()},
-		{statusLabels["capacity"], r.density.capacityRow()},
-		{statusLabels["nofile"], r.density.noFileRow()},
-		{statusLabels["memory"], r.density.memoryRow()},
-		{statusLabels["binding"], r.density.bindingRow()},
+		{label: statusLabels["sandboxes"], value: r.density.sandboxesRow()},
+		{label: statusLabels["capacity"], value: r.density.capacityRow(r.verbose)},
+	}
+	if r.density.densityConfigured() || r.verbose {
+		// The derived rows are sub-detail of Capacity: printed only when a
+		// capacity exists to derive them from (or when --verbose asks for the
+		// long form), so an unconfigured report states the absence once.
+		rows = append(rows,
+			statusRow{label: statusLabels["nofile"], value: r.density.noFileRow(), sub: true},
+			statusRow{label: statusLabels["memory"], value: r.density.memoryRow(), sub: true},
+			statusRow{label: statusLabels["binding"], value: r.density.bindingRow(), sub: true},
+		)
 	}
 	if root := r.opts.AssetsRootForReport(); root != "" {
 		// The row names the directory the four resolved paths actually share, NOT
@@ -218,15 +238,16 @@ func (r *statusReport) print() {
 		// stays at its default and describes nothing. Reporting the setting
 		// instead of the system is how this line once read "/usr/share/aiboxd/assets"
 		// while the daemon served a tree under /var/lib.
-		rows = append(rows, [2]string{statusLabels["assets-dir"], root})
+		rows = append(rows, statusRow{label: statusLabels["assets-dir"], value: root})
 	}
 	if len(r.assetProblems) == 0 {
-		rows = append(rows, [2]string{statusLabels["assets"], assetsLine(r.opts)})
+		rows = append(rows, statusRow{label: statusLabels["assets"], value: assetsLine(r.opts)})
 	} else {
 		for _, p := range r.assetProblems {
-			rows = append(rows, [2]string{statusLabels["assets"], p.Error()})
+			rows = append(rows, statusRow{label: statusLabels["assets"], value: p.Error()})
 		}
 	}
+	fmt.Fprintln(r.out, "Server:")
 	for _, line := range statusColumns(rows) {
 		fmt.Fprintln(r.out, line)
 	}

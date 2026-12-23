@@ -241,13 +241,13 @@ func TestTheDaemonPrintsThePathAndNotTheToken(t *testing.T) {
 // statusRow is a status report row: the label and the text in its status column.
 func statusRow(t *testing.T, report, label string) string {
 	t.Helper()
+	prefix := strings.ToLower(label) + ":"
 	for _, line := range strings.Split(report, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, label+" ") {
+		if !strings.HasPrefix(strings.ToLower(trimmed), prefix) {
 			continue
 		}
-		rest := strings.TrimPrefix(trimmed, label)
-		return strings.TrimSpace(rest)
+		return strings.TrimSpace(trimmed[len(prefix):])
 	}
 	t.Fatalf("the status report has no %q row:\n%s", label, report)
 	return ""

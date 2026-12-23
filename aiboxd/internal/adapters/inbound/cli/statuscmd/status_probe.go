@@ -253,14 +253,17 @@ const (
 
 type listenerState struct{ state listenerStatus }
 
-func (s listenerState) describe(addr string) string {
+func (s listenerState) describe(addr string, verbose bool) string {
 	if s.state == listenerNotRequested {
-		return "not requested (-" + options.HTTPFlagName() + " is empty: the CLI demo, no socket)"
+		if verbose {
+			return "not requested (-" + options.HTTPFlagName() + " is empty: the CLI demo, no socket)"
+		}
+		return "not requested"
 	}
 	if s.state == listenerOpen {
-		return addr + " accepting"
+		return addr + " (accepting)"
 	}
-	return addr + " NOT accepting"
+	return addr + " (not accepting)"
 }
 
 // probeListener dials the configured address. A refused connection is the answer;

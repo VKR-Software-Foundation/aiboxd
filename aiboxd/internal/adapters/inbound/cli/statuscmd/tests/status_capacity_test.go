@@ -21,24 +21,23 @@ func runStatus(t *testing.T, argv ...string) (string, int) {
 	return buf.String(), code
 }
 
-// TestStatusCapacityRowIsTheLiteralWordWhenUnconfigured: capacity 0 prints
-// `unconfigured`, never a derived number. A guess here would be indistinguishable
+// TestStatusCapacityRowIsTerseWhenUnconfigured: capacity 0 prints the short
+// `0 (uncapped)` fact, not a sentence. A derived number would be indistinguishable
 // from a real limit once the report is pasted into a bug report.
 //
 // MUTATION: print a derived capacity (e.g. from available memory) when the flag is
-// absent -> red, a digit-only count appears on the unconfigured row.
-func TestStatusCapacityRowIsTheLiteralWordWhenUnconfigured(t *testing.T) {
+// absent -> red, the row stops saying uncapped.
+func TestStatusCapacityRowIsTerseWhenUnconfigured(t *testing.T) {
 	out, _ := runStatus(t, "-chroot-base", t.TempDir())
 	row, ok := findRow(out, "capacity")
 	if !ok {
 		t.Fatalf("the report has no capacity row:\n%s", out)
 	}
-	if !strings.Contains(row, "unconfigured") {
-		t.Errorf("the capacity row is %q, want the literal word unconfigured", row)
+	if !strings.Contains(row, "0 (uncapped)") {
+		t.Errorf("the capacity row is %q, want the terse fact 0 (uncapped)", row)
 	}
-	if strings.ContainsAny(digitsOf(row), "0123456789") {
-		t.Errorf("the unconfigured capacity row carries a number (%q); a guessed limit cannot "+
-			"be told from a real one", row)
+	if strings.Contains(row, "nothing is sized against the host") {
+		t.Errorf("the unconfigured capacity row narrates instead of stating a fact: %q", row)
 	}
 }
 
@@ -90,41 +89,83 @@ func TestStatusRowsCoverTheDensityFacts(t *testing.T) {
 	}
 }
 
-// TestStatusNofileSaysNoHeadroomWasComputedWhenUnconfigured: with no capacity there is
-// nothing to compare the descriptor limit against, and the row must say that rather
-// than imply a requirement of zero.
+// TestStatusNofileSaysNoHeadroomWasComputedWhenUnconfigured: the NEW contract —
+// with no capacity the nofile row is not printed at all. The absence itself says
+// no headroom was computed; printing a fourth sentence restating "capacity is
+// unconfigured" is the clutter this format removes.
+//
+// MUTATION: print the nofile row unconditionally -> red, the row appears.
 func TestStatusNofileSaysNoHeadroomWasComputedWhenUnconfigured(t *testing.T) {
 	out, _ := runStatus(t, "-chroot-base", t.TempDir())
-	row, ok := findRow(out, "nofile")
-	if !ok {
-		t.Fatalf("no nofile row:\n%s", out)
-	}
-	if !strings.Contains(row, "no headroom computed") {
-		t.Errorf("the nofile row is %q, want it to say no headroom was computed", row)
+	if row, ok := findRow(out, "nofile"); ok {
+		t.Errorf("the unconfigured report printed a nofile row %q; it must be absent:\n%s", row, out)
 	}
 }
 
-// TestStatusBindingSaysUnknownWhenUnconfigured: which constraint binds cannot be
-// known without a capacity, and the row says so.
+// TestStatusBindingSaysUnknownWhenUnconfigured: the NEW contract — without a
+// capacity there is no binding row to print; the report must not restate
+// "capacity unconfigured" as a fourth sentence.
+//
+// MUTATION: print the binding row unconditionally -> red, the row appears.
 func TestStatusBindingSaysUnknownWhenUnconfigured(t *testing.T) {
 	out, _ := runStatus(t, "-chroot-base", t.TempDir())
-	row, ok := findRow(out, "binding")
-	if !ok {
-		t.Fatalf("no binding row:\n%s", out)
-	}
-	if !strings.Contains(row, "unknown") {
-		t.Errorf("the binding row is %q, want unknown", row)
-	}
-	if !strings.Contains(row, "unconfigured") {
-		t.Errorf("the binding row is %q, want it to say capacity is unconfigured", row)
+	if row, ok := findRow(out, "binding"); ok {
+		t.Errorf("the unconfigured report printed a binding row %q; it must be absent:\n%s", row, out)
 	}
 }
 
-// findRow returns the report line whose first column equals label.
+// TestStatusDensitySubrowsAreIndentedUnderCapacity: when capacity IS configured,
+// the three derived rows are printed one level deeper than Capacity.
+func TestStatusDensitySubrowsAreIndentedUnderCapacity(t *testing.T) {
+	out, _ := runStatus(t, "-chroot-base", t.TempDir(), "-max-sandboxes", "4")
+	capLine, ok := findRow(out, "capacity")
+	if !ok {
+		t.Fatalf("the report has no capacity row:\n%s", out)
+	}
+	if strings.HasPrefix(capLine, "  ") {
+		t.Errorf("the capacity row is indented as a sub-row: %q", capLine)
+	}
+	for _, label := range []string{"nofile", "memory", "binding"} {
+		line, ok := findRow(out, label)
+		if !ok {
+			t.Errorf("the configured report has no %s row:\n%s", label, out)
+			continue
+		}
+		if !strings.HasPrefix(line, "  ") {
+			t.Errorf("the %s row %q is not indented one level deeper under Capacity", label, line)
+		}
+	}
+}
+
+// TestStatusVerboseRestoresLongFormDetail: --verbose brings back the full
+// explanation for anyone who wants it, while keeping the Key: value layout.
+func TestStatusVerboseRestoresLongFormDetail(t *testing.T) {
+	out, _ := runStatus(t, "-chroot-base", t.TempDir(), "--verbose")
+	if !strings.HasPrefix(out, "Server:\n") {
+		t.Errorf("--verbose did not keep the Server: section header:\n%s", out)
+	}
+	for _, want := range []string{
+		"nothing is sized against the host",
+		"no headroom computed",
+		"not read (capacity unconfigured)",
+		"unknown: capacity unconfigured",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("--verbose output is missing the long-form detail %q:\n%s", want, out)
+		}
+	}
+}
+
+// findRow returns the report line whose first column equals label, ignoring the
+// conventional trailing colon and case.
 func findRow(out, label string) (string, bool) {
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 0 && fields[0] == label {
+		if len(fields) == 0 {
+			continue
+		}
+		got := strings.ToLower(strings.TrimSuffix(fields[0], ":"))
+		if got == strings.ToLower(label) {
 			return line, true
 		}
 	}

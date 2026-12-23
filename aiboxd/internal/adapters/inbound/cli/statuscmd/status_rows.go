@@ -1,10 +1,17 @@
 package statuscmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"os"
 	"strings"
+	"syscall"
+	"time"
 
+	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/outbound/client"
 	"aiboxd/internal/adapters/outbound/host"
 )
 
@@ -15,27 +22,32 @@ import (
 // judgement ("is this a measurement or an absence?"), and a row can be changed or
 // tested without the table around it.
 
-// sandboxesRow is how many sandboxes this report could count.
+// sandboxesRow is how many sandboxes the daemon reported.
 //
-// An UNREAD count is said so and never shown as 0: "0 live" on a host with ten
+// An UNREAD count is said so and never shown as 0: "0" on a host with ten
 // running guests is worse than "unavailable", because it looks like a measurement.
 func (d densityReport) sandboxesRow() string {
 	if d.live < 0 {
-		return "unavailable (no repository)"
+		if d.liveReason == "" {
+			return "unavailable"
+		}
+		return "unavailable (" + d.liveReason + ")"
 	}
-	return fmt.Sprintf("%d live", d.live)
+	return fmt.Sprintf("%d", d.live)
 }
 
 // capacityRow is the operator's -max-sandboxes.
 //
-// The unconfigured case is the literal word, and deliberately carries no digits: a
-// derived figure would be indistinguishable from a configured one in the pasted
-// report an operator files a bug with.
-func (d densityReport) capacityRow() string {
+// The unconfigured case is a short fact, not a sentence: 0 (uncapped). The
+// long-form explanation is behind --verbose.
+func (d densityReport) capacityRow(verbose bool) string {
 	if !d.capacity.Configured() {
-		return "unconfigured (uncapped; nothing is sized against the host)"
+		if verbose {
+			return "unconfigured (uncapped; nothing is sized against the host)"
+		}
+		return "0 (uncapped)"
 	}
-	return fmt.Sprintf("%s (-max-sandboxes)", d.capacity.String())
+	return d.capacity.String()
 }
 
 // noFileRow is the descriptor limit, and — when a capacity is configured — the
@@ -116,6 +128,73 @@ func (d densityReport) densityInput() *host.BindingInput {
 		NoFilePerVM:        host.EstimatedFdsPerSandbox,
 		ARPEntries:         d.host.neigh.Third,
 	}
+}
+
+// countSandboxes asks the daemon for its sandbox list, but only when the
+// listener answered AND a credential is available. The two refusals are
+// distinct facts: a dead daemon is not an unreadable token.
+func (r *statusReport) countSandboxes() (int, string) {
+	if r.listener.state != listenerOpen {
+		return -1, "daemon not running"
+	}
+	token, ok := r.sandboxToken()
+	if !ok {
+		return -1, "token not readable"
+	}
+	c := client.New(r.opts.HTTPAddr(), token, client.Options{Timeout: 2 * time.Second})
+	sandboxes, err := c.List(context.Background())
+	if err != nil {
+		return -1, shortClientError(err)
+	}
+	return len(sandboxes), ""
+}
+
+// sandboxToken resolves the credential the same way the daemon verbs do: a
+// supplied source first, then the token file. It never generates one.
+func (r *statusReport) sandboxToken() (string, bool) {
+	if src, tok := r.opts.SelectedToken(); src != options.TokenNone {
+		if tok = strings.TrimSpace(tok); tok != "" {
+			return tok, true
+		}
+	}
+	if r.tokenSource != options.TokenFile {
+		return "", false
+	}
+	b, err := os.ReadFile(r.opts.TokenPath())
+	if err != nil {
+		return "", false
+	}
+	tok := strings.TrimSpace(string(b))
+	if tok == "" {
+		return "", false
+	}
+	return tok, true
+}
+
+// shortClientError reduces a client failure to a short reason for the sandboxes
+// row, without leaking a URL or a wrapped transport sentence.
+func shortClientError(err error) string {
+	var apiErr *client.Error
+	if errors.As(err, &apiErr) {
+		if apiErr.Code != "" {
+			return apiErr.Code
+		}
+		return "daemon rejected the request"
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		switch {
+		case errors.Is(urlErr.Err, syscall.ECONNREFUSED):
+			return "connection refused"
+		case errors.Is(urlErr.Err, context.DeadlineExceeded):
+			return "timed out"
+		}
+		return "connection failed"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timed out"
+	}
+	return "request failed"
 }
 
 // joinErrors is every error on one line, semicolon-separated, or nil when there are

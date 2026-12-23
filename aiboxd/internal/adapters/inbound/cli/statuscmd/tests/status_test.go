@@ -260,7 +260,7 @@ func TestStatusReportsTheNetNSDirAsFirstRunNotAsMissing(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("status -backend=fake exited %d: %q", code, stdout)
 	}
-	if !strings.Contains(stdout, "netns-dir") {
+	if !strings.Contains(stdout, "Netns Dir") {
 		t.Errorf("status did not report the netns dir: %q", stdout)
 	}
 	// The point of the row: absent is "absent (run creates it on first use)",

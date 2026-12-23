@@ -157,6 +157,7 @@ var cliPackages = []cliPkg{
 		dir:  "statuscmd",
 		allowed: []string{
 			"aiboxd/internal/adapters/inbound/cli/options",
+			"aiboxd/internal/adapters/outbound/client",
 			"aiboxd/internal/adapters/outbound/host",
 			"aiboxd/internal/domain/sandbox",
 		},

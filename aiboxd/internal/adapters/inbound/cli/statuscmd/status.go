@@ -47,12 +47,16 @@ func Usage() string {
 // quietFlag is `status --quiet`: the exit code is the whole answer.
 const quietFlag = "quiet"
 
+// verboseFlag is `status --verbose`: restore the long-form detail.
+const verboseFlag = "verbose"
+
 // statusPageFlagSet is `status`'s documented surface: the connection flags a
-// daemon client needs, plus --quiet.
+// daemon client needs, plus --quiet and --verbose.
 func statusPageFlagSet() *flag.FlagSet {
 	fs := options.NewFlagSet()
 	options.RegisterConnectionFlagsInto(fs)
 	fs.Bool(quietFlag, false, "print nothing; report by exit status")
+	fs.Bool(verboseFlag, false, "show long-form detail")
 	return fs
 }
 
@@ -65,16 +69,17 @@ func Run(args []string, stdout, stderr io.Writer) int {
 func RunWithConfigPath(args []string, defaultConfigPath string, stdout, stderr io.Writer) int {
 	rootArgs, cmdArgs := options.SplitRootConfig(args)
 	rootArgs = options.ApplyDefaultConfig(rootArgs, defaultConfigPath)
-	// --quiet is status's own flag, so it is declared on this command's set
-	// rather than in the shared registration: `run` does not accept it, and
-	// resolveConfig would refuse an argv carrying a flag it never declared.
-	quiet, cmdArgs := takeQuiet(cmdArgs)
+	// --quiet and --verbose are status's own flags, so they are declared on
+	// this command's set rather than in the shared registration: `run` does not
+	// accept them, and resolveConfig would refuse an argv carrying a flag it
+	// never declared.
+	quiet, verbose, cmdArgs := takeStatusFlags(cmdArgs)
 	opts, root, err := options.ResolveConfig(rootArgs, cmdArgs, nil)
 	if err != nil {
 		return options.ExitFor(stderr, err)
 	}
 
-	rep := statusReport{opts: opts, root: root, out: stdout, quiet: quiet}
+	rep := statusReport{opts: opts, root: root, out: stdout, quiet: quiet, verbose: verbose}
 
 	// The LOCK first: it is the one check that separates "a daemon is running"
 	// from "a daemon once ran here".
@@ -117,18 +122,19 @@ func RunWithConfigPath(args []string, defaultConfigPath string, stdout, stderr i
 	return options.ExitOK
 }
 
-// takeQuiet removes --quiet from a command's argv and reports whether it was set.
+// takeStatusFlags removes --quiet and --verbose from a command's argv and
+// reports whether they were set.
 //
-// It is taken out rather than parsed alongside the settings because --quiet is
+// They are taken out rather than parsed alongside the settings because they are
 // `status`'s alone: resolveConfig declares the settings every command shares, and
-// a flag it never declared is a usage error there. Removing it is what keeps the
-// shared surface honest without giving `run` a flag it ignores.
-func takeQuiet(cmdArgs []string) (bool, []string) {
+// a flag it never declared is a usage error there. Removing them is what keeps the
+// shared surface honest without giving `run` flags it ignores.
+func takeStatusFlags(cmdArgs []string) (quiet, verbose bool, rest []string) {
 	fs := options.NewFlagSet()
 	options.RegisterFlags(fs)
 	fs.Bool(quietFlag, false, "print nothing; report by exit status")
-	rest := make([]string, 0, len(cmdArgs))
-	quiet := false
+	fs.Bool(verboseFlag, false, "show long-form detail")
+	rest = make([]string, 0, len(cmdArgs))
 	afterSep := false
 	for i := 0; i < len(cmdArgs); i++ {
 		arg := cmdArgs[i]
@@ -146,17 +152,21 @@ func takeQuiet(cmdArgs []string) (bool, []string) {
 			continue
 		}
 		name, value, hasEq := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
-		if name == quietFlag {
-			if !hasEq {
-				quiet = true
-				continue
+		if name == quietFlag || name == verboseFlag {
+			set := true
+			if hasEq {
+				b, err := strconv.ParseBool(value)
+				if err != nil {
+					rest = append(rest, arg)
+					continue
+				}
+				set = b
 			}
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				rest = append(rest, arg)
-				continue
+			if name == quietFlag {
+				quiet = set
+			} else {
+				verbose = set
 			}
-			quiet = b
 			continue
 		}
 		// Keep the token; if it is a non-bool flag with no attached value,
@@ -170,7 +180,7 @@ func takeQuiet(cmdArgs []string) (bool, []string) {
 			rest = append(rest, cmdArgs[i])
 		}
 	}
-	return quiet, rest
+	return quiet, verbose, rest
 }
 
 // fault is the ONE reason status failed, chosen in the same order healthy() checks
