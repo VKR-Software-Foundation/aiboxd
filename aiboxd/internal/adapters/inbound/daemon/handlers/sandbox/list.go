@@ -41,11 +41,9 @@ func (d Deps) handleList(w http.ResponseWriter, r *http.Request, _ httpx.Params)
 	for _, rec := range records {
 		v, ok := d.Views.Get(rec.ID)
 		if !ok {
-			// Unknown project and unknown timestamps: describe what is known
-			// rather than invent them. ProjectID stays empty, so a `project`
-			// filter correctly excludes this record instead of guessing.
-			v = views.View{Region: shared.DefaultRegion, Timeout: shared.DefaultTimeoutMS, Cwd: shared.DefaultCwd,
-				RequestedAt: now, CreatedAt: now, UpdatedAt: now}
+			// ProjectID stays empty, so a `project` filter correctly excludes
+			// this record instead of guessing.
+			v = shared.DegradedView(now)
 		}
 		if project != "" && v.ProjectID != project {
 			continue

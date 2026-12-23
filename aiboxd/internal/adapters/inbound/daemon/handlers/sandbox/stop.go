@@ -53,11 +53,7 @@ func (d Deps) handleStop(w http.ResponseWriter, r *http.Request, p httpx.Params)
 
 	v, ok := d.Views.Get(sandboxID)
 	if !ok {
-		// Same fallback as the get route: describe what is known rather than
-		// invent a region or a timestamp.
-		now := views.NowMillis()
-		v = views.View{Region: shared.DefaultRegion, Timeout: shared.DefaultTimeoutMS, Cwd: shared.DefaultCwd,
-			RequestedAt: now, CreatedAt: now, UpdatedAt: now}
+		v = shared.DegradedView(views.NowMillis())
 	}
 	v.UpdatedAt = views.NowMillis()
 	d.Views.Put(sandboxID, v)

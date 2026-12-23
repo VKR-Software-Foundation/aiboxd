@@ -103,8 +103,9 @@ func (s Deps) handleSnapshotSession(w http.ResponseWriter, r *http.Request, p ht
 	key := res.Sandbox.ID()
 	v, ok := s.Views.Get(key)
 	if !ok {
-		v = views.View{Region: region, Timeout: shared.DefaultTimeoutMS, Cwd: shared.DefaultCwd, RequestedAt: now, CreatedAt: now}
+		v = shared.DegradedView(now)
 	}
+	// A found view still has to move: the capture ended this session.
 	v.UpdatedAt = now
 	s.Views.Put(key, v)
 

@@ -84,11 +84,7 @@ func (d Deps) handleGet(w http.ResponseWriter, r *http.Request, p httpx.Params) 
 
 	v, ok := d.Views.Get(name)
 	if !ok {
-		// A sandbox with no view can only come from a store reset or a
-		// sandbox registered before this layer existed. Rather than invent a
-		// region or timestamp, describe what is known.
-		v = views.View{Region: shared.DefaultRegion, Timeout: shared.DefaultTimeoutMS, Cwd: shared.DefaultCwd,
-			RequestedAt: now, CreatedAt: now, UpdatedAt: now}
+		v = shared.DegradedView(now)
 	}
 	if resumed != nil {
 		// A boot is an update: the session's timestamps move with it.
