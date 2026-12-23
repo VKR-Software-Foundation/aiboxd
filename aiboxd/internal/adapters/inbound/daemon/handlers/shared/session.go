@@ -29,9 +29,10 @@ import (
 //
 // # Why RefuseSession is not default-open
 //
-// The refusal table below is total over sandbox.State with no default branch that
-// proceeds: a state added later fails to compile here rather than being served
-// as if it were Ready.
+// The state decision is sandbox.AssessRecord — the ONE table over sandbox.State
+// — applied to one sb.Record() snapshot. RefuseSession owns only the wire
+// mapping from its sentinel to code and message; a state AssessRecord refuses
+// can never be served as if it were Ready.
 
 // SessionTarget resolves {sessionID} to the sandbox and its parsed epoch, or
 // returns the error the client should receive.
@@ -63,47 +64,43 @@ func SessionTarget(repo *sandbox.Repo, p httpx.Params) (sb *sandbox.Sandbox, epo
 // RefuseSession returns the refusal for a session-scoped request that reached a
 // sandbox which cannot serve it, or nil when it can.
 //
-// The table is the contract, and every entry is a deliberate status:
-//
-//	Ready             → nil (proceed)
-//	Stopped preserved → 410 sandbox_stopped      (the resume signal)
-//	Stopped discarded → 409 sandbox_not_resumable (no disk; nothing retries)
-//	Failed            → 409 sandbox_not_resumable (nothing consistent to boot)
-//	Stopping          → 422 sandbox_stopping      (transient, retried)
-//	Snapshotting      → 422 sandbox_snapshotting  (transient, retried)
-//	Pending/Booting   → 409 sandbox_not_ready
-//
-// 409 is NOT a resume code on purpose: withResume does not retry it, so a
-// refusal with no cure stays an answer rather than a loop.
+// The decision is sandbox.AssessRecord — the single state table, whose docs
+// carry each state's sentinel and wire-status rationale. This function reads
+// the aggregate ONCE and maps that sentinel to code and message. Reading state
+// and WritablePreserved under separate locks let a stop land between them and
+// made the answer come from a state that never existed; one Record() is one
+// observation.
 func RefuseSession(sb *sandbox.Sandbox, sessionID string) error {
-	switch sb.State() {
-	case sandbox.StateReady:
+	rec := sb.Record()
+	refusal := sandbox.AssessRecord(rec)
+	if refusal == nil {
 		return nil
-	case sandbox.StateStopped:
-		if sb.WritablePreserved() {
-			// The sandbox CAN be resumed; this request is simply not the one
-			// that does it. 410 is what tells withResume to send ?resume=true.
-			return httpx.Errorf(httpx.CodeSandboxStopped,
-				"session %q: the sandbox is stopped; resume it (GET ?resume=true) or create a new one", sessionID)
+	}
+	switch {
+	case errors.Is(refusal, sandbox.ErrSandboxStopped):
+		return httpx.Errorf(httpx.CodeSandboxStopped,
+			"session %q: the sandbox is stopped; resume it (GET ?resume=true) or create a new one", sessionID)
+	case errors.Is(refusal, sandbox.ErrSandboxStopping):
+		return httpx.Errorf(httpx.CodeSandboxStopping, "session %q: the sandbox is stopping", sessionID)
+	case errors.Is(refusal, sandbox.ErrSandboxSnapshotting):
+		return httpx.Errorf(httpx.CodeSandboxSnapshotting, "session %q: the sandbox is snapshotting", sessionID)
+	case errors.Is(refusal, sandbox.ErrSandboxNotResumable):
+		if rec.State == sandbox.StateFailed {
+			return httpx.Errorf(httpx.CodeSandboxNotResumable,
+				"session %q: the sandbox failed and has no snapshot to resume", sessionID)
 		}
 		return httpx.Errorf(httpx.CodeSandboxNotResumable,
 			"session %q: the sandbox is stopped and its writable rootfs was not preserved, so it cannot be resumed", sessionID)
-	case sandbox.StateFailed:
-		return httpx.Errorf(httpx.CodeSandboxNotResumable,
-			"session %q: the sandbox failed and has no snapshot to resume", sessionID)
-	case sandbox.StateStopping:
-		return httpx.Errorf(httpx.CodeSandboxStopping, "session %q: the sandbox is stopping", sessionID)
-	case sandbox.StateSnapshotting:
-		return httpx.Errorf(httpx.CodeSandboxSnapshotting, "session %q: the sandbox is snapshotting", sessionID)
-	case sandbox.StatePending, sandbox.StateBooting:
-		return httpx.Errorf(httpx.CodeSandboxNotReady, "session %q: the sandbox is %v", sessionID, sb.State())
+	default:
+		// ErrNotReady: Pending/Booting report their state; an unlisted future
+		// state is refused as not-ready with the same wording the old adapter
+		// fallback used.
+		if rec.State == sandbox.StatePending || rec.State == sandbox.StateBooting {
+			return httpx.Errorf(httpx.CodeSandboxNotReady, "session %q: the sandbox is %v", sessionID, rec.State)
+		}
+		return httpx.Errorf(httpx.CodeSandboxNotReady,
+			"session %q: the sandbox is %v, which this route does not serve", sessionID, rec.State)
 	}
-	// Unreachable: the switch is total over sandbox.State. Rather than guess at
-	// the new state's meaning, refuse it as not-ready and let the compile-time
-	// tests (TestSandboxStatusMappingIsTotal, TestRefuseSessionIsTotal) point at
-	// the missing entry.
-	var newState sandbox.State = sb.State()
-	return httpx.Errorf(httpx.CodeSandboxNotReady, "session %q: the sandbox is %v, which this route does not serve", sessionID, newState)
 }
 
 // SessionForServing is the resolver + RefuseSession pair every exec-like
@@ -203,4 +200,35 @@ func StopError(err error, sessionID string) error {
 	default:
 		return httpx.Errorf(httpx.CodeInternal, "stop session %q: %v", sessionID, err)
 	}
+}
+
+// RaceError maps the four sentinels every session route answers the same way when
+// the sandbox moved underneath a request that had already passed the state check
+// (shared.RefuseSession). It returns nil when err carries none of them.
+//
+// verb is the route's own phrase — "run command in session", "write files in
+// session" — so each route keeps its diagnostic wording while the CODES cannot
+// drift apart. A route that copies the table a fourth time is how command and fs
+// came to disagree with stop about the same condition.
+// The three state sentinels are the resume contract: 422 for the two transient
+// ones (withResume retries them) and 409 for a discarded disk or a Failed
+// teardown (it does not). ErrMachineNotFound is 409 sandbox_not_ready: the
+// aggregate says Ready while its handle is gone, which the client waits out or
+// repairs — a 500 would invite a blind retry of a daemon-side condition.
+//
+// It is deliberately NOT wired to ErrSandboxStopped, ErrSandboxNotFound or
+// ErrNotReady: those already have per-route messages and statuses that agree,
+// and folding them in would change wording for no gain.
+func RaceError(err error, verb, sessionID string) error {
+	switch {
+	case errors.Is(err, sandbox.ErrSandboxStopping):
+		return httpx.Errorf(httpx.CodeSandboxStopping, "%s %q: %v", verb, sessionID, err)
+	case errors.Is(err, sandbox.ErrSandboxSnapshotting):
+		return httpx.Errorf(httpx.CodeSandboxSnapshotting, "%s %q: %v", verb, sessionID, err)
+	case errors.Is(err, sandbox.ErrSandboxNotResumable):
+		return httpx.Errorf(httpx.CodeSandboxNotResumable, "%s %q: %v", verb, sessionID, err)
+	case errors.Is(err, sandbox.ErrMachineNotFound):
+		return httpx.Errorf(httpx.CodeSandboxNotReady, "%s %q: %v", verb, sessionID, err)
+	}
+	return nil
 }
