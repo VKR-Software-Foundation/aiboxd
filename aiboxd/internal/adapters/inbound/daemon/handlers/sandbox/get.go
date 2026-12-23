@@ -94,7 +94,7 @@ func (d Deps) handleGet(w http.ResponseWriter, r *http.Request, p httpx.Params) 
 	httpx.WriteJSON(w, http.StatusOK, dto.SandboxAndSessionResponse{
 		Sandbox: sandboxDTO(sb, v),
 		Session: shared.SessionDTO(sb, v),
-		Routes:  []dto.RouteDTO{},
+		Routes:  routesFor(r, sb.ID(), sb.Ports()),
 		Resumed: resumed,
 	})
 	return nil

@@ -27,6 +27,8 @@ type Sandbox struct {
 	state     State
 	attach    *Attachment
 	machine   MachineRef
+	ports     []int
+	env       map[string]string
 
 	// sessionEpoch is the boot generation this sandbox is serving: 1 for the
 	// first boot, incremented by each resume. The wire session id is derived

@@ -174,11 +174,47 @@ await step("Sandbox.create", async () => {
   return { name: sandbox.name };
 });
 
+// 1b. routes + domain: create declared ports:[3000], so the response carries a
+// route for 3000 and the SDK's domain(3000) resolves it instead of throwing
+// "No route for port 3000" (session.js:465-469). The wire route is
+// {url, subdomain, port} (validators.js:113-117) — NOT {port, domain}.
+await step("Sandbox.routes + domain(3000)", async () => {
+  assert(sandbox, "no sandbox (create failed)");
+  const route = sandbox.routes.find((r) => r.port === 3000);
+  assert(route, `routes ${JSON.stringify(sandbox.routes)} lack a port 3000 entry`);
+  assert(typeof route.url === "string" && route.url.length > 0, `route.url ${JSON.stringify(route.url)} is empty`);
+  assert(
+    route.subdomain === `${RUN_NAME}-3000`,
+    `route.subdomain ${JSON.stringify(route.subdomain)}, want ${JSON.stringify(`${RUN_NAME}-3000`)}`,
+  );
+  assert(
+    route.url === baseUrl,
+    `route.url ${JSON.stringify(route.url)}, want the request host ${JSON.stringify(baseUrl)}`,
+  );
+  const domain = sandbox.domain(3000);
+  assert(
+    domain === `https://${RUN_NAME}-3000.vercel.run`,
+    `domain(3000) = ${JSON.stringify(domain)}, want ${JSON.stringify(`https://${RUN_NAME}-3000.vercel.run`)}`,
+  );
+  let threw = false;
+  try {
+    sandbox.domain(4000);
+  } catch {
+    threw = true;
+  }
+  assert(threw, "domain(4000) did not throw for an undeclared port");
+  return { domain, subdomain: route.subdomain, url: route.url };
+});
+
 // 2. get (the SDK's read path; NOT wrapped in withResume, sandbox.js:490-518)
 await step("Sandbox.get", async () => {
   assert(createdName, "no name (create failed)");
   const s = await Sandbox.get({ ...opts, name: createdName });
   assert(s.name === createdName, `get returned name ${JSON.stringify(s.name)}, want ${JSON.stringify(createdName)}`);
+  assert(
+    s.routes.some((r) => r.port === 3000),
+    `GET routes ${JSON.stringify(s.routes)} lack the declared port 3000`,
+  );
   return { name: s.name };
 });
 

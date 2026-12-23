@@ -93,7 +93,7 @@ func Run(ctx context.Context, m ports.Machine, spec ports.GuestSpec, deps Deps) 
 				}
 			}
 			return payload.CreateContainerFromImage(containerID, spec.ImageConfig,
-				payload.SpecRequest{GIDPolicy: spec.GIDPolicy, Resources: limits})
+				payload.SpecRequest{GIDPolicy: spec.GIDPolicy, Resources: limits, Env: model.MergeEnv(spec.Env, nil)})
 		}
 	}
 

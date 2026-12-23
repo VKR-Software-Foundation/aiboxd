@@ -17,7 +17,7 @@ import (
 // TestCreateReturnsSandboxSessionRoutes: the create body is capture.jsonl:1's
 // body and the response is exactly the three top-level keys the SDK's
 // SandboxAndSessionResponse requires (validators.js:254-259), with routes
-// always present as an empty array and the session id derived from the name.
+// always present as an array and the session id derived from the name.
 func TestCreateReturnsSandboxSessionRoutes(t *testing.T) {
 	h := newHarness(t)
 	name := "my-sandbox"
@@ -57,8 +57,8 @@ func TestCreateReturnsSandboxSessionRoutes(t *testing.T) {
 	if body.Routes == nil {
 		t.Error("routes is null; the SDK requires an array (an omitted or null value fails validators.js:254-259)")
 	}
-	if len(body.Routes) != 0 {
-		t.Errorf("routes = %v, want []", body.Routes)
+	if len(body.Routes) != 1 || body.Routes[0].DHCPort != 3000 {
+		t.Errorf("routes = %v, want one route for the requested port 3000", body.Routes)
 	}
 	if body.Session.Region != handlers.DefaultRegion {
 		t.Errorf("session.region = %q, want %q", body.Session.Region, handlers.DefaultRegion)
@@ -73,10 +73,10 @@ func TestCreateReturnsSandboxSessionRoutes(t *testing.T) {
 		t.Errorf("timestamps = %d/%d, want unix milliseconds", body.Sandbox.CreatedAt, body.Session.RequestedAt)
 	}
 
-	// ports is accepted and ignored: the driver sends it (capture.jsonl:1), so
-	// it must not be rejected, and nothing may echo it back.
+	// The requested port is reported only through routes; no other top-level
+	// key may echo a port.
 	if _, ok := topLevelKeysContaining(t, rec, "port"); ok {
-		t.Error("create response echoes a port field; routes is the only port surface, and it is empty")
+		t.Error("create response echoes a port field; routes is the only port surface")
 	}
 }
 

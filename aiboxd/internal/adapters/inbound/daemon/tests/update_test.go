@@ -263,10 +263,6 @@ func TestUpdateRefusesTags(t *testing.T) {
 	assertUpdateRefused(t, `{"tags":{"env":"prod"}}`, "tags")
 }
 
-func TestUpdateRefusesPorts(t *testing.T) {
-	assertUpdateRefused(t, `{"ports":[3000]}`, "ports")
-}
-
 func TestUpdateRefusesSnapshotExpiration(t *testing.T) {
 	assertUpdateRefused(t, `{"snapshotExpiration":86400000}`, "snapshotExpiration")
 }

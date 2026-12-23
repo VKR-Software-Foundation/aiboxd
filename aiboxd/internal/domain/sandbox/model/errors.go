@@ -33,4 +33,7 @@ var (
 	// adapter can map it without importing the use cases' package: the adapter's
 	// imports are the domain slices and its own subpackages.
 	ErrInvalidExpiration = errors.New("invalid snapshot expiration")
+
+	// ErrInvalidPort names a port declaration outside 1..65535.
+	ErrInvalidPort = errors.New("invalid port")
 )

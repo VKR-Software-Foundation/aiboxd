@@ -38,18 +38,18 @@ func NewExecProcess(deps ports.Deps, repo sandbox.SandboxRepository) *ExecProces
 // let one long `cat` reject every other command. The cost is a race — a stop can
 // drop the handle between the read and Machines.Get — and the answer to it is the
 // sandbox's STATE, read again here, not the host-side registry detail.
-func resolveMachine(deps ports.Deps, repo sandbox.SandboxRepository, sandboxID string) (sandbox.Machine, sandbox.MachineRef, error) {
+func resolveMachine(deps ports.Deps, repo sandbox.SandboxRepository, sandboxID string) (sandbox.Machine, sandbox.MachineRef, *sandbox.Sandbox, error) {
 	var zero sandbox.MachineRef
 	sb, err := repo.Get(sandboxID)
 	if err != nil {
-		return nil, zero, err
+		return nil, zero, nil, err
 	}
 
 	// The pre-state matrix. A Ready sandbox proceeds; anything else answers with
 	// the code the HTTP session routes use, so the client acts on the sandbox
 	// rather than on a "machine not found" that names nothing it can do.
 	if err := refuseByState(sb); err != nil {
-		return nil, zero, err
+		return nil, zero, nil, err
 	}
 
 	ref := sb.MachineRef()
@@ -61,14 +61,14 @@ func resolveMachine(deps ports.Deps, repo sandbox.SandboxRepository, sandboxID s
 		// sentinel.
 		now, getErr := repo.Get(sandboxID)
 		if getErr != nil {
-			return nil, zero, getErr
+			return nil, zero, nil, getErr
 		}
 		if refuseErr := refuseByState(now); refuseErr != nil {
-			return nil, zero, errors.Join(refuseErr, err)
+			return nil, zero, nil, errors.Join(refuseErr, err)
 		}
-		return nil, zero, err
+		return nil, zero, nil, err
 	}
-	return machine, ref, nil
+	return machine, ref, sb, nil
 }
 
 // refuseByState forwards to the sandbox package's ONE state-refusal table.
@@ -82,10 +82,11 @@ func refuseByState(sb *sandbox.Sandbox) error {
 
 // ExecProcess runs cmd in sandboxID's guest and returns its buffered result.
 func (u *ExecProcess) ExecProcess(ctx context.Context, sandboxID string, cmd ports.Command) (ports.ExecResult, error) {
-	machine, ref, err := resolveMachine(u.deps, u.repo, sandboxID)
+	machine, ref, sb, err := resolveMachine(u.deps, u.repo, sandboxID)
 	if err != nil {
 		return ports.ExecResult{}, err
 	}
+	cmd.Env = sandbox.MergeEnv(sb.Env(), cmd.Env)
 	// The user the container was created as, so an fs/* or cmd/* exec does not
 	// silently run as root regardless of the image's USER and -gid-policy.
 	//

@@ -21,18 +21,20 @@ type attachmentJSON struct {
 }
 
 type sandboxJSON struct {
-	ID                string          `json:"id"`
-	Image             string          `json:"image"`
-	MemoryMiB         int             `json:"memoryMiB"`
-	VCPUs             int             `json:"vcpus"`
-	State             string          `json:"state"`
-	Attachment        *attachmentJSON `json:"attachment,omitempty"`
-	MachineRef        int             `json:"machineRef,omitempty"`
-	SessionEpoch      int             `json:"sessionEpoch"`
-	CurrentSnapshotID string          `json:"currentSnapshotId,omitempty"`
-	WritablePreserved bool            `json:"writablePreserved,omitempty"`
-	SnapshottedAt     *time.Time      `json:"snapshottedAt,omitempty"`
-	StopReason        string          `json:"stopReason,omitempty"`
+	ID                string            `json:"id"`
+	Image             string            `json:"image"`
+	MemoryMiB         int               `json:"memoryMiB"`
+	VCPUs             int               `json:"vcpus"`
+	State             string            `json:"state"`
+	Attachment        *attachmentJSON   `json:"attachment,omitempty"`
+	MachineRef        int               `json:"machineRef,omitempty"`
+	SessionEpoch      int               `json:"sessionEpoch"`
+	CurrentSnapshotID string            `json:"currentSnapshotId,omitempty"`
+	WritablePreserved bool              `json:"writablePreserved,omitempty"`
+	SnapshottedAt     *time.Time        `json:"snapshottedAt,omitempty"`
+	StopReason        string            `json:"stopReason,omitempty"`
+	Ports             []int             `json:"ports,omitempty"`
+	Env               map[string]string `json:"env,omitempty"`
 }
 
 func encodeSandbox(rec sandbox.Record) sandboxJSON {
@@ -48,6 +50,8 @@ func encodeSandbox(rec sandbox.Record) sandboxJSON {
 		WritablePreserved: rec.WritablePreserved,
 		SnapshottedAt:     timePtr(rec.SnapshottedAt),
 		StopReason:        rec.StopReason,
+		Ports:             rec.Ports,
+		Env:               rec.Env,
 	}
 	if rec.Attachment != nil {
 		a := rec.Attachment
@@ -109,6 +113,8 @@ func decodeSandbox(in sandboxJSON) (sandbox.Record, error) {
 		WritablePreserved: in.WritablePreserved,
 		SnapshottedAt:     timeFromPtr(in.SnapshottedAt),
 		StopReason:        in.StopReason,
+		Ports:             in.Ports,
+		Env:               in.Env,
 	}
 	if in.Attachment != nil {
 		rec.Attachment = &sandbox.AttachmentSpec{

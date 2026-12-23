@@ -36,7 +36,9 @@ type ForkCommand struct {
 	GIDPolicy kernel.UserGroupPolicy
 	// DNS is the resolver list the fresh guest is given; empty is refused with
 	// ErrNoResolver before any side effect.
-	DNS []string
+	DNS   []string
+	Ports []int
+	Env   map[string]string
 }
 
 // ForkSandbox creates a new sandbox from an existing one's disk and config.
@@ -163,6 +165,9 @@ func (u *ForkSandbox) ForkSandbox(ctx context.Context, cmd ForkCommand) (*model.
 	}
 	sb, err := model.NewSandbox(destID, ref, mem, cpu)
 	if err != nil {
+		return nil, err
+	}
+	if err := applyForkConfig(sb, src, cmd); err != nil {
 		return nil, err
 	}
 

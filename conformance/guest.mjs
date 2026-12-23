@@ -83,6 +83,10 @@ const HOST_KERNEL_MARKERS = ["microsoft", "wsl"];
 // request holds a copy a double could read.
 const TOKEN = `aiboxd-guest-proof-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
+// Per-run value carried ONLY in the create-time env, so a process that really
+// received the container environment is the only one that can report it back.
+const ENV_TOKEN = `aiboxd-env-proof-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
 // Absolute, because the session's cwd is /vercel/sandbox (domain/working_dir.go:21).
 const BOOT_ID = "/proc/sys/kernel/random/boot_id";
 
@@ -157,7 +161,7 @@ async function runAsserted(sandbox, name, cmd, args, verify) {
 
 const created = [];
 
-async function mustCreate(label) {
+async function mustCreate(label, extra = {}) {
   const name = `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const t0 = Date.now();
   try {
@@ -166,6 +170,7 @@ async function mustCreate(label) {
       name,
       image: "vercel/sandbox/universal:latest",
       timeout: 120_000,
+      ...extra,
     });
     created.push(sandbox);
     record(`Sandbox.create ${sandbox.name}`, true, Date.now() - t0, sandbox.name);
@@ -177,7 +182,7 @@ async function mustCreate(label) {
 }
 
 try {
-  const a = await mustCreate("guest-proof-a");
+  const a = await mustCreate("guest-proof-a", { env: { AIBOXD_ENV_PROBE: ENV_TOKEN } });
   if (!a) {
     record("guest proof", false, 0, null, "sandbox A was not created, so no guest could be asked anything (is AIBOXD_URL pointing at aiboxd -backend=real?)");
   } else {
@@ -226,6 +231,21 @@ try {
       if (r.stdout !== `${TOKEN}\n`) {
         problems.push(
           `stdout ${JSON.stringify(r.stdout)}, want ${JSON.stringify(`${TOKEN}\n`)}; a scripted double pops a fixed step without reading the command (internal/adapters/outbound/fake/stream.go:154-172)`,
+        );
+      }
+      return problems;
+    });
+
+    // 3a-bis. The create-time env reached the container: a shell expands
+    // $AIBOXD_ENV_PROBE to the per-run value that existed only in the create
+    // body. The fake backend cannot answer this (its streamer ignores env), so
+    // this assertion belongs to the real-guest suite.
+    await runAsserted(a, "sh -c 'printf %s \"$AIBOXD_ENV_PROBE\"': create env reached the guest", "/bin/sh", ["-c", 'printf %s "$AIBOXD_ENV_PROBE"'], (r) => {
+      const problems = [];
+      if (r.exitCode !== 0) problems.push(`exitCode ${JSON.stringify(r.exitCode)}, want 0`);
+      if (r.stdout !== ENV_TOKEN) {
+        problems.push(
+          `stdout ${JSON.stringify(r.stdout)}, want ${JSON.stringify(ENV_TOKEN)} — the create-time env AIBOXD_ENV_PROBE did not reach the container`,
         );
       }
       return problems;

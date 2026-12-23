@@ -62,7 +62,7 @@ func (u *KillCommand) KillCommand(ctx context.Context, sandboxID string, target 
 	if signal <= 0 {
 		signal = defaultKillSignal
 	}
-	machine, _, err := resolveMachine(u.deps, u.repo, sandboxID)
+	machine, _, _, err := resolveMachine(u.deps, u.repo, sandboxID)
 	if err != nil {
 		return err
 	}

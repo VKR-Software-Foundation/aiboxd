@@ -58,6 +58,8 @@ func sampleSandboxRecord(t *testing.T) sandbox.Record {
 		WritablePreserved: true,
 		SnapshottedAt:     testTime(t, "2026-12-20T10:11:12Z"),
 		StopReason:        sandbox.StopReasonSnapshot,
+		Ports:             []int{3000},
+		Env:               map[string]string{"FOO": "bar"},
 	}
 }
 

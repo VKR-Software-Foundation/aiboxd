@@ -62,6 +62,30 @@ await step("Sandbox.create", async () => {
   return { name: sandbox.name, id: sandbox.id };
 });
 
+await step("Sandbox.routes + domain", async () => {
+  if (!sandbox) throw new Error("no sandbox (create failed)");
+  const route = sandbox.routes.find((r) => r.port === 3000);
+  if (!route) throw new Error(`routes ${JSON.stringify(sandbox.routes)} lack a port 3000 entry`);
+  if (route.url !== baseUrl) {
+    throw new Error(`route.url ${JSON.stringify(route.url)}, want ${JSON.stringify(baseUrl)}`);
+  }
+  if (route.subdomain !== "golden-sandbox-3000") {
+    throw new Error(`route.subdomain ${JSON.stringify(route.subdomain)}, want "golden-sandbox-3000"`);
+  }
+  const domain = sandbox.domain(3000);
+  if (domain !== "https://golden-sandbox-3000.vercel.run") {
+    throw new Error(`domain(3000) = ${JSON.stringify(domain)}, want "https://golden-sandbox-3000.vercel.run"`);
+  }
+  let threw = false;
+  try {
+    sandbox.domain(4000);
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error("domain(4000) did not throw for an undeclared port");
+  return { domain, url: route.url, subdomain: route.subdomain };
+});
+
 await step("runCommand (waiting)", async () => {
   if (!sandbox) throw new Error("no sandbox (create failed)");
   const r = await sandbox.runCommand({ cmd: "echo", args: ["hello"] });

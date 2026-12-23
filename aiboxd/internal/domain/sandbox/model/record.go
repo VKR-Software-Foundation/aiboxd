@@ -27,6 +27,8 @@ type SandboxRecord struct {
 	WritablePreserved bool
 	SnapshottedAt     time.Time
 	StopReason        string
+	Ports             []int
+	Env               map[string]string
 }
 
 // Record is the short spelling used by the repo and persistence adapter.
@@ -48,6 +50,11 @@ func (s *Sandbox) Record() SandboxRecord {
 		WritablePreserved: s.writablePreserved,
 		SnapshottedAt:     s.snapshottedAt,
 		StopReason:        s.stopReason,
+		Env:               cloneEnv(s.env),
+	}
+	if len(s.ports) > 0 {
+		rec.Ports = make([]int, len(s.ports))
+		copy(rec.Ports, s.ports)
 	}
 	if s.attach != nil {
 		spec := AttachmentSpec{
@@ -91,6 +98,14 @@ func NewSandboxFromRecord(rec SandboxRecord) (*Sandbox, error) {
 			return nil, fmt.Errorf("sandbox record %q: %w", rec.ID, err)
 		}
 	}
+	if err := ValidatePorts(rec.Ports); err != nil {
+		return nil, fmt.Errorf("sandbox record %q: %w", rec.ID, err)
+	}
+	var ports []int
+	if len(rec.Ports) > 0 {
+		ports = make([]int, len(rec.Ports))
+		copy(ports, rec.Ports)
+	}
 	var attach *Attachment
 	if rec.Attachment != nil {
 		a, err := attachmentFromSpec(*rec.Attachment)
@@ -112,6 +127,8 @@ func NewSandboxFromRecord(rec SandboxRecord) (*Sandbox, error) {
 		writablePreserved: rec.WritablePreserved,
 		snapshottedAt:     rec.SnapshottedAt,
 		stopReason:        rec.StopReason,
+		ports:             ports,
+		env:               cloneEnv(rec.Env),
 	}, nil
 }
 

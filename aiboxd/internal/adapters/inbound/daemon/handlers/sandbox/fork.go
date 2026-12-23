@@ -32,7 +32,7 @@ type forkRequest struct {
 	Image                      string            `json:"image"`
 	Env                        map[string]string `json:"env"`
 	Persistent                 *bool             `json:"persistent"`
-	Ports                      json.RawMessage   `json:"ports"`
+	Ports                      *[]int            `json:"ports"`
 	NetworkPolicy              json.RawMessage   `json:"networkPolicy"`
 	NetworkID                  json.RawMessage   `json:"networkId"`
 	Mounts                     json.RawMessage   `json:"mounts"`
@@ -66,6 +66,10 @@ func (d Deps) handleFork(w http.ResponseWriter, r *http.Request, p httpx.Params)
 		if errors.Is(err, domainsandbox.ErrSandboxNotFound) {
 			return httpx.Errorf(httpx.CodeSandboxNotFound, "sandbox %q not found", sourceName)
 		}
+		return err
+	}
+	ports, err := parsePorts(req.Ports)
+	if err != nil {
 		return err
 	}
 
@@ -109,6 +113,8 @@ func (d Deps) handleFork(w http.ResponseWriter, r *http.Request, p httpx.Params)
 		VCPUs:     vcpus,
 		GIDPolicy: d.GIDPolicy,
 		DNS:       d.DNS,
+		Ports:     ports,
+		Env:       req.Env,
 	})
 	if err != nil {
 		if errors.Is(err, domainsandbox.ErrSandboxNotFound) {
@@ -128,7 +134,7 @@ func (d Deps) handleFork(w http.ResponseWriter, r *http.Request, p httpx.Params)
 		Session: shared.SessionDTO(sb, v),
 		// Always an array, never null: routes is required and an omitted or
 		// null value fails the SDK's validator.
-		Routes: []dto.RouteDTO{},
+		Routes: routesFor(r, sb.ID(), sb.Ports()),
 	})
 	return nil
 }
@@ -185,8 +191,6 @@ func refuseUnsupportedForkFields(source string, req forkRequest) error {
 		raw   json.RawMessage
 		why   string
 	}{
-		{"ports", req.Ports,
-			"sandboxes expose no ports or routes"},
 		{"networkPolicy", req.NetworkPolicy,
 			"sandboxes have no network policy this daemon can apply"},
 		{"networkId", req.NetworkID,

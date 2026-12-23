@@ -92,8 +92,8 @@ func TestForkResponseParsesAsSandboxAndSessionResponse(t *testing.T) {
 	if body.Session.Status != wireRunning {
 		t.Fatalf("session.status = %q, want %q", body.Session.Status, wireRunning)
 	}
-	if body.Routes == nil || len(body.Routes) != 0 {
-		t.Fatalf("routes = %v, want an empty array", body.Routes)
+	if body.Routes == nil || len(body.Routes) != 1 || body.Routes[0].DHCPort != 3000 {
+		t.Fatalf("routes = %v, want one inherited route for port 3000", body.Routes)
 	}
 	// The fork is addressable afterwards under its own name.
 	got := getSandbox(t, h, "fork-1")
@@ -107,9 +107,16 @@ func TestForkResponseParsesAsSandboxAndSessionResponse(t *testing.T) {
 // value throws in the client even though a parsed slice would look empty.
 func TestForkResponseRoutesKeyIsPresentAndEmpty(t *testing.T) {
 	h := newHarness(t)
-	h.servedThenStopped(t, "src")
+	body := `{"projectId":"prj_x","image":"vercel/sandbox/universal:latest","name":"src"}`
+	rec := h.post(t, "/v3/sandboxes", []byte(body))
+	wantStatus(t, rec, http.StatusOK)
+	var created daemon.CreateSandboxResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("create source: %v", err)
+	}
+	h.stopSession(t, created.Session.ID)
 
-	rec := h.post(t, forkURL("src"), []byte(`{"name":"fork-1"}`))
+	rec = h.post(t, forkURL("src"), []byte(`{"name":"fork-1"}`))
 	wantStatus(t, rec, http.StatusOK)
 	raw := rec.Body.String()
 	if !strings.Contains(raw, `"routes":[]`) {
@@ -194,7 +201,6 @@ func TestForkRefusesUnsupportedFieldsByName(t *testing.T) {
 		body  string
 	}{
 		{"persistent", `{"persistent":true}`},
-		{"ports", `{"ports":[3000]}`},
 		{"networkPolicy", `{"networkPolicy":{"mode":"deny-all"}}`},
 		{"networkId", `{"networkId":"net_1"}`},
 		{"tags", `{"tags":{"env":"staging"}}`},

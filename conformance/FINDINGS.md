@@ -7,7 +7,7 @@ error.
 | artefact | what it is |
 |---|---|
 | `recorder.mjs` | plain Node `http` server; logs every request+response to JSONL, replies from `stubs/responses.json` |
-| `driver.mjs` | exercises 10 SDK operations against the recorder; each step isolated |
+| `driver.mjs` | exercises 11 SDK steps against the recorder; each step isolated |
 | `stubs/responses.json` | shaped responses; every leaf traceable to a zod error |
 | `capture.jsonl` | full successful run — 13 request / 13 response pairs |
 | `negatives.mjs` / `negatives.jsonl` | deliberate violations; proves which orderings/content-types are required |
@@ -123,6 +123,40 @@ Stage `create/top-level-only` (served `{sandbox:{},session:{},routes:[]}`) — *
 
 `create/full` → **OK**. So the set above is both *necessary* and *sufficient*.
 `startedAt`, `sourceSnapshotId` etc. are **optional** (never demanded).
+
+### `routes` and `Sandbox.domain(port)` — `{url, subdomain, port}`, NOT `{port, domain}`
+
+The wire shape is pinned by `validators.js:113-117`:
+
+```js
+SandboxRoute = z.object({ url: z.string(), subdomain: z.string(), port: z.number() })
+```
+
+`Sandbox.routes` is `currentSession().routes` (`sandbox.js:80-81`).
+`Sandbox.domain(p)` delegates to the session (`sandbox.js:764-765`), and
+`session.domain(p)` (`session.js:465-469`) finds the route whose `port == p` and
+returns `` `https://${route.subdomain}.vercel.run` ``; it **ignores `route.url`**
+and hardcodes `.vercel.run`. With no matching route it throws
+`No route for port <p>`.
+
+So a create with `ports:[3000]` must answer one route per port. The stub now
+answers `routes:[{"url":"http://127.0.0.1:3999","subdomain":"golden-sandbox-3000","port":3000}]`,
+and `driver.mjs` / `live.mjs` assert both `routes` and `domain(3000)` resolves
+while an undeclared port still throws. aiboxd derives `url` from the request's
+own scheme+host and `subdomain` as `<sandboxID>-<port>`; `domain(3000)` therefore
+returns `https://<sandboxID>-3000.vercel.run`, which is **not dialable** through
+the daemon — host-side forwarding is out of scope, and `url` is the honest
+address.
+
+### Create-time `env` reaches the guest
+
+`env` is sent in the create body (`capture.jsonl:1`, `{"FOO":"bar"}`). aiboxd
+carries it on the aggregate/record, into the guest provisioning spec
+(`GuestSpec.Env` → `payload.SpecRequest.Env`), and merges it into every exec's
+environment with a per-request env value winning. `guest.mjs` asserts a per-run
+create-time value is visible to the guest via `/bin/sh -c 'printf %s
+"$AIBOXD_ENV_PROBE"'`; the fake backend's scripted streamer ignores env, so
+`live.mjs` can only assert that create accepts it.
 
 ### `Sandbox.list` → `{sandboxes, pagination}`
 

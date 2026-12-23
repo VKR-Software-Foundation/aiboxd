@@ -78,6 +78,7 @@ func (p *guestProvisioner) guestSpec(sb *model.Sandbox, att model.Attachment) po
 		// chosen once at startup. Re-deriving them anywhere below would make a
 		// sandbox's resolver depend on where the code happens to run.
 		DNS: p.dns,
+		Env: sb.Env(),
 	}
 }
 

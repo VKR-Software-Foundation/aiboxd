@@ -36,7 +36,7 @@ type updateRequest struct {
 	NetworkPolicy              json.RawMessage `json:"networkPolicy"`
 	NetworkID                  json.RawMessage `json:"networkId"`
 	Tags                       json.RawMessage `json:"tags"`
-	Ports                      json.RawMessage `json:"ports"`
+	Ports                      *[]int          `json:"ports"`
 	SnapshotExpiration         json.RawMessage `json:"snapshotExpiration"`
 	ExpiryNotificationLeadTime json.RawMessage `json:"expiryNotificationLeadTime"`
 	KeepLastSnapshots          json.RawMessage `json:"keepLastSnapshots"`
@@ -49,10 +49,12 @@ type updateRequest struct {
 // handleUpdate serves PATCH /v2/sandboxes/{name} (Sandbox.update(),
 // sandbox.js:1120-1159).
 //
-// NO FIELD CHANGES THE SANDBOX. The aggregate's sizing is fixed at create time
-// with no setters (resources), this daemon has no session deadline (timeout),
-// no tags, ports, mounts, network selection/policy, per-sandbox snapshot
-// policy or region choice, and persistent is always false. Rather than silently
+// PORTS IS THE ONE FIELD UPDATE CAN CHANGE: it replaces the sandbox's port
+// declaration and answers the new routes. Everything else is fixed: the
+// aggregate's sizing is fixed at create time with no setters (resources), this
+// daemon has no session deadline (timeout), no tags, mounts, network
+// selection/policy, per-sandbox snapshot policy or region choice, and persistent
+// is always false. Rather than silently
 // ignore a field the caller asked for, each one is refused by name with 400
 // unsupported_parameter; the only accepted bodies are those that ask for
 // nothing ({} or persistent:false), which answer the full current sandbox so
@@ -91,16 +93,29 @@ func (d Deps) handleUpdate(w http.ResponseWriter, r *http.Request, p httpx.Param
 		return err
 	}
 
+	ports, err := parsePorts(req.Ports)
+	if err != nil {
+		return err
+	}
+
 	if err := shared.RefuseSession(sb, sb.CurrentSessionID()); err != nil {
 		return err
+	}
+
+	if req.Ports != nil {
+		if err := sb.SetPorts(ports); err != nil {
+			return httpx.Errorf(httpx.CodeBadRequest, "ports: %v", err)
+		}
 	}
 
 	v, ok := d.Views.Get(name)
 	if !ok {
 		v = shared.DegradedView(views.NowMillis())
 	}
+	routes := routesFor(r, sb.ID(), sb.Ports())
 	httpx.WriteJSON(w, http.StatusOK, dto.UpdateSandboxResponse{
 		Sandbox: sandboxDTO(sb, v),
+		Routes:  &routes,
 	})
 	return nil
 }
@@ -124,8 +139,6 @@ func refuseUnsupportedUpdateFields(name string, req updateRequest) error {
 			"sandboxes attach to no selectable network"},
 		{"tags", req.Tags,
 			"sandboxes carry no tags"},
-		{"ports", req.Ports,
-			"sandboxes expose no ports or routes"},
 		{"snapshotExpiration", req.SnapshotExpiration,
 			"snapshots have no per-sandbox expiration policy"},
 		{"expiryNotificationLeadTime", req.ExpiryNotificationLeadTime,

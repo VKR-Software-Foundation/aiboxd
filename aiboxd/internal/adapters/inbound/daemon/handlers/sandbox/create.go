@@ -33,13 +33,10 @@ type createRequest struct {
 	ProjectID string `json:"projectId"`
 	Image     string `json:"image"`
 	Name      string `json:"name"`
-	// Ports is accepted and IGNORED: the driver sends it (capture.jsonl:1) and
-	// this backend exposes no ports, so it answers routes: [] regardless. It is
-	// modelled rather than dropped so the acceptance is explicit.
-	Ports   []int `json:"ports"`
-	Timeout int64 `json:"timeout"`
-	// Env is the create-time environment. It is recorded on the session view
-	// and nothing else acts on it.
+	// Ports is the declared exposed ports; nil means none were requested.
+	Ports   *[]int `json:"ports"`
+	Timeout int64  `json:"timeout"`
+	// Env is the create-time environment, carried to the guest container.
 	Env map[string]string `json:"env"`
 	// Persistent is modelled only so it can be REFUSED. See handleCreate.
 	Persistent *bool `json:"persistent"`
@@ -140,6 +137,10 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 			"persistent:true is not supported: sandboxes are in-memory and do not survive a restart; "+
 				"omit the field or send false")
 	}
+	ports, err := parsePorts(req.Ports)
+	if err != nil {
+		return err
+	}
 
 	if req.ProjectID == "" {
 		return httpx.Errorf(httpx.CodeBadRequest, "projectId is required")
@@ -149,7 +150,7 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 		return err
 	}
 	if req.Source != nil {
-		return d.createFromSnapshot(w, r, req, memoryMiB, vcpus)
+		return d.createFromSnapshot(w, r, req, memoryMiB, vcpus, ports)
 	}
 	if req.Image == "" {
 		return httpx.Errorf(httpx.CodeBadRequest, "image is required")
@@ -179,7 +180,9 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 		// The guest's resolvers, installed by the composition root with the same
 		// rule: a create through the API must get what -dns resolved, not a
 		// default. An empty list is refused by the use case before Boot.
-		DNS: d.DNS,
+		DNS:   d.DNS,
+		Ports: ports,
+		Env:   req.Env,
 	})
 	if err != nil {
 		// The FAILED aggregate is returned alongside the error and still carries
@@ -207,7 +210,7 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 		Session: shared.SessionDTO(sb, v),
 		// Always an array, never null: routes is required and an omitted or
 		// null value fails the SDK's validator (validators.js:254-259).
-		Routes: []dto.RouteDTO{},
+		Routes: routesFor(r, sb.ID(), sb.Ports()),
 	})
 	return nil
 }
@@ -229,7 +232,7 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 // A source create names no image: the use case materialises the snapshot's own
 // image (usecase/create_command.go:156). Resolving req.Image would be resolving a field the
 // request must not have sent.
-func (d Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req createRequest, memoryMiB, vcpus int) error {
+func (d Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req createRequest, memoryMiB, vcpus int, ports []int) error {
 	if req.Image != "" {
 		return httpx.Errorf(httpx.CodeBadRequest,
 			"name an image or a source snapshot, not both: this request carries image %q and a source", req.Image)
@@ -253,6 +256,8 @@ func (d Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req cre
 		// here exactly as for an image create.
 		GIDPolicy: d.GIDPolicy,
 		DNS:       d.DNS,
+		Ports:     ports,
+		Env:       req.Env,
 	})
 	if err != nil {
 		if sb != nil {
@@ -273,7 +278,7 @@ func (d Deps) createFromSnapshot(w http.ResponseWriter, r *http.Request, req cre
 	httpx.WriteJSON(w, http.StatusOK, dto.CreateSandboxResponse{
 		Sandbox: sandboxDTO(sb, v),
 		Session: shared.SessionDTO(sb, v),
-		Routes:  []dto.RouteDTO{},
+		Routes:  routesFor(r, sb.ID(), sb.Ports()),
 	})
 	return nil
 }
@@ -323,6 +328,7 @@ func CreateError(name string, err error) error {
 		errors.Is(err, domainsandbox.ErrInvalidMemory),
 		errors.Is(err, domainsandbox.ErrInvalidVCPUs),
 		errors.Is(err, domainsandbox.ErrInvalidResources),
+		errors.Is(err, domainsandbox.ErrInvalidPort),
 		errors.Is(err, domainsandbox.ErrInvalidID):
 		return httpx.Errorf(httpx.CodeBadRequest, "cannot create sandbox: %v", err)
 	default:

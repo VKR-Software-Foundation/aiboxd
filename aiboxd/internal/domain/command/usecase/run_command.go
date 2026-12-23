@@ -40,10 +40,11 @@ func NewRunCommand(deps ports.Deps, repo sandbox.SandboxRepository) *RunCommand 
 
 // RunCommand starts cmd in sandboxID's guest and returns its stream.
 func (u *RunCommand) RunCommand(ctx context.Context, sandboxID string, cmd ports.Command) (ports.ExecStream, error) {
-	machine, ref, err := resolveMachine(u.deps, u.repo, sandboxID)
+	machine, ref, sb, err := resolveMachine(u.deps, u.repo, sandboxID)
 	if err != nil {
 		return nil, err
 	}
+	cmd.Env = sandbox.MergeEnv(sb.Env(), cmd.Env)
 	// Resolved where the container's identity is known, not in the adapter: the
 	// guest never sees the image, so the id must arrive resolved. A ref with no
 	// recorded identity leaves cmd at 0:0, which is how the process always ran.

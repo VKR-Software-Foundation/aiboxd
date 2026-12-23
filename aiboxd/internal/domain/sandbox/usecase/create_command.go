@@ -49,6 +49,10 @@ type CreateCommand struct {
 	// every name lookup with "bad address", which is the failure this field
 	// exists to make impossible.
 	DNS []string
+	// Ports is the declared exposed ports.
+	Ports []int
+	// Env is the create-time environment.
+	Env map[string]string
 }
 
 // CreateSandbox is the use case that turns an image into a Ready sandbox.
@@ -187,5 +191,13 @@ func (c *CreateSandbox) build(cmd CreateCommand, source ports.SnapshotRef) (*mod
 		id = c.deps.IDs.NewID()
 	}
 
-	return model.NewSandbox(id, ref, mem, cpu)
+	sb, err := model.NewSandbox(id, ref, mem, cpu)
+	if err != nil {
+		return nil, err
+	}
+	if err := sb.SetPorts(cmd.Ports); err != nil {
+		return nil, err
+	}
+	sb.SetEnv(cmd.Env)
+	return sb, nil
 }

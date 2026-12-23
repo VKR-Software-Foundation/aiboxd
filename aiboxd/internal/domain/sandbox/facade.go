@@ -76,6 +76,7 @@ var (
 	ErrMachineNotFound   = model.ErrMachineNotFound
 	ErrInvalidCapacity   = model.ErrInvalidCapacity
 	ErrInvalidExpiration = model.ErrInvalidExpiration
+	ErrInvalidPort       = model.ErrInvalidPort
 )
 
 // NewSandbox constructs the aggregate.
@@ -113,6 +114,14 @@ func CanTransition(from, to State) bool { return model.CanTransition(from, to) }
 
 // ValidateSandboxID validates a sandbox id for callers outside the slice.
 func ValidateSandboxID(id string) error { return model.ValidateSandboxID(id) }
+
+// ValidatePorts validates a port declaration for callers outside the slice.
+func ValidatePorts(ports []int) error { return model.ValidatePorts(ports) }
+
+// MergeEnv overlays overrides on base and returns sorted KEY=VALUE entries.
+func MergeEnv(base map[string]string, overrides []string) []string {
+	return model.MergeEnv(base, overrides)
+}
 
 // SessionID renders the wire session id for a sandbox's epoch.
 func SessionID(sandboxID string, epoch int) string { return model.SessionID(sandboxID, epoch) }

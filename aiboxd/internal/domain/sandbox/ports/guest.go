@@ -71,6 +71,9 @@ type GuestSpec struct {
 	// container payload's cgroup limits match the VM that actually booted. Nil
 	// leaves the payload's own hardened defaults in place.
 	Resources *model.Resources
+	// Env is the sandbox's create-time environment, carried so the container
+	// spec is built with it at boot.
+	Env map[string]string
 }
 
 // GuestAgent is the in-guest control channel, minus command execution.

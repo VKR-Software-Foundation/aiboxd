@@ -60,7 +60,9 @@ type SandboxAndSessionResponse struct {
 // is optional and omitted.
 type UpdateSandboxResponse struct {
 	Sandbox SandboxDTO `json:"sandbox"`
-	Routes  []RouteDTO `json:"routes,omitempty"`
+	// Routes is a pointer so update can answer an empty routes array for an
+	// explicit clear while delete still omits the optional key.
+	Routes *[]RouteDTO `json:"routes,omitempty"`
 }
 
 // SandboxDTO is the wire sandbox (validators.js:199-248). Required:
