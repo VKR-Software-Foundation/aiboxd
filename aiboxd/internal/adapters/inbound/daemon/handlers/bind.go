@@ -34,6 +34,19 @@ func (d *Deps) BindListSessions() httpx.HandlerFunc {
 // BindDelete binds DELETE /v2/sandboxes/{name} (delete).
 func (d *Deps) BindDelete() httpx.HandlerFunc { return sandboxh.BindDelete(d.sandboxDeps) }
 
+// BindUpdate binds PATCH /v2/sandboxes/{name} (update).
+func (d *Deps) BindUpdate() httpx.HandlerFunc { return sandboxh.BindUpdate(d.sandboxDeps) }
+
+// BindExtendTimeout binds POST .../sessions/{sessionID}/extend-timeout.
+func (d *Deps) BindExtendTimeout() httpx.HandlerFunc {
+	return sandboxh.BindExtendTimeout(d.sandboxDeps)
+}
+
+// BindSessionNetworkPolicy binds POST .../sessions/{sessionID}/network-policy.
+func (d *Deps) BindSessionNetworkPolicy() httpx.HandlerFunc {
+	return sandboxh.BindSessionNetworkPolicy(d.sandboxDeps)
+}
+
 // BindStop binds POST .../sessions/{sessionID}/stop.
 func (d *Deps) BindStop() httpx.HandlerFunc { return sandboxh.BindStop(d.sandboxDeps) }
 

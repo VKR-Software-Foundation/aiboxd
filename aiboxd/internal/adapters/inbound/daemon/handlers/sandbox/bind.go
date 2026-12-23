@@ -41,6 +41,27 @@ func BindDelete(get func() Deps) httpx.HandlerFunc {
 	}
 }
 
+// BindUpdate binds PATCH /v2/sandboxes/{name} (update).
+func BindUpdate(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleUpdate(w, r, p)
+	}
+}
+
+// BindExtendTimeout binds POST .../sessions/{sessionID}/extend-timeout.
+func BindExtendTimeout(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleExtendTimeout(w, r, p)
+	}
+}
+
+// BindSessionNetworkPolicy binds POST .../sessions/{sessionID}/network-policy.
+func BindSessionNetworkPolicy(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleSessionNetworkPolicy(w, r, p)
+	}
+}
+
 // BindStop binds POST .../sessions/{sessionID}/stop.
 func BindStop(get func() Deps) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {

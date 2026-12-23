@@ -360,6 +360,10 @@ func TestResumeSignalsAreScoped(t *testing.T) {
 		{"snapshot delete", http.MethodDelete, "/v2/sandboxes/snapshots/snap-ghost", nil},
 		{"delete", http.MethodDelete, "/v2/sandboxes/live", nil},
 		{"delete unknown", http.MethodDelete, "/v2/sandboxes/ghost", nil},
+		{"update", http.MethodPatch, "/v2/sandboxes/live", []byte(`{}`)},
+		{"update unsupported field", http.MethodPatch, "/v2/sandboxes/live", []byte(`{"resources":{"vcpus":2}}`)},
+		{"extend timeout", http.MethodPost, "/v2/sandboxes/sessions/sess_live/extend-timeout", []byte(`{"duration":1000}`)},
+		{"network policy", http.MethodPost, "/v2/sandboxes/sessions/sess_live/network-policy", []byte(`{"mode":"deny-all"}`)},
 		{"no route", http.MethodGet, "/v2/nowhere", nil},
 	}
 

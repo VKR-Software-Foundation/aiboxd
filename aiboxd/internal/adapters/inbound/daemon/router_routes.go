@@ -74,6 +74,12 @@ func routes() []router.Route[deps] {
 		// GET /v2/sandboxes/{name} — get (capture.jsonl:23, query `projectId`).
 		{Method: http.MethodGet, Pattern: "/v2/sandboxes/{name}", Bind: (*deps).BindGet},
 
+		// PATCH /v2/sandboxes/{name} — update (sandbox.js:1120-1159,
+		// api-client.js:633-656). No field changes the sandbox: unsupported
+		// fields are refused by name and an empty/no-op body returns the full
+		// current sandbox.
+		{Method: http.MethodPatch, Pattern: "/v2/sandboxes/{name}", Bind: (*deps).BindUpdate},
+
 		// POST /v2/sandboxes/sessions/{sessionID}/cmd — run command, waiting
 		// (NDJSON) or detached (JSON) form (capture.jsonl:3,5,13).
 		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/cmd", Bind: (*deps).BindCommand},
@@ -113,6 +119,13 @@ func routes() []router.Route[deps] {
 		// response carries ONLY {"session": {...}} (capture.jsonl:22): no
 		// sandbox and no routes, unlike the create/get body.
 		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/stop", Bind: (*deps).BindStop},
+
+		// POST .../extend-timeout and .../network-policy — fired by
+		// Sandbox.update() BEFORE the PATCH when the session is live
+		// (sandbox.js:1128-1136). Neither capability exists here, so both
+		// answer a typed 400 unsupported_parameter instead of a generic 404.
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/extend-timeout", Bind: (*deps).BindExtendTimeout},
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/network-policy", Bind: (*deps).BindSessionNetworkPolicy},
 
 		// POST .../interactive — body {}, response {url, token}
 		// (api-client.js:331-337). The url names a real, dialable WebSocket
