@@ -24,8 +24,16 @@ import (
 // held open by the store seams; a single read after the call would not see it.
 
 // watchInvariants polls sb and reports the first violation through errs. It stops
-// when done is closed. Every observation is one accessor at a time, which is the
-// same shape a handler uses.
+// when done is closed.
+//
+// Each observation is ONE Record(), not a State() followed by four accessors.
+// Every accessor takes its own RLock, so five calls are five critical sections and
+// a writer can land between any two of them: State() answers Ready, the writer
+// completes SettleStop, and the bookkeeping reads that follow report the STOPPED
+// sandbox's facts — a combination no instant of the aggregate ever held. Reading
+// them separately reported the watcher's own torn view as a production defect
+// (it failed only under load, when the writer hit the gap). Record() reads all the
+// fields under one lock, which is the shape a handler actually uses.
 func watchInvariants(done <-chan struct{}, sb *sandbox.Sandbox) <-chan string {
 	bad := make(chan string, 16)
 	go func() {
@@ -36,19 +44,19 @@ func watchInvariants(done <-chan struct{}, sb *sandbox.Sandbox) <-chan string {
 				return
 			default:
 			}
-			st := sb.State()
-			switch st {
+			rec := sb.Record()
+			switch rec.State {
 			case sandbox.StateStopped:
 				// A stopped sandbox may legitimately have no snapshot (a plain
 				// stop), but it must not have a capture time or a reason without
 				// one: those describe a capture that did not happen.
-				if sb.CurrentSnapshotID() == "" && (!sb.SnapshottedAt().IsZero() || sb.StopReason() != "") {
+				if rec.CurrentSnapshotID == "" && (!rec.SnapshottedAt.IsZero() || rec.StopReason != "") {
 					bad <- "Stopped with no snapshot but a capture time or stop reason"
 					return
 				}
 			case sandbox.StateReady:
-				if sb.WritablePreserved() || sb.CurrentSnapshotID() != "" ||
-					!sb.SnapshottedAt().IsZero() || sb.StopReason() != "" {
+				if rec.WritablePreserved || rec.CurrentSnapshotID != "" ||
+					!rec.SnapshottedAt.IsZero() || rec.StopReason != "" {
 					bad <- "Ready with bookkeeping that only a parked stop has"
 					return
 				}
