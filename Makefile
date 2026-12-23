@@ -1,8 +1,11 @@
 # One-command gates for aiboxd.
 #
-# `make conformance` is the interesting target: it runs the real, unmodified
-# @vercel/sandbox SDK against the real aiboxd binary. The SDK's zod
+# `aiboxd dev conformance` is the interesting command: it runs the real,
+# unmodified @vercel/sandbox SDK against the real aiboxd binary. The SDK's zod
 # validators are the oracle; nothing here transcribes their schema.
+#
+# The `check` and `conformance` targets have moved to the binary as
+# `aiboxd dev check` and `aiboxd dev conformance`; the individual targets remain.
 
 SHELL := /usr/bin/bash
 .DEFAULT_GOAL := help
@@ -28,12 +31,12 @@ LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)
 # and the driver both read this one value, so a conflict cannot silently pass.
 pick-port = $(shell $(NODE) -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
 
-.PHONY: help conformance conformance-deps conformance-guest conformance-fs test test-demo check-protos vet layout-guard cover check check-full race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall uninstall-purge
+.PHONY: help conformance conformance-deps conformance-guest conformance-fs check test test-demo check-protos vet layout-guard cover check-full race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall uninstall-purge
 
 help: ## List the targets.
 	@printf '%-19s %s\n' \
 	  'help'          'List the targets.' \
-	  'conformance'   'Run the real @vercel/sandbox SDK against the real aiboxd binary (auto-installs Node deps if missing).' \
+	  'conformance-deps' 'Check Node and install the @vercel/sandbox deps if they are missing (shared prerequisite).' \
 	  'conformance-guest' 'Prove a REAL guest answered (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real; auto-installs Node deps if missing).' \
 	  'conformance-fs' 'Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real; auto-installs Node deps if missing).' \
 	  'agent-demo'    'Run the LLM tool loop against a REAL aiboxd (AIBOXD_URL, AIBOXD_AUTH_TOKEN, OPENAI_API_KEY, OPENAI_MODEL; SCENARIO=lorem|uname).' \
@@ -45,8 +48,7 @@ help: ## List the targets.
 	  'vet'           'go vet ./... in aiboxd and the demo modules.' \
 	  'layout-guard'  'Run the repo-wide layout guard tests (internal/tools/layout/tests).' \
 	  'cover'         'Aggregate statement coverage over production packages, failing below COVER_FLOOR.' \
-	  'check'         'Run the fast local gate: fmt vet test test-demo check-protos layout-guard cover.' \
-	  'check-full'    'Run check plus race and test-userns (needs CGO and unprivileged user namespaces).' \
+	  'check-full'    'Run every gate: the fast steps plus race and test-userns (needs CGO and unprivileged user namespaces).' \
 	  'race'          'go test -race ./... across every package (needs CGO).' \
 	  'test-userns'   'go test ./... in aiboxd inside `unshare -r` (see target comment).' \
 	  'fmt'           'Fail if anything under aiboxd or the demo modules is not gofmt-formatted.' \
@@ -60,6 +62,15 @@ help: ## List the targets.
 	  'install'       'Install the binary, unit, config example and assets (PREFIX=/usr/local, DESTDIR=, ASSETS_PREFIX=/usr/share/aiboxd/assets).' \
 	  'uninstall'     'Remove exactly the files `install` wrote (same PREFIX/DESTDIR/ASSETS_PREFIX); keeps config.toml, state and log.' \
 	  'uninstall-purge' 'uninstall plus config.toml, the daemon state directory (/var/lib/aiboxd) and its log (/var/log/aiboxd.log).'
+
+# The retired `conformance` target refuses instead of resolving to nothing. A
+# directory named conformance/ exists at the top level, so without this rule
+# `make conformance` would match that directory and report "Nothing to be done"
+# with exit status 0 -- a silent success that tests nothing, which is worse than
+# a missing target because a script or a habit keeps its green tick.
+conformance:
+	@echo "FAILED: the conformance target is retired; run \`aiboxd dev conformance\` instead" >&2
+	@exit 2
 
 # Shared prerequisite for every target that imports @vercel/sandbox. It checks
 # Node >= NODE_MIN and, only when @vercel/sandbox does not resolve from
@@ -130,63 +141,10 @@ conformance-deps:
 # terminal. That is the whole of what a service unit does, and this target is the
 # proof the two agree.
 dns_servers = 192.0.2.53
-# It also runs the conformance unit suite (`npm test`, which is `node --test
-# *.test.mjs`) BEFORE the live driver, so a file matching that glob can never
-# be orphaned again: ext-auth-token.test.mjs exercises the auth edge cases the
-# live driver does not, and it was previously reachable only by typing npm
-# test by hand. The same glob is run, so the gate cannot silently narrow.
-conformance: conformance-deps ## Run the real SDK against aiboxd end to end.
-	@set -euo pipefail; \
-	token="conformance-local-token-not-a-secret"; \
-	tmpdir=$$(mktemp -d "$${TMPDIR:-/tmp}/aiboxd-conf.XXXXXX"); \
-	bin="$$tmpdir/aiboxd"; \
-	log="$$tmpdir/server.log"; \
-	cfg="$$tmpdir/config.toml"; \
-	srv_pid=""; \
-	dumplog() { $(NODE) -e 'process.stdout.write(require("node:fs").readFileSync(process.argv[1],"utf8"))' "$$log" >&2 || true; }; \
-	cleanup() { \
-	  rc=$$?; \
-	  if [ -n "$$srv_pid" ] && kill -0 "$$srv_pid" 2>/dev/null; then \
-	    kill "$$srv_pid" 2>/dev/null || true; \
-	    wait "$$srv_pid" 2>/dev/null || true; \
-	  fi; \
-	  rm -rf "$$tmpdir"; \
-	  exit $$rc; \
-	}; \
-	trap cleanup EXIT INT TERM; \
-	port=$(pick-port); \
-	if [ -z "$$port" ]; then echo "FAILED: could not pick a free port" >&2; exit 1; fi; \
-	echo "building aiboxd -> $$bin"; \
-	( cd $(AIBOXD_DIR) && $(GO) build -ldflags "$(LDFLAGS)" -o "$$bin" ./cmd/aiboxd ); \
-	url="http://127.0.0.1:$$port"; \
-	printf 'backend = "fake"\nhttp = "127.0.0.1:%s"\ndns = ["%s"]\n\n[log]\nfile = "%s"\n' \
-	  "$$port" "$(dns_servers)" "$$log" >"$$cfg"; \
-	echo "starting aiboxd on $$url (config $$cfg)"; \
-	AIBOXD_AUTH_TOKEN="$$token" "$$bin" -config "$$cfg" run & \
-	srv_pid=$$!; \
-	ready=0; \
-	for _ in {1..150}; do \
-	  if ! kill -0 "$$srv_pid" 2>/dev/null; then \
-	    echo "FAILED: aiboxd exited before it served (see log below)" >&2; \
-	    dumplog; exit 1; \
-	  fi; \
-	  code=$$($(NODE) -e 'const h=require("node:http"); const r=h.get(process.argv[1],{headers:{Authorization:"Bearer "+process.argv[2]}},s=>{process.stdout.write(String(s.statusCode));s.resume()}); r.on("error",()=>{}); r.setTimeout(1000,()=>r.destroy()) /* Authorization: Bearer <token> */' "$$url/v2/sandboxes" "$$token" 2>/dev/null || true); \
-	  if [ "$$code" = "200" ]; then ready=1; break; fi; \
-	  sleep 0.1; \
-	done; \
-	if [ "$$ready" != "1" ]; then \
-	  echo "FAILED: aiboxd did not answer GET /v2/sandboxes within 15s (150 probes)" >&2; \
-	  dumplog; exit 1; \
-	fi; \
-	echo "aiboxd ready (pid $$srv_pid)"; \
-	echo; \
-	echo "conformance unit suite (npm test)"; \
-	( cd $(CONFORMANCE_DIR) && $(NODE) --test *.test.mjs ); \
-	echo; \
-	AIBOXD_URL="$$url" AIBOXD_AUTH_TOKEN="$$token" $(NODE) $(CONFORMANCE_DIR)/live.mjs
 
-# `conformance` proves the SDK and the HTTP surface agree, and it must keep
-# doing that against the fake backend. It cannot prove a guest ran: its two
+# `conformance` (now `aiboxd dev conformance`) proves the SDK and the HTTP
+# surface agree, and it must keep doing that against the fake backend. It cannot
+# prove a guest ran: its two
 # behavioural assertions (stdout "hello\n", exit 7) are exactly the scripted
 # fake's output (internal/composition/wiring/wiring.go NewScriptedStreamer), so the fake passes
 # them. This target is the missing half, and it is a separate suite on purpose —
@@ -413,12 +371,19 @@ cover: ## Aggregate statement coverage over production packages, failing below C
 	$(GO) test -count=1 -coverpkg="$$coverpkg" -coverprofile="$$profile" ./...; \
 	$(GO) run ./cmd/covercheck -profile "$$profile" -floor $(COVER_FLOOR)
 
-# The fast local gate: everything that runs without CGO or a user namespace.
-check: fmt vet test test-demo check-protos layout-guard cover ## Run the fast local gate.
+# The full gate: every step the fast gate runs, named directly, plus the two
+# host-dependent suites (race needs CGO, test-userns needs unprivileged user
+# namespaces). The steps are listed here rather than borrowed from a second
+# aggregate target because there is no longer one to borrow from: the fast gate
+# is `aiboxd dev check`.
+check-full: fmt vet test test-demo check-protos layout-guard cover race test-userns ## Run every gate.
 
-# The full gate: `check` plus the two host-dependent suites (race needs CGO,
-# test-userns needs unprivileged user namespaces).
-check-full: check race test-userns ## Run check plus race and test-userns.
+# The retired fast gate refuses instead of resolving to nothing, so a stale
+# `make check` fails loudly with the replacement named rather than printing
+# "No rule to make target 'check'" and sending the reader to this file.
+check:
+	@echo "FAILED: the check target is retired; run \`aiboxd dev check\` instead" >&2
+	@exit 2
 
 # The race detector is a separate target, not a flag on `test`, for the same
 # reason the artifact suite is: it needs CGO and a thread sanitizer runtime, so

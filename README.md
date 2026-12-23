@@ -677,9 +677,11 @@ this is a deliberate boundary of the project, not a gap waiting to be filled.
 
 From the repo root:
 
-> These gates are still run with `make` today. The Makefile is being retired in
-> favour of the Go binary; once the `aiboxd dev` verbs land, these targets move
-> there. Until then the target names below remain the way to run the suite.
+> Most of these gates are still run with `make` today, as individual targets.
+> The two aggregates are not: `make check` and `make conformance` have been
+> replaced by `aiboxd dev check` and `aiboxd dev conformance`, which run the same
+> steps from the binary. Use those two commands; the individual targets below
+> stay as they were.
 
 | target | what it runs | needs |
 |---|---|---|
@@ -692,9 +694,9 @@ From the repo root:
 | `make cover` | aggregate statement coverage over production packages (`-coverpkg`, generated kata protocols excluded), failing below `COVER_FLOOR` (82.0%; measured 82.3%) | Go |
 | `make race` | `CGO_ENABLED=1 go test -count=1 -race ./...` across every package | Go, gcc/CGO |
 | `make test-userns` | `go test -count=1 ./...` in `aiboxd/` inside `unshare -r` | Go, `unshare` with unprivileged user namespaces |
-| `make check` | `fmt vet test test-demo check-protos layout-guard cover` | Go, gofmt, `diff` |
-| `make check-full` | `check` plus `race` and `test-userns` | Go, gofmt, `diff`, gcc/CGO, `unshare` |
-| `make conformance` | starts a fake daemon on an ephemeral port, runs the conformance unit suite (`npm test`), then `conformance/live.mjs` (9/9: create, the declared-ports route check, get, list, `runCommand` twice, stop, the stopped/resume matrix, and the snapshot round-trip) | Node, `npm ci` in `conformance/`; no root or VM |
+| `aiboxd dev check` | `fmt vet test test-demo check-protos layout-guard cover` | Go, gofmt, `diff` |
+| `make check-full` | `fmt vet test test-demo check-protos layout-guard cover race test-userns` | Go, gofmt, `diff`, gcc/CGO, `unshare` |
+| `aiboxd dev conformance` | starts a fake daemon on an ephemeral port, runs the conformance unit suite (`npm test`), then `conformance/live.mjs` (9/9: create, the declared-ports route check, get, list, `runCommand` twice, stop, the stopped/resume matrix, and the snapshot round-trip) | Node, `npm ci` in `conformance/`; no root or VM |
 | `make conformance-guest` | `conformance/guest.mjs` (32/32, including the stop/resume and snapshot round-trips) against a live real daemon | `AIBOXD_URL`, `AIBOXD_AUTH_TOKEN`, `-backend=real` |
 | `make conformance-fs` | `conformance/fs-write.mjs` (13/13) against a live real daemon | same env, `-backend=real` |
 | `make resume-spike` | builds the `aiboxd/cmd/resume-spike` proof harness; run the built binary with `-backend=real` (see [aiboxd/README.md](aiboxd/README.md#the-resume-spike)) | Go; `-backend=real` needs root, KVM, the VM assets, `-chroot-base` and `-cache-dir` |
@@ -925,13 +927,13 @@ reload class:
 Compatibility is measured, not asserted. The wire contract is proven against
 `@vercel/sandbox` `5.4.0` (the exact pin in `conformance/package.json`, not a
 caret range; later releases may drift and have not been validated), and the
-real-guest half is proven by separate gates against `-backend=real`. The gate
-names below are the recorded `make` invocations; they keep those names until the
-Makefile is retired in favour of `aiboxd dev`:
+real-guest half is proven by separate gates against `-backend=real`. Two of the
+gates below are now `aiboxd dev` verbs rather than `make` targets; the rest keep
+their target names:
 
 | gate | result |
 |---|---|
-| `make conformance` (fake backend, real unmodified SDK) | 9/9 steps OK |
+| `aiboxd dev conformance` (fake backend, real unmodified SDK) | 9/9 steps OK |
 | `make conformance-guest` (real guest, `Sandbox.runCommand`) | 32/32 steps OK |
 | `make conformance-fs` (real guest, `fs.writeFile`/`fs.readFile`/`fs.mkdir`) | 13/13 steps OK |
 | `make agent-demo` (real model, real microVM) | 4 steps, 441-byte file |

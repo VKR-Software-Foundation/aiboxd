@@ -314,7 +314,7 @@ writable rootfs and a stopped-with-preserved sandbox is resumable in-process, so
 the session routes answer **410 `sandbox_stopped`** — the SDK's
 `isSandboxStoppedError` (`sandbox.js`) — and `withResume` (`sandbox.js`)
 resumes and retries once. `live.mjs` step 7 is rewritten to prove exactly this
-against the real SDK and the scripted fake backend; run `make conformance`.
+against the real SDK and the scripted fake backend; run `aiboxd dev conformance`.
 
 ### 8.1 The status/code matrix (as implemented)
 

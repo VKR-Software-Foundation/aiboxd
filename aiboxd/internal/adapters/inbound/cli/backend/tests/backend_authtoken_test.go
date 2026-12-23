@@ -2,14 +2,18 @@ package tests
 
 import (
 	"bytes"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/testhelp"
+	"aiboxd/internal/tools/devgate/gates"
+	"aiboxd/internal/tools/devgate/gates/proc"
 )
 
 // This file is the startup half of the bearer-token gate: -auth-token, its
@@ -230,70 +234,114 @@ func TestTheFlagHelpDoesNotSuggestAnInsecureDefault(t *testing.T) {
 
 // --- the gate's own wiring --------------------------------------------------
 
-// TestConformanceTargetPassesTheTokenToBothSides is the assertion no Go test
-// would otherwise make: `make conformance` starts the daemon and runs live.mjs
-// against it, and after this change the daemon needs a token. If the Makefile
-// did not pass one, the target would fail at its ready probe; if it passed one
-// to the daemon but not to the driver, the run would be Unauthorized end to
-// end. Neither is caught by the Go tests, so the two facts the Makefile must
-// contain are pinned here.
-func TestConformanceTargetPassesTheTokenToBothSides(t *testing.T) {
-	b, err := os.ReadFile("../../../../../../../Makefile")
-	if err != nil {
-		t.Fatalf("read Makefile: %v", err)
+// TestConformanceRunnerPassesTheTokenToBothSides is the end-to-end wiring check
+// that no unit of the harness makes on its own: `aiboxd dev conformance` starts
+// the daemon and runs live.mjs against it, and the daemon needs a token. The run
+// must hand one to EACH side — the daemon in its environment, the driver in its
+// — or the readiness probe times out (daemon side missing) and the driver is
+// Unauthorized end to end (driver side missing).
+//
+// This used to read the `make conformance` recipe as text. The target is retired
+// in favour of the Go runner, so the assertion follows the runner. It asserts on
+// what the processes are actually SPAWNED with, through proc.SetCommand, rather
+// than on a constant: a constant could be right while the wiring dropped it.
+func TestConformanceRunnerPassesTheTokenToBothSides(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"aiboxd", "conformance"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
 	}
-	src := string(b)
-	start := strings.Index(src, "\nconformance:")
-	if start < 0 {
-		t.Fatal("no conformance target in the Makefile")
+	if err := os.WriteFile(filepath.Join(root, "conformance", "one.test.mjs"), []byte("// test\n"), 0o644); err != nil {
+		t.Fatalf("write test file: %v", err)
 	}
-	end := strings.Index(src[start+1:], "\n# `conformance` proves")
-	if end < 0 {
-		t.Fatalf("could not delimit the conformance target")
+	if err := os.WriteFile(filepath.Join(root, "conformance", "live.mjs"), []byte("// driver\n"), 0o644); err != nil {
+		t.Fatalf("write driver: %v", err)
 	}
-	target := src[start : start+1+end]
 
-	for _, want := range []string{"AIBOXD_AUTH_TOKEN=", "live.mjs"} {
-		if !bytes.Contains([]byte(target), []byte(want)) {
-			t.Errorf("the conformance target does not mention %q; the daemon now refuses to "+
-				"start without a token and the driver must present the same one", want)
+	var (
+		daemonCmd    *exec.Cmd
+		daemonArgs   []string
+		driverCmd    *exec.Cmd
+		driverNative bool
+	)
+	// The daemon "process" is a sleeper, which stays alive and is killed by the
+	// harness's cleanup; the recorder still sees the argv and environment the
+	// harness built before it hands the command over. The readiness poll is
+	// answered by a real loopback listener on a kernel-assigned port, so the test
+	// never depends on timing or sleeps.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	defer gates.SetFreePort(func() (int, error) { return port, nil })()
+
+	defer proc.SetCommand(func(name string, args ...string) *exec.Cmd {
+		if filepath.Base(name) == "node" && len(args) == 1 && args[0] == "--version" {
+			return exec.Command("/bin/sh", "-c", "echo v26.5.0")
+		}
+		if filepath.Base(name) == "aiboxd" {
+			daemonArgs = args
+			// The returned command IS the one the harness mutates: it appends
+			// AIBOXD_AUTH_TOKEN to cmd.Env after this callback returns, so the
+			// assertion below reads daemonCmd.Env and sees what was really spawned.
+			daemonCmd = exec.Command("/bin/sh", "-c", "exec sleep 30")
+			return daemonCmd
+		}
+		if len(args) > 0 && strings.HasSuffix(args[len(args)-1], "live.mjs") {
+			driverNative = true
+			driverCmd = exec.Command("/bin/sh", "-c", "exit 0")
+			return driverCmd
+		}
+		return exec.Command("/bin/sh", "-c", "exit 0")
+	})()
+
+	var stdout, stderr bytes.Buffer
+	if code := gates.Conformance(gates.ConformanceOptions{
+		Go: "go", Node: "node", Npm: "npm", Ldflags: "-X x=y",
+		Root: root, DirAiboxd: "aiboxd", DirConformance: "conformance",
+	}, &stdout, &stderr); code != 0 {
+		t.Fatalf("Conformance() = %d, want 0\nstdout:\n%s\nstderr:\n%s", code, stdout.String(), stderr.String())
+	}
+
+	want := "AIBOXD_AUTH_TOKEN=" + gates.ConformanceToken
+	if daemonCmd == nil {
+		t.Fatal("the harness never spawned the daemon; the token assertions would pass vacuously")
+	}
+	if !hasEnv(daemonCmd.Env, want) {
+		t.Errorf("the daemon is not started with %s; it refuses to start without a token, so the "+
+			"rendezvous never becomes ready", want)
+	}
+	if !driverNative {
+		t.Fatal("the harness never spawned live.mjs; the driver step is the half this test exists for")
+	}
+	if !hasEnv(driverCmd.Env, want) {
+		t.Errorf("the driver is not run with %s; it reads the token from the environment, so it "+
+			"would be Unauthorized end to end", want)
+	}
+	// The token reaches the daemon through its config file, not its argv: it is
+	// a credential, and argv is world-readable in /proc.
+	for _, a := range daemonArgs {
+		if strings.Contains(a, gates.ConformanceToken) {
+			t.Errorf("the token is on the daemon's argv (%q); it belongs in the environment", a)
 		}
 	}
-	// One occurrence of the token for the daemon and one for the driver (plus the
-	// readiness probe, which sends it as a header rather than through this
-	// variable). Fewer than two means a side was left unauthenticated.
-	if n := strings.Count(target, "AIBOXD_AUTH_TOKEN="); n < 2 {
-		t.Errorf("the conformance target sets AIBOXD_AUTH_TOKEN= %d time(s); it must reach "+
-			"BOTH the daemon and live.mjs, or one side rejects every request", n)
-	}
-	// The header may be spelled with or without a space after the colon (the
-	// curl form "Authorization: Bearer" or the node form Authorization:"Bearer ");
-	// both must carry the Authorization header and the Bearer scheme. Check only
-	// the probe's non-comment code: an inline comment that mentions the header
-	// must not satisfy this assertion on its own.
-	var probeLines []string
-	for _, line := range strings.Split(target, "\n") {
-		if strings.Contains(line, "node:http") {
-			probeLines = append(probeLines, line)
+}
+
+// hasEnv reports whether entries holds exactly entry.
+func hasEnv(entries []string, entry string) bool {
+	for _, e := range entries {
+		if e == entry {
+			return true
 		}
 	}
-	if len(probeLines) == 0 {
-		for _, line := range strings.Split(target, "\n") {
-			if strings.Contains(line, "Authorization") {
-				probeLines = append(probeLines, line)
-			}
-		}
-	}
-	if len(probeLines) == 0 {
-		t.Fatal("no readiness probe line (node:http or Authorization) found in the conformance target")
-	}
-	probe := strings.Join(probeLines, "\n")
-	probe = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(probe, " ")
-	probe = regexp.MustCompile(`(?m)(^|\s)//[^\n]*`).ReplaceAllString(probe, "$1")
-	if !regexp.MustCompile(`Authorization["']?\s*:\s*["']?\s*Bearer\s+`).MatchString(probe) {
-		t.Error("the readiness probe does not send Authorization: Bearer; with auth enforced it " +
-			"would read the 401 as \"not ready\" and time out")
-	}
+	return false
 }
 
 // TestLiveDriverSendsTheTokenThroughTheSDK: live.mjs's assertions are not

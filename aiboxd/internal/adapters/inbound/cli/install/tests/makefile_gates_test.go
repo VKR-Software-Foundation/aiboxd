@@ -54,14 +54,15 @@ func TestMakefileDefinesVerificationGates(t *testing.T) {
 		t.Errorf("test target does not pass -count=1; cached results cannot prove the tree passes now:\n%s", testTarget)
 	}
 
-	check := makeTargetBlock(mk, "check")
-	for _, want := range []string{"fmt", "vet", "test", "test-demo", "check-protos", "layout-guard", "cover"} {
-		if !containsToken(check, want) {
-			t.Errorf("check target does not include %q:\n%s", want, check)
-		}
-	}
+	// The gate steps are composed by check-full. The fast gate that used to
+	// compose a subset, `check`, is retired in favour of `aiboxd dev check`, so
+	// the composition assertion follows the surface that still performs it
+	// rather than being dropped with the target.
 	full := makeTargetBlock(mk, "check-full")
-	for _, want := range []string{"check", "race", "test-userns"} {
+	for _, want := range []string{
+		"fmt", "vet", "test", "test-demo", "check-protos",
+		"layout-guard", "cover", "race", "test-userns",
+	} {
 		if !containsToken(full, want) {
 			t.Errorf("check-full target does not include %q:\n%s", want, full)
 		}

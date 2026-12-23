@@ -48,8 +48,8 @@ descend into another module.
 **CI job:** `gates` → step `make test-demo (demo modules)`
 (`.gitea/workflows/ci.yml`).
 
-**Local gates:** `make check` runs `fmt vet test test-demo check-protos
-layout-guard cover`; `make check-full` adds `race test-userns`.
+**Local gates:** `aiboxd dev check` runs `fmt vet test test-demo check-protos
+layout-guard cover`; `make check-full` runs those plus `race test-userns`.
 
 ---
 
@@ -69,7 +69,7 @@ nothing about this dimension.
 
 ## 4. Conformance
 
-**Command:** `make conformance`
+**Command:** `aiboxd dev conformance`
 **Expected:** exit 0. Runs the real `@vercel/sandbox` SDK against the built
 binary on the fake backend, plus its unit suite.
 **CI job:** `gates` → step `make conformance (fake backend, wire gate + unit suite)`
@@ -237,11 +237,11 @@ above. No package may regress below its current measured coverage.
 | unit (demo) | `make test-demo` | yes |
 | race | `make race` | yes (runner needs gcc + CGO) |
 | user namespaces | `make test-userns` | yes (runner needs `unshare` + unprivileged userns) |
-| conformance | `make conformance` | yes |
+| conformance | `aiboxd dev conformance` | yes |
 | fmt | `make fmt` | yes |
 | vet | `make vet` | yes |
 | import boundaries | architecture tests (`make test`) | yes |
 | test layout | `make layout-guard` (`aiboxd/internal/tools/layout/tests/layout_test.go`) + per-slice `tests/imports_test.go` guards | yes |
 | coverage | `make cover` (aggregate floor 82.0%) | yes |
-| fast local gate | `make check` (`fmt vet test test-demo check-protos layout-guard cover`) | same gates as CI |
-| full local gate | `make check-full` (`check race test-userns`) | same gates as CI |
+| fast local gate | `aiboxd dev check` (`fmt vet test test-demo check-protos layout-guard cover`) | same gates as CI |
+| full local gate | `make check-full` (`fmt vet test test-demo check-protos layout-guard cover race test-userns`) | same gates as CI |

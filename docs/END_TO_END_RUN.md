@@ -528,14 +528,14 @@ everything after the first `=` is the value, so `=` and `,` survive inside a
 value.
 
 To exercise `ports`, and the SDK's `env` path, use the SDK conformance suite:
-`make conformance` from the repository root drives the real SDK against a daemon
-it starts itself and creates a sandbox with `ports: [3000]` and
+`aiboxd dev conformance` from the repository root drives the real SDK against a
+daemon it starts itself and creates a sandbox with `ports: [3000]` and
 `env: { FOO: "bar" }`, checking the route and `domain(3000)`;
 `make conformance-guest`, pointed at a live `-backend=real` daemon through
 `AIBOXD_URL` and `AIBOXD_AUTH_TOKEN`, proves on a real guest that the create-time
 environment reached it. See [conformance/README.md](../conformance/README.md)
-for what each target needs.
+for what each gate needs.
 
-These gate names are still invoked through `make`; they move to `aiboxd dev` when
-the Makefile is retired. The transcript above is the recorded run and is left as
-it was measured.
+The wire gate is now a `aiboxd dev` verb; the guest gates are still individual
+`make` targets. The transcript above is the recorded run and is left as it was
+measured.

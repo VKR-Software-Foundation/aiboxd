@@ -11,7 +11,7 @@ deep dive links to each section.
   * [Either backend](#either-backend)
   * [Real backend only](#real-backend-only)
   * [Why `-backend` defaults to `fake`](#why--backend-defaults-to-fake)
-  * [What `make conformance` proves](#what-make-conformance-proves)
+  * [What `aiboxd dev conformance` proves](#what-aiboxd-dev-conformance-proves)
 * [Installing](#installing)
   * [Hardening and writable paths](#hardening-and-writable-paths)
   * [Capabilities](#capabilities)
@@ -142,18 +142,18 @@ host that created it; restoring across differing GIC versions is not possible.
 
 ### Why `-backend` defaults to `fake`
 
-The default is what `make conformance` exercises: the target starts the daemon
+The default is what `aiboxd dev conformance` exercises: it starts the daemon
 with a `-config` file and no `-backend`, so the default must be the one that
 needs no assets, no root and no jailer. A default of `real` would make the
 conformance run a host-dependent test — it would pass only where the assets
 happen to be installed, and fail with a missing-asset message that says nothing
 about the wire layer being tested.
 
-### What `make conformance` proves
+### What `aiboxd dev conformance` proves
 
-> The conformance gates are still invoked through `make`. The Makefile is being
-> retired in favour of the Go binary; once the `aiboxd dev` verbs land, these
-> targets move there. Until then the target names are authoritative.
+> The conformance gate used to be `make conformance`. It is now
+> `aiboxd dev conformance`, which runs the same steps. The other gates remain
+> individual `make` targets.
 
 It builds the binary, starts it on a temporary config, and drives the Vercel
 Sandbox API end to end through 9 steps: create, the declared-ports route check

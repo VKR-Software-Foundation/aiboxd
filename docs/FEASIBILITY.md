@@ -40,7 +40,7 @@ not argument.
 - **The default backend is still the in-memory doubles** (`-backend=fake`).
   `-backend=real` constructs the Firecracker runtime, netns/TAP network, OCI
   artifact store and kata-agent client, and a missing asset fails startup rather
-  than silently falling back. `make conformance` runs the fake backend
+  than silently falling back. `aiboxd dev conformance` runs the fake backend
   deliberately: it proves the wire layer on any host with no root, Firecracker
   or network.
 - **The real-guest suite is the primary evidence of guest identity.** It
@@ -452,9 +452,9 @@ kata-containers.target` → vsock `Check` SERVING, `Version` agent 4.4.0 →
 | Host → guest ICMP | 2/2 received, rtt 0.147 / 0.192 / 0.238 ms |
 | Guest `eth0` | `mtu 1500 state UP`, `link/ether aa:fc:00:00:00:01`, `inet 10.0.0.2/30` |
 | Guest route table | default via `10.0.0.1`; on-link `10.0.0.0/30` |
-| Real-backend create (`make conformance`) | 4,661 ms versus 24 ms on the doubles |
+| Real-backend create (`aiboxd dev conformance`) | 4,661 ms versus 24 ms on the doubles |
 | Guest-suite `Sandbox.create` | 4,492 ms cold, 2,861 ms warm |
-| `make conformance` | 9/9 steps OK (fake backend, wire only) |
+| `aiboxd dev conformance` | 9/9 steps OK (fake backend, wire only) |
 | `make conformance-guest` | 32/32 steps OK (real guest) |
 | `make conformance-fs` | 13/13 steps OK (real guest) |
 | `make agent-demo` | 4 steps, guest `cat` matched the written 441-byte file |
@@ -692,7 +692,7 @@ by internal deployment, so it deters neither the self-hoster nor the acquirer.
 Anyone already writing `@vercel/sandbox` has paid the learning, integration and
 mental-model cost; repointing at another implementation is one string. The
 substitute's problem is attention, not friction. The incumbent's client is the
-substitute's regression suite: `make conformance` drives the unmodified SDK and
+substitute's regression suite: `aiboxd dev conformance` drives the unmodified SDK and
 uses its zod validators as the oracle, so every release the incumbent ships is a
 compatibility test the substitute did not write. Documentation outlives code: a
 published page saying "set `baseUrl`" advertises any implementation of the

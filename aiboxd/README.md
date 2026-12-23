@@ -37,9 +37,9 @@ use cases are real; a flag selects which adapters they run on.
 - **`-backend=fake` is the default, deliberately.** It wires the in-memory
   doubles, so the binary runs on any host with no root, no Firecracker and no
   network — which is what makes the conformance run reproducible.
-  `make conformance` starts the binary with no `-backend` flag, and what that
-  gate proves is the **wire layer**: the real `@vercel/sandbox` SDK's validators
-  against responses the scripted doubles produce.
+  `aiboxd dev conformance` starts the binary with no `-backend` flag, and what
+  that gate proves is the **wire layer**: the real `@vercel/sandbox` SDK's
+  validators against responses the scripted doubles produce.
 
 ### Real backend
 
@@ -54,9 +54,9 @@ use cases are real; a flag selects which adapters they run on.
   `-cache-dir=/var/lib/aiboxd-cache`); all seven returned OK — create, get,
   list, both command forms, stop — with create at 4,661 ms against 24 ms for the
   same suite on the doubles (measured). The suite now has nine steps (the
-  explicit snapshot step and the declared-ports route step); `make conformance`
-  passes 9/9. The real-guest suite
-  (`make conformance-guest`) passed 32/32 including the stop/resume and snapshot
+  explicit snapshot step and the declared-ports route step);
+  `aiboxd dev conformance` passes 9/9. The real-guest suite (`make
+  conformance-guest`) passed 32/32 including the stop/resume and snapshot
   round-trips, and `aiboxd/cmd/resume-spike` printed its PASS line. The run
   before it failed inside a booted guest (`vsock handshake failed … guest port
   1024`), so the real path was live. Create also got past the carrier wait,
@@ -652,10 +652,10 @@ go vet ./...
 gofmt -l .               # must print nothing; `make fmt` fails otherwise
 ```
 
-From the repo root, `make check` runs the fast gate (`fmt vet test test-demo
-check-protos layout-guard cover`), where `make cover` measures aggregate
-statement coverage over production packages with `-coverpkg` (generated kata
-protocols excluded) and fails below the 82.0% floor. `make check-full` adds
+From the repo root, `aiboxd dev check` runs the fast gate (`fmt vet test
+test-demo check-protos layout-guard cover`), where `make cover` measures
+aggregate statement coverage over production packages with `-coverpkg` (generated
+kata protocols excluded) and fails below the 82.0% floor. `make check-full` adds
 `make race` (needs CGO/gcc) and `make test-userns` (needs `unshare` with
 unprivileged user namespaces).
 
@@ -960,16 +960,18 @@ A missing or invalid shell exits 2. `-config` is accepted and ignored, and
 `aiboxd completion -h` shows the command's manual page. `aiboxd install` and
 packaging do not install completion files.
 
-**Why `-backend` defaults to `fake`.** The default is what `make conformance`
-exercises: the target starts the daemon with a `-config` file and no `-backend`,
-so the default must be the one that needs no assets, no root and no jailer. A
-default of `real` would make the conformance run a host-dependent test — it would
-pass only where the assets happen to be installed, and fail with a missing-asset
-message that says nothing about the wire layer being tested.
+**Why `-backend` defaults to `fake`.** The default is what
+`aiboxd dev conformance` exercises: it starts the daemon with a `-config` file
+and no `-backend`, so the default must be the one that needs no assets, no root
+and no jailer. A default of `real` would make the conformance run a
+host-dependent test — it would pass only where the assets happen to be installed,
+and fail with a missing-asset message that says nothing about the wire layer
+being tested.
 
-**What `make conformance` proves.** It builds the binary, starts it on a temporary
-config, and drives the Vercel Sandbox API end to end through 8 steps: create,
-get, list, runCommand (stdout and a non-zero exit), stop, the stop/resume
+**What `aiboxd dev conformance` proves.** It builds the binary, starts it on a
+temporary config, and drives the Vercel Sandbox API end to end through 9 steps:
+create, the declared-ports route check (`Sandbox.routes` + `domain(3000)`), get,
+list, runCommand (stdout and a non-zero exit), stop, the stop/resume
 round-trip (`410 sandbox_stopped` → SDK `withResume` → `GET ?resume=true` → retry
 once, new session epoch), and the explicit-snapshot lifecycle (capture, get,
 list, create-from, delete with `410 snapshot_not_found` and a scoped delete).
@@ -1128,7 +1130,7 @@ they are templates, not a tested package build.
 
 ### Proving a guest, against a daemon already running
 
-The demo and `make conformance` both run on the doubles by default. To ask a
+The demo and `aiboxd dev conformance` both run on the doubles by default. To ask a
 real guest what it is, start the daemon privileged with `-backend=real` (the
 flags in [docs/OPERATIONS.md](../docs/OPERATIONS.md#flags), plus `-http` and
 `-auth-token`), then point the guest
@@ -1254,9 +1256,10 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   configuration and call order, not a boot. A privileged run of the conformance
   suite's steps all returned OK against `-backend=real`, with
   `Sandbox.create` at 4,661 ms against 24 ms on the doubles; the suite now has
-  nine steps and `make conformance` passes 9/9. **What that does not prove is
-  guest identity from the assertions**: the suite's two command assertions are
-  `echo hello` and `sh -c "exit 7"`, which are exactly what the fake's script
+  nine steps and `aiboxd dev conformance` passes 9/9. **What that does not
+  prove is guest identity from the assertions**: the suite's two command
+  assertions are `echo hello` and `sh -c "exit 7"`, which are exactly what the
+  fake's script
   answers. Guest identity is proved by `conformance/guest.mjs` via
   `make conformance-guest`: it requires `AIBOXD_URL`, never starts or builds a
   server, needs no model or provider key, and can only be pointed at a

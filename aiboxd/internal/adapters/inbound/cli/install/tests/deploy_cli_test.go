@@ -1,56 +1,123 @@
 package tests
 
 import (
+	"bytes"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"aiboxd/internal/adapters/outbound/runtime/firecracker/config"
+	"aiboxd/internal/tools/devgate/gates"
+	"aiboxd/internal/tools/devgate/gates/proc"
 )
 
-// TestConformanceInvokesRunWithAConfig pins the Makefile, which no Go test would
-// otherwise see. Three facts:
+// TestConformanceInvokesRunWithAConfig pins the harness's daemon invocation,
+// which is the recipe the retired `make conformance` target used to hold. Three
+// facts:
 //
 //  1. the daemon is started with the `run` subcommand — the primitive the service
 //     uses — and not with the retired flat flags;
-//  2. its settings reach it through a -config file, so the target spawns nothing
+//  2. its settings reach it through a -config file, so the harness spawns nothing
 //     to set them and nothing to relay its output;
-//  3. no shell-level daemonising.
+//  3. no shell-level daemonising, and no shell relaying of the daemon's output.
 //
-// MUTATION: revert to `"$bin" -http ... -dns ...` (no subcommand) or drop the
-// config file. Either reddens here before the gate is even run.
+// The argv is asserted through proc.SetCommand rather than as text: what matters
+// is what the process is spawned with, which a comment or a variable name in a
+// shell recipe could not settle either way.
+//
+// MUTATION: revert to proc.Command(bin, "-http", ...) with no subcommand or drop
+// the -config argument. Either reddens here before the gate is even run.
 func TestConformanceInvokesRunWithAConfig(t *testing.T) {
-	target := conformanceTarget(t)
-	for _, want := range []string{" run", "-config"} {
-		if !strings.Contains(target, want) {
-			t.Errorf("the conformance target does not pass %q to the daemon; `run` is the only "+
-				"daemon entry point and its configuration is a file", want)
+	root := t.TempDir()
+	for _, dir := range []string{"aiboxd", "conformance"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
 		}
 	}
-	if strings.Contains(target, "nohup") || strings.Contains(target, "setsid") {
-		t.Error("the conformance target daemonises with setsid/nohup; `run` in the background " +
-			"is the primitive")
+	if err := os.WriteFile(filepath.Join(root, "conformance", "one.test.mjs"), []byte("// test\n"), 0o644); err != nil {
+		t.Fatalf("write test file: %v", err)
 	}
-	if strings.Contains(target, `>"$$log"`) || strings.Contains(target, "tee") {
-		t.Errorf("the conformance target still relays the daemon's output through the shell; " +
-			"the daemon writes `[log] file` itself")
+	if err := os.WriteFile(filepath.Join(root, "conformance", "live.mjs"), []byte("// driver\n"), 0o644); err != nil {
+		t.Fatalf("write driver: %v", err)
+	}
+
+	spawned := 0
+	var daemonArgs []string
+	// The readiness poll is answered by a real loopback listener on a
+	// kernel-assigned port, so the test never depends on timing or sleeps; the
+	// daemon stand-in only has to stay alive.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})}
+	go srv.Serve(ln)
+	defer srv.Close()
+	defer gates.SetFreePort(func() (int, error) { return port, nil })()
+
+	defer proc.SetCommand(func(name string, args ...string) *exec.Cmd {
+		if filepath.Base(name) == "node" && len(args) == 1 && args[0] == "--version" {
+			return exec.Command("/bin/sh", "-c", "echo v26.5.0")
+		}
+		if filepath.Base(name) == "aiboxd" {
+			spawned++
+			daemonArgs = args
+			return exec.Command("/bin/sh", "-c", "exec sleep 30")
+		}
+		return exec.Command("/bin/sh", "-c", "exit 0")
+	})()
+
+	var stdout, stderr bytes.Buffer
+	if code := gates.Conformance(gates.ConformanceOptions{
+		Go: "go", Node: "node", Npm: "npm", Ldflags: "-X x=y",
+		Root: root, DirAiboxd: "aiboxd", DirConformance: "conformance",
+	}, &stdout, &stderr); code != 0 {
+		t.Fatalf("Conformance() = %d, want 0\nstdout:\n%s\nstderr:\n%s", code, stdout.String(), stderr.String())
+	}
+	if spawned == 0 {
+		t.Fatal("the harness never spawned the daemon; the assertion below would pass vacuously")
+	}
+
+	// `run` must be the SUBCOMMAND: the last argument, not a substring of the
+	// binary path or of a config value.
+	if len(daemonArgs) == 0 || daemonArgs[len(daemonArgs)-1] != "run" {
+		t.Errorf("the daemon is spawned with %q, want the `run` subcommand last; `run` is the only "+
+			"daemon entry point", daemonArgs)
+	}
+	// -config must carry a file path, so the settings do not come from argv.
+	cfg, ok := flagValue(daemonArgs, "-config")
+	if !ok {
+		t.Fatalf("the daemon is spawned with %q, want a -config file; its configuration is a "+
+			"file, not flags", daemonArgs)
+	}
+	if !strings.HasSuffix(cfg, "config.toml") {
+		t.Errorf("-config names %q, want the written config.toml the harness creates", cfg)
+	}
+	for _, a := range daemonArgs {
+		for _, retired := range []string{"-http", "-dns", "-backend"} {
+			if a == retired {
+				t.Errorf("the daemon is spawned with the retired flat flag %q; its settings come "+
+					"from the -config file", a)
+			}
+		}
 	}
 }
 
-// conformanceTarget is the `conformance:` recipe, delimited as
-// TestConformanceTargetPassesTheTokenToBothSides delimits it.
-func conformanceTarget(t *testing.T) string {
-	t.Helper()
-	src := idReadFile(t, "../../../../../../../Makefile")
-	start := strings.Index(src, "\nconformance:")
-	if start < 0 {
-		t.Fatal("no conformance target in the Makefile")
+// flagValue returns the argument following flag, and whether flag was present.
+func flagValue(args []string, flag string) (string, bool) {
+	for i, a := range args {
+		if a == flag && i+1 < len(args) {
+			return args[i+1], true
+		}
 	}
-	end := strings.Index(src[start+1:], "\n# `conformance` proves")
-	if end < 0 {
-		t.Fatal("could not delimit the conformance target")
-	}
-	return src[start : start+1+end]
+	return "", false
 }
 
 // TestContribServiceUnitIsSimpleAndRunsThePrimitive pins the unit file, which no Go

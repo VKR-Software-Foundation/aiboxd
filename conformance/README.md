@@ -5,9 +5,9 @@ against a local stub server and captures exactly what it sends and requires
 back. Produces golden fixtures for a self-hosted Go backend.
 
 The recorder, driver and fixture proofs are Node-only: no Go, no VM, no
-netns/TAP, no sudo. `make conformance` additionally needs Go because it builds
-the `aiboxd` binary itself (still no VM, root or netns/TAP). The two real-guest
-gates (`guest.mjs`, `fs-write.mjs`) are also Node-only but need a live
+netns/TAP, no sudo. `aiboxd dev conformance` additionally needs Go because it
+builds the `aiboxd` binary itself (still no VM, root or netns/TAP). The two
+real-guest gates (`guest.mjs`, `fs-write.mjs`) are also Node-only but need a live
 `aiboxd -backend=real` daemon and its token — they do not start or build a
 server.
 
@@ -20,15 +20,15 @@ server.
   `conformance/node_modules` is missing (first run) or `@vercel/sandbox` does
   not resolve. With `node_modules` installed, the conformance targets run
   offline and npm is never invoked.
-- Go toolchain (verified: go1.27.5) for `make conformance` only; it builds
+- Go toolchain (verified: go1.27.5) for `aiboxd dev conformance` only; it builds
   `aiboxd` from source (`aiboxd/go.mod` declares `go 1.27.5`).
 - Bash plus coreutils `mktemp` and `sleep` for the Make targets
   (`SHELL := /usr/bin/bash`); `curl` is not required.
 
 ## Install
 
-`make conformance`, `make conformance-guest` and `make conformance-fs` share
-a `conformance-deps` preflight. It checks Node `>=22.19.0`, checks that
+`aiboxd dev conformance`, `make conformance-guest` and `make conformance-fs`
+share a `conformance-deps` preflight. It checks Node `>=22.19.0`, checks that
 `@vercel/sandbox` resolves from `conformance/`, and if not runs
 `npm ci --no-audit --no-fund` there automatically (after checking that `npm`
 exists). A missing `npm` or a failed `npm ci` exits with a clear message; if
@@ -61,8 +61,8 @@ All three exit 0 on the committed fixtures. `driver.mjs` uses port 3999
 (override with `RECORDER_PORT`); `negatives.mjs` and `zod-demands.mjs` use
 ephemeral in-process servers.
 
-`make conformance` (from the repo root) is the one-command end-to-end gate. It
-preflights Node, auto-installs `conformance/node_modules` via `npm ci` only if
+`aiboxd dev conformance` (from the repo root) is the one-command end-to-end gate.
+It preflights Node, auto-installs `conformance/node_modules` via `npm ci` only if
 dependencies are missing, builds the real `aiboxd` binary (needs Go), starts it
 on a fresh ephemeral `127.0.0.1` port with the fake backend and a throwaway
 auth token, waits for `GET /v2/sandboxes`, then runs the unit suite

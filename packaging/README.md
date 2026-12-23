@@ -164,12 +164,12 @@ section).
    and the upstream part of `debian/changelog` must move together; add a
    `debian/changelog` entry for the new release.
    `TestPackagingVersionsStayInSync` fails on drift.
-2. **Run the local gates**: `make check` (fmt, vet, test, test-demo,
+2. **Run the local gates**: `aiboxd dev check` (fmt, vet, test, test-demo,
    check-protos, layout-guard, cover) and, for the packaging metadata,
    `cd aiboxd && go test ./internal/adapters/outbound/host/assets/tests -run TestPackaging -count=1`.
    `TestPackagingManifestMatchesFetchPins` confirms `packaging/assets.sha256`
-   still matches the pins in `fetch/model.go`. The gate names here still run
-   through `make`; they move to `aiboxd dev` when the Makefile is retired.
+   still matches the pins in `fetch/model.go`. The other gates named in this
+   file are still individual `make` targets.
 3. **Build the packages on the target distributions**: on Debian, from a source
    tree with `debian/` (or an unpacked orig tarball), `dpkg-buildpackage -us -uc`;
    on Arch, `makepkg -si`. Neither build downloads VM assets in a post-install

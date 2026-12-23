@@ -9,7 +9,7 @@ prove. The evidence behind the claims in the [root README](../README.md) and the
 
 * [Quick start](#quick-start)
 * [Wire conformance (fake backend)](#wire-conformance-fake-backend)
-  * [make conformance (9/9)](#make-conformance-99)
+  * [aiboxd dev conformance (9/9)](#aiboxd-dev-conformance-99)
   * [Ordering rules the SDK enforces](#ordering-rules-the-sdk-enforces)
   * [Provenance](#provenance)
 * [Real guest gates](#real-guest-gates)
@@ -34,7 +34,7 @@ From the repo root:
 
 | command | needs | success looks like |
 |---|---|---|
-| `make conformance` | Go, Node `>=22.19.0`, `npm ci` in `conformance/` on first run; no root or VM | `9/9 steps OK` |
+| `aiboxd dev conformance` | Go, Node `>=22.19.0`, `npm ci` in `conformance/` on first run; no root or VM | `9/9 steps OK` |
 | `make conformance-guest` | `AIBOXD_URL`, `AIBOXD_AUTH_TOKEN`, a live `-backend=real` daemon | `32/32 steps OK` |
 | `make conformance-fs` | same environment as `conformance-guest` | `13/13 steps OK` |
 | `make agent-demo` | same environment plus `OPENAI_API_KEY` and `OPENAI_MODEL`; `npm ci` in `demo/agent-loop/` | `4 steps`, guest `cat` matches the written file |
@@ -45,21 +45,28 @@ The three live gates never start or build a server, and they forward
 
 ## Wire conformance (fake backend)
 
-`make conformance` runs on the `fake` backend on purpose: it proves the wire
-layer, not that a guest booted. It builds the daemon, starts it on a temporary
-config, and drives the real, unmodified `@vercel/sandbox@5.4.0` against it. The
-SDK's own zod validators are the oracle, so a pass means the vendor's client
-accepted the responses — not that a transcribed schema matched.
+`aiboxd dev conformance` runs on the `fake` backend on purpose: it proves the
+wire layer, not that a guest booted. It builds the daemon, starts it on a
+temporary config, and drives the real, unmodified `@vercel/sandbox@5.4.0`
+against it. The SDK's own zod validators are the oracle, so a pass means the
+vendor's client accepted the responses — not that a transcribed schema matched.
 
-The gate names recorded in this document are still invoked through `make`. The
-Makefile is being retired in favour of the Go binary; once the `aiboxd dev` verbs
-land, these targets move there. The recorded results below stand as measured
-against the invocations shown.
+The wire gate is now a subcommand of the binary rather than a `make` target; the
+other gates named in this document are still individual `make` targets. That
+changes only how a reader reproduces a run, never what was measured: the recorded
+results below stand as measured at the dates given.
 
-### make conformance (9/9)
+### aiboxd dev conformance (9/9)
 
 ```sh
-make conformance
+aiboxd dev conformance
+```
+
+That runs the same steps as the retired `make conformance` target. `go run`
+works from a checkout:
+
+```sh
+cd aiboxd && go run ./cmd/aiboxd dev conformance
 ```
 
 Expected output (timings and per-step detail lines elided):
@@ -374,7 +381,7 @@ suite's seven steps against `aiboxd -backend=real` as root (`-jailer`,
 `-cache-dir=/var/lib/aiboxd-cache`) returned OK at every step — create, get,
 list, both command forms, stop — with create at 4,661 ms against 24 ms for the
 same suite on the doubles (measured). The suite now has nine steps (the explicit
-snapshot step and the declared-ports route step); `make conformance` passes 9/9.
+snapshot step and the declared-ports route step); `aiboxd dev conformance` passes 9/9.
 The real-guest suite (`make conformance-guest`) passed 32/32 including the
 stop/resume and snapshot round-trips, and `aiboxd/cmd/resume-spike` printed its
 PASS line. The run before it failed inside a booted guest (`vsock handshake
@@ -389,14 +396,15 @@ timeout, not a permission error.
 
 ### What the conformance suite cannot prove
 
-`make conformance` cannot prove guest identity from its assertions. The suite's
-two command assertions are `echo hello` → `hello\n` and `sh -c "exit 7"` →
-`exitCode 7`, which are exactly what the fake's script answers, because one suite
-had to pass against both; `make conformance` on the default backend prints the
-same OK lines here, `got … want …` text included. What separates the two runs is
-that the backend cannot fall back, that under `real` the streaming port is the
-guest agent and not the script, and the 4.7 s boot against 24 ms. **Guest
-identity is proved by a separate suite, and it is the primary evidence.**
+`aiboxd dev conformance` cannot prove guest identity from its assertions. The
+suite's two command assertions are `echo hello` → `hello\n` and
+`sh -c "exit 7"` → `exitCode 7`, which are exactly what the fake's script
+answers, because one suite had to pass against both; `aiboxd dev conformance` on
+the default backend prints the same OK lines here, `got … want …` text included.
+What separates the two runs is that the backend cannot fall back, that under
+`real` the streaming port is the guest agent and not the script, and the 4.7 s
+boot against 24 ms. **Guest identity is proved by a separate suite, and it is the
+primary evidence.**
 `conformance/guest.mjs` runs via `make conformance-guest`: it requires
 `AIBOXD_URL`, never starts or builds a server, and so can only be pointed at a
 `-backend=real` daemon. It needs no model and no provider key, which makes it
@@ -633,8 +641,9 @@ through `snapshots.CreateWithCleanup` instead of chmodding a directory to 0555,
 which does not block removal for uid 0 (`CAP_DAC_OVERRIDE`). `make cover`
 enforces the aggregate statement-coverage floor (82.0%; measured 82.3%) over
 production packages with `-coverpkg`, excluding generated kata protocols from the
-denominator; `make check` runs `fmt vet test test-demo check-protos layout-guard
-cover`, and `make check-full` adds `race` and `test-userns`.
+denominator; `aiboxd dev check` runs `fmt vet test test-demo check-protos
+layout-guard cover`, and `make check-full` runs those plus `race` and
+`test-userns`.
 
 Architecture coverage is split: the asset fetch, install and default-path unit
 tests derive both the amd64 and arm64 plans, per-architecture pins and release
