@@ -68,7 +68,7 @@ func (u *StopSandbox) stopReady(ctx context.Context, sb *model.Sandbox) (*model.
 	// preserve, because until the disk is preserved the reference is still the
 	// only description of it.
 	if err := sb.SettleStop("", time.Time{}, "", true); err != nil {
-		return sb, err
+		return u.settleFailed(sb, []error{err})
 	}
 	return sb, nil
 }
