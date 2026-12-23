@@ -294,6 +294,32 @@ func TestCatalogueAttachSeedsRestoredSandboxes(t *testing.T) {
 	}
 }
 
+// TestCatalogueObservedRecordsAlwaysValidate pins the totality the observer's
+// store relies on: every record observe builds from a sandbox satisfies
+// ValidateRecord, so the observer has no rejected append to discard.
+func TestCatalogueObservedRecordsAlwaysValidate(t *testing.T) {
+	repo := sandbox.NewRepo()
+	cat := session.NewCatalogue()
+	cat.Attach(repo, testView)
+
+	for _, id := range []string{"sb-1", "sb-2"} {
+		sb := testSandbox(t, id, sandbox.StopReasonSnapshot, time.UnixMilli(1500).UTC())
+		repo.Put(sb)
+		if err := sb.NewSession(); err != nil {
+			t.Fatalf("%s NewSession: %v", id, err)
+		}
+	}
+	got := cat.Records()
+	if len(got) != 2 {
+		t.Fatalf("observed records = %d, want 2: %+v", len(got), got)
+	}
+	for _, rec := range got {
+		if err := session.ValidateRecord(rec); err != nil {
+			t.Errorf("observed record %q fails validation: %v", rec.ID, err)
+		}
+	}
+}
+
 func mustImageRef(t *testing.T) image.ImageRef {
 	t.Helper()
 	ref, err := image.ParseImageRef("alpine:3.20")

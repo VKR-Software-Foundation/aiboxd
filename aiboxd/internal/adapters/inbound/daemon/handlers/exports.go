@@ -35,11 +35,21 @@ func SnapshotDTOFor(snap domainsnapshot.Snapshot) dto.SnapshotDTO {
 }
 
 // SessionViewData reads the view fields the ended-session catalogue copies into
-// a record, degrading a missing view the same way the list and get routes do.
+// a record. A missing view means the sandbox was restored by a process that
+// never saw it created (the view store is in-process only), so the times and
+// the project are genuinely unknown and stay zero: the record omits them rather
+// than claiming the session was requested and created at the instant it ended.
+// DegradedView's observation instant is honest only for a live render. Region,
+// timeout and cwd fall back to the documented defaults a create that omits them
+// is given, the same values the live degraded view reports.
 func SessionViewData(store *views.Store, id string) session.ViewData {
 	v, ok := store.Get(id)
 	if !ok {
-		v = shared.DegradedView(views.NowMillis())
+		return session.ViewData{
+			Region:  shared.DefaultRegion,
+			Timeout: shared.DefaultTimeoutMS,
+			Cwd:     shared.DefaultCwd,
+		}
 	}
 	return session.ViewData{
 		Region:           v.Region,

@@ -43,6 +43,17 @@ func (c *Catalogue) Append(rec model.Record) error {
 	if err := model.ValidateRecord(rec); err != nil {
 		return err
 	}
+	c.put(rec)
+	return nil
+}
+
+// put stores an already-valid rec under its id and fires the change hook. It is
+// the half Append shares with observe, whose record is valid by construction:
+// the id is rendered from a validated sandbox id and a positive epoch, the
+// sandbox id is that same id, and the status is the known stopped constant —
+// exactly the three fields ValidateRecord checks — so there is no rejection for
+// the observer to discard.
+func (c *Catalogue) put(rec model.Record) {
 	c.mu.Lock()
 	c.records[rec.ID] = rec
 	hook := c.onChange
@@ -50,7 +61,6 @@ func (c *Catalogue) Append(rec model.Record) error {
 	if hook != nil {
 		hook()
 	}
-	return nil
 }
 
 // Load validates the whole batch before replacing the catalogue, so a single
@@ -168,5 +178,7 @@ func (c *Catalogue) observe(sb *sandbox.Sandbox) {
 	if at := sb.SnapshottedAt(); !at.IsZero() {
 		rec.SnapshottedAt = at.UnixMilli()
 	}
-	_ = c.Append(rec)
+	// Valid by construction (see put), so it is stored directly; there is no
+	// validation failure to discard.
+	c.put(rec)
 }

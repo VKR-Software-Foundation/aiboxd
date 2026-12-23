@@ -8,6 +8,7 @@ import (
 
 	"aiboxd/internal/adapters/inbound/daemon"
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/session"
 )
 
 // TestSessionListRouteNotShadowedByNameRoute walks the table the way the
@@ -216,5 +217,51 @@ func TestListSessionsFiltersByNameAndProject(t *testing.T) {
 	none := decode("/v2/sandboxes/sessions?name=alpha&project=prj_b")
 	if len(none.Sessions) != 0 {
 		t.Fatalf("name=alpha&project=prj_b returned %+v, want none", none.Sessions)
+	}
+}
+
+// TestListSessionsDedupesBySessionID pins the merge rule: a session id appears
+// once even when the catalogue already holds its record and the sandbox repo
+// still names that epoch as current (the crash where sandboxes.json lagged the
+// history append). The recorded history is the authoritative source for that
+// id, so the stale live entry is dropped and the history fields are kept.
+func TestListSessionsDedupesBySessionID(t *testing.T) {
+	h := newHarness(t)
+	created := h.create(t, "dup")
+	id := created.Session.ID
+
+	rec := session.Record{
+		ID:          id,
+		SandboxID:   "dup",
+		ProjectID:   "prj_x",
+		Memory:      created.Session.Memory,
+		VCPUs:       created.Session.VCPUs,
+		Region:      created.Session.Region,
+		Timeout:     created.Session.Timeout,
+		Cwd:         created.Session.Cwd,
+		Status:      session.StatusStopped,
+		RequestedAt: 1000,
+		CreatedAt:   1000,
+		UpdatedAt:   2000,
+	}
+	if err := h.sessions.Append(rec); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+
+	got := h.get(t, "/v2/sandboxes/sessions?name=dup")
+	wantStatus(t, got, http.StatusOK)
+	var body daemon.SessionsResponse
+	if err := json.Unmarshal(got.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v; body %s", err, got.Body.String())
+	}
+	if len(body.Sessions) != 1 {
+		t.Fatalf("sessions = %+v, want %q once", body.Sessions, id)
+	}
+	s := body.Sessions[0]
+	if s.ID != id {
+		t.Errorf("id = %q, want %q", s.ID, id)
+	}
+	if s.Status != wireStopped || s.CreatedAt != 1000 || s.RequestedAt != 1000 || s.UpdatedAt != 2000 {
+		t.Errorf("kept session %+v, want the recorded history (stopped, 1000/1000/2000)", s)
 	}
 }

@@ -46,12 +46,27 @@ func (d Deps) handleListSessions(w http.ResponseWriter, r *http.Request, _ httpx
 	}
 	entries := make([]entry, 0)
 
+	// A session id names one boot epoch. It can appear in both halves only when
+	// the sandbox manifest lagged the history append across a crash: the repo
+	// still calls that epoch current while the catalogue already recorded it
+	// ended. The catalogue record is authoritative for that id — it is the
+	// observation written when the epoch actually ended — so a live entry whose
+	// session id is already recorded is dropped rather than emitted twice.
+	history := d.Sessions.Records()
+	recorded := make(map[string]struct{}, len(history))
+	for _, h := range history {
+		recorded[h.ID] = struct{}{}
+	}
+
 	for _, rec := range d.Repo.Records() {
 		if name != "" && rec.ID != name {
 			continue
 		}
 		sb, err := d.Repo.Get(rec.ID)
 		if err != nil {
+			continue
+		}
+		if _, ok := recorded[sb.CurrentSessionID()]; ok {
 			continue
 		}
 		v, ok := d.Views.Get(rec.ID)
@@ -65,7 +80,7 @@ func (d Deps) handleListSessions(w http.ResponseWriter, r *http.Request, _ httpx
 		entries = append(entries, entry{id: out.ID, createdAt: out.CreatedAt, session: out})
 	}
 
-	for _, h := range d.Sessions.Records() {
+	for _, h := range history {
 		if name != "" && h.SandboxID != name {
 			continue
 		}
