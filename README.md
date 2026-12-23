@@ -32,6 +32,7 @@ Valentin Kostuykovskiy Ramanovich.
 * [Configuration](#configuration)
   * [Flags](#flags)
   * [Validate a config file without a daemon](#validate-a-config-file-without-a-daemon)
+  * [Change a config value without hand-editing TOML](#change-a-config-value-without-hand-editing-toml)
 * [Verification](#verification)
 * [Project Layout](#project-layout)
 * [Status and Limitations](#status-and-limitations)
@@ -388,13 +389,25 @@ TEST-NET-1 placeholder the Makefile uses for the fake conformance run).
 systemctl calls, and a missing `systemctl` warns and skips activation. `install`
 writes `/etc/aiboxd/config.toml` on first install when it is absent and never
 overwrites an existing one (the example is always written beside it as
-`config.toml.example`), so to change settings edit the config and restart:
+`config.toml.example`). To change a setting, prefer `aiboxd config set` with
+`-reload` for the keys the daemon can pick up without coming down:
+
+```sh
+sudo aiboxd config set max-sandboxes 8 -reload
+sudo systemctl reload aiboxd
+```
+
+Keys baked into the listener, the jail root or the asset tree at startup still
+need a restart, so edit the file and restart:
 
 ```sh
 sudo vi /etc/aiboxd/config.toml
 sudo systemctl restart aiboxd
 journalctl -u aiboxd -f
 ```
+
+[Change a config value without hand-editing TOML](#change-a-config-value-without-hand-editing-toml)
+names the two key sets and what `set` writes.
 
 The unit runs `Type=simple`, `User=root`, `Restart=on-failure`,
 `StateDirectory=aiboxd` (which is what makes `/var/lib/aiboxd/token` persist),
@@ -482,9 +495,10 @@ real-backend transcript is in [Quick Start](#quick-start).
 ```
 COMMANDS
   assets       provision the VM assets -backend=real needs
-  config       validate a config file and print its parsed values
+  config       validate a config file, or edit one key
   completion   print a shell completion script for bash, zsh or fish
   create       create a sandbox on the running daemon
+  delete       delete a sandbox record from the running daemon
   exec         run a command in a sandbox on the running daemon
   fs           read and write files on the running daemon
   get          show one sandbox on the running daemon
@@ -758,6 +772,79 @@ log.file: "/var/log/aiboxd.log"
 file has no `[log]` table. Exit 0 when valid, 1 on a file or config error
 (`FAILED: …` on stderr, stdout empty), 2 on usage (missing `-config`, run flags
 or stray arguments).
+
+### Change a config value without hand-editing TOML
+
+`aiboxd config` takes four verbs that edit one key of an existing file:
+`get`, `set`, `unset` and `keys`. The verb is the first positional argument;
+anything else falls through to the read-only validator described above, which
+takes no positional and so rejects it with exit 2. `-config PATH` and `-json`
+work before or after the verb.
+
+```sh
+sudo aiboxd config set max-sandboxes 8 -config /etc/aiboxd/config.toml -reload
+sudo aiboxd config set http 127.0.0.1:9099 -config /etc/aiboxd/config.toml
+sudo aiboxd config get http -config /etc/aiboxd/config.toml
+sudo aiboxd config keys -config /etc/aiboxd/config.toml
+sudo aiboxd config unset dns -config /etc/aiboxd/config.toml
+```
+
+`set` prints one line classifying the change:
+
+```
+reload will apply
+restart required
+```
+
+The split is the point of the command. These five keys are consumed per request
+or per new sandbox, so the running daemon picks them up on `SIGHUP`:
+
+`auth-token`, `dns`, `max-sandboxes`, `vmm-no-file`, `vmm-no-file-ceiling`
+
+These eight are baked into the listener, the jail root, the cache or asset tree,
+or the VMM process identity at startup, so changing them needs a restart:
+`assets-dir`, `backend`, `cache-dir`, `chroot-base`, `http`, `netns-dir`,
+`vmm-gid`, `vmm-uid`.
+
+`-reload` signals the daemon with `systemctl kill -HUP aiboxd.service`, which
+matches the unit's `ExecReload=/bin/kill -HUP $MAINPID`. It is sent only for a
+reloadable key; on a restart-required key the command sends nothing and names
+the reloadable keys instead:
+
+```
+aiboxd config set: http needs a restart; -reload not sent (reloadable keys: auth-token, dns, max-sandboxes, vmm-no-file, vmm-no-file-ceiling)
+```
+
+It is deliberately not `systemctl daemon-reload`, which re-reads unit files and
+never reaches the process: using it would report a reload that did not happen.
+`systemctl reload aiboxd` on its own also works for reloadable keys.
+
+`set` rewrites the one line and preserves every other line, the quote style,
+CRLF endings and the trailing newline, reusing the TOML handling the installer
+uses. A value that would make the file invalid is refused by the same validator
+`config <path>` runs, and the file is left untouched:
+
+```
+FAILED: refused "max-sandboxes": /tmp/opencode/.config-validate-2586553758:11: "notanumber" is not a value this file supports: quote it as a string, or write a decimal integer
+```
+
+The write is atomic: a temp file in the same directory, fsync, rename, with the
+original mode preserved. Two things the verbs refuse rather than guess at. A
+path that does not exist is not created — creating a config is `install`'s job,
+and a `set` that materialised a one-key file would start a daemon on defaults
+with the intended value buried. A key with no top-level line in the file is not
+added, because `set` rewrites an existing line and does not append one:
+
+```
+FAILED: "max-sandboxes" is not set in /tmp/opencode/cfg.toml
+```
+
+`-json` emits the change as one object, including the previous value and the
+reload class:
+
+```json
+{"changed":true,"key":"max-sandboxes","previous":"4","reload":"reload will apply","value":"8"}
+```
 
 ## Verification
 

@@ -131,9 +131,9 @@ makepkg -si
 and the two upstream VM asset archives. The git entry uses `sha256sums` `SKIP`
 (makepkg's rule for VCS sources); the Firecracker and Kata archives carry the
 real hashes pinned in `fetch/model.go` and `packaging/assets.sha256`, so
-makepkg verifies them. The repository currently has no tagged release
-(`SECURITY.md`: pre-1.0, no tags), so tag `v0.1.0` before building with this
-template, or replace the `#tag=v$pkgver` fragment with `#commit=<sha>`.
+makepkg verifies them. The `v0.1.0` tag exists, so `#tag=v$pkgver` resolves for
+any `pkgver` that has been tagged. To build an untagged tree, replace that
+fragment with `#commit=<sha>`.
 
 `build()` builds the binary, symlinks the two makepkg-verified archives into
 `$srcdir/assets/firecracker-1.17/` and `$srcdir/assets/kata/`, and runs

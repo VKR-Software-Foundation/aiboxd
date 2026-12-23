@@ -45,6 +45,14 @@ and prints the values the file actually set, sorted, with `auth-token` always
 `log` when there is no `[log]` table. Exit 0 valid, 1 file/config error, 2
 usage.
 
+The same command
+[edits a setting in place](#change-a-config-value-without-hand-editing-toml)
+as well; when the first positional argument is one of `set`, `get`, `unset` or
+`keys` that verb runs instead, and anything else falls through to this
+validator, which takes only `-config` and `-json` and so rejects a stray
+positional with exit 2. A running daemon can be told to pick up the change; see
+[changing a setting on a running host](#changing-a-setting-on-a-running-host).
+
 The daemon's own help is the manual page: `aiboxd help`, `aiboxd <command> -h`.
 Each is rendered from the same flag registrations the binary parses, so an
 option cannot be documented without existing. Bare `aiboxd` prints the full help
@@ -549,6 +557,48 @@ contract:
    of use — it deletes a namespace only when its own `ip netns add` succeeded,
    so an `EEXIST` never runs `ip netns del` on somebody else's (possibly live)
    namespace.
+
+### Changing a setting on a running host
+
+`systemctl reload aiboxd` sends the daemon `SIGHUP`. The unit carries
+`ExecReload=/bin/kill -HUP $MAINPID`, so the reload reaches the process rather
+than re-reading unit files. `aiboxd config set KEY VALUE -reload` performs the
+file edit and sends the same signal for you; without it, edit the file and run
+`systemctl reload aiboxd`.
+
+**A reload does not stop or restart sandboxes.** It changes daemon settings
+only. Live VMMs keep the values they booted with, and the listener keeps
+listening on the address it bound.
+
+What a reload picks up, and what it cannot:
+
+| class | keys | why |
+|---|---|---|
+| reload applies | `auth-token`, `dns`, `max-sandboxes`, `vmm-no-file`, `vmm-no-file-ceiling` | each is read per request or per new sandbox, so replacing it is a store update |
+| restart required | `assets-dir`, `backend`, `cache-dir`, `chroot-base`, `http`, `netns-dir`, `vmm-gid`, `vmm-uid` | baked into the listener, the jail root, the cache or asset tree, or the VMM process identity at startup |
+
+For a restart-required key the daemon logs `reload refused: <key> (restart
+required)` and keeps serving. A `dns` reload affects sandboxes created after it,
+not ones already running.
+
+Two properties matter more than the key sets:
+
+**Every key is validated before any is applied.** A reload parses and checks the
+whole file first, so a rejected value cannot leave the daemon half-reloaded with
+some keys updated and others still at their old values.
+
+**A bad reload never takes the daemon down.** A malformed config is logged and
+ignored, and the daemon keeps running on its previous values. The same holds for
+a config file deleted since startup. The send is not confirmed by the caller, so
+check `journalctl -u aiboxd` after a reload if the outcome matters. A daemon
+that dies on a bad reload is worse than one with no reload at all, which is why
+the failure mode is "ignore and log" rather than "exit and let `Restart=` bring
+it back".
+
+Before the handler existed the daemon caught only `SIGINT` and `SIGTERM`, so
+`SIGHUP` took the default action and killed it — a `systemctl reload` would have
+been an outage. Anything scripted against the older binary should not assume
+either behaviour.
 
 ### Restarting the daemon
 
