@@ -7,8 +7,9 @@ through `dpkg-buildpackage` / `makepkg` in this repository's environment** (the
 tooling was absent where they were written). Verify them against the target
 distribution's tooling before shipping a package.
 
-Maintainer contact in every file is
-`VKR Foundation LLC <package@vkr.software>`.
+Maintainer contact in every file is the reserved placeholder
+`VKR Foundation LLC <package@example.invalid>`, standing in for the published
+contact address; replace all of them together when publishing.
 `packaging_test.go` fails if the four metadata files disagree about it.
 
 ## Files

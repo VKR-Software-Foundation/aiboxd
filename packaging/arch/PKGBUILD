@@ -1,4 +1,4 @@
-# Maintainer: VKR Foundation LLC <package@vkr.software>
+# Maintainer: VKR Foundation LLC <package@example.invalid>
 # Arch Linux packaging template. Verify against a real makepkg run before
 # shipping: these rules have not been executed against makepkg in this
 # repository's environment. See packaging/README.md for the asset pins and

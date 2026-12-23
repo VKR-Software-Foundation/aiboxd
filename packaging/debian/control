@@ -1,7 +1,7 @@
 Source: aiboxd
 Section: admin
 Priority: optional
-Maintainer: VKR Foundation LLC <package@vkr.software>
+Maintainer: VKR Foundation LLC <package@example.invalid>
 Build-Depends: debhelper-compat (= 13), golang-go
 Rules-Requires-Root: no
 Standards-Version: 4.6.2
