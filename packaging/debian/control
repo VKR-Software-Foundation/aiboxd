@@ -5,7 +5,7 @@ Maintainer: VKR Foundation LLC <package@vkr.software>
 Build-Depends: debhelper-compat (= 13), golang-go
 Rules-Requires-Root: no
 Standards-Version: 4.6.2
-Homepage: https://git.vkr.software/Valikmeister/aiboxd
+Homepage: https://example.invalid/aiboxd
 
 Package: aiboxd
 Architecture: amd64

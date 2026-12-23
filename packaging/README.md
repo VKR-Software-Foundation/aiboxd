@@ -130,13 +130,14 @@ backported/parallel Go 1.27.5+ toolchain for that target.
 makepkg -si
 ```
 
-`source` contains the git tag `git+https://git.vkr.software/Valikmeister/aiboxd.git#tag=v$pkgver`
-and the two upstream VM asset archives. The git entry uses `sha256sums` `SKIP`
-(makepkg's rule for VCS sources); the Firecracker and Kata archives carry the
-real hashes pinned in `fetch/model.go` and `packaging/assets.sha256`, so
-makepkg verifies them. The `v0.1.0` tag exists, so `#tag=v$pkgver` resolves for
-any `pkgver` that has been tagged. To build an untagged tree, replace that
-fragment with `#commit=<sha>`.
+`source` contains the git tag `git+https://example.invalid/aiboxd.git#tag=v$pkgver`
+and the two upstream VM asset archives. The host is the IANA-reserved
+`example.invalid` — a placeholder standing in for the published repository, which
+does not exist publicly yet; replace it when it does. The git entry uses
+`sha256sums` `SKIP` (makepkg's rule for VCS sources); the Firecracker and Kata
+archives carry the real hashes pinned in `fetch/model.go` and
+`packaging/assets.sha256`, so makepkg verifies them. To build an untagged tree,
+replace the `#tag=` fragment with `#commit=<sha>`.
 
 `build()` builds the binary, symlinks the two makepkg-verified archives into
 `$srcdir/assets/firecracker-1.17/` and `$srcdir/assets/kata/`, and runs
