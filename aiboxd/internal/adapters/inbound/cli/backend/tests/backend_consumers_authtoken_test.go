@@ -3,6 +3,7 @@ package tests
 import (
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -123,13 +124,42 @@ func TestGuestAssertionsAreUnchanged(t *testing.T) {
 	// against one build describes a tree nobody can rebuild — that rule is stated
 	// by TestConformanceDependencyIsAnExactPin) and options.ResolveConfig in the lockfile, so
 	// both are checked here, and they must agree.
-	pkg := string(readFileTest(t, "../../../../../../../conformance/package.json"))
-	if !strings.Contains(pkg, `"@vercel/sandbox": "5.4.0"`) {
-		t.Error("conformance/package.json no longer pins @vercel/sandbox to exactly 5.4.0")
+	//
+	// The VERSION is read from package.json rather than written here: a bump that
+	// edits both files consistently is a legitimate change, and a literal in this
+	// test would fail it for no reason while still catching the case that matters,
+	// which is the two files disagreeing.
+	var pkg struct {
+		Dependencies map[string]string `json:"dependencies"`
 	}
-	lock := string(readFileTest(t, "../../../../../../../conformance/package-lock.json"))
-	if !strings.Contains(lock, `"version": "5.4.0"`) {
-		t.Error("conformance/package-lock.json no longer resolves @vercel/sandbox to 5.4.0")
+	if err := json.Unmarshal(readFileTest(t, "../../../../../../../conformance/package.json"), &pkg); err != nil {
+		t.Fatalf("conformance/package.json is not valid JSON: %v", err)
+	}
+	pin := pkg.Dependencies["@vercel/sandbox"]
+	if pin == "" {
+		t.Fatal("conformance/package.json no longer depends on @vercel/sandbox")
+	}
+	if strings.ContainsAny(pin, "^~<>=*|") {
+		t.Errorf("conformance/package.json pins @vercel/sandbox to %q; the pin must be exact so a recorded result describes a rebuildable tree", pin)
+	}
+	var lock struct {
+		Packages map[string]struct {
+			Version  string `json:"version"`
+			Resolved string `json:"resolved"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal(readFileTest(t, "../../../../../../../conformance/package-lock.json"), &lock); err != nil {
+		t.Fatalf("conformance/package-lock.json is not valid JSON: %v", err)
+	}
+	entry, ok := lock.Packages["node_modules/@vercel/sandbox"]
+	if !ok {
+		t.Fatal("conformance/package-lock.json has no node_modules/@vercel/sandbox entry")
+	}
+	if entry.Version != pin {
+		t.Errorf("conformance/package-lock.json resolves @vercel/sandbox to %q but package.json pins %q; the two must agree", entry.Version, pin)
+	}
+	if !strings.Contains(entry.Resolved, "sandbox-"+pin+".tgz") {
+		t.Errorf("conformance/package-lock.json resolves @vercel/sandbox from %q, which is not the %q tarball", entry.Resolved, pin)
 	}
 }
 

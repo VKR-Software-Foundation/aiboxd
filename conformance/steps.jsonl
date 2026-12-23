@@ -1,11 +1,11 @@
-{"ts":"2026-12-23T10:13:31.244Z","step":"Sandbox.create","ok":true,"ms":26}
-{"ts":"2026-12-23T10:13:31.244Z","step":"Sandbox.routes + domain","ok":true,"ms":0}
-{"ts":"2026-12-23T10:13:31.255Z","step":"runCommand (waiting)","ok":true,"ms":10}
-{"ts":"2026-12-23T10:13:31.258Z","step":"runCommand (detached)","ok":true,"ms":3}
-{"ts":"2026-12-23T10:13:31.264Z","step":"writeFiles","ok":true,"ms":6}
-{"ts":"2026-12-23T10:13:31.266Z","step":"readFile","ok":true,"ms":2}
-{"ts":"2026-12-23T10:13:31.268Z","step":"mkDir","ok":true,"ms":2}
-{"ts":"2026-12-23T10:13:31.275Z","step":"stdin (writeStdin + closeStdin)","ok":true,"ms":7}
-{"ts":"2026-12-23T10:13:31.276Z","step":"stop","ok":true,"ms":1}
-{"ts":"2026-12-23T10:13:31.278Z","step":"Sandbox.get","ok":true,"ms":2}
-{"ts":"2026-12-23T10:13:31.279Z","step":"Sandbox.list","ok":true,"ms":1}
+{"ts":"2026-12-23T20:30:35.503Z","step":"Sandbox.create","ok":true,"ms":28}
+{"ts":"2026-12-23T20:30:35.504Z","step":"Sandbox.routes + domain","ok":true,"ms":1}
+{"ts":"2026-12-23T20:30:35.512Z","step":"runCommand (waiting)","ok":true,"ms":8}
+{"ts":"2026-12-23T20:30:35.515Z","step":"runCommand (detached)","ok":true,"ms":3}
+{"ts":"2026-12-23T20:30:35.521Z","step":"writeFiles","ok":true,"ms":6}
+{"ts":"2026-12-23T20:30:35.523Z","step":"readFile","ok":true,"ms":2}
+{"ts":"2026-12-23T20:30:35.525Z","step":"mkDir","ok":true,"ms":2}
+{"ts":"2026-12-23T20:30:35.532Z","step":"stdin (writeStdin + closeStdin)","ok":true,"ms":8}
+{"ts":"2026-12-23T20:30:35.535Z","step":"stop","ok":true,"ms":2}
+{"ts":"2026-12-23T20:30:35.536Z","step":"Sandbox.get","ok":true,"ms":1}
+{"ts":"2026-12-23T20:30:35.540Z","step":"Sandbox.list","ok":true,"ms":4}

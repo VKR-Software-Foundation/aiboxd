@@ -1,4 +1,4 @@
-# Observed wire contract — `@vercel/sandbox@5.4.0`
+# Observed wire contract — `@vercel/sandbox@5.4.1`
 
 Derived **only** from running the real SDK against the local recorder in this
 directory. Every claim is backed by a fixture in this directory or by a quoted
@@ -15,7 +15,7 @@ error.
 | `steps.jsonl` / `run.log` | per-step outcome of the driver run (`run.log` is a generated local log, gitignored via `*.log`) |
 
 Reproduce: `node driver.mjs` then `node negatives.mjs` then `node zod-demands.mjs`.
-Pinned to `@vercel/sandbox@5.4.0` (`package.json`, `package-lock.json`).
+Pinned to `@vercel/sandbox@5.4.1` (`package.json`, `package-lock.json`).
 
 ---
 
@@ -27,7 +27,7 @@ The first request the SDK ever made in the run:
 method=POST  path=/v3/sandboxes  query=?teamId=team_dummy
 headers.host=127.0.0.1:3999
 headers.authorization=Bearer dummy-token-not-a-jwt
-headers.user-agent=vercel/sandbox/5.4.0 agent/opencode (Node.js/v26.5.0; linux/x64)
+headers.user-agent=vercel/sandbox/5.4.1 agent/opencode (Node.js/v26.5.0; linux/x64)
 body={"projectId":"prj_dummy","ports":[3000],"timeout":60000,
       "image":"vercel/sandbox/universal:latest","env":{"FOO":"bar"}}
 ```
@@ -140,7 +140,7 @@ and hardcodes `.vercel.run`. With no matching route it throws
 `No route for port <p>`.
 
 So a create with `ports:[3000]` must answer one route per port. The stub now
-answers `routes:[{"url":"http://127.0.0.1:3999","subdomain":"golden-sandbox-3000","port":3000}]`,
+answers `routes:[{"url":"http://127.0.0.1:3000","subdomain":"golden-sandbox-3000","port":3000}]`,
 and `driver.mjs` / `live.mjs` assert both `routes` and `domain(3000)` resolves
 while an undeclared port still throws. aiboxd derives `url` from the request's
 own scheme+host and `subdomain` as `<sandboxID>-<port>`; `domain(3000)` therefore

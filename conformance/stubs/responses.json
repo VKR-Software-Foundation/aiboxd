@@ -27,7 +27,7 @@
         },
         "routes": [
           {
-            "url": "http://127.0.0.1:3999",
+            "url": "http://127.0.0.1:3000",
             "subdomain": "golden-sandbox-3000",
             "port": 3000
           }
@@ -130,7 +130,7 @@
         },
         "routes": [
           {
-            "url": "http://127.0.0.1:3999",
+            "url": "http://127.0.0.1:3000",
             "subdomain": "golden-sandbox-3000",
             "port": 3000
           }

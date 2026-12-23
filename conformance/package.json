@@ -1,7 +1,7 @@
 {
   "name": "aiboxd-conformance",
   "version": "0.0.1",
-  "description": "Conformance suite for aiboxd against the @vercel/sandbox 5.4.0 SDK contract",
+  "description": "Conformance suite for aiboxd against the @vercel/sandbox 5.4.1 SDK contract",
   "scripts": {
     "test": "node --test *.test.mjs"
   },
@@ -11,6 +11,6 @@
   "type": "module",
   "private": true,
   "dependencies": {
-    "@vercel/sandbox": "5.4.0"
+    "@vercel/sandbox": "5.4.1"
   }
 }
