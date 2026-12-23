@@ -38,7 +38,12 @@ func validateExpiration(ms int64) error {
 //
 // The lock ordering it obeys, and the only one anything in this package takes:
 //
-//	snapshot lock ("snapshot:<snapshotID>") → sandbox lock (<sandboxID>)
+//	snapshot lock (sandbox.SnapshotLockKey) → sandbox lock (<sandboxID>)
+//
+// The key is NOT built here: create-from-snapshot builds it in the sandbox slice,
+// and both must produce the same string or the create and the delete would hold
+// two different locks over one snapshot's disk. kernel.SnapshotLockKey is the one
+// owner, reached through sandbox.SnapshotLockKey.
 //
 // DeleteSnapshot holds the snapshot lock for the whole delete and then takes each
 // referencing sandbox's lock to clear the reference. SnapshotSession takes only
@@ -80,14 +85,6 @@ func NewSnapshotService(deps ports.Deps, repo *sandbox.Repo) *SnapshotService {
 func (u *SnapshotService) now() time.Time {
 	return u.deps.Registry.Now()
 }
-
-// snapshotLockKey namespaces a snapshot id in the shared lock table.
-//
-// The colon is what makes this safe: sandbox and snapshot ids are both
-// [A-Za-z0-9.-], so a bare snapshot id could name a sandbox and the two
-// operations would serialize on one lock while each believed it was alone. ':' is
-// not in either alphabet, so a key of this form can never be a sandbox id.
-func snapshotLockKey(snapshotID string) string { return "snapshot:" + snapshotID }
 
 // snapshotMetadataFor renders a Snapshot as the JSON written beside its disk.
 func snapshotMetadataFor(s model.Snapshot) model.SnapshotMetadata {

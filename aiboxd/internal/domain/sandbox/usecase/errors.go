@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"aiboxd/internal/domain/sandbox/model"
+	"aiboxd/internal/shared/kernel"
 )
 
 // ErrSandboxStopped is the refusal for a command (or any other exec-like verb)
@@ -96,7 +97,17 @@ var ErrProcessSurvived = errors.New("sandbox process survived the stop")
 // layer renders it as 410 snapshot_not_found ONLY on the snapshot-scoped routes;
 // on a sandbox route the resume signal is ErrSandboxStopped instead, because the
 // fact a client can act on is "the sandbox stopped", not "a snapshot vanished".
-var ErrSnapshotNotFound = errors.New("snapshot not found")
+//
+// It is the kernel's value, aliased and not redeclared. A create that names a
+// source snapshot and was wired without the create-from-snapshot seam raises it
+// from here, but the fact it states is about the snapshot: a local errors.New with
+// this text would match nothing the adapters compare against, and the 410 they map
+// would silently become a 500. Unrelated sentinels in this file stay DISTINCT per
+// slice (a slice reports what IT was handed); "not found" is one fact about one
+// entity and must be matchable whichever slice noticed it.
+//
+// See internal/shared/kernel/snapshot_not_found.go for why neither slice owns it.
+var ErrSnapshotNotFound = kernel.ErrSnapshotNotFound
 
 // SettleFailed marks a sandbox Failed and joins every reason. It is the ONE
 // implementation StopSandbox uses: a teardown that did not complete settles the

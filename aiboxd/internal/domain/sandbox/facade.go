@@ -167,7 +167,9 @@ type (
 
 var ErrMisconfigured = ports.ErrMisconfigured
 
-// SnapshotLockKey namespaces a snapshot id in the shared lock table.
+// SnapshotLockKey names the lock-table key a snapshot id is serialized under. It
+// forwards to ports, which forwards to the kernel — the one owner both slices
+// share.
 func SnapshotLockKey(snapshotID string) string { return ports.SnapshotLockKey(snapshotID) }
 
 // NewDeps returns a Deps with nothing wired, which Validate rejects. It exists so a
@@ -242,6 +244,10 @@ func NewResumeSandbox(deps Deps, repo *Repo) *ResumeSandbox {
 // Assess returns the state-typed refusal for a sandbox that cannot serve a verb
 // needing a live guest right now, or nil when it is Ready.
 func Assess(sb *Sandbox) error { return usecase.Assess(sb) }
+
+// AssessRecord is Assess over a Record the caller already read under the
+// aggregate's lock, so the decision and the read cannot tear.
+func AssessRecord(rec Record) error { return usecase.AssessRecord(rec) }
 
 // SettleFailed marks a sandbox Failed and joins every reason.
 func SettleFailed(sb *Sandbox, errs []error) (*Sandbox, error) { return usecase.SettleFailed(sb, errs) }

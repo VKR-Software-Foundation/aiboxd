@@ -3,7 +3,9 @@ package usecase
 import (
 	"context"
 
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot/model"
+	"aiboxd/internal/shared/kernel"
 )
 
 // DeleteSnapshot removes a snapshot and every reference to it.
@@ -21,7 +23,7 @@ import (
 //
 // A second delete names a snapshot that is gone: ErrSnapshotNotFound.
 func (u *SnapshotService) DeleteSnapshot(ctx context.Context, id string) (model.Snapshot, error) {
-	release, err := u.deps.Locks.Acquire(ctx, snapshotLockKey(id))
+	release, err := u.deps.Locks.Acquire(ctx, sandbox.SnapshotLockKey(id))
 	if err != nil {
 		return model.Snapshot{}, err
 	}
@@ -36,7 +38,8 @@ func (u *SnapshotService) DeleteSnapshot(ctx context.Context, id string) (model.
 		// (the wire stays 410). A deleted or never-created id has no raw record
 		// in the created state and never reaches the store.
 		raw, gerr := u.deps.Registry.GetIncludingDeleted(id)
-		if gerr == nil && raw.Status == model.SnapshotStatusCreated && snapshotExpired(raw, u.now()) {
+		if gerr == nil && raw.Status == model.SnapshotStatusCreated &&
+			kernel.SnapshotExpired(raw.ExpiresAt, u.now()) {
 			if _, rerr := u.reclaim(ctx, id); rerr != nil {
 				if u.deps.Logf != nil {
 					u.deps.Logf("delete expired snapshot %q: %v (the reaper will retry)", id, rerr)

@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
+	"aiboxd/internal/domain/sandbox"
 	"aiboxd/internal/domain/snapshot/model"
+	"aiboxd/internal/shared/kernel"
 )
 
 // ReapExpired reclaims the disk behind every created snapshot whose retention
@@ -28,7 +29,7 @@ func (u *SnapshotService) ReapExpired(ctx context.Context) (int, error) {
 	reaped := 0
 	var errs []error
 	for _, id := range ids {
-		release, err := u.deps.Locks.Acquire(ctx, snapshotLockKey(id))
+		release, err := u.deps.Locks.Acquire(ctx, sandbox.SnapshotLockKey(id))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("reap snapshot %q: %w", id, err))
 			continue
@@ -38,7 +39,8 @@ func (u *SnapshotService) ReapExpired(ctx context.Context) (int, error) {
 			release()
 			continue
 		}
-		if raw.Status != model.SnapshotStatusCreated || !snapshotExpired(raw, u.now()) {
+		if raw.Status != model.SnapshotStatusCreated ||
+			!kernel.SnapshotExpired(raw.ExpiresAt, u.now()) {
 			release()
 			continue
 		}
@@ -51,13 +53,6 @@ func (u *SnapshotService) ReapExpired(ctx context.Context) (int, error) {
 		reaped++
 	}
 	return reaped, errors.Join(errs...)
-}
-
-// snapshotExpired reports whether s has a non-zero retention deadline that has
-// passed at now. It mirrors the registry's expiry rule for a record re-read
-// under the snapshot lock.
-func snapshotExpired(s model.Snapshot, now time.Time) bool {
-	return !s.ExpiresAt.IsZero() && !now.Before(s.ExpiresAt)
 }
 
 // reclaim removes id's disk, marks its record deleted and clears every sandbox

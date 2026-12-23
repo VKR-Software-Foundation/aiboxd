@@ -28,6 +28,14 @@ func TestKernelImportsOnlyStdlib(t *testing.T) {
 		"fmt":     true,
 		"strconv": true,
 		"strings": true,
+		// time is the parameter of SnapshotExpired, the ONE expiry rule the
+		// snapshot registry, its reaper and its delete all ask. It is a
+		// value-object rule over a deadline, so it belongs beside the id and
+		// charset rules rather than in a slice that would have to own a fact
+		// both slices state. Nothing here forms or compares a clock: no time.Now,
+		// no elapsed arithmetic — the caller supplies now, because the registry
+		// owns the slice's clock.
+		"time": true,
 	}
 
 	dir := filepath.Join("..")

@@ -48,16 +48,22 @@ func TestSnapshotSentinelsAreTheSandboxOnes(t *testing.T) {
 	}
 }
 
-// TestSnapshotOwnsTheSentinelOnlyItRaises is the other half: the sentinel whose
-// raiser is a SNAPSHOT verb must NOT have been aliased from sandbox.
+// TestSnapshotNotFoundIsNeitherSilentNorABlanket covers the sentinel whose raiser
+// is a SNAPSHOT verb but whose OWNER is neither slice.
 //
-// snapshot.ErrSnapshotNotFound is raised by the registry and the snapshot service, which
-// are this slice. Aliasing it from sandbox would work but would claim sandbox owns
-// a fact about the snapshot slice that it never states, and the next reader would
-// look for the raiser there.
-func TestSnapshotOwnsTheSentinelOnlyItRaises(t *testing.T) {
+// "snapshot not found" is one fact about one entity, raised by the registry (this
+// slice) and by a create wired without a snapshot source (the sandbox slice), and
+// matched by adapters that must not have to know which slice noticed. So the value
+// lives in internal/shared/kernel and both slices alias it — aliasing it from
+// EITHER slice would make one slice own a fact the other states, and the next
+// reader would look for the raiser in the wrong place.
+//
+// The equivalence itself is pinned in snapshot_not_found_test.go; what is checked
+// here is that the alias is intact and that it did not become a blanket match for
+// the other refusal a client acts on differently.
+func TestSnapshotNotFoundIsNeitherSilentNorABlanket(t *testing.T) {
 	if snapshot.ErrSnapshotNotFound == nil || snapshot.ErrSnapshotNotFound.Error() != "snapshot not found" {
-		t.Errorf("snapshot.ErrSnapshotNotFound = %v, want the snapshot-owned sentinel", snapshot.ErrSnapshotNotFound)
+		t.Errorf("snapshot.ErrSnapshotNotFound = %v, want the kernel-owned sentinel aliased here", snapshot.ErrSnapshotNotFound)
 	}
 	if errors.Is(snapshot.ErrSnapshotNotFound, sandbox.ErrSandboxStopped) {
 		t.Error("snapshot.ErrSnapshotNotFound matches sandbox.ErrSandboxStopped: the two refused facts " +

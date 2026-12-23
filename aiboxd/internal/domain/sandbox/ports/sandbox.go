@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"aiboxd/internal/domain/sandbox/model"
+	"aiboxd/internal/shared/kernel"
 )
 
 // SandboxCounter reports how many sandboxes are live right now.
@@ -98,9 +99,15 @@ type SnapshotAttestation struct {
 	SnapshottedAt time.Time
 }
 
-// SnapshotLockKey namespaces a snapshot id in the shared lock table, so a
+// SnapshotLockKey names the lock-table key a snapshot id is serialized under, so a
 // snapshot id and a sandbox id of the same string do not contend.
-func SnapshotLockKey(snapshotID string) string { return "snapshot:" + snapshotID }
+//
+// It forwards to kernel because BOTH slices must produce the same key: a
+// create-from-snapshot and a delete/reap of the same id have to serialize, and two
+// concatenations that drift would let a restore run against a tree being removed.
+// It stays exported here because deps.Locks is wired into this slice's use cases;
+// it carries no rule of its own.
+func SnapshotLockKey(snapshotID string) string { return kernel.SnapshotLockKey(snapshotID) }
 
 // SnapshotRef is the narrow view of a source snapshot the create path needs: an
 // id to address the preserved disk and the image it booted.

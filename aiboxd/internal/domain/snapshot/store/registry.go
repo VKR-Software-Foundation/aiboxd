@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -15,11 +14,16 @@ import (
 // raised by the registry (a deleted or never-created id) and by the service (a
 // delete of an id that is gone).
 //
+// It is the kernel's value, aliased and not redeclared: the sandbox slice states
+// the same fact, and the two must be one value or errors.Is stops matching across
+// the boundary. See internal/shared/kernel/snapshot_not_found.go for why neither
+// slice can own it.
+//
 // The HTTP layer renders it as 410 snapshot_not_found ONLY on the
 // snapshot-scoped routes. On a sandbox route the resume signal is
 // sandbox.ErrSandboxStopped instead, because the fact a client can act on is
 // "the sandbox stopped", not "a snapshot vanished".
-var ErrSnapshotNotFound = errors.New("snapshot not found")
+var ErrSnapshotNotFound = kernel.ErrSnapshotNotFound
 
 // SnapshotRegistry is the in-process record of the explicit snapshots that exist.
 //
@@ -126,8 +130,12 @@ func (r *SnapshotRegistry) Load(records []model.Snapshot) error {
 
 // expired reports whether s has a non-zero retention deadline that has passed.
 // A zero deadline means no expiry.
+//
+// It is the KERNEL rule, not a local one: the reaper and a delete re-check expiry
+// on a record they re-read under the snapshot lock, and the three must agree or a
+// snapshot can be hidden here while still reclaimed there.
 func expired(s model.Snapshot, now time.Time) bool {
-	return !s.ExpiresAt.IsZero() && !now.Before(s.ExpiresAt)
+	return kernel.SnapshotExpired(s.ExpiresAt, now)
 }
 
 // Expired returns the ids of the created snapshots whose retention deadline has
