@@ -1,4 +1,4 @@
-module github.com/aiboxd/aiboxd/demo
+module aiboxd/demo
 
 go 1.26.0
 

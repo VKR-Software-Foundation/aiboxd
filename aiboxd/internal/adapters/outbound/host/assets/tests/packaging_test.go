@@ -234,7 +234,6 @@ func TestPackagingDebianMetadataIsComplete(t *testing.T) {
 		"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/",
 		"Upstream-Name: aiboxd",
 		"Upstream-Contact: VKR Foundation LLC <",
-		"Source: https://git.vkr.software/Valikmeister/aiboxd",
 		"Files: *",
 		"Copyright: 2026 VKR Foundation LLC",
 		"License: AGPL-3.0-only",
@@ -244,6 +243,15 @@ func TestPackagingDebianMetadataIsComplete(t *testing.T) {
 		if !strings.Contains(copyright, want) {
 			t.Errorf("debian/copyright does not contain %q", want)
 		}
+	}
+
+	// The Source: field must be a URL, but its value is the published origin and
+	// is not pinned here: pinning it would freeze a host into the package and
+	// re-assert it on every edit. What is checked is that it is an https URL.
+	if line := firstLineWith(copyright, "Source: "); line == "" {
+		t.Error("debian/copyright has no `Source:` field")
+	} else if !strings.Contains(line, "Source: https://") {
+		t.Errorf("debian/copyright `Source:` is not an https URL: %q", line)
 	}
 
 	rules := readRepoFile(t, "packaging/debian/rules")

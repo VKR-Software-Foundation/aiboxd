@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/aiboxd/aiboxd/demo/internal/layers"
+	"aiboxd/demo/internal/layers"
 	"github.com/containerd/containerd/v2/pkg/archive"
 )
 

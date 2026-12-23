@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/aiboxd/aiboxd/demo/internal/ext4"
-	"github.com/aiboxd/aiboxd/demo/internal/manifest"
+	"aiboxd/demo/internal/ext4"
+	"aiboxd/demo/internal/manifest"
 )
 
 type diffArgs []string

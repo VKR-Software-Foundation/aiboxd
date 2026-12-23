@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/aiboxd/aiboxd/demo/internal/ext4"
-	"github.com/aiboxd/aiboxd/demo/internal/manifest"
+	"aiboxd/demo/internal/ext4"
+	"aiboxd/demo/internal/manifest"
 )
 
 func TestNormalizePath(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/aiboxd/aiboxd/demo/internal/manifest"
+	"aiboxd/demo/internal/manifest"
 )
 
 // Debugfs runs one debugfs -R command and returns its combined text output.

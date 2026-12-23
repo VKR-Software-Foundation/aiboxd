@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/aiboxd/aiboxd/demo/internal/layers"
+	"aiboxd/demo/internal/layers"
 )
 
 func main() {

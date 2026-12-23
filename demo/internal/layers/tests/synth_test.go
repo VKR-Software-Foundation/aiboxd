@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/aiboxd/aiboxd/demo/internal/layers"
+	"aiboxd/demo/internal/layers"
 )
 
 func TestSynthIsDeterministic(t *testing.T) {
