@@ -7,6 +7,7 @@ import (
 
 	dflags "aiboxd/internal/adapters/inbound/cli/daemonverbs/flags"
 	dhelp "aiboxd/internal/adapters/inbound/cli/daemonverbs/help"
+	"aiboxd/internal/adapters/inbound/cli/devcmd"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs"
 	sflags "aiboxd/internal/adapters/inbound/cli/sandboxverbs/flags"
@@ -127,6 +128,16 @@ func buildSpec() *completionSpec {
 				"latest": mergeFlags(global,
 					valueFlags("dir", "registry"),
 					boolFlags("h", "help")),
+			}
+		case "dev":
+			cs.Group = true
+			cs.Subverbs = devcmd.VerbNames()
+			groupFlags := valueFlags("go", "gofmt", "node", "npm", "ldflags",
+				"dir-aiboxd", "dir-conformance", "dir-demo")
+			cs.Flags = mergeFlags(global, groupFlags, boolFlags("h", "help"))
+			cs.Subflags = map[string][]flagInfo{
+				"check":       mergeFlags(global, groupFlags, valueFlags("floor"), boolFlags("h", "help")),
+				"conformance": mergeFlags(global, groupFlags, boolFlags("h", "help")),
 			}
 		case "install":
 			cs.Flags = mergeFlags(global,

@@ -10,6 +10,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/configcmd"
 	"aiboxd/internal/adapters/inbound/cli/daemonrun"
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs"
+	"aiboxd/internal/adapters/inbound/cli/devcmd"
 	"aiboxd/internal/adapters/inbound/cli/install"
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs"
@@ -118,6 +119,7 @@ var commands = map[string]command{
 		run:     daemonverbs.StartCmd,
 	},
 	"delete": {summary: "delete a sandbox record from the running daemon", usage: func() string { return daemonverbs.Usage("delete") }, run: daemonverbs.DeleteCmd},
+	"dev":    {summary: "run the repository's local gates", usage: devcmd.GroupUsage, run: devcmd.Run, group: true},
 	"stdin": {
 		summary:      "stream stdin into a command on the running daemon",
 		usage:        func() string { return daemonverbs.Usage("stdin") },

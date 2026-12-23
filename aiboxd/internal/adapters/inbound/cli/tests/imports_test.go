@@ -75,6 +75,7 @@ var cliPackages = []cliPkg{
 			"aiboxd/internal/adapters/inbound/cli/configcmd",
 			"aiboxd/internal/adapters/inbound/cli/daemonrun",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs",
+			"aiboxd/internal/adapters/inbound/cli/devcmd",
 			"aiboxd/internal/adapters/inbound/cli/install",
 			"aiboxd/internal/adapters/inbound/cli/options",
 			"aiboxd/internal/adapters/inbound/cli/sandboxverbs",
@@ -93,6 +94,7 @@ var cliPackages = []cliPkg{
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/client",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/flags",
 			"aiboxd/internal/adapters/inbound/cli/daemonverbs/help",
+			"aiboxd/internal/adapters/inbound/cli/devcmd",
 			"aiboxd/internal/adapters/inbound/cli/sandboxverbs",
 			"aiboxd/internal/adapters/inbound/cli/sandboxverbs/flags",
 			"aiboxd/internal/adapters/outbound/host/assets/cli",
@@ -232,6 +234,15 @@ var cliPackages = []cliPkg{
 		allowed: []string{
 			"aiboxd/internal/adapters/inbound/cli/options",
 			"aiboxd/internal/adapters/inbound/cli/ui",
+		},
+	},
+	{
+		path: "aiboxd/internal/adapters/inbound/cli/devcmd",
+		dir:  "devcmd",
+		allowed: []string{
+			"aiboxd/internal/adapters/inbound/cli/options",
+			"aiboxd/internal/adapters/inbound/cli/ui",
+			"aiboxd/internal/tools/devgate/gates",
 		},
 	},
 	{

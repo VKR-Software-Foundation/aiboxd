@@ -316,6 +316,9 @@ func TestRunIsTheOnlyDaemonCommand(t *testing.T) {
 		"stdin": true, "logs": true, "fs": true, "config": true,
 		// completion prints a static shell completion script and reads nothing.
 		"completion": true,
+		// dev runs the repository's local gates: `make check` and `make
+		// conformance` without make. It is a tool, not a daemon client.
+		"dev": true,
 	}
 	for name := range rootcli.Commands {
 		if !want[name] {
