@@ -46,7 +46,7 @@ and prints the values the file actually set, sorted, with `auth-token` always
 usage.
 
 The same command
-[edits a setting in place](#change-a-config-value-without-hand-editing-toml)
+[edits a setting in place](#the-config-verbs-reading-and-writing-the-file)
 as well; when the first positional argument is one of `set`, `get`, `unset` or
 `keys` that verb runs instead, and anything else falls through to this
 validator, which takes only `-config` and `-json` and so rejects a stray
@@ -630,6 +630,51 @@ Before the handler existed the daemon caught only `SIGINT` and `SIGTERM`, so
 `SIGHUP` took the default action and killed it — a `systemctl reload` would have
 been an outage. Anything scripted against the older binary should not assume
 either behaviour.
+
+### The `config` verbs: reading and writing the file
+
+Reading needs no privilege — the installed config is `root:aiboxd` mode `0644`,
+so an `aiboxd` group member can run `get` and `keys` directly. The two verbs that
+write need root, because the file is owned by root. That is deliberate: the
+config carries the daemon's bearer token path and listen address, so whoever can
+rewrite it can redirect the daemon. The read/write split follows from the file's
+own mode rather than from anything the verb decides. The verbs need write
+permission on the file, not on its directory, and leave the file's mode and owner
+untouched.
+
+`set` prints one line classifying the change — `reload will apply` or
+`restart required` — using the key sets in the table above. With `-reload` on a
+restart-required key it sends nothing and names the reloadable keys instead:
+
+```
+aiboxd config set: http needs a restart; -reload not sent (reloadable keys: auth-token, dns, max-sandboxes, vmm-no-file, vmm-no-file-ceiling)
+```
+
+`set` rewrites the one line and preserves every other line, the quote style, CRLF
+endings and the trailing newline, reusing the TOML handling the installer uses. A
+value that would make the file invalid is refused by the same validator
+`config <path>` runs, and the file is left untouched. The write is atomic: a temp
+file in the same directory, `fsync`, rename, with the original mode preserved.
+
+Two things the verbs refuse rather than guess at. A path that does not exist is
+not created — creating a config is `install`'s job, and a `set` that materialised
+a one-key file would start a daemon on defaults with the intended value buried. A
+key with no top-level line in the file is not added, because `set` rewrites an
+existing line and does not append one:
+
+```
+FAILED: "max-sandboxes" is not set in /tmp/opencode/cfg.toml
+```
+
+`-json` emits the change as one object, including the previous value and the
+reload class:
+
+```json
+{"changed":true,"key":"max-sandboxes","previous":"4","reload":"reload will apply","value":"8"}
+```
+
+To prove a config file without a daemon, `aiboxd config <path>` validates it and
+exits non-zero on refusal.
 
 ### Restarting the daemon
 
