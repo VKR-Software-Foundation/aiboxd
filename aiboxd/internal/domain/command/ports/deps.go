@@ -12,6 +12,11 @@ import (
 // matching on the command half must not silently match a lifecycle failure.
 var ErrMisconfigured = errors.New("command misconfigured")
 
+// ErrNoExecID refuses a signal for a command that has no guest exec key bound
+// yet. Signalling with an empty id would address every process in the container
+// (agent.pb.go:369-372), so the refusal is a sentinel the adapter can map.
+var ErrNoExecID = errors.New("command has no exec id bound")
+
 // Deps is everything the command verbs need, injected once at wiring time.
 //
 // It EMBEDS sandbox.Deps rather than restating its fields, for the same reason
@@ -46,6 +51,11 @@ type Deps struct {
 	// cannot be confused at a call site — but they MUST be the same adapter, and
 	// validate states that rather than trusting the wiring to remember.
 	Control GuestAgent
+	// ProcessSignaller is the explicit-kill channel. It is OPTIONAL here because
+	// only the kill verb consumes it: a wiring that never serves kill (the fake
+	// backend, or a test of Exec/RunCommand) must not fail validation for it.
+	// NewKillCommand requires it and panics without it.
+	ProcessSignaller ProcessSignaller
 }
 
 // Validate rejects a half-wired Deps at construction time rather than at the

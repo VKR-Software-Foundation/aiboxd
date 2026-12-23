@@ -65,6 +65,7 @@ type testAgent struct {
 	onRoutes        func(context.Context, *agentgrpc.UpdateRoutesRequest) error
 	onWrite         func(context.Context, *agentgrpc.WriteStreamRequest) (*agentgrpc.WriteStreamResponse, error)
 	onClose         func(context.Context, *agentgrpc.CloseStdinRequest) error
+	onSignal        func(context.Context, *agentgrpc.SignalProcessRequest) error
 }
 
 func newTestAgent() *testAgent {
@@ -201,6 +202,11 @@ func (a *testAgent) SignalProcess(ctx context.Context, req *agentgrpc.SignalProc
 	// tests assert that cancelling or closing a stream sends NO kill, and an
 	// unrecorded method makes that assertion vacuous.
 	a.record("SignalProcess", req)
+	if a.onSignal != nil {
+		if err := a.onSignal(ctx, req); err != nil {
+			return nil, err
+		}
+	}
 	return &emptypb.Empty{}, nil
 }
 

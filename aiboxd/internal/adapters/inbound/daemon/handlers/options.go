@@ -37,6 +37,16 @@ func (d *Deps) SetStopRunner(stop *sandbox.StopSandbox) {
 	d.Stop = stop
 }
 
+// SetDeleteRunner wires the delete use case into a built server, for the same
+// reason SetStopRunner exists. Before it is called DELETE /v2/sandboxes/{name}
+// answers 501, not a 500.
+func (d *Deps) SetDeleteRunner(del *sandbox.DeleteSandbox) {
+	if del == nil {
+		panic("daemon: SetDeleteRunner needs a delete use case")
+	}
+	d.Delete = del
+}
+
 // SetResumeRunner wires the resume use case into a built server, for the same
 // reason SetStopRunner exists. Before it is called GET ?resume=true answers 501
 // and a plain GET is unaffected — only the resume path needs the use case.

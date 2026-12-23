@@ -42,6 +42,7 @@ type harness struct {
 	srv       *daemon.Server
 	createUC  *sandbox.CreateSandbox
 	stopUC    *sandbox.StopSandbox
+	deleteUC  *sandbox.DeleteSandbox
 	resumeUC  *sandbox.ResumeSandbox
 	runUC     *command.RunCommand
 	repo      *sandbox.Repo
@@ -125,6 +126,7 @@ func newHarness(t *testing.T) *harness {
 	h = &harness{
 		createUC:       sandbox.NewCreateSandbox(sbDeps),
 		stopUC:         sandbox.NewStopSandbox(sbDeps, repo),
+		deleteUC:       sandbox.NewDeleteSandbox(sbDeps, repo),
 		resumeUC:       sandbox.NewResumeSandbox(sbDeps, repo),
 		runUC:          command.NewRunCommand(deps, repo),
 		repo:           repo,
@@ -181,6 +183,7 @@ func (h *harness) newServer() *daemon.Server {
 	srv := daemon.NewSandboxServerWithCommandRegistry(h.createUC, h.repo, h.imageMap, daemon.ServerOptions{AuthToken: testToken}, h.commands)
 	srv.SetCommandRunner(h.runUC)
 	srv.SetStopRunner(h.stopUC)
+	srv.SetDeleteRunner(h.deleteUC)
 	srv.SetResumeRunner(h.resumeUC)
 	srv.SetSessions(h.sessions)
 	// The resolved guest resolvers, as the composition root installs them. The

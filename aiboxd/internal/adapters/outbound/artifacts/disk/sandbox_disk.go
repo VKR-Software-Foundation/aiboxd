@@ -152,3 +152,20 @@ func Discard(_ context.Context, root, sandboxID string) error {
 	}
 	return nil
 }
+
+// Purge removes everything the store holds for sandboxID: the whole
+// sandboxes/<sandboxID> directory, including a preserved snapshot.ext4.
+//
+// It is the DELETE-SANDBOX cleanup, not the create-failure cleanup: Discard is
+// the create-failure verb and must never be called on a preserved sandbox, so
+// delete uses this verb instead. A missing directory is success, and an id that
+// is not a usable path component is refused rather than traversed.
+func Purge(_ context.Context, root, sandboxID string) error {
+	if err := layout.ValidateSandboxDirName(sandboxID); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(layout.SandboxDir(root, sandboxID)); err != nil {
+		return fmt.Errorf("artifacts: purge sandbox %s: %w", sandboxID, err)
+	}
+	return nil
+}

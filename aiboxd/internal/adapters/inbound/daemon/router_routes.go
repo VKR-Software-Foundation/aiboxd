@@ -64,6 +64,13 @@ func routes() []router.Route[deps] {
 		{Method: http.MethodGet, Pattern: "/v2/sandboxes/snapshots/{snapshotID}", Bind: (*deps).BindSnapshotGet},
 		{Method: http.MethodDelete, Pattern: "/v2/sandboxes/snapshots/{snapshotID}", Bind: (*deps).BindSnapshotDelete},
 
+		// DELETE /v2/sandboxes/{name} — delete, with optional
+		// ?deleteOrphanSnapshots=true (api-client.js:509-527). It stays below the
+		// literal snapshot routes for the same reason GET {name} does: table
+		// order is what keeps DELETE /v2/sandboxes/snapshots/{id} from being
+		// shadowed by the name route.
+		{Method: http.MethodDelete, Pattern: "/v2/sandboxes/{name}", Bind: (*deps).BindDelete},
+
 		// GET /v2/sandboxes/{name} — get (capture.jsonl:23, query `projectId`).
 		{Method: http.MethodGet, Pattern: "/v2/sandboxes/{name}", Bind: (*deps).BindGet},
 
@@ -74,6 +81,10 @@ func routes() []router.Route[deps] {
 		// POST .../cmd/{cmdID}/stdin — offset probe, data write, close
 		// (capture.jsonl:15,17,19).
 		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/cmd/{cmdID}/stdin", Bind: (*deps).BindCommandStdin},
+
+		// POST .../cmd/{cmdID}/kill — explicit signal, body {signal?}, default
+		// SIGTERM (api-client.js:438-444, command.js:269-277).
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/cmd/{cmdID}/kill", Bind: (*deps).BindCommandKill},
 
 		// GET .../cmd/{cmdID}?wait=true — finish marker. The SDK requests this
 		// when a POST stream ended before its final line (api-client.js:278-290),

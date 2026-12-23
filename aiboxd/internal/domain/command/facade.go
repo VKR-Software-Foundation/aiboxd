@@ -30,6 +30,10 @@ type (
 	GuestAgent = ports.GuestAgent
 	// StdinWriter feeds bytes to a running guest process, and closes its stdin.
 	StdinWriter = ports.StdinWriter
+	// ProcessSignaller sends an EXPLICIT kill signal to a running guest process.
+	ProcessSignaller = ports.ProcessSignaller
+	// KillTarget is the record half the kill verb reads.
+	KillTarget = ports.KillTarget
 	// ExecStreamer starts a command whose output is delivered incrementally.
 	ExecStreamer = ports.ExecStreamer
 	// ExecStream is one running command's output and exit code.
@@ -83,6 +87,8 @@ type (
 	// RunCommand starts one command in an already-ready sandbox and returns its
 	// live output stream.
 	RunCommand = usecase.RunCommand
+	// KillCommand sends an explicit signal to one already-started command.
+	KillCommand = usecase.KillCommand
 )
 
 // NewExecProcess wires the use case against deps and repo.
@@ -93,4 +99,9 @@ func NewExecProcess(deps Deps, repo sandbox.SandboxRepository) *ExecProcess {
 // NewRunCommand wires the use case against deps and repo.
 func NewRunCommand(deps Deps, repo sandbox.SandboxRepository) *RunCommand {
 	return usecase.NewRunCommand(deps, repo)
+}
+
+// NewKillCommand wires the kill use case against deps and repo.
+func NewKillCommand(deps Deps, repo sandbox.SandboxRepository) *KillCommand {
+	return usecase.NewKillCommand(deps, repo)
 }

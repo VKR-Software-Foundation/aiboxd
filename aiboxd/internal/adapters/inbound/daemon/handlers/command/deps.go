@@ -18,6 +18,7 @@ type Deps struct {
 	Repo       *sandbox.Repo
 	Machines   *sandbox.Machines
 	Stdin      cmdp.StdinWriter
+	Kill       *cmdp.KillCommand
 	// Detached is the root's shared WaitGroup: detached commands and stream
 	// drains are tracked here so Drain waits for them at shutdown.
 	Detached *sync.WaitGroup

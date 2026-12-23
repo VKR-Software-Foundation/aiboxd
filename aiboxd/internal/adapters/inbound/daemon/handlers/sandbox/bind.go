@@ -34,6 +34,13 @@ func BindListSessions(get func() Deps) httpx.HandlerFunc {
 	}
 }
 
+// BindDelete binds DELETE /v2/sandboxes/{name} (delete).
+func BindDelete(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleDelete(w, r, p)
+	}
+}
+
 // BindStop binds POST .../sessions/{sessionID}/stop.
 func BindStop(get func() Deps) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {

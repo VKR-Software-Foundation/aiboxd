@@ -25,7 +25,7 @@ var expectedFiles = map[string][]string{
 	"":        {"doc.go", "errors.go", "facade.go"},
 	"ports":   {"agent.go", "deps.go", "exec_stream.go"},
 	"store":   {"ledger.go", "record.go", "registry.go"},
-	"usecase": {"exec.go", "run_command.go"},
+	"usecase": {"exec.go", "kill.go", "run_command.go"},
 }
 
 type dirGuard struct {

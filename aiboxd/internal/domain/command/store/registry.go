@@ -124,6 +124,15 @@ func (r *CommandRecord) Snapshot() (lines []LogLine, exitCode *int, finished boo
 	return lines, exitCode, r.finished
 }
 
+// Finished reports whether the command already has a terminal outcome. It is
+// the lock-protected question the kill verb asks so a signal is never sent to a
+// command whose process is already gone.
+func (r *CommandRecord) Finished() bool {
+	r.recMu.Lock()
+	defer r.recMu.Unlock()
+	return r.finished
+}
+
 // Truncated reports whether the replay dropped output at the cap. The finish
 // marker surfaces it, so the truncation is observable rather than silent.
 func (r *CommandRecord) Truncated() bool {

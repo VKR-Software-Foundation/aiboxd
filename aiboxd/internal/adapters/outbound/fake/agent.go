@@ -16,6 +16,7 @@ type Agent struct {
 	execErr      error
 	resumeErr    error
 	syncErr      error
+	signalErr    error
 	execResult   command.ExecResult
 
 	readyCalls     int
@@ -25,6 +26,14 @@ type Agent struct {
 	specs          []sandbox.GuestSpec
 	resumeSpecs    []sandbox.GuestSpec
 	execs          []command.Command
+	signals        []SignalCall
+}
+
+// SignalCall is one recorded Signal invocation: the guest key and the number
+// the caller sent.
+type SignalCall struct {
+	ExecID string
+	Signal int
 }
 
 func NewAgent(rec *Recorder) *Agent {
@@ -45,6 +54,9 @@ func (a *Agent) FailResume(err error) { a.resumeErr = err }
 
 // FailSync makes every subsequent Sync return err.
 func (a *Agent) FailSync(err error) { a.syncErr = err }
+
+// FailSignal makes every subsequent Signal return err.
+func (a *Agent) FailSignal(err error) { a.signalErr = err }
 
 // SetExecResult changes what a successful Exec returns.
 func (a *Agent) SetExecResult(r command.ExecResult) { a.execResult = r }
@@ -94,6 +106,20 @@ func (a *Agent) Exec(_ context.Context, _ sandbox.Machine, cmd command.Command) 
 	return a.execResult, nil
 }
 
+// Signal records the explicit kill it was asked to deliver.
+func (a *Agent) Signal(_ context.Context, _ sandbox.Machine, execID string, signal int) error {
+	a.Rec.Record("agent.Signal")
+	a.signals = append(a.signals, SignalCall{ExecID: execID, Signal: signal})
+	return a.signalErr
+}
+
+// Signals returns the recorded Signal calls, in order.
+func (a *Agent) Signals() []SignalCall {
+	out := make([]SignalCall, len(a.signals))
+	copy(out, a.signals)
+	return out
+}
+
 // ReadyCalls counts WaitReady invocations.
 func (a *Agent) ReadyCalls() int { return a.readyCalls }
 
@@ -130,6 +156,7 @@ func (a *Agent) Execs() []command.Command {
 // The fake agent satisfies BOTH halves of the split port, like kata's: one
 // adapter, two interfaces, each slice asserting only what it consumes.
 var (
-	_ sandbox.GuestAgent = (*Agent)(nil)
-	_ command.ExecAgent  = (*Agent)(nil)
+	_ sandbox.GuestAgent       = (*Agent)(nil)
+	_ command.ExecAgent        = (*Agent)(nil)
+	_ command.ProcessSignaller = (*Agent)(nil)
 )

@@ -128,6 +128,16 @@ type ArtifactStore interface {
 	// sandbox while Release is per ref, and a successful create never calls
 	// Release.
 	Discard(ctx context.Context, sandboxID string) error
+	// Purge removes EVERYTHING the store holds for sandboxID: the whole
+	// sandboxes/<id> directory, including a preserved snapshot.ext4.
+	//
+	// It is the DELETE-SANDBOX verb: the aggregate is going away, so both the
+	// writable and the preserved disk must go with it. It is deliberately
+	// distinct from Discard, which is the create-failure cleanup and MUST never
+	// be called on a preserved sandbox; the delete path uses Purge for that
+	// reason. It is safe when nothing was created, and it refuses an id that is
+	// not a usable path component.
+	Purge(ctx context.Context, sandboxID string) error
 	// Release drops what Materialize acquired for ref. CreateSandbox calls it
 	// only on its compensation path; it must be safe to call when nothing is
 	// held.

@@ -52,6 +52,17 @@ type SandboxAndSessionResponse struct {
 	Resumed *bool      `json:"resumed,omitempty"`
 }
 
+// UpdateSandboxResponse answers DELETE /v2/sandboxes/{name}. The pinned SDK
+// validates this shape even though delete() discards the parsed body
+// (validators.js: UpdateSandboxResponse = z.object({sandbox: Sandbox, routes:
+// z.array(SandboxRoute).optional()})), so a 204 or an empty body throws in the
+// client. The sandbox is the deleted sandbox with every required field; routes
+// is optional and omitted.
+type UpdateSandboxResponse struct {
+	Sandbox SandboxDTO `json:"sandbox"`
+	Routes  []RouteDTO `json:"routes,omitempty"`
+}
+
 // SandboxDTO is the wire sandbox (validators.js:199-248). Required:
 // name, persistent, createdAt, updatedAt, currentSessionId, status. Everything
 // else there is .optional() and is not emitted: this backend has no region,
@@ -200,6 +211,16 @@ type CommandResponse struct {
 type CommandStdinResponse struct {
 	Command      CommandDTO `json:"command"`
 	BytesWritten int        `json:"bytesWritten"`
+}
+
+// CommandKillRequest is the POST .../cmd/{id}/kill body (api-client.js:438-444,
+// command.js:269-277): {"signal": <number>}.
+//
+// Signal is a POINTER so an omitted key is distinguishable from an explicit 0;
+// both mean SIGTERM (15), which the use case applies. DecodeJSON's
+// DisallowUnknownFields still rejects a typo'd key.
+type CommandKillRequest struct {
+	Signal *int `json:"signal"`
 }
 
 // CommandStdinRequest is the POST .../cmd/{id}/stdin body

@@ -106,6 +106,7 @@ func (stubArtifacts) SweepTransient(_ context.Context, liveSandboxes, liveSnapsh
 	return 0, nil
 }
 func (stubArtifacts) Discard(_ context.Context, sandboxID string) error   { return nil }
+func (stubArtifacts) Purge(_ context.Context, sandboxID string) error     { return nil }
 func (stubArtifacts) Release(_ context.Context, ref image.ImageRef) error { return nil }
 
 type stubIDs struct{}
@@ -120,4 +121,5 @@ func (stubRepo) Get(id string) (*sandbox.Sandbox, error) {
 	return nil, sandbox.ErrSandboxNotFound
 }
 func (stubRepo) Put(sb *sandbox.Sandbox) {}
+func (stubRepo) Delete(id string) error  { return sandbox.ErrSandboxNotFound }
 func (stubRepo) IDs() []string           { return nil }

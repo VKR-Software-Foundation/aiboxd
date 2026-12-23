@@ -70,6 +70,9 @@ type Deps struct {
 
 	// Stop is the teardown use case; installed after construction.
 	Stop *sandbox.StopSandbox
+	// Delete is the delete use case behind DELETE /v2/sandboxes/{name};
+	// installed after construction.
+	Delete *sandbox.DeleteSandbox
 	// Resume is the use case behind GET ?resume=true; installed after
 	// construction.
 	Resume *sandbox.ResumeSandbox
@@ -90,6 +93,9 @@ type Deps struct {
 	// Stdin is the guest channel the stdin route writes through. Nil until
 	// SetStdinWriter, and the routes answer a typed 501 until then.
 	Stdin command.StdinWriter
+	// Kill is the use case the kill route signals through. Nil until
+	// SetSignaller, and the route answers a typed 501 until then.
+	Kill *command.KillCommand
 
 	// GIDPolicy is the operator's -gid-policy, read by every create.
 	GIDPolicy kernel.UserGroupPolicy
@@ -144,6 +150,26 @@ func (d *Deps) SetStdinWriter(stdin command.StdinWriter, machines *sandbox.Machi
 	d.Machines = machines
 }
 
+// SetSignaller wires the explicit-kill channel and the machine registry. Like
+// SetStdinWriter, the adapter comes from the composition root and the route
+// answers a typed 501 until this is called.
+//
+// A nil signaller or machine registry is refused: either would turn a wiring
+// bug into a 500 on the first kill.
+func (d *Deps) SetSignaller(signaller command.ProcessSignaller, machines *sandbox.Machines) {
+	if signaller == nil {
+		panic("daemon/handlers: SetSignaller needs a process signaller")
+	}
+	if machines == nil {
+		panic("daemon/handlers: SetSignaller needs the machine registry")
+	}
+	d.Machines = machines
+	d.Kill = command.NewKillCommand(command.Deps{
+		Deps:             sandbox.Deps{Machines: machines},
+		ProcessSignaller: signaller,
+	}, d.Repo)
+}
+
 // Drain waits for all tracked detached stream work to finish, or returns
 // ctx.Err() if ctx is done first. It is bounded by the caller's context: a
 // wedged guest stream cannot hang shutdown past that deadline.
@@ -170,10 +196,12 @@ func (d *Deps) sandboxDeps() sandboxh.Deps {
 		Images:    d.Images,
 		Views:     d.Views,
 		Stop:      d.Stop,
+		Delete:    d.Delete,
 		Resume:    d.Resume,
 		GIDPolicy: d.GIDPolicy,
 		DNS:       d.DNS,
 		Sessions:  d.Sessions,
+		Snapshots: d.Snapshots,
 		Token:     d.Token,
 	}
 }
@@ -187,6 +215,7 @@ func (d *Deps) commandDeps() commandh.Deps {
 		Repo:       d.Repo,
 		Machines:   d.Machines,
 		Stdin:      d.Stdin,
+		Kill:       d.Kill,
 		Detached:   &d.detached,
 	}
 }

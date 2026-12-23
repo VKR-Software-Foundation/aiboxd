@@ -90,6 +90,9 @@ func sessionRoutes() []sessionRouteTrigger {
 		{"stdin", http.MethodPost,
 			func(s string) string { return "/v2/sandboxes/sessions/" + s + "/cmd/c1/stdin" },
 			func(*testing.T) []byte { return []byte(`{}`) }, nil},
+		{"kill", http.MethodPost,
+			func(s string) string { return "/v2/sandboxes/sessions/" + s + "/cmd/c1/kill" },
+			func(*testing.T) []byte { return []byte(`{}`) }, nil},
 		{"cmd get", http.MethodGet,
 			func(s string) string { return "/v2/sandboxes/sessions/" + s + "/cmd/c1?wait=true" },
 			nil, nil},
@@ -143,6 +146,7 @@ func wiredHarness(t *testing.T) *harness {
 	h := newHarness(t)
 	h.wireExec(&wireAgent{})
 	h.srv.SetStdinWriter(&recordingStdin{}, h.machines)
+	h.srv.SetSignaller(&recordingSignaller{}, h.machines)
 	return h
 }
 

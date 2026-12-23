@@ -28,6 +28,8 @@ func (c *countingRepo) Get(string) (*sandbox.Sandbox, error) {
 
 func (c *countingRepo) Put(*sandbox.Sandbox) {}
 
+func (c *countingRepo) Delete(string) error { return sandbox.ErrSandboxNotFound }
+
 func (c *countingRepo) IDs() []string { return nil }
 
 // capacityHarness is the shared fakes plus the two things capacity needs: a

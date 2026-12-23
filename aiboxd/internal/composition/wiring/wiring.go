@@ -124,9 +124,10 @@ func Deps(a Adapters, s SharedState) sandbox.Deps {
 // requires.
 func CommandDeps(a Adapters, backend string, s SharedState) cmdp.Deps {
 	return cmdp.Deps{
-		Deps:    Deps(a, s),
-		Control: a.Agent,
-		Stream:  SelectStream(backend, a.Recorder(), a.StreamAgent),
+		Deps:             Deps(a, s),
+		Control:          a.Agent,
+		Stream:           SelectStream(backend, a.Recorder(), a.StreamAgent),
+		ProcessSignaller: Signaller(backend, a.Agent),
 	}
 }
 
@@ -173,6 +174,21 @@ func StdinWriter(backend string, agent cmdp.GuestAgent) cmdp.StdinWriter {
 		return nil
 	}
 	return w
+}
+
+// Signaller selects the cmdp.ProcessSignaller for the backend, or nil when the
+// backend has no guest. Mirrors StdinWriter: the real backend hands the guest
+// agent to the kill route; the fake leaves it unset so the route answers a typed
+// 501 instead of pretending to signal a process that does not exist.
+func Signaller(backend string, agent cmdp.GuestAgent) cmdp.ProcessSignaller {
+	if backend != BackendReal {
+		return nil
+	}
+	s, ok := agent.(cmdp.ProcessSignaller)
+	if !ok {
+		return nil
+	}
+	return s
 }
 
 // SelectStreamFor derives the streamer from a lifecycle Deps.Runtime value.

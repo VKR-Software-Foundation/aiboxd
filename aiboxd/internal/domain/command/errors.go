@@ -15,3 +15,6 @@ import "aiboxd/internal/domain/command/ports"
 // handed, and a caller matching on the command half must not silently match a
 // lifecycle failure.
 var ErrMisconfigured = ports.ErrMisconfigured
+
+// ErrNoExecID refuses a kill for a command with no guest exec key bound yet.
+var ErrNoExecID = ports.ErrNoExecID

@@ -33,3 +33,10 @@ func BindCommandStdin(get func() Deps) httpx.HandlerFunc {
 		return get().handleCommandStdin(w, r, p)
 	}
 }
+
+// BindCommandKill binds POST .../cmd/{cmdID}/kill.
+func BindCommandKill(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleCommandKill(w, r, p)
+	}
+}

@@ -58,9 +58,10 @@ func (h *harness) lifecycleDeps() sandbox.Deps {
 
 func (h *harness) deps() command.Deps {
 	return command.Deps{
-		Deps:    h.lifecycleDeps(),
-		Stream:  h.stream,
-		Control: h.agent,
+		Deps:             h.lifecycleDeps(),
+		Stream:           h.stream,
+		Control:          h.agent,
+		ProcessSignaller: h.agent,
 	}
 }
 

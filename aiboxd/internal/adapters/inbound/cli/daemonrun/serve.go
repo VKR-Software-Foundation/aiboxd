@@ -102,8 +102,9 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	// typed 501 there.
 	fsAgent := wiring.FileSystem(cfg.BackendName, cfg.CmdDeps.Control)
 	stdinWriter := wiring.StdinWriter(cfg.BackendName, cfg.CmdDeps.Control)
+	signaller := wiring.Signaller(cfg.BackendName, cfg.CmdDeps.Control)
 	var machines *sandbox.Machines
-	if fsAgent != nil || stdinWriter != nil {
+	if fsAgent != nil || stdinWriter != nil || signaller != nil {
 		m, ok := cfg.Deps.Machines.(*sandbox.Machines)
 		if !ok || m == nil {
 			return fmt.Errorf("daemon: guest filesystem/stdin wiring requires a non-nil *sandbox.Machines machine registry in Deps.Machines (got %T)", cfg.Deps.Machines)
@@ -114,6 +115,7 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	srv := daemon.NewSandboxServer(cfg.Create, cfg.Repo, cfg.Images, daemon.ServerOptions{AuthToken: cfg.AuthToken})
 	srv.SetCommandRunner(cfg.Run)
 	srv.SetStopRunner(cfg.Stop)
+	srv.SetDeleteRunner(sandbox.NewDeleteSandbox(cfg.Deps, cfg.Repo))
 	// The resume use case is built from the same Deps and repo as create, stop
 	// and run: it is constructed HERE from ServeConfig rather than passed in as
 	// another field. It is wired, not optional: GET ?resume=true is how a client
@@ -161,6 +163,9 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	// instead of reporting bytesWritten for a pipe that does not exist.
 	if stdinWriter != nil {
 		srv.SetStdinWriter(stdinWriter, machines)
+	}
+	if signaller != nil {
+		srv.SetSignaller(signaller, machines)
 	}
 
 	// The chroot base is claimed BEFORE a listener exists, for the same reason

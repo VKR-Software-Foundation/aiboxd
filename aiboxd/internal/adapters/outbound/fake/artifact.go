@@ -30,12 +30,16 @@ type ArtifactStore struct {
 	ReopenErr          error
 	DiscardWritableErr error
 	SweepErr           error
+	// PurgeErr is the injected delete failure: the disk cannot be removed, so the
+	// delete path must keep the aggregate for a retry.
+	PurgeErr error
 
 	materializeErr error
 
 	refs      []image.ImageRef
 	writables []string
 	discarded []string
+	purged    []string
 	released  []image.ImageRef
 
 	preserved  []string
@@ -115,6 +119,15 @@ func (s *ArtifactStore) Discard(_ context.Context, sandboxID string) error {
 	s.Rec.Record("artifact.Discard")
 	s.discarded = append(s.discarded, sandboxID)
 	return nil
+}
+
+// Purge records the delete-sandbox cleanup, including the preserved disk. It is
+// deliberately separate from Discard so a test can prove the delete path never
+// used the create-failure verb on a preserved sandbox.
+func (s *ArtifactStore) Purge(_ context.Context, sandboxID string) error {
+	s.Rec.Record("artifact.Purge")
+	s.purged = append(s.purged, sandboxID)
+	return s.PurgeErr
 }
 
 func (s *ArtifactStore) Release(_ context.Context, ref image.ImageRef) error {
@@ -219,6 +232,13 @@ func (s *ArtifactStore) Writables() []string {
 func (s *ArtifactStore) Discarded() []string {
 	out := make([]string, len(s.discarded))
 	copy(out, s.discarded)
+	return out
+}
+
+// Purged returns the sandbox ids passed to Purge, in order.
+func (s *ArtifactStore) Purged() []string {
+	out := make([]string, len(s.purged))
+	copy(out, s.purged)
 	return out
 }
 

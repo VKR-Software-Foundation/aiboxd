@@ -31,6 +31,9 @@ func (d *Deps) BindListSessions() httpx.HandlerFunc {
 	return sandboxh.BindListSessions(d.sandboxDeps)
 }
 
+// BindDelete binds DELETE /v2/sandboxes/{name} (delete).
+func (d *Deps) BindDelete() httpx.HandlerFunc { return sandboxh.BindDelete(d.sandboxDeps) }
+
 // BindStop binds POST .../sessions/{sessionID}/stop.
 func (d *Deps) BindStop() httpx.HandlerFunc { return sandboxh.BindStop(d.sandboxDeps) }
 
@@ -55,6 +58,9 @@ func (d *Deps) BindCommandLogs() httpx.HandlerFunc { return commandh.BindCommand
 
 // BindCommandStdin binds POST .../cmd/{cmdID}/stdin.
 func (d *Deps) BindCommandStdin() httpx.HandlerFunc { return commandh.BindCommandStdin(d.commandDeps) }
+
+// BindCommandKill binds POST .../cmd/{cmdID}/kill.
+func (d *Deps) BindCommandKill() httpx.HandlerFunc { return commandh.BindCommandKill(d.commandDeps) }
 
 // BindSnapshotSession binds POST .../sessions/{sessionID}/snapshot.
 func (d *Deps) BindSnapshotSession() httpx.HandlerFunc {

@@ -58,6 +58,8 @@ func (s *bootSpecStore) Writable(_ context.Context, art sandbox.Artifact, sandbo
 
 func (s *bootSpecStore) Discard(context.Context, string) error { return nil }
 
+func (s *bootSpecStore) Purge(context.Context, string) error { return nil }
+
 func (s *bootSpecStore) Release(context.Context, image.ImageRef) error { return nil }
 
 // The snapshot/resume verbs are not what this double is about: create never

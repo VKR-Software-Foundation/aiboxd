@@ -192,6 +192,8 @@ func (c *fakeCounter) Get(string) (*sandbox.Sandbox, error) {
 
 func (c *fakeCounter) Put(*sandbox.Sandbox) {}
 
+func (c *fakeCounter) Delete(string) error { return sandbox.ErrSandboxNotFound }
+
 func (c *fakeCounter) IDs() []string { return nil }
 
 // cmdDeps is the command slice's sandbox.Deps over the same fakes: the lifecycle ports

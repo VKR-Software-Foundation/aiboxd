@@ -128,3 +128,38 @@ type StdinWriter interface {
 	// (see the command_stdin_unavailable handling).
 	CloseStdin(ctx context.Context, m sandbox.Machine, execID string) error
 }
+
+// ProcessSignaller sends an EXPLICIT kill signal to one running guest process.
+//
+// It is a separate port from ExecStreamer and StdinWriter because it is the one
+// verb that is allowed to kill: the no-signal rule on stream close, cancel and
+// error stays exactly as it was, and nothing in those paths may call this.
+//
+// # EMPTY EXEC ID IS REFUSED BEFORE THE DIAL
+//
+// kata-agent's SignalProcessRequest carries ContainerId, ExecId and Signal, and
+// an EMPTY ExecId means "every process in the container, including their
+// descendants" (agent.pb.go:369-372). A caller that has not bound an exec id
+// yet therefore must not reach the wire at all: an implementation refuses an
+// empty execID with a non-nil error before dialling, so the refusal costs zero
+// RPCs and can never signal the whole container by accident.
+//
+// ctx bounds THIS CALL only: a cancelled signal attempt does not kill anything
+// else and does not alter the no-signal rule of the stream ports.
+type ProcessSignaller interface {
+	// Signal sends signal (a POSIX signal number, e.g. 9 or 15) to execID on m.
+	Signal(ctx context.Context, m sandbox.Machine, execID string, signal int) error
+}
+
+// KillTarget is the command-record half the kill verb reads: the guest key the
+// command was bound to and whether it already has a terminal outcome.
+//
+// It is an interface rather than the concrete record so the use case never
+// imports the store (the layering is ports below store, never back).
+type KillTarget interface {
+	// StdinExecID is the guest key the command's process was bound to. It is
+	// the same ContainerID/ExecID pair stdin writes address.
+	StdinExecID() string
+	// Finished reports whether the command already has a terminal outcome.
+	Finished() bool
+}

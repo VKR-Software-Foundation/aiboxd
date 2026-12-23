@@ -117,6 +117,8 @@ func (s *imageConfigStore) Writable(_ context.Context, art sandbox.Artifact, san
 
 func (s *imageConfigStore) Discard(context.Context, string) error { return nil }
 
+func (s *imageConfigStore) Purge(context.Context, string) error { return nil }
+
 func (s *imageConfigStore) Release(context.Context, image.ImageRef) error { return nil }
 
 // The snapshot/resume verbs are not what this double is about: create never

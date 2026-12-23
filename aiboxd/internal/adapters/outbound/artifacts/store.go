@@ -253,6 +253,12 @@ func (s *Store) Discard(ctx context.Context, sandboxID string) error {
 	return disk.Discard(ctx, s.root, sandboxID)
 }
 
+// Purge removes the whole sandboxes/<id> directory, including a preserved disk.
+// See disk.Purge.
+func (s *Store) Purge(ctx context.Context, sandboxID string) error {
+	return disk.Purge(ctx, s.root, sandboxID)
+}
+
 // Preserve renames sandboxID's writable to its preserved disk. See
 // snapshots.Preserve.
 func (s *Store) Preserve(ctx context.Context, sandboxID string) (int64, error) {

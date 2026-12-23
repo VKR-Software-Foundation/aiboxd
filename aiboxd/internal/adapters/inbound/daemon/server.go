@@ -122,6 +122,8 @@ type (
 	CreateSandboxResponse = dto.CreateSandboxResponse
 	// SandboxAndSessionResponse is dto.SandboxAndSessionResponse.
 	SandboxAndSessionResponse = dto.SandboxAndSessionResponse
+	// UpdateSandboxResponse is dto.UpdateSandboxResponse.
+	UpdateSandboxResponse = dto.UpdateSandboxResponse
 	// SandboxDTO is dto.SandboxDTO.
 	SandboxDTO = dto.SandboxDTO
 	// SessionDTO is dto.SessionDTO.

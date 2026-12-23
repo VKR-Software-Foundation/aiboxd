@@ -182,6 +182,7 @@ func (tdArtifacts) SweepTransient(context.Context, []string, []string) (int, err
 	return 0, nil
 }
 func (tdArtifacts) Discard(context.Context, string) error         { return nil }
+func (tdArtifacts) Purge(context.Context, string) error           { return nil }
 func (tdArtifacts) Release(context.Context, image.ImageRef) error { return nil }
 
 type tdIDs struct{}

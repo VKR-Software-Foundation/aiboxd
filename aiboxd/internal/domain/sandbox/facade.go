@@ -205,6 +205,8 @@ type (
 	CreateCommand = usecase.CreateCommand
 	// StopSandbox tears a sandbox down.
 	StopSandbox = usecase.StopSandbox
+	// DeleteSandbox removes a sandbox, its disk and its record.
+	DeleteSandbox = usecase.DeleteSandbox
 	// ResumeSandbox boots a stopped sandbox from its preserved writable rootfs.
 	ResumeSandbox = usecase.ResumeSandbox
 	// ResumeCommand is a request to bring one stopped sandbox back.
@@ -235,6 +237,11 @@ func NewCreateSandbox(deps Deps) *CreateSandbox { return usecase.NewCreateSandbo
 
 // NewStopSandbox wires the stop use case against deps and repo.
 func NewStopSandbox(deps Deps, repo *Repo) *StopSandbox { return usecase.NewStopSandbox(deps, repo) }
+
+// NewDeleteSandbox wires the delete use case against deps and repo.
+func NewDeleteSandbox(deps Deps, repo *Repo) *DeleteSandbox {
+	return usecase.NewDeleteSandbox(deps, repo)
+}
 
 // NewResumeSandbox wires the resume use case against deps and repo.
 func NewResumeSandbox(deps Deps, repo *Repo) *ResumeSandbox {

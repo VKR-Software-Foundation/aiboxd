@@ -328,6 +328,8 @@ func TestResumeSignalsAreScoped(t *testing.T) {
 		{"cmd unknown session", http.MethodPost, "/v2/sandboxes/sessions/sess_ghost/cmd", []byte(`{"command":"true"}`)},
 		{"stdin", http.MethodPost, "/v2/sandboxes/sessions/sess_live/cmd/c1/stdin", []byte(`{}`)},
 		{"stdin stopped", http.MethodPost, "/v2/sandboxes/sessions/sess_stopped/cmd/c1/stdin", []byte(`{}`)},
+		{"kill", http.MethodPost, "/v2/sandboxes/sessions/sess_live/cmd/c1/kill", []byte(`{}`)},
+		{"kill stopped", http.MethodPost, "/v2/sandboxes/sessions/sess_stopped/cmd/c1/kill", []byte(`{}`)},
 		{"cmd get", http.MethodGet, "/v2/sandboxes/sessions/sess_live/cmd/c1?wait=true", nil},
 		{"cmd get stopped", http.MethodGet, "/v2/sandboxes/sessions/sess_stopped/cmd/c1?wait=true", nil},
 		{"logs", http.MethodGet, "/v2/sandboxes/sessions/sess_live/cmd/c1/logs", nil},
@@ -356,6 +358,8 @@ func TestResumeSignalsAreScoped(t *testing.T) {
 		{"snapshot list", http.MethodGet, "/v2/sandboxes/snapshots", nil},
 		{"snapshot get", http.MethodGet, "/v2/sandboxes/snapshots/snap-ghost", nil},
 		{"snapshot delete", http.MethodDelete, "/v2/sandboxes/snapshots/snap-ghost", nil},
+		{"delete", http.MethodDelete, "/v2/sandboxes/live", nil},
+		{"delete unknown", http.MethodDelete, "/v2/sandboxes/ghost", nil},
 		{"no route", http.MethodGet, "/v2/nowhere", nil},
 	}
 

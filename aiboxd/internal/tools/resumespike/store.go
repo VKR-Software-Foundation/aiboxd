@@ -71,6 +71,13 @@ func (s *FakeStore) Discard(_ context.Context, id string) error {
 	return os.RemoveAll(s.dir + "/sandboxes/" + id)
 }
 
+// Purge is the delete-sandbox cleanup: it removes the whole sandbox directory,
+// including a preserved snapshot.ext4, and is distinct from Discard (the
+// create-failure verb).
+func (s *FakeStore) Purge(_ context.Context, id string) error {
+	return os.RemoveAll(s.dir + "/sandboxes/" + id)
+}
+
 func (s *FakeStore) Release(context.Context, image.ImageRef) error { return nil }
 
 // Preserve renames artifact.ext4 to snapshot.ext4 in the sandbox directory, the

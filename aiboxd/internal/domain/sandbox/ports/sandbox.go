@@ -51,6 +51,10 @@ type SandboxRepository interface {
 	Get(id string) (*model.Sandbox, error)
 	// Put stores sb, replacing any aggregate already held under sb.ID().
 	Put(sb *model.Sandbox)
+	// Delete removes the aggregate held under id and notifies observers. An id
+	// that is not held returns an ErrSandboxNotFound error (wrapped) so a
+	// second delete is distinguishable from a success.
+	Delete(id string) error
 	// IDs returns the ids currently held, in no particular order.
 	IDs() []string
 }

@@ -92,6 +92,25 @@ func (r *Repo) Put(sb *model.Sandbox) {
 	r.notifySandbox(sb)
 }
 
+// Delete removes the aggregate held under id and notifies after releasing the
+// lock, exactly like Put: the persistence hook installed by SetOnChange must
+// observe the removal so the on-disk manifest stops naming the sandbox.
+//
+// An id that is not held returns a wrapped ErrSandboxNotFound and fires nothing.
+func (r *Repo) Delete(id string) error {
+	r.mu.Lock()
+	sb, ok := r.items[id]
+	if ok {
+		delete(r.items, id)
+	}
+	r.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("%w: %q", model.ErrSandboxNotFound, id)
+	}
+	r.notifySandbox(sb)
+	return nil
+}
+
 // Get returns the sandbox with the given id.
 func (r *Repo) Get(id string) (*model.Sandbox, error) {
 	r.mu.RLock()
