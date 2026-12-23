@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// sdkDist is the pinned @vercel/sandbox 5.4.0 build, the authority this package
+// sdkDist is the pinned @vercel/sandbox 5.4.1 build, the authority this package
 // mirrors. It lives outside the Go module, in the conformance fixture tree.
 var sdkDist = filepath.Join("..", "..", "..", "..", "..", "..", "conformance", "node_modules",
 	"@vercel", "sandbox", "dist")

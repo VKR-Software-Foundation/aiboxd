@@ -120,7 +120,7 @@ func TestImageMapIsTheOnePlaceAManagedNameResolves(t *testing.T) {
 	}
 }
 
-// sdkDist is the pinned @vercel/sandbox 5.4.0 build, the authority this table
+// sdkDist is the pinned @vercel/sandbox 5.4.1 build, the authority this table
 // mirrors. From internal/adapters/inbound/daemon/views/tests it climbs seven levels.
 var sdkDist = filepath.Join("..", "..", "..", "..", "..", "..", "..", "conformance", "node_modules", "@vercel", "sandbox", "dist")
 

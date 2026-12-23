@@ -20,7 +20,7 @@ const ConformanceToken = "conformance-local-token-not-a-secret"
 // upstream address rather than one of this host's; TEST-NET-1 documents that.
 const ConformanceDNS = "192.0.2.53"
 
-// NodeMin is the engines.node floor of @vercel/sandbox 5.4.0 (Makefile:20).
+// NodeMin is the engines.node floor of @vercel/sandbox 5.4.1 (Makefile:20).
 const NodeMin = "22.19.0"
 
 // ConformanceOptions is the inputs one `aiboxd dev conformance` run needs.

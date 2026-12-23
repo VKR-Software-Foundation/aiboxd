@@ -1,6 +1,6 @@
 # conformance/
 
-Contract recorder for `@vercel/sandbox@5.4.0`: runs the real TypeScript SDK
+Contract recorder for `@vercel/sandbox@5.4.1`: runs the real TypeScript SDK
 against a local stub server and captures exactly what it sends and requires
 back. Produces golden fixtures for a self-hosted Go backend.
 
@@ -13,7 +13,7 @@ server.
 
 ## Requirements
 
-- Node `>=22.19.0` — the `engines.node` floor of `@vercel/sandbox@5.4.0`
+- Node `>=22.19.0` — the `engines.node` floor of `@vercel/sandbox@5.4.1`
   (verified on v26.5.0). The conformance Make targets check this and fail with
   a clear message below the minimum.
 - npm (verified: 11.17.0) with public-registry access — needed **only** when
@@ -44,15 +44,23 @@ To install manually (or to prepare an offline tree):
 cd conformance && npm ci --no-audit --no-fund
 ```
 
-It uses the committed `package-lock.json`, which pins `5.4.0`.
+It uses the committed `package-lock.json`, which pins `5.4.1`.
 
-`@vercel/sandbox` is pinned to exactly `5.4.0`. API drift is a named risk;
+`@vercel/sandbox` is pinned to exactly `5.4.1`. API drift is a named risk;
 do not bump without re-recording `capture.jsonl`.
+
+The recorder opens its log with flags `"a"`, so a re-record APPENDS to the
+existing file instead of replacing it. Delete the artefacts first, or the
+committed evidence silently grows a second run:
+
+```sh
+rm -f capture.jsonl negatives.jsonl steps.jsonl zod-demands.jsonl
+```
 
 ## Run
 
 ```sh
-node driver.mjs        # 10 SDK operations against the recorder -> capture.jsonl, steps.jsonl
+node driver.mjs        # 11 SDK operations against the recorder -> capture.jsonl, steps.jsonl
 node negatives.mjs     # deliberate violations                     -> negatives.jsonl
 node zod-demands.mjs   # staged minimal bodies, proves required fields -> zod-demands.jsonl
 ```

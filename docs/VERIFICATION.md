@@ -47,7 +47,7 @@ The three live gates never start or build a server, and they forward
 
 `aiboxd dev conformance` runs on the `fake` backend on purpose: it proves the
 wire layer, not that a guest booted. It builds the daemon, starts it on a
-temporary config, and drives the real, unmodified `@vercel/sandbox@5.4.0`
+temporary config, and drives the real, unmodified `@vercel/sandbox@5.4.1`
 against it. The SDK's own zod validators are the oracle, so a pass means the
 vendor's client accepted the responses — not that a transcribed schema matched.
 
@@ -683,9 +683,9 @@ The daemon's own help is the manual page: `aiboxd help`, `aiboxd <command> -h`.
 Each is rendered from the same flag registrations the binary parses, so an option
 cannot be documented without existing.
 
-The wire contract is proven against `@vercel/sandbox` `5.4.0` — the version the
+The wire contract is proven against `@vercel/sandbox` `5.4.1` — the version the
 lockfile installs and the one every capture in `conformance/` records.
-`conformance/package.json` pins the exact `"5.4.0"` (not a caret range); later
+`conformance/package.json` pins the exact `"5.4.1"` (not a caret range); later
 releases may drift and have not been validated. `aiboxd sdk latest` reports the
 pin, the lockfile version and the registry's latest side by side so the drift is
 visible rather than discovered.

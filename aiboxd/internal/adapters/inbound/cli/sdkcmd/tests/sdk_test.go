@@ -199,7 +199,7 @@ func TestSDKLatestFindsTheRepoWithoutDir(t *testing.T) {
 // TestConformanceDependencyIsAnExactPin is the reproducibility contract: the
 // conformance suite is written against one SDK build, so package.json must name
 // it EXACTLY. A caret lets `npm install` move to 5.5.0 on a fresh checkout, and
-// every recorded result against 5.4.0 then describes a tree nobody can rebuild.
+// every recorded result against 5.4.1 then describes a tree nobody can rebuild.
 //
 // The pin is asserted through the command's own reader rather than a string match,
 // so the test states the rule ("no range operator") and not a spelling; the

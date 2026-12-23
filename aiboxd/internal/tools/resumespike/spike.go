@@ -4,7 +4,7 @@
 //
 // It may depend on domain slices, outbound adapter facades and composition wiring; the rule is enforced by internal/tools/resumespike/tests/imports_test.go.
 //
-// THE QUESTION. @vercel/sandbox 5.4.0 stop preserves the sandbox's writable
+// THE QUESTION. @vercel/sandbox 5.4.1 stop preserves the sandbox's writable
 // rootfs and resume boots a FRESH Firecracker VM from a reflink of it. The guest
 // kata-agent in a fresh VM has an empty process map — no sandbox, no containers,
 // no vsock sessions — so a resume must re-run the Provision RPC sequence.

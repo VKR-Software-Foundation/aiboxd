@@ -7,7 +7,7 @@ official Vercel Sandbox SDK at an `aiboxd` daemon instead of Vercel's API and th
 same SDK code runs your agent commands inside your own Kata Containers guest, on
 your own hardware. Each sandbox is a microVM, not a container.
 
-`AGPL-3.0-only` · `Go 1.27.5` · `@vercel/sandbox 5.4.0` · `amd64/x86_64` · `arm64/aarch64` —
+`AGPL-3.0-only` · `Go 1.27.5` · `@vercel/sandbox 5.4.1` · `amd64/x86_64` · `arm64/aarch64` —
 Licensed **AGPL-3.0-only**. Copyright (C) 2026 VKR Foundation LLC. Author:
 Valentin Kostuykovskiy Ramanovich.
 
@@ -101,7 +101,7 @@ unrelated pieces of software, and only one of them contains a sandbox runtime.
 
 `aiboxd` implements the wire contract `@vercel/sandbox` speaks, so the official
 SDK points at an `aiboxd` daemon instead of Vercel's API. That much is measured:
-`conformance/` runs the real, unmodified `@vercel/sandbox` `5.4.0` against this
+`conformance/` runs the real, unmodified `@vercel/sandbox` `5.4.1` against this
 daemon and treats its zod validators as the oracle.
 
 The route table covers what that SDK calls — create, get, list, delete, update,
@@ -161,7 +161,7 @@ aiboxd stop "$id"
 ```
 
 To prove the *SDK* rather than the CLI, run the conformance gate, which pins
-`@vercel/sandbox` `5.4.0` and runs the unmodified package against a fake daemon
+`@vercel/sandbox` `5.4.1` and runs the unmodified package against a fake daemon
 on an ephemeral port. It needs Node (`>=22.19.0`) and `npm ci` in
 `conformance/`:
 
@@ -788,7 +788,7 @@ console.log(await sandbox.fs.readFile("/vercel/sandbox/hello.txt", "utf8"));
 await sandbox.stop();
 ```
 
-This matches `@vercel/sandbox` 5.4.0 as exercised by `conformance/fs-write.mjs`
+This matches `@vercel/sandbox` 5.4.1 as exercised by `conformance/fs-write.mjs`
 and `conformance/guest.mjs`: `Sandbox.create` takes `baseUrl`, `token`,
 `teamId`, `projectId`, `image` and `timeout`; `runCommand` takes `{ cmd, args }`;
 `fs.writeFile(path, data)` resolves to `undefined`; `fs.readFile(path, "utf8")`
@@ -797,7 +797,7 @@ the SDK's `baseUrl` option; `VERCEL_SANDBOX_API_URL` also works as an env-var
 seam without passing `baseUrl`, and without either the SDK really hits Vercel.
 `teamId` and `projectId` are mandatory even with a custom `baseUrl` (the repo
 uses literal dummies `team_dummy`, `prj_dummy`; the daemon checks the token, not
-these ids). Install the SDK with `cd conformance && npm ci` (pins 5.4.0) or in
+these ids). Install the SDK with `cd conformance && npm ci` (pins 5.4.1) or in
 your own project.
 
 #### Routes
@@ -1070,7 +1070,7 @@ reload class:
 ## Verification
 
 Compatibility is measured, not asserted. The wire contract is proven against
-`@vercel/sandbox` `5.4.0` (the exact pin in `conformance/package.json`, not a
+`@vercel/sandbox` `5.4.1` (the exact pin in `conformance/package.json`, not a
 caret range; later releases may drift and have not been validated), and the
 real-guest half is proven by separate gates against `-backend=real`. Two of the
 gates below are now `aiboxd dev` verbs rather than `make` targets; the rest keep
@@ -1206,9 +1206,9 @@ ingest — are in [aiboxd/README.md](aiboxd/README.md) and
 ### Maturity
 
 This is an early-version service. The wire contract is proven against
-`@vercel/sandbox` `5.4.0` — the version the lockfile installs and the one every
+`@vercel/sandbox` `5.4.1` — the version the lockfile installs and the one every
 capture in `conformance/` records. `conformance/package.json` pins the exact
-`"5.4.0"` (not a caret range); later releases may drift and have not been
+`"5.4.1"` (not a caret range); later releases may drift and have not been
 validated. `aiboxd sdk latest` reports the pin, the lockfile version and the
 registry's latest side by side so the drift is visible rather than discovered.
 

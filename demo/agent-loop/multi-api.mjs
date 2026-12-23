@@ -14,7 +14,7 @@
 // them back.
 //
 // SDK SURFACE — read from the installed package, not remembered. The package
-// this file resolves is demo/agent-loop/node_modules/@vercel/sandbox (5.4.0,
+// this file resolves is demo/agent-loop/node_modules/@vercel/sandbox (5.4.1,
 // declared in ../../package.json). Line numbers are from that install:
 //   - runCommand: sandbox.d.ts:879
 //       `runCommand(params: RunCommandParams): Promise<CommandFinished>`

@@ -18,7 +18,7 @@ GOFMT   ?= gofmt
 UNSHARE ?= unshare
 AIBOXD_DIR := aiboxd
 CONFORMANCE_DIR := conformance
-# Minimum Node version: the engines.node floor of @vercel/sandbox 5.4.0
+# Minimum Node version: the engines.node floor of @vercel/sandbox 5.4.1
 # (conformance/node_modules/@vercel/sandbox/package.json). Checked at runtime.
 NODE_MIN := 22.19.0
 
@@ -195,7 +195,7 @@ conformance-fs: ## Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs A
 # sdk-latest — "am I on the latest?" for the @vercel/sandbox pin
 # ---------------------------------------------------------------------------
 #
-# The pin is EXACT (`5.4.0`), not a range, so the only thing that picks a build
+# The pin is EXACT (`5.4.1`), not a range, so the only thing that picks a build
 # is conformance/package.json itself — and the lockfile must agree with it:
 # `npm ci` in conformance/ installs exactly what
 # conformance/package-lock.json resolved, and `make conformance` therefore runs

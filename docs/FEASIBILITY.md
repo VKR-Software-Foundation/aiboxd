@@ -29,8 +29,8 @@ not argument.
   `ALL CHECKS PASSED`: jailer confinement, guest boot at a 256 MiB floor, two
   virtio-blk drives (read-only EROFS rootfs on `vda`, read-write artifact on
   `vdb`), guest networking in both directions, and exec through `kata-agent`.
-- **The wire contract is proven against the vendor's own client.** `make
-  conformance` drives the unmodified `@vercel/sandbox@5.4.0` against the
+- **The wire contract is proven against the vendor's own client.** `aiboxd dev
+  conformance` drives the unmodified `@vercel/sandbox@5.4.1` against the
   daemon and asserts 9/9 steps with the SDK's own zod validators as the oracle:
   create, the declared-ports route check, get, list, streaming and non-zero
   exits, stop, the stop/resume round-trip, and the explicit-snapshot lifecycle.

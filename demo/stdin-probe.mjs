@@ -46,14 +46,14 @@ import { fileURLToPath } from "node:url";
 // package.json — so a bare `import "@vercel/sandbox"` fails with
 // ERR_MODULE_NOT_FOUND (verified: it does). The repo's established pattern is
 // one package.json per Node entry point (conformance/package.json,
-// demo/agent-loop/package.json), each declaring "@vercel/sandbox": "5.4.0".
+// demo/agent-loop/package.json), each declaring "@vercel/sandbox": "5.4.1".
 //
 // The brief fixes this path at demo/stdin-probe.mjs and forbids adding
 // dependencies, so this resolves the @vercel/sandbox that IS already installed
 // under demo/agent-loop/node_modules rather than installing a second copy or
-// adding a package.json. Both installed copies are v5.4.0 and byte-identical
+// adding a package.json. Both installed copies are v5.4.1 and byte-identical
 // (demo/agent-loop/node_modules/@vercel/sandbox/package.json and
-// conformance/node_modules/@vercel/sandbox/package.json both read 5.4.0), so
+// conformance/node_modules/@vercel/sandbox/package.json both read 5.4.1), so
 // this is the same SDK the agent demo and the conformance suite drive.
 //
 // If neither install is present, the import below throws and the probe stops
@@ -75,7 +75,7 @@ try {
 
 // ------------------------------------------------------------ SDK API EVIDENCE
 //
-// Read from conformance/node_modules/@vercel/sandbox (v5.4.0, same version as
+// Read from conformance/node_modules/@vercel/sandbox (v5.4.1, same version as
 // demo/agent-loop/node_modules), NOT guessed:
 //
 //   - The stdin surface is `Command.writeStdin` / `Command.closeStdin`:
