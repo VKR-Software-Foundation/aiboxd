@@ -355,26 +355,35 @@ once it exists. Build as yourself first, then install as root, passing the
 built binary explicitly:
 
 ```sh
-# 1. build, as yourself — root cannot reach the repo
+# 1. build, as yourself
 cd aiboxd
 go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.0" -o aiboxd ./cmd/aiboxd
 
-# 2. install, as root, passing the built binary explicitly
+# 2. install, as root, passing absolute paths
 sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 ```
 
 Two things make the long form necessary rather than fussy:
 
-- **`-assets-dir` is CWD-relative.** The default is `assets`, resolved against
-  the current working directory. The second command runs as root from the
-  module directory, so left at the default it looks for `aiboxd/assets` and
-  refuses. Passing `"$PWD/../assets"` points it at the tree the repo root
-  holds.
+- **The elevated command does not keep your working directory.** `sudo` and
+  `pkexec` start the command in root's own directory, so a relative path
+  resolves somewhere you are not looking. `-assets-dir` defaults to `assets`,
+  and left at the default the installer looks under root's directory, finds
+  nothing and refuses with `the asset tree assets/ is incomplete` — even when
+  the tree is present in the directory you are standing in. The `$PWD` in the
+  command above is expanded by *your* shell before `sudo` runs, so both
+  operands arrive absolute. Absolute paths are the fix; permission is not the
+  problem here, and root can usually read the checkout fine.
 - **`-X ...versioncmd.Version` is what stamps the release.** `aiboxd version`
   prints the version compiled into the binary, and without the flag that is the
   development default rather than the version you intended to ship. `make` used
   to inject this for you; the invariant that every build of `cmd/aiboxd` passes
   LDFLAGS still holds, so keep the `-ldflags` when you build.
+
+Building as yourself and handing root a finished binary is still the right
+split, for two independent reasons: a `go` installed for one user is not on
+root's `PATH`, so root cannot build; and it keeps the privileged step to
+copying files rather than running a toolchain.
 
 To stage a tree without touching the host (packaging, inspection), add
 `-destdir`:
@@ -453,13 +462,14 @@ the log, and the `aiboxd` group is intentionally left in place.
 wrap, and both take the layout flags directly.
 
 Why the install is split into an unprivileged build and a privileged install:
-a build system cannot be what installs a self-contained binary. On a typical
-host root's `HOME` is `/var/roothome` (mode `0700`) and the repo sits under a
-`0700` home directory too, so root cannot even `stat` the checkout, and a `go`
-installed for one user is not on root's `PATH`. A privileged step that reaches
+a build system cannot be what installs a self-contained binary. A `go`
+installed for one user is not on root's `PATH`, so root cannot build; and the
+elevated command does not inherit your working directory, so a spec written as
+relative paths breaks the moment it is elevated. A privileged step that reaches
 into the build tree therefore fails on exactly the hosts you most want to
-install on. Building as yourself and handing root a finished binary means the
-privileged half needs nothing but the binary and the asset tree.
+install on. Building as yourself and handing root a finished binary, addressed
+by absolute paths, means the privileged half needs nothing but the binary and
+the asset tree.
 `aiboxd uninstall --purge` (or `make uninstall-purge`)
 additionally removes `<configdir>/config.toml` (default
 `/etc/aiboxd/config.toml`), the state directory recursively (token, jail,

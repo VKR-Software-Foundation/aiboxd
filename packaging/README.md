@@ -41,13 +41,16 @@ has nothing to report.
 
 ## Supported architecture
 
-The pinned VM assets support **amd64 / x86_64 only**. The Firecracker release
-ships x86_64 binaries and the Kata release archive is amd64. `aiboxd assets`
+The fetch planner handles **amd64 / x86_64 and arm64 / aarch64**: `aiboxd assets`
+selects the Firecracker release spelling (`x86_64` or `aarch64`) and the Kata
+archive (`amd64` or `arm64`) for the host, each with its own pinned hashes, and
 refuses any other host architecture with an error naming the observed and
-supported architectures instead of planning paths for the wrong architecture.
+supported ones.
 
-The Debian package declares `Architecture: amd64`; the Arch template declares
-`arch=('x86_64')`.
+The **packaging templates here cover amd64 only**: the Debian package declares
+`Architecture: amd64` and the Arch template declares `arch=('x86_64')`. arm64
+packaging metadata is a separate follow-up; the assets it would need are already
+fetchable.
 
 ## Pinned assets
 

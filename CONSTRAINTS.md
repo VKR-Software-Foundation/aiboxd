@@ -14,11 +14,12 @@ All commands run from the repository root unless stated otherwise.
 **Tooling note.** The Makefile is being retired in favour of the Go binary,
 which is self-contained. This is a two-phase change: Phase 1 (done) replaces the
 *install* instructions, which were the ones that actually broke — `make install`
-could not run as root on a host whose repo sits under a `0700` home directory
-with no system-wide `go`. Phase 2 adds `aiboxd dev check` / `aiboxd dev
-conformance` and deletes the Makefile targets. Until Phase 2 lands, the `make`
-target names in this document remain the authoritative way to run the suite, and
-nothing listed here has been removed.
+could not run as root on a host with no system-wide `go`, and its relative
+operands resolved against root's directory rather than the checkout. Phase 2
+adds `aiboxd dev check` / `aiboxd dev conformance` and deletes the Makefile
+targets. Until Phase 2 lands, the `make` target names in this document remain
+the authoritative way to run the suite, and nothing listed here has been
+removed.
 
 ---
 

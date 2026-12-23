@@ -200,15 +200,19 @@ sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 ```
 
 `-assets-dir` defaults to `assets` **relative to the current working
-directory**, and the privileged command runs from the module directory, so it
-must be passed explicitly. `-X ...versioncmd.Version` is what stamps the
+directory**, and the privileged command does not keep your working directory —
+it starts in root's — so it must be passed explicitly. `$PWD` is expanded by
+your own shell before `sudo` runs, so the operand reaches the installer
+absolute. `-X ...versioncmd.Version` is what stamps the
 release version into the binary; every build of `cmd/aiboxd` should pass it.
 
 The Makefile's `install` target used to orchestrate these two steps and is
 being retired in favour of the binary installing itself. Nothing needs a build
 system at install time, and the privileged step needs no access to the build
-tree — root cannot read a checkout under a `0700` home directory, and a
-per-user `go` is not on root's `PATH`.
+tree: a per-user `go` is not on root's `PATH`, so root cannot build, and the
+elevated command starts in root's own directory rather than yours, so anything
+given as a relative path breaks. Address the privileged step with absolute
+paths and it needs nothing but the finished binary and the asset tree.
 
 | what | where | how |
 |---|---|---|
