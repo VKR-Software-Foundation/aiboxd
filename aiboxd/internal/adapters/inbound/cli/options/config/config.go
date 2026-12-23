@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"flag"
 	"strings"
 
@@ -165,13 +166,35 @@ func ResolveConfigWith(rootArgs, argv []string, env EnvLookup, shadow []string,
 
 // ResolveConfigFile validates ONE config file and nothing else.
 func ResolveConfigFile(path string) (*model.Options, RootConfig, *sharedconfig.Doc, error) {
-	fs := flags.NewFlagSet()
-	o := flags.RegisterFlagsExcept(fs, nil)
-
 	doc, err := sharedconfig.Read(path)
 	if err != nil {
 		return nil, RootConfig{}, nil, err
 	}
+	return resolveConfigDoc(path, doc)
+}
+
+// ResolveConfigBody validates ONE candidate config body already held in memory,
+// touching no filesystem at all. path is used for nothing but error messages.
+//
+// This is ResolveConfigFile's validation half with the open() removed: the same
+// sharedconfig.Parse, the same Apply, the same checks. Callers that have the
+// bytes - a config set's candidate - must use it instead of writing the body to
+// a temp file, because creating that temp file needs a privilege the caller may
+// not have and does not need.
+func ResolveConfigBody(path string, body []byte) (*model.Options, RootConfig, *sharedconfig.Doc, error) {
+	doc, err := sharedconfig.Parse(path, bytes.NewReader(body))
+	if err != nil {
+		return nil, RootConfig{}, nil, err
+	}
+	return resolveConfigDoc(path, doc)
+}
+
+// resolveConfigDoc is the shared tail of both: apply the doc to a flag set, then
+// run the same asset and auth checks.
+func resolveConfigDoc(path string, doc *sharedconfig.Doc) (*model.Options, RootConfig, *sharedconfig.Doc, error) {
+	fs := flags.NewFlagSet()
+	o := flags.RegisterFlagsExcept(fs, nil)
+
 	logFile, err := sharedconfig.Apply(doc, configSchema(), fs)
 	if err != nil {
 		return nil, RootConfig{}, nil, err

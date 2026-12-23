@@ -257,6 +257,16 @@ func ResolveConfigFile(path string) (*Options, RootConfig, *Doc, error) {
 	return &Options{Options: *o}, root, doc, err
 }
 
+// ResolveConfigBody validates a candidate config body already in memory, opening
+// no file. Same checks as ResolveConfigFile; the path only labels errors.
+func ResolveConfigBody(path string, body []byte) (*Options, RootConfig, *Doc, error) {
+	o, root, doc, err := config.ResolveConfigBody(path, body)
+	if o == nil {
+		return nil, root, doc, err
+	}
+	return &Options{Options: *o}, root, doc, err
+}
+
 func ParseRootFlag(args []string) (RootConfig, error) { return config.ParseRootFlag(args) }
 
 func OpenLog(path string, fallback io.Writer) (io.Writer, func() error, error) {

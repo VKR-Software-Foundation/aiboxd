@@ -3,7 +3,6 @@ package configwrite
 import (
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -84,56 +83,52 @@ func removeKey(body, key string) (string, bool) {
 }
 
 // validateBody applies the SAME validator configcmd uses to a candidate body,
-// from memory, so a refused candidate never reaches the disk. The text goes
-// through a temp file only because the validator opens a path; the file is
-// removed before this returns and is never the config file.
+// from memory, so a refused candidate never reaches the disk.
+//
+// Nothing here touches the filesystem and path is used only to label errors. The
+// body is parsed with the existing TOML parser (sharedconfig.Parse, reached
+// through options.ResolveConfigBody) rather than written to a temp file first:
+// creating a temp file in the config's directory needs WRITE permission on that
+// directory, which is a different and stronger privilege than the write
+// permission on the config file itself, and a group member who may edit the file
+// in a root-owned /etc/aiboxd must not be refused before their value is even
+// looked at.
 func validateBody(path, body string) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-validate-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := io.WriteString(tmp, body); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	_, _, _, err = options.ResolveConfigFile(name)
+	_, _, _, err := options.ResolveConfigBody(path, []byte(body))
 	return err
 }
 
-// writeAtomic replaces path with body through a temp file in the same directory:
-// write, fsync, chmod to the original mode, rename.
+// writeAtomic replaces path's contents with body by writing the EXISTING file in
+// place: open it O_WRONLY|O_TRUNC, write, fsync, close.
+//
+// It does not write a temp file and rename: rename(2) into a directory requires
+// write permission on that directory, so the rename form demanded a privilege
+// the caller does not need and may not have. Opening path for writing needs only
+// the permission the caller already has on the file.
+//
+// Because the write goes to the file's own inode, the mode and the owner are
+// left exactly as they were; there is no chmod and no new inode to get them
+// wrong.
+//
+// TRADE-OFF, accepted deliberately: a write interrupted mid-way (power loss,
+// SIGKILL) can leave a truncated file, which the rename form could not. The
+// mitigation is the caller's ordering - the candidate has already been validated
+// from memory, so the file was known-good before the call and the body being
+// written is known-good, and every refusal happens before this point.
 func writeAtomic(path, body string) error {
-	info, err := os.Stat(path)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".config-*")
-	if err != nil {
+	if _, err := io.WriteString(f, body); err != nil {
+		f.Close()
 		return err
 	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := io.WriteString(tmp, body); err != nil {
-		tmp.Close()
+	if err := f.Sync(); err != nil {
+		f.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(name, info.Mode().Perm()); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return f.Close()
 }
 
 // setKey rewrites one key's line in body, reporting the previous value whether

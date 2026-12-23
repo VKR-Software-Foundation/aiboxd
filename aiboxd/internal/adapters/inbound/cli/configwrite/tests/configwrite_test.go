@@ -442,3 +442,104 @@ func TestKeys(t *testing.T) {
 		}
 	}
 }
+
+// readonlyDir builds a config 0644 inside a directory chmodded 0555: the file is
+// writable, the directory is not. That is the installed host's shape - root owns
+// /etc/aiboxd, a group member may write config.toml - and it is what made
+// `config set` fail with a permission error on a temp file.
+//
+// It skips as uid 0: root ignores directory permissions, so every assertion here
+// would pass vacuously and the regression would go unnoticed.
+func readonlyDir(t *testing.T, body string) string {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("skipping as uid 0: root ignores directory permissions, so the " +
+			"read-only-directory case would pass vacuously without proving the fix")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatalf("chmod file: %v", err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatalf("chmod dir: %v", err)
+	}
+	// t.TempDir's cleanup chmods nothing, so restore write permission for it.
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	return path
+}
+
+// TestSetInReadonlyDirectory is the regression: a config file the caller may
+// write, in a directory they may not. Neither validating the candidate nor
+// writing it may need to create anything in that directory.
+func TestSetInReadonlyDirectory(t *testing.T) {
+	path := readonlyDir(t, validConfig)
+	_, stderr, code := run("-config", path, "set", "http", "127.0.0.1:9999")
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0; stderr=%s", code, stderr)
+	}
+	want := strings.Replace(validConfig, `http = "127.0.0.1:8081"`, `http = "127.0.0.1:9999"`, 1)
+	if got := read(t, path); got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+}
+
+// TestSetKeepsModeAndOwner: the write goes to the file's own inode, so neither
+// its mode nor its owner may change.
+func TestSetKeepsModeAndOwner(t *testing.T) {
+	path := writeConfig(t, validConfig)
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat before: %v", err)
+	}
+	if _, stderr, code := run("-config", path, "set", "http", "127.0.0.1:9090"); code != 0 {
+		t.Fatalf("exit = %d, want 0; stderr=%s", code, stderr)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat after: %v", err)
+	}
+	if got, want := after.Mode().Perm(), os.FileMode(0o640); got != want {
+		t.Errorf("mode = %v, want %v", got, want)
+	}
+	if !os.SameFile(before, after) {
+		t.Errorf("the file was replaced by a new inode; the in-place write must keep it")
+	}
+}
+
+// TestRefusedValueLeavesFileByteIdenticalInReadonlyDirectory: validate-before-write
+// still holds now that validation reads no file, and the refusal happens before
+// the real file is opened for writing.
+func TestRefusedValueLeavesFileByteIdenticalInReadonlyDirectory(t *testing.T) {
+	path := readonlyDir(t, validConfig)
+	before := read(t, path)
+	_, stderr, code := run("-config", path, "set", "max-sandboxes", "not-a-number")
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1; stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stderr, "refused") || !strings.Contains(stderr, "max-sandboxes") {
+		t.Errorf("stderr = %q, want a refusal naming max-sandboxes", stderr)
+	}
+	if got := read(t, path); got != before {
+		t.Errorf("file changed after a refused value: %q", got)
+	}
+}
+
+// TestUnsetInReadonlyDirectory: unset shares the same validate-then-write path,
+// so it must work for a group member too.
+func TestUnsetInReadonlyDirectory(t *testing.T) {
+	path := readonlyDir(t, "backend = \"fake\"\nmax-sandboxes = 4\n")
+	_, stderr, code := run("-config", path, "unset", "max-sandboxes")
+	if code != 0 {
+		t.Fatalf("exit = %d, want 0; stderr=%s", code, stderr)
+	}
+	if got, want := read(t, path), "backend = \"fake\"\n"; got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+}

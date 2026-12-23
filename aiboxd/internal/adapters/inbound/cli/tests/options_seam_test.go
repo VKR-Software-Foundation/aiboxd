@@ -345,6 +345,7 @@ var optionsPublicExports = map[string]bool{
 	"func:RegisterSandboxGroupFlags": true,
 	"func:RenderRootHelp":            true, "func:RequiredFlagNames": true,
 	"func:ResolveConfig": true, "func:ResolveConfigFile": true,
+	"func:ResolveConfigBody": true,
 	"func:ResolveConfigWith": true, "func:RootFlagSet": true,
 	"func:RootHelp": true, "func:RootHelpWithTable": true,
 	"func:RunFlagSet": true, "func:RunUsage": true,
