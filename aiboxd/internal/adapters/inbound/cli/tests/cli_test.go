@@ -10,6 +10,7 @@ import (
 
 	rootcli "aiboxd/internal/adapters/inbound/cli"
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/inbound/cli/versioncmd"
 )
 
 // cli is cliMain with the daemon's environment cleared per test, so a variable
@@ -215,11 +216,11 @@ func TestVersionExitsZeroAndPrintsAVersion(t *testing.T) {
 		t.Fatalf("version exited %d (stderr %q)", code, stderr)
 	}
 	for _, want := range []string{
-		"aiboxd " + rootcli.Version,
-		"go " + rootcli.GoVersion(),
-		"firecracker: " + rootcli.FirecrackerVersion,
-		"kata: " + rootcli.KataVersion,
-		"assets: firecracker=" + rootcli.FirecrackerVersion + " kata=" + rootcli.KataVersion,
+		"aiboxd " + versioncmd.Version,
+		"go " + versioncmd.GoVersion(),
+		"firecracker: " + versioncmd.FirecrackerVersion,
+		"kata: " + versioncmd.KataVersion,
+		"assets: firecracker=" + versioncmd.FirecrackerVersion + " kata=" + versioncmd.KataVersion,
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("version output does not contain %q:\n%s", want, stdout)
@@ -236,8 +237,8 @@ func TestVersionExitsZeroAndPrintsAVersion(t *testing.T) {
 func TestVersionPrintsEachPinOnce(t *testing.T) {
 	_, stdout, _ := cli(t, nil, "version")
 	for _, pin := range []string{
-		"firecracker=" + rootcli.FirecrackerVersion,
-		"kata=" + rootcli.KataVersion,
+		"firecracker=" + versioncmd.FirecrackerVersion,
+		"kata=" + versioncmd.KataVersion,
 	} {
 		if n := strings.Count(stdout, pin); n != 1 {
 			t.Errorf("version output contains %q %d time(s), want 1:\n%s", pin, n, stdout)
@@ -254,7 +255,7 @@ func TestVersionIgnoresAConfigFile(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("version -config <broken> exited %d; it must not read the config (%q)", code, stderr)
 	}
-	if !strings.Contains(stdout, "aiboxd "+rootcli.Version) {
+	if !strings.Contains(stdout, "aiboxd "+versioncmd.Version) {
 		t.Errorf("version printed no version line: %q", stdout)
 	}
 }

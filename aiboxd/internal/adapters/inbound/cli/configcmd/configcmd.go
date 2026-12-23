@@ -7,16 +7,20 @@ import (
 	"strconv"
 	"strings"
 
+	"aiboxd/internal/adapters/inbound/cli/configwrite"
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/inbound/cli/ui"
 )
 
 // This file is `aiboxd config`: validate one config file and print the values it
-// PARSED, without applying the environment, the run flags or any host read.
+// PARSED, without applying the environment, the run flags or any host read — and,
+// when the first positional is set|get|unset|keys, ROUTE to configwrite's verbs.
 //
-// It is read-only in the same strong sense as `status`: it opens the config file
-// (and the working directory, to resolve a relative -assets-dir exactly as `run`
-// does) and nothing else. It does not stat the assets, read resolv.conf, resolve
-// the uid policy from the cwd, open the log, or touch the token file.
+// The validator half is read-only in the same strong sense as `status`: it opens
+// the config file (and the working directory, to resolve a relative -assets-dir
+// exactly as `run` does) and nothing else. It does not stat the assets, read
+// resolv.conf, resolve the uid policy from the cwd, open the log, or touch the
+// token file.
 //
 // The path is REQUIRED and there is no default and no AIBOXD_CONFIG fallback: a
 // validation command that silently validated a different file than the one the
@@ -30,25 +34,89 @@ import (
 // value itself is never printed, in any output or error.
 const authTokenRedacted = "(redacted)"
 
-// configUsage is `config -h`: the command's own page, with only the flags it
-// accepts — the root's -config and its own -json.
+// Usage is `config -h`: the command's own page. It carries BOTH faces — the
+// validator's usage and the four editing verbs — because they are one command
+// from the operator's side, and a page that showed only half of it would hide
+// the verbs from everyone who never reads past `-h`.
+//
+// The verb table comes from configwrite.VerbSections, so the four verbs are
+// described once and rendered here.
 func Usage() string {
 	fs := options.NewFlagSet()
 	fs.String(options.ConfigFlagName(), "", "TOML settings file to validate")
 	fs.Bool(options.JSONFlagName, false, "emit the parsed values as JSON")
-	return options.PlainCommandPage("config",
-		"Validate a config file and print its parsed values.",
-		fs,
-		[]string{
-			"  aiboxd -config /etc/aiboxd/config.toml config",
-			"  aiboxd config -config /etc/aiboxd/config.toml -json",
-		})
+	sections := append([]ui.Section{
+		{Header: "NAME", Lines: []string{"  aiboxd config - " + configSummary}},
+		{Header: "SYNOPSIS", Lines: []string{
+			"  aiboxd config [OPTIONS]              validate and print the parsed values",
+			"  aiboxd config VERB [OPTIONS] [ARGS]  edit one key: " + verbNamesList(),
+		}},
+		{Header: "DESCRIPTION", Lines: ui.WrapParagraph(configDescription)},
+		ui.OptionsSection("OPTIONS", ui.OptionEntries(fs, nil)),
+	}, configwrite.VerbSections()...)
+	sections = append(sections,
+		ui.Section{Header: "EXIT STATUS", Lines: ui.ExitStatusLines()},
+		ui.Section{Header: "EXAMPLES", Lines: configExamples},
+		ui.Section{Header: "SEE ALSO", Lines: []string{"  aiboxd(8)"}},
+	)
+	return options.ManualPage(sections...)
 }
 
-// configCmd is `config`'s body. It returns the process exit code; a usage error is
-// 2, a failed validation is 1, and success is 0.
+// configSummary is the command's one-line description, from ONE string: the NAME
+// line, the root page's COMMANDS row and the router's own words.
+const configSummary = "validate a config file and print its parsed values, or edit one key"
+
+// configDescription is the prose half of the page: what the bare form does and
+// what the verbs do, in the same paragraph.
+const configDescription = "With no verb, validate a config file and print the values it PARSED: " +
+	"the file's own words, not the defaults, with the auth token always redacted. " +
+	"-config is required and there is no default path and no environment fallback. " +
+	"With a verb, edit ONE key of an existing file in place and report whether the " +
+	"running daemon needs a reload or a restart. The verbs never create a file."
+
+// configExamples is the EXAMPLES block: one line per face of the command.
+var configExamples = []string{
+	"  aiboxd -config /etc/aiboxd/config.toml config",
+	"  aiboxd config -config /etc/aiboxd/config.toml -json",
+	"  aiboxd -config /etc/aiboxd/config.toml config set max-sandboxes 8",
+	"  aiboxd config set -json -reload max-sandboxes 8",
+	"  aiboxd config get http    aiboxd config unset dns    aiboxd config keys",
+}
+
+// verbNamesList is the four verb names as the SYNOPSIS line spells them.
+func verbNamesList() string { return strings.Join(configwrite.VerbNames(), "|") }
+
+// firstPositionalIsVerb reports whether argv's first non-flag word is one of the
+// four editing verbs. A flag's VALUE is skipped: `-config` is already split off,
+// but -json (if it ever takes a value) must not be mistaken for a verb.
+func firstPositionalIsVerb(argv []string) bool {
+	for _, a := range argv {
+		if strings.HasPrefix(a, "-") && a != "-" {
+			continue
+		}
+		return configwrite.IsVerb(a)
+	}
+	return false
+}
+
+// configCmd is `config`'s body: a ROUTER. A first POSITIONAL of set|get|unset|keys
+// is an editing verb and the whole argv goes to configwrite, which owns the verb
+// pages, the flags and the arity rules. Anything else falls through to the
+// validator, whose behavior is byte-for-byte what it was before the verbs
+// existed. It returns the process exit code; a usage error is 2, a failed
+// validation is 1, and success is 0.
 func Run(args []string, stdout, stderr io.Writer) int {
 	rootArgs, cmdArgs := options.SplitRootConfig(args)
+
+	// The verb is the FIRST POSITIONAL, not cmdArgs[0]: -config is already gone
+	// (split above), and -json may precede the verb, so `config -json set ...`
+	// still reaches the verb.
+	//
+	// The verb check comes BEFORE the help check, because a -h that belongs to a
+	// verb is the verb's page (`config set -h`), not the group's.
+	if firstPositionalIsVerb(cmdArgs) {
+		return configwrite.RunWith(args, stdout, stderr, nil)
+	}
 
 	// A help request is a page and a 0, like every flat command. cliMain answers
 	// this for a registered flat command; it is handled here too so the command

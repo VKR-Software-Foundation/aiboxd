@@ -51,6 +51,7 @@ func importViolation(p cliPkg, name, path string, allowed map[string]bool) strin
 //	sandboxverbs → backend
 //	daemonverbs → sandboxverbs
 //	install → sdkcmd
+//	versioncmd → options, ui
 //	backend → options
 //	testhelp → options (test-only seam)
 //	everything → options, ui
@@ -80,6 +81,7 @@ var cliPackages = []cliPkg{
 			"aiboxd/internal/adapters/inbound/cli/sdkcmd",
 			"aiboxd/internal/adapters/inbound/cli/statuscmd",
 			"aiboxd/internal/adapters/inbound/cli/ui",
+			"aiboxd/internal/adapters/inbound/cli/versioncmd",
 			"aiboxd/internal/adapters/outbound/host/assets",
 		},
 	},
@@ -198,8 +200,21 @@ var cliPackages = []cliPkg{
 		path: "aiboxd/internal/adapters/inbound/cli/configcmd",
 		dir:  "configcmd",
 		allowed: []string{
+			"aiboxd/internal/adapters/inbound/cli/configwrite",
 			"aiboxd/internal/adapters/inbound/cli/options",
+			"aiboxd/internal/adapters/inbound/cli/ui",
 			"aiboxd/internal/shared/config",
+		},
+	},
+	{
+		path: "aiboxd/internal/adapters/inbound/cli/configwrite",
+		dir:  "configwrite",
+		allowed: []string{
+			"aiboxd/internal/adapters/inbound/cli/options",
+			"aiboxd/internal/adapters/inbound/cli/ui",
+			"aiboxd/internal/adapters/outbound/host/install/config",
+			"aiboxd/internal/adapters/outbound/host/install/options",
+			"aiboxd/internal/adapters/outbound/host/install/systemd",
 		},
 	},
 	{
@@ -214,6 +229,14 @@ var cliPackages = []cliPkg{
 	{
 		path: "aiboxd/internal/adapters/inbound/cli/sdkcmd",
 		dir:  "sdkcmd",
+		allowed: []string{
+			"aiboxd/internal/adapters/inbound/cli/options",
+			"aiboxd/internal/adapters/inbound/cli/ui",
+		},
+	},
+	{
+		path: "aiboxd/internal/adapters/inbound/cli/versioncmd",
+		dir:  "versioncmd",
 		allowed: []string{
 			"aiboxd/internal/adapters/inbound/cli/options",
 			"aiboxd/internal/adapters/inbound/cli/ui",

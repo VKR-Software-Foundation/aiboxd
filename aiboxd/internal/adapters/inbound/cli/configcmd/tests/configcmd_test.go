@@ -1,14 +1,17 @@
 package tests
 
 import (
-	"aiboxd/internal/adapters/inbound/cli/configcmd"
-	"aiboxd/internal/adapters/inbound/cli/options"
-	"aiboxd/internal/adapters/inbound/cli/testhelp"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"aiboxd/internal/adapters/inbound/cli/configcmd"
+	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/inbound/cli/testhelp"
 )
 
 // This file pins `aiboxd config`: validate a config file and print the values it
@@ -481,10 +484,214 @@ func TestConfigIsDispatchedByName(t *testing.T) {
 
 // runConfig runs `aiboxd config <args...>` in-process and returns its exit code
 // and streams. The verb is reached through its own entry point because this
-// package must not import the root dispatcher.
+// package must not import the root dispatcher. args is the argv AFTER the
+// command name: pass "-config", p, "keys" — not "config", "-config", p, "keys".
 func runConfig(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errb strings.Builder
 	code = configcmd.Run(args, &out, &errb)
 	return code, out.String(), errb.String()
+}
+
+// This second half pins the ROUTER: `aiboxd config` is one command with two
+// faces. A first argument of set|get|unset|keys is a verb and is dispatched to
+// configwrite; anything else falls through to the validator, whose behavior is
+// byte-for-byte what it was before the verbs existed.
+
+// TestConfigBareCallIsUnchanged pins the tap root of the router: BARE
+// `aiboxd config` with a -config path still prints the validator's report,
+// stdout only, exit 0 — the verb table is not consulted and does not shadow it.
+//
+// MUTATION: make the router treat the first argument as a verb position and
+// `config -config <path>` becomes "needs a verb" → red.
+func TestConfigBareCallIsUnchanged(t *testing.T) {
+	p := testhelp.ConfigFile(t, configValidAll)
+	want := "config: " + p + "\n" +
+		"auth-token: (redacted)\n" +
+		"backend: \"real\"\n" +
+		"dns: [\"192.0.2.53\"]\n" +
+		"mem: 512\n" +
+		"log.file: \"/var/log/aiboxd.log\"\n"
+
+	for _, args := range [][]string{
+		{"-config", p},
+		{"-config=" + p},
+		{"-json=false", "-config", p},
+	} {
+		code, stdout, stderr := runConfig(t, args...)
+		if code != options.ExitOK {
+			t.Fatalf("%v exited %d, want 0; stdout=%q stderr=%q", args, code, stdout, stderr)
+		}
+		if stderr != "" {
+			t.Errorf("%v wrote stderr on success: %q", args, stderr)
+		}
+		if stdout != want {
+			t.Errorf("%v stdout:\n%q\nwant:\n%q", args, stdout, want)
+		}
+	}
+}
+
+// TestConfigBareCallStillRequiresAPath: the router must not invent a default
+// path, not even for a verb-shaped argv. With no -config the validator's own
+// usage refusal is unchanged: exit 2, stdout empty, and -config named.
+func TestConfigBareCallStillRequiresAPath(t *testing.T) {
+	for _, args := range [][]string{
+		nil,
+		{"-json"},
+	} {
+		code, stdout, stderr := runConfig(t, args...)
+		if code != options.ExitUsage {
+			t.Errorf("%v exited %d, want %d; stderr=%q", args, code, options.ExitUsage, stderr)
+		}
+		if stdout != "" {
+			t.Errorf("%v printed %q on stdout on a usage error", args, stdout)
+		}
+		if !strings.Contains(stderr, "-config") {
+			t.Errorf("%v refusal does not name -config: %q", args, stderr)
+		}
+	}
+}
+
+// TestConfigSetGetUnsetKeysAreReachable: each verb is dispatched from under
+// `config` and the file is edited. The key under test is http, a restart-only
+// key, so no systemctl seam is needed.
+func TestConfigSetGetUnsetKeysAreReachable(t *testing.T) {
+	p := testhelp.ConfigFile(t, "backend = \"fake\"\nhttp = \"127.0.0.1:8081\"\n")
+
+	code, stdout, stderr := runConfig(t, "-config", p, "keys")
+	if code != options.ExitOK {
+		t.Fatalf("config keys exited %d, want 0; stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout, "http") {
+		t.Errorf("config keys output %q does not list http", stdout)
+	}
+
+	code, stdout, stderr = runConfig(t, "-config", p, "set", "http", "127.0.0.1:9090")
+	if code != options.ExitOK {
+		t.Fatalf("config set exited %d, want 0; stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout, "restart required") {
+		t.Errorf("config set stdout = %q, want the class line", stdout)
+	}
+
+	code, stdout, stderr = runConfig(t, "-config", p, "get", "http")
+	if code != options.ExitOK {
+		t.Fatalf("config get exited %d, want 0; stderr=%q", code, stderr)
+	}
+	if stdout != "127.0.0.1:9090\n" {
+		t.Errorf("config get stdout = %q, want the new value", stdout)
+	}
+
+	code, stdout, stderr = runConfig(t, "-config", p, "unset", "http")
+	if code != options.ExitOK {
+		t.Fatalf("config unset exited %d, want 0; stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stdout, "http unset") {
+		t.Errorf("config unset stdout = %q", stdout)
+	}
+
+	// The root -config works on the far side of the verb too.
+	code, _, stderr = runConfig(t, "keys", "-config", p)
+	if code != options.ExitOK {
+		t.Errorf("config keys -config exited %d, want 0; stderr=%q", code, stderr)
+	}
+}
+
+// TestConfigNewVerbsUseTheValidator: the verbs keep configwrite's rules — the
+// file is never created — and a value the validator rejects changes nothing.
+func TestConfigNewVerbsUseTheValidator(t *testing.T) {
+	absent := filepath.Join(t.TempDir(), "absent.toml")
+	code, stdout, stderr := runConfig(t, "-config", absent, "set", "http", "127.0.0.1:9090")
+	if code != options.ExitFail {
+		t.Fatalf("set on a missing file exited %d, want 1; stderr=%q", code, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout must be empty on failure: %q", stdout)
+	}
+	if !strings.Contains(stderr, "does not exist") {
+		t.Errorf("stderr = %q, want an explicit missing-file refusal", stderr)
+	}
+	if _, err := os.Stat(absent); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file was created; stat err = %v", err)
+	}
+
+	p := testhelp.ConfigFile(t, "backend = \"fake\"\nmax-sandboxes = 4\n")
+	before := configBody(t, p)
+	if code, _, _ := runConfig(t, "-config", p, "set", "max-sandboxes", "lots"); code == options.ExitOK {
+		t.Errorf("set to an invalid value exited 0, want a refusal")
+	}
+	if got := configBody(t, p); got != before {
+		t.Errorf("the file changed after a refused value: %q", got)
+	}
+}
+
+// TestConfigHelpListsTheFourVerbs: `aiboxd config -h` is ONE page carrying both
+// faces — the validator's usage and the four verbs — so an operator who types
+// `-h` sees everything the command can do.
+//
+// MUTATION: print only the validator page → red on the missing verbs.
+func TestConfigHelpListsTheFourVerbs(t *testing.T) {
+	page := configcmd.Usage()
+	for _, want := range []string{
+		"aiboxd config",
+		"-config",
+		"-json",
+		"VERBS",
+		"set ",
+		"get ",
+		"unset ",
+		"keys",
+		"RELOAD",
+		"EXIT STATUS",
+		"EXAMPLES",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("`config -h` does not contain %q:\n%s", want, page)
+		}
+	}
+
+	code, stdout, stderr := runConfig(t, "-h")
+	if code != options.ExitOK {
+		t.Fatalf("config -h exited %d, want 0; stderr=%q", code, stderr)
+	}
+	if stdout != page {
+		t.Errorf("config -h did not print the page:\n%q", stdout)
+	}
+}
+
+// TestConfigVerbHelpHasItsOwnPage: `aiboxd config set -h` documents set alone:
+// it names `config set` and carries set's own flags (-reload), which get does
+// not have, so a verb page is not the group page wearing a verb name.
+func TestConfigVerbHelpHasItsOwnPage(t *testing.T) {
+	for _, verb := range []string{"set", "get", "unset", "keys"} {
+		code, stdout, stderr := runConfig(t, verb, "-h")
+		if code != options.ExitOK {
+			t.Errorf("config %s -h exited %d, want 0; stderr=%q", verb, code, stderr)
+			continue
+		}
+		if !strings.Contains(stdout, "config "+verb) {
+			t.Errorf("config %s -h does not name the verb:\n%s", verb, stdout)
+		}
+		if stdout == configcmd.Usage() {
+			t.Errorf("config %s -h printed the group page, not the verb's", verb)
+		}
+	}
+	_, stdout, _ := runConfig(t, "set", "-h")
+	if !strings.Contains(stdout, "-reload") {
+		t.Errorf("config set -h does not document -reload:\n%s", stdout)
+	}
+	_, stdout, _ = runConfig(t, "get", "-h")
+	if strings.Contains(stdout, "-reload") {
+		t.Errorf("config get -h documents -reload, which get does not accept:\n%s", stdout)
+	}
+}
+
+// configBody reads the config file's bytes, failing the test on a read error.
+func configBody(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(b)
 }

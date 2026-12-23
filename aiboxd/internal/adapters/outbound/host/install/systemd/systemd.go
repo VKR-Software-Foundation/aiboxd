@@ -142,3 +142,18 @@ func ReloadUnit(opts *options.Opts, stderr io.Writer) int {
 		{"daemon-reload"},
 	}, stderr)
 }
+
+// SignalReload sends the running daemon a SIGHUP, which is what makes it re-read
+// its config and apply the reloadable keys (daemonrun/reload.go). It is the
+// counterpart of the unit's `ExecReload=/bin/kill -HUP $MAINPID`.
+//
+// It is NOT ReloadUnit: `systemctl daemon-reload` only re-reads unit files and
+// never reaches the process, so using it for `config set -reload` would report a
+// reload that never happened. The classification is shared because the failure
+// modes are the same ones: no systemd (warn and skip), no unit (warn and
+// continue), anything else fatal.
+func SignalReload(opts *options.Opts, stderr io.Writer) int {
+	return runSystemdSteps(opts, "aiboxd config set", [][]string{
+		{"kill", "-HUP", "aiboxd.service"},
+	}, stderr)
+}

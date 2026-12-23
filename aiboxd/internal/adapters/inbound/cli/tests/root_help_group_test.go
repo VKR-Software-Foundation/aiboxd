@@ -131,6 +131,38 @@ func TestHelpGroupVerbMatchesVerbHelp(t *testing.T) {
 	}
 }
 
+// TestConfigVerbHelpIsNotSwallowedByTheDispatcher: `config` dispatches its own
+// verbs (set|get|unset|keys), so the ROOT dispatcher must not answer
+// `aiboxd config set -h` itself with the group page. That bug lives one level
+// above configcmd.Run, so only a dispatch-level test catches it.
+//
+// MUTATION: drop `group: true` from config's dispatch-table entry → red, every
+// verb's -h prints the group page.
+func TestConfigVerbHelpIsNotSwallowedByTheDispatcher(t *testing.T) {
+	for _, verb := range []string{"set", "get", "unset", "keys"} {
+		t.Run(verb, func(t *testing.T) {
+			code, stdout, stderr := cli(t, nil, "config", verb, "-h")
+			if code != 0 || stderr != "" {
+				t.Fatalf("config %s -h exited %d with stderr %q, want 0 and empty",
+					verb, code, stderr)
+			}
+			if !strings.Contains(stdout, "aiboxd config "+verb+" -") {
+				t.Errorf("config %s -h does not name the verb:\n%s", verb, stdout)
+			}
+		})
+	}
+	// And the bare page is still the whole command's.
+	code, stdout, stderr := cli(t, nil, "config", "-h")
+	if code != 0 || stderr != "" {
+		t.Fatalf("config -h exited %d with stderr %q, want 0 and empty", code, stderr)
+	}
+	for _, want := range []string{"VERBS", "set", "get", "unset", "keys"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("config -h does not list %q:\n%s", want, stdout)
+		}
+	}
+}
+
 // TestHelpGroupStillPrintsGroupPage pins `help <group>` without a verb:
 // forwarding only applies when a verb is named.
 func TestHelpGroupStillPrintsGroupPage(t *testing.T) {

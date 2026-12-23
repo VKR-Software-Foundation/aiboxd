@@ -15,6 +15,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/sandboxverbs"
 	"aiboxd/internal/adapters/inbound/cli/sdkcmd"
 	"aiboxd/internal/adapters/inbound/cli/statuscmd"
+	"aiboxd/internal/adapters/inbound/cli/versioncmd"
 	"aiboxd/internal/adapters/outbound/host/assets"
 )
 
@@ -83,8 +84,8 @@ var commands = map[string]command{
 	},
 	"version": {
 		summary: "print version, toolchain and pinned assets",
-		usage:   VersionUsage,
-		run:     VersionCmd,
+		usage:   versioncmd.VersionUsage,
+		run:     versioncmd.VersionCmd,
 	},
 	"create": {
 		summary: "create a sandbox on the running daemon",
@@ -134,9 +135,10 @@ var commands = map[string]command{
 		group:        true,
 	},
 	"config": {
-		summary: "validate a config file and print its parsed values",
+		summary: "validate a config file, or edit one key",
 		usage:   configcmd.Usage,
 		run:     configcmd.Run,
+		group:   true,
 	},
 	"sandbox-dev": {
 		summary: "drive sandboxes in process, without a daemon [fake, in-process]",
