@@ -500,8 +500,11 @@ one, `run` generates 32 random bytes, persists them `0600` at that path
 (creating the file needs root), prints only the path, and reuses the file
 byte-for-byte on later starts. The file ends with a newline. The daemon never
 trims the credential and compares it verbatim with a constant-time compare, so
-clients must send the exact value. An explicitly empty token is an error, not
-"generate instead", and the value is never logged. If the path is moved off
+clients must send the exact value; a credential containing a space or tab is
+refused as malformed rather than trimmed to match, so a trailing newline read
+from the token file must be stripped by the client, not trusted to the server.
+An explicitly empty token is an error, not "generate instead", and the value is
+never logged. If the path is moved off
 `/var/lib/aiboxd`, its directory must exist and be root-owned (the unit's
 `StateDirectory=aiboxd` creates only `/var/lib/aiboxd`).
 
@@ -676,8 +679,8 @@ real-backend transcript is in [Quick Start](#quick-start).
 ```
 COMMANDS
   assets       provision the VM assets -backend=real needs
-  config       validate a config file, or edit one key
   completion   print a shell completion script for bash, zsh or fish
+  config       validate a config file, or edit one key
   create       create a sandbox on the running daemon
   delete       delete a sandbox record from the running daemon
   dev          run the repository's local gates
@@ -858,7 +861,7 @@ client:
 | `GET` | `/v2/sandboxes/{name}` | get; query key **`projectId`**; `?resume=true` resumes a stopped sandbox (never `410`; `200` with `resumed:true/false`, `409`/`422` refusals, `404` unknown) |
 | `PATCH` | `/v2/sandboxes/{name}` | update; no field changes a running sandbox — unsupported fields are refused by name, an empty body returns the current sandbox |
 | `DELETE` | `/v2/sandboxes/{name}` | delete; optional `?deleteOrphanSnapshots=true` |
-| `POST` | `/v2/sandboxes/{name}/fork` | fork; the source is the path segment, body is the create body without source/architecture/credentials |
+| `POST` | `/v2/sandboxes/{name}/fork` | fork; the source is the path segment, **`projectId` is a required query key** (`teamId` optional), and the body is the create body without source/architecture/credentials — a `projectId` in the body is an unknown field and is refused |
 | `GET` | `/v2/sandboxes/sessions` | session history list |
 | `POST` | `/v2/sandboxes/sessions/{sessionID}/cmd` | run a command; waiting form streams NDJSON, detached returns JSON |
 | `POST` | `…/sessions/{sessionID}/cmd/{cmdID}/stdin` | stdin: offset probe / data write / close |
