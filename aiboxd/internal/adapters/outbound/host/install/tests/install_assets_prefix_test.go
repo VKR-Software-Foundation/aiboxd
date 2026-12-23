@@ -171,6 +171,37 @@ func TestInstallExistingConfigDefaultAssetsDirRewrittenToFallback(t *testing.T) 
 	}
 }
 
+func TestInstallExistingConfigRewritesAssetsDirAndBackendTogether(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	existing := "# operator comment\nbackend = \"fake\"\nassets-dir=\"" + install.InstalledAssetsDir + "\"\nhttp = \"127.0.0.1:9999\"\n"
+	if err := os.WriteFile(cfg, []byte(existing), 0o644); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.AssetsPrefix = install.InstalledAssetsDir
+	opts.Backend = "real"
+	opts.BackendSet = true
+	opts.FS = readonlyFS(filepath.Join(dest, install.InstalledAssetsDir))
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("install exited %d, want %d\nstdout:\n%s\nstderr:\n%s",
+			code, install.ExitOK, out.String(), errb.String())
+	}
+	const fallback = "/var/lib/aiboxd/assets"
+	const want = "# operator comment\nbackend = \"real\"\nassets-dir=\"" + fallback + "\"\nhttp = \"127.0.0.1:9999\"\n"
+	if got := string(readFile(t, cfg)); got != want {
+		t.Errorf("config.toml = %q, want %q", got, want)
+	}
+}
+
 func TestInstallExistingCustomConfigIsPreserved(t *testing.T) {
 	assets := seedInstallAssets(t)
 	bin := writeStandInBinary(t)

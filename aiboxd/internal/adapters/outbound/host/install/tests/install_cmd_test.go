@@ -1306,6 +1306,148 @@ func TestInstallConfigWritesResolvedBackend(t *testing.T) {
 	}
 }
 
+// TestInstallExplicitBackendRewritesExistingConfig: an explicit -backend
+// updates the existing config.toml's backend line in place, leaving every other
+// byte, the trailing newline and the file mode unchanged.
+func TestInstallExplicitBackendRewritesExistingConfig(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	const existing = "# operator comment\nbackend = \"fake\"\n\n# keep me\nhttp = \"127.0.0.1:9999\"\n"
+	if err := os.WriteFile(cfg, []byte(existing), 0o600); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.Backend = "real"
+	opts.BackendSet = true
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
+	}
+	const want = "# operator comment\nbackend = \"real\"\n\n# keep me\nhttp = \"127.0.0.1:9999\"\n"
+	if got := string(readFile(t, cfg)); got != want {
+		t.Errorf("config.toml = %q, want %q", got, want)
+	}
+	if fi, err := os.Stat(cfg); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("install changed the existing config.toml mode: %v, %v", fi, err)
+	}
+}
+
+// TestInstallExplicitBackendPreservesTrailingNewlineState: rewriting the
+// backend line does not add a newline a hand-edited config did not have, and
+// preserves the existing quote style.
+func TestInstallExplicitBackendPreservesTrailingNewlineState(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	const existing = "backend = 'fake'\nhttp = \"127.0.0.1:9999\""
+	if err := os.WriteFile(cfg, []byte(existing), 0o644); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.Backend = "real"
+	opts.BackendSet = true
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
+	}
+	const want = "backend = 'real'\nhttp = \"127.0.0.1:9999\""
+	if got := string(readFile(t, cfg)); got != want {
+		t.Errorf("config.toml = %q, want %q", got, want)
+	}
+}
+
+// TestInstallWithoutExplicitBackendLeavesExistingBackend: a reinstall with no
+// -backend must not reset an operator's existing backend value.
+func TestInstallWithoutExplicitBackendLeavesExistingBackend(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	const existing = "# operator comment\nbackend = \"real\"\nhttp = \"127.0.0.1:9999\"\n"
+	if err := os.WriteFile(cfg, []byte(existing), 0o640); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.Backend = "fake"
+	opts.BackendSet = false
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
+	}
+	if got := string(readFile(t, cfg)); got != existing {
+		t.Errorf("install without -backend rewrote config.toml:\ngot:\n%s\nwant:\n%s", got, existing)
+	}
+}
+
+// TestInstallExplicitBackendInsertsMissingKeyAtTopLevel: a hand-edited config
+// without a backend key receives one at the top level, with every existing
+// line preserved.
+func TestInstallExplicitBackendInsertsMissingKeyAtTopLevel(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	const existing = "# hand-edited, no backend key\nhttp = \"127.0.0.1:9999\"\n\n[log]\nfile = \"/var/log/aiboxd.log\"\n"
+	if err := os.WriteFile(cfg, []byte(existing), 0o644); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.Backend = "real"
+	opts.BackendSet = true
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
+	}
+	const want = "backend = \"real\"\n" + existing
+	if got := string(readFile(t, cfg)); got != want {
+		t.Errorf("config.toml = %q, want %q", got, want)
+	}
+}
+
+// TestInstallFreshConfigWithExplicitBackend: on a fresh install the whole
+// config is generated with the selected backend.
+func TestInstallFreshConfigWithExplicitBackend(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.Backend = "real"
+	opts.BackendSet = true
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
+	}
+	cfg := string(readFile(t, filepath.Join(dest, "etc/aiboxd/config.toml")))
+	if !strings.Contains(cfg, "\nbackend = \"real\"\n") {
+		t.Errorf("fresh config.toml does not carry the selected backend:\n%s", cfg)
+	}
+}
+
 // TestUninstallRefusesSymlinkedDestDirComponent: plain uninstall must not
 // follow a symlinked component under DESTDIR and remove a file outside it.
 func TestUninstallRefusesSymlinkedDestDirComponent(t *testing.T) {

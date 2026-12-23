@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
 // This file is the FILESYSTEM SEAM every write of an install commits through.
@@ -35,6 +37,8 @@ type FSOps struct {
 	Owner        func(fi os.FileInfo) (int, bool)
 	Open         func(path string) (*os.File, error)
 	Copy         func(dst, src *os.File) (int64, error)
+	// CopyProgress is Copy with a progress renderer wrapping the source.
+	CopyProgress func(dst, src *os.File, progress *fetch.Progress) (int64, error)
 	Rename       func(oldpath, newpath string) error
 	SyncDir      func(path string) error
 	Symlink      func(target, linkPath string) error
@@ -67,8 +71,14 @@ func defaultFSOps() FSOps {
 			}
 			return int(st.Uid), true
 		},
-		Open:     os.Open,
-		Copy:     func(dst, src *os.File) (int64, error) { return io.Copy(dst, src) },
+		Open: os.Open,
+		Copy: func(dst, src *os.File) (int64, error) { return io.Copy(dst, src) },
+		CopyProgress: func(dst, src *os.File, progress *fetch.Progress) (int64, error) {
+			if progress == nil {
+				return io.Copy(dst, src)
+			}
+			return io.Copy(dst, progress.Reader(src))
+		},
 		Rename:   os.Rename,
 		SyncDir:  syncDirReal,
 		Symlink:  os.Symlink,
@@ -87,6 +97,7 @@ func (o *Opts) fs() FSOps {
 		return def
 	}
 	out := *o.FS
+	customCopy := out.Copy != nil
 	if out.CreateTemp == nil {
 		out.CreateTemp = def.CreateTemp
 	}
@@ -119,6 +130,20 @@ func (o *Opts) fs() FSOps {
 	}
 	if out.Copy == nil {
 		out.Copy = def.Copy
+	}
+	if out.CopyProgress == nil {
+		if customCopy {
+			copyFn := out.Copy
+			out.CopyProgress = func(dst, src *os.File, progress *fetch.Progress) (int64, error) {
+				n, err := copyFn(dst, src)
+				if progress != nil {
+					progress.Add(n)
+				}
+				return n, err
+			}
+		} else {
+			out.CopyProgress = def.CopyProgress
+		}
 	}
 	if out.Rename == nil {
 		out.Rename = def.Rename

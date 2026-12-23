@@ -44,7 +44,7 @@ func TestSandboxGroupPageAndVerbPages(t *testing.T) {
 		}
 		cmds := testhelp.SectionBody(t, stdout, "COMMANDS")
 		last := -1
-		for _, verb := range []string{"create", "ls", "inspect", "exec", "logs", "start", "stop", "stdin", "help"} {
+		for _, verb := range []string{"create", "ls", "inspect", "exec", "logs", "start", "stop", "delete", "stdin", "help"} {
 			idx := strings.Index(cmds, " "+verb+" ")
 			if idx < 0 {
 				t.Errorf("sandbox -h COMMANDS does not list %q:\n%s", verb, cmds)
@@ -401,7 +401,7 @@ func TestSandboxGroupVerbFlagsBeforeVerb(t *testing.T) {
 // MUTATION: delete "sandbox help" from help.DocFor -> red here, because the
 // fallback renders get's description under the help verb's name.
 func TestSandboxGroupHelpVerbHasItsOwnPage(t *testing.T) {
-	for _, verb := range []string{"create", "ls", "inspect", "exec", "logs", "start", "stop", "stdin", "help"} {
+	for _, verb := range []string{"create", "ls", "inspect", "exec", "logs", "start", "stop", "delete", "stdin", "help"} {
 		if _, ok := help.DocFor["sandbox "+verb]; !ok {
 			t.Errorf("%q is dispatched by the sandbox group but has no help.DocFor entry", "sandbox "+verb)
 		}

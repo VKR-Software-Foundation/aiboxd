@@ -9,6 +9,10 @@
 # matches at ANY depth — it swallowed aiboxd/internal/adapters/outbound/host/assets/
 # (absent from a fresh clone). The `**/` image patterns are depth-independent on purpose.
 /assets/
+# `aiboxd assets fetch` populates this tree (~1.1 GB of firecracker, jailer, kernel,
+# vmlinux and the kata tarball). Anchored so a future assets package elsewhere in the
+# tree is still tracked; the image patterns above do not cover the bare binaries.
+/aiboxd/assets/
 /images/
 /sandboxes/
 /demo/work/

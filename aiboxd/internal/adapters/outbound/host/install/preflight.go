@@ -54,40 +54,40 @@ func preflightAssets(opts *Opts, stderr io.Writer) int {
 // created; an existing path must resolve (no dangling symlink) to a readable
 // regular file, which an upgrade preserves. It reports the existing body and
 // whether a valid config already exists.
-func preflightConfig(opts *Opts, stderr io.Writer) ([]byte, bool, int) {
+func preflightConfig(opts *Opts, stderr io.Writer) ([]byte, bool, os.FileMode, int) {
 	full := opts.Under(filepath.Join(opts.ConfigDir, "config.toml"))
 	fi, err := opts.fs().Lstat(full)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, ExitOK
+		return nil, false, 0, ExitOK
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: stat %s: %v\n", full, err)
-		return nil, false, ExitFail
+		return nil, false, 0, ExitFail
 	}
 	if fi.Mode()&os.ModeSymlink != 0 {
 		target, serr := os.Stat(full)
 		if serr != nil {
 			fmt.Fprintf(stderr, "aiboxd install: %s is a dangling symlink: %v\n", full, serr)
-			return nil, false, ExitFail
+			return nil, false, 0, ExitFail
 		}
 		fi = target
 	}
 	if !fi.Mode().IsRegular() {
 		fmt.Fprintf(stderr, "aiboxd install: %s exists but is not a regular file (mode %v)\n", full, fi.Mode())
-		return nil, false, ExitFail
+		return nil, false, 0, ExitFail
 	}
 	f, err := os.Open(full)
 	if err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: %s exists but is not readable: %v\n", full, err)
-		return nil, true, ExitFail
+		return nil, true, 0, ExitFail
 	}
 	defer f.Close()
 	body, err := io.ReadAll(f)
 	if err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: read %s: %v\n", full, err)
-		return nil, true, ExitFail
+		return nil, true, 0, ExitFail
 	}
-	return body, true, ExitOK
+	return body, true, fi.Mode().Perm(), ExitOK
 }
 
 // resolvedAssetsPrefix is the asset root install WOULD choose for these options.

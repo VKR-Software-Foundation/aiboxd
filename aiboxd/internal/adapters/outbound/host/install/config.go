@@ -37,31 +37,114 @@ func ConfigExample(assetsPrefix string) string {
 	return configExampleWithPaths(assetsPrefix, defaultStateDir, defaultLogFile, BackendFake)
 }
 
-// rewriteAssetsDir replaces the assets-dir value in an existing config when it
-// still names oldDir and the install fell back to newDir. Every other line,
-// comment and key is preserved.
-func rewriteAssetsDir(body, oldDir, newDir string) (string, bool) {
+// configEdit describes one key rewrite in an existing config.toml.
+type configEdit struct {
+	// key is the top-level TOML key to rewrite.
+	key string
+	// value is the replacement value, unquoted.
+	value string
+	// match decides whether an existing value should be rewritten; nil rewrites
+	// every occurrence of key.
+	match func(existing string) bool
+	// insert adds key = "value" at the top when the key is absent.
+	insert bool
+}
+
+// rewriteExistingConfig applies the in-place edits an install makes to an
+// existing config.toml: the assets-dir fallback and, when the operator named
+// -backend explicitly, the backend value. Every other line, comment and key is
+// preserved byte for byte, including the trailing newline state.
+func rewriteExistingConfig(body, oldAssetsDir, assetsDir, backend string, rewriteBackend bool) (string, bool) {
+	edits := []configEdit{{
+		key:   "assets-dir",
+		value: assetsDir,
+		match: func(existing string) bool { return existing == oldAssetsDir },
+	}}
+	if rewriteBackend {
+		edits = append(edits, configEdit{key: "backend", value: backend, insert: true})
+	}
+	return rewriteConfigKeys(body, edits...)
+}
+
+// rewriteConfigKeys rewrites the named top-level keys in one pass over the
+// config body. Lines outside those keys are untouched.
+func rewriteConfigKeys(body string, edits ...configEdit) (string, bool) {
 	lines := strings.Split(body, "\n")
 	changed := false
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		eq := strings.Index(trimmed, "=")
-		if eq < 0 || strings.TrimSpace(trimmed[:eq]) != "assets-dir" {
-			continue
-		}
-		for _, q := range []string{`"`, `'`} {
-			old := q + oldDir + q
-			if idx := strings.Index(line, old); idx >= 0 {
-				lines[i] = line[:idx] + q + newDir + q + line[idx+len(old):]
-				changed = true
-				break
+	for _, edit := range edits {
+		found := false
+		topLevel := true
+		for i, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "[") {
+				topLevel = false
 			}
+			if !topLevel {
+				continue
+			}
+			start, end, ok := configValueSpan(line, edit.key)
+			if !ok {
+				continue
+			}
+			found = true
+			if edit.match != nil && !edit.match(line[start:end]) {
+				continue
+			}
+			rewritten := line[:start] + edit.value + line[end:]
+			if rewritten == line {
+				continue
+			}
+			lines[i] = rewritten
+			changed = true
+		}
+		if !found && edit.insert {
+			added := edit.key + ` = "` + edit.value + `"`
+			if len(lines) == 1 && lines[0] == "" {
+				lines = []string{added}
+			} else {
+				lines = append([]string{added}, lines...)
+			}
+			changed = true
 		}
 	}
 	if !changed {
 		return body, false
 	}
 	return strings.Join(lines, "\n"), true
+}
+
+// configValueSpan locates the value of a top-level `key = value` line. The
+// returned range excludes any surrounding quotes so the quote style is
+// preserved when only the value is replaced.
+func configValueSpan(line, key string) (start, end int, ok bool) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		return 0, 0, false
+	}
+	eq := strings.Index(trimmed, "=")
+	if eq < 0 || strings.TrimSpace(trimmed[:eq]) != key {
+		return 0, 0, false
+	}
+	trimStart := strings.Index(line, trimmed)
+	i := trimStart + eq + 1
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+	if i >= len(line) {
+		return i, i, true
+	}
+	if line[i] == '"' || line[i] == '\'' {
+		q := line[i]
+		if close := strings.IndexByte(line[i+1:], q); close >= 0 {
+			return i + 1, i + 1 + close, true
+		}
+		return i + 1, len(line), true
+	}
+	end = i
+	for end < len(line) && line[end] != ' ' && line[end] != '\t' && line[end] != '#' {
+		end++
+	}
+	return i, end, true
 }
 
 // configExampleWithPaths generates the example naming the given state, log and

@@ -21,7 +21,7 @@ func TestCompleteHelpNestedGroupSubverbs(t *testing.T) {
 		{
 			name:     "sandbox",
 			args:     []string{"help", "sandbox", ""},
-			want:     []string{"create", "ls", "inspect", "exec", "logs", "start", "stop", "stdin", "help", "list", "ps", "get"},
+			want:     []string{"create", "ls", "inspect", "exec", "logs", "start", "stop", "delete", "stdin", "help", "list", "ps", "get"},
 			unwanted: []string{"completion", "run", "sandbox", "fs"},
 		},
 		{

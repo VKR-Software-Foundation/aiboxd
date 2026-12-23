@@ -537,6 +537,53 @@ func TestInstallRunWritesBackendFlagIntoConfig(t *testing.T) {
 	}
 }
 
+// TestInstallRunRewritesExistingConfigBackendOnlyWhenFlagIsPassed: -backend
+// reaches an existing config.toml only when the operator passed it; an
+// unflagged reinstall leaves the operator's backend alone.
+func TestInstallRunRewritesExistingConfigBackendOnlyWhenFlagIsPassed(t *testing.T) {
+	assets := seedStagedAssets(t)
+	dest := t.TempDir()
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	const existing = "# operator comment\nbackend = \"fake\"\nhttp = \"127.0.0.1:9999\"\n"
+	if err := os.WriteFile(cfg, []byte(existing), 0o644); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+
+	var out, errb bytes.Buffer
+	if code := inboundinstall.Run([]string{
+		"-destdir", dest, "-assets-dir", assets, "-backend", "real",
+	}, &out, &errb); code != 0 {
+		t.Fatalf("install -backend real exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	const want = "# operator comment\nbackend = \"real\"\nhttp = \"127.0.0.1:9999\"\n"
+	if got := string(mustReadFile(t, cfg)); got != want {
+		t.Errorf("existing config.toml = %q, want %q", got, want)
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := inboundinstall.Run([]string{
+		"-destdir", dest, "-assets-dir", assets,
+	}, &out, &errb); code != 0 {
+		t.Fatalf("install without -backend exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	if got := string(mustReadFile(t, cfg)); got != want {
+		t.Errorf("unflagged install changed existing config.toml: %q, want %q", got, want)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return b
+}
+
 func installPageDocumentsFlag(page, flag string) bool {
 	for _, line := range strings.Split(page, "\n") {
 		trimmed := strings.TrimSpace(line)

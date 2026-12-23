@@ -47,6 +47,7 @@ func TestVerbPagesShowOnlyConnectionAndVerbFlags(t *testing.T) {
 		{"exec", []string{"detach", "stdin", "json", "h", "help"}},
 		{"stop", []string{"json", "h", "help"}},
 		{"start", []string{"json", "h", "help"}},
+		{"delete", []string{"force", "orphan-snapshots", "json", "h", "help"}},
 		{"stdin", []string{"no-close", "json", "h", "help"}},
 		{"logs", []string{"json", "h", "help"}},
 		{"fs write", []string{"source", "cwd", "mode", "h", "help"}},

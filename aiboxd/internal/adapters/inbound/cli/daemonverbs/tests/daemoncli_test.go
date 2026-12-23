@@ -45,7 +45,7 @@ func TestTheDaemonVerbsAreTopLevelCommands(t *testing.T) {
 	// The root page's COMMANDS block is rendered FROM the dispatch table, which
 	// this package must not import. RenderedHelp renders it from a table a test
 	// supplies, so naming the verb here and finding it listed are the same claim.
-	names := []string{"create", "list", "get", "exec", "stop", "stdin", "logs", "fs", "sandbox"}
+	names := []string{"create", "list", "get", "exec", "stop", "delete", "stdin", "logs", "fs", "sandbox"}
 	descs := make([]string, len(names))
 	for i, name := range names {
 		descs[i] = daemonverbs.Summary(name)
@@ -67,7 +67,7 @@ func TestTheDaemonVerbsAreTopLevelCommands(t *testing.T) {
 	}
 	// Each is dispatched by this package, so a verb listed on the page but with no
 	// body is a page for a command that does not run.
-	for _, name := range []string{"create", "list", "get", "exec", "stop", "start", "stdin", "logs", "fs"} {
+	for _, name := range []string{"create", "list", "get", "exec", "stop", "start", "delete", "stdin", "logs", "fs"} {
 		if daemonverbs.Usage(name) == "" {
 			t.Errorf("%q has no page, so it is undocumented", name)
 		}
@@ -93,7 +93,7 @@ func TestTheDaemonVerbsAreTopLevelCommands(t *testing.T) {
 // MUTATION: register a verb with no usage func → the page renders empty → red.
 // Give `exec` the family's EXIT STATUS → red, because it must document 0-255.
 func TestEveryDaemonVerbHasAPage(t *testing.T) {
-	for _, name := range []string{"create", "list", "get", "exec", "stop", "stdin", "logs"} {
+	for _, name := range []string{"create", "list", "get", "exec", "stop", "delete", "stdin", "logs"} {
 		page := daemonverbs.Usage(name)
 		if strings.TrimSpace(page) == "" {
 			t.Errorf("%s -h renders an empty page", name)

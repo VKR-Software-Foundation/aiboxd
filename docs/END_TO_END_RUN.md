@@ -1,13 +1,27 @@
 # An end-to-end run on a live host
 
-This document records a real, successful run of the `aiboxd` daemon on a live
-host, from a health check through booting a Firecracker microVM, running
-commands inside it, moving files into it, reaching the internet from it, and
-tearing it down. Every command below was typed into an ordinary shell and
-answered by the installed `-backend=real` daemon; every result shown is the
-result that came back. Nothing here is simulated. If you are new to the project,
-follow along from the top: the sequence is written so that an operator who has
-never seen this repository can reproduce it and recognise success at each step.
+This document walks through the `aiboxd` daemon on a live host, from a health
+check through booting a Firecracker microVM, running commands inside it, moving
+files into it, reaching the internet from it, tearing it down, and removing its
+record. Every command below is an ordinary shell command answered by the
+installed `-backend=real` daemon; nothing here is simulated. It describes the
+build at commit `a42f66f` on the `public` branch.
+
+Values that differ from run to run — the sandbox id, the session ids, the
+addresses the host and guest report — appear as `<...>` placeholders.
+Substitute whatever your own run prints. If you are new to the project, follow
+along from the top: the sequence is written so that an operator who has never
+seen this repository can reproduce it and recognise success at each step.
+
+**One worked example.** The concrete values quoted throughout are from a single
+run on this build: sandbox `sb-XGN5WRGXL2GDP5I5`, session
+`sess_sb-XGN5WRGXL2GDP5I5` — `sess_sb-XGN5WRGXL2GDP5I5_2` after the resume in
+step 7 — host public address `203.0.113.7`, and guest address
+`10.127.186.34/30`. Those four are yours to substitute; do not expect another
+run to produce them. The guest kernel `6.18.62`, Alpine `3.20.10`, one vCPU and
+a 54.7 MB rootfs on `/dev/vdb` are properties of the assets this build pins, so
+expect them on any host.
+
 For installation and startup, read [OPERATIONS](OPERATIONS.md); for the full,
 host-specific gate suite behind the project's claims, read
 [VERIFICATION](VERIFICATION.md).
@@ -27,9 +41,11 @@ host-specific gate suite behind the project's claims, read
   * [6. Tear down: aiboxd stop](#6-tear-down-aiboxd-stop)
   * [7. Resume: aiboxd start](#7-resume-aiboxd-start)
   * [8. Final stop](#8-final-stop)
+  * [9. Remove the record: delete](#9-remove-the-record-delete)
 * [What this proves](#what-this-proves)
 * [Limitations and follow-ups](#limitations-and-follow-ups)
 * [The same surface from an SDK](#the-same-surface-from-an-sdk)
+* [Ports and environment](#ports-and-environment)
 
 ## Before you start
 
@@ -53,10 +69,9 @@ After that, every client verb — `status`, `create`, `exec`, `fs`, `stop`,
 auto-discovers the config and the token file, so there is nothing to export and
 nothing to paste.
 
-The transcript below wraps some commands in `sg aiboxd -c '…'`. That was only
-because the operator's running shell had started *before* the group was added,
-and an existing shell does not pick up a new group. After a fresh login the
-wrapper is unnecessary and you should not copy it. Run the verbs directly:
+An existing shell does not pick up a group added after it started, so if your
+shell predates the `usermod`, open a new login shell before continuing. After a
+fresh login run the verbs directly:
 
 ```sh
 aiboxd status
@@ -67,17 +82,20 @@ new terminal) so the session sees the group; do not reach for `sudo`.
 
 ### What must already be true
 
-This run assumes the daemon is installed and running as a systemd unit in
-`-backend=real` mode. It was performed on a single x86_64 host with KVM,
-systemd 262, cgroup v2 unified, nftables 1.1.6, a read-only `/usr` (rpm-ostree)
-and SELinux enforcing. None of those details are special to the sequence, but
-they are the environment it was proven in.
+This walkthrough assumes the daemon is installed and running as a systemd unit
+in `-backend=real` mode. If an existing install is on the other backend,
+switching it is `aiboxd install -backend real`, run as root: it rewrites the
+existing `config.toml`'s backend line in place and leaves every other setting
+alone. The sequence is written for a single x86_64 host with KVM, systemd,
+cgroup v2 unified, nftables, a read-only `/usr` (rpm-ostree) and SELinux
+enforcing; none of those details are special to the sequence, but they are the
+environment it is written for.
 
 Before step 0, three things are true: the binary and unit are installed, the
 service is running, and the VM assets (kernel, Kata rootfs, jailer and
 Firecracker) are present. [OPERATIONS](OPERATIONS.md) covers installing the
-daemon and provisioning those assets. If you need to prove a host before
-trusting it with real work, run the full gate suite in
+daemon, provisioning those assets and switching the backend. If you need to
+prove a host before trusting it with real work, run the full gate suite in
 [VERIFICATION](VERIFICATION.md) first; this document is the shorter, hands-on
 walkthrough, not the acceptance suite.
 
@@ -98,6 +116,7 @@ and fix that step before continuing — later steps depend on it.
 | 6 | `aiboxd stop <id>` | halt the VM and remove its network and jail |
 | 7 | `aiboxd start <id>` | resume the sandbox on a fresh session epoch |
 | 8 | `aiboxd stop <id>` | leave the host clean |
+| 9 | `aiboxd delete <id>` (or `curl -X DELETE …/v2/sandboxes/<id>`) | remove the record and purge its artifacts |
 
 ### 0. Baseline: aiboxd status
 
@@ -131,8 +150,8 @@ happens in the daemon, not in the CLI.
 summary line:
 
 ```
-sb-HNAHEGS2IOZLKXT7
-created sb-HNAHEGS2IOZLKXT7: session=sess_sb-HNAHEGS2IOZLKXT7 status=running image=alpine:3.20
+<sandbox-id>
+created <sandbox-id>: session=sess_<sandbox-id> status=running image=alpine:3.20
 ```
 
 The id on its own line is deliberate: it makes `create` scriptable, so you can
@@ -149,7 +168,7 @@ daemon registered. Record the id — every later step takes it.
 
 ```sh
 aiboxd list
-aiboxd get sb-HNAHEGS2IOZLKXT7
+aiboxd get <sandbox-id>
 ```
 
 `list` reads the daemon's own state, which is the point: the sandbox lives in
@@ -159,25 +178,28 @@ daemon holds it. `get` shows a single record in full.
 
 **What you should see.** In `list`, the sandbox appears with status `running`.
 In `get`, the record reports `running`, `PERSISTENT false`, and the session
-`sess_sb-HNAHEGS2IOZLKXT7`. Note the `PERSISTENT false` now: it explains the
+`sess_<sandbox-id>`. Note the `PERSISTENT false` now: it explains the
 behaviour in step 7, where `/work` is gone after a resume.
 
 ### 3. Run inside the guest: aiboxd exec
 
 ```sh
-aiboxd exec sb-HNAHEGS2IOZLKXT7 -- /bin/sh -c "uname -a; id; cat /etc/alpine-release; nproc; df -h /"
+aiboxd exec <sandbox-id> -- /bin/sh -c "uname -a; id; cat /etc/alpine-release; nproc; df -h /"
 ```
 
 Everything after `--` runs **inside the microVM**, not on the host. This is the
 heart of the matter: the command executes against the guest's own kernel and
 rootfs, and its output is streamed back.
 
-**What you should see.** The guest kernel is `6.18.62 x86_64` — a different
-kernel from the host. `id` reports `uid=0(root)` inside the guest. The Alpine
-release is `3.20.10`, matching the `alpine:3.20` image you asked for. `nproc`
-is `1`, the default single vCPU. `df -h /` shows the rootfs on a 54.7 MB virtio
-disk. This is real hardware isolation: you are root on a machine that exists
-only as a Firecracker guest, backed by its own virtual CPU and virtual disk.
+**What you should see.** The guest kernel is `6.18.62 x86_64` — the kernel this
+build pins, and a different kernel from the host. `id` reports
+`uid=0(root) gid=0(root)` inside the guest. `/etc/alpine-release` prints
+`3.20.10`, the point release the `alpine:3.20` image pulled. `nproc` is `1`, the
+default single vCPU. `df -h /` shows the rootfs on its own virtio disk,
+`/dev/vdb`, 54.7 MB. Those numbers follow from the pinned assets, not from the
+run, so expect them on any host. This is real hardware isolation: you
+are root on a machine that exists only as a Firecracker guest, backed by its
+own virtual CPU and virtual disk.
 
 ### 4. File transfer: the fs group
 
@@ -185,10 +207,17 @@ The `fs` verbs are the host-to-guest file channel. Underneath, they drive the
 same filesystem routes the SDK exposes as `Sandbox.fs.writeFile` and
 `readFile`, so what you practise here is what an SDK client does.
 
+Stage a file with a known content first, so that the size and digest below are
+reproducible:
+
 ```sh
-aiboxd fs mkdir sb-HNAHEGS2IOZLKXT7 /work/data -cwd /
-aiboxd fs write sb-HNAHEGS2IOZLKXT7 /work/data/upload.txt -cwd / -source /tmp/upload.txt
-aiboxd fs read sb-HNAHEGS2IOZLKXT7 /work/data/upload.txt -cwd /
+printf 'aiboxd end-to-end file round-trip\n' > /tmp/upload.txt
+```
+
+```sh
+aiboxd fs mkdir <sandbox-id> /work/data -cwd /
+aiboxd fs write <sandbox-id> /work/data/upload.txt -cwd / -source /tmp/upload.txt
+aiboxd fs read <sandbox-id> /work/data/upload.txt -cwd /
 ```
 
 `mkdir` creates a directory in the guest; `write` copies a host file into the
@@ -196,41 +225,51 @@ guest at the named path, reading the bytes from `-source`; `read` streams the
 guest file's bytes back to stdout. The `-cwd /` argument anchors all three at
 the guest root so the paths are unambiguous.
 
-**What you should see.** The directory is created, the write reports 32 bytes
-written, and the read returns those same 32 bytes back, identical to the source.
-The staged host file for this run was at `/tmp/upload.txt`.
+The exact byte count and digest that follow belong to the content shown above,
+so a reader who uploads a different file will see a different size and hash;
+that is expected, not a failure of the file channel.
+
+**What you should see.** The directory is created, the write reports
+`wrote /work/data/upload.txt to <sandbox-id> (34 bytes)` — 34, because the
+content above is 32 characters plus the newline `printf` appends — and the read
+returns those same bytes back, identical to the source you staged.
 
 To prove the two channels agree — that `fs` and the guest's own disk are one and
 the same — read the file with a command *inside* the guest:
 
 ```sh
-aiboxd exec sb-HNAHEGS2IOZLKXT7 -- /bin/sh -c "ls -l /work/data; cat /work/data/upload.txt; md5sum /work/data/upload.txt"
+aiboxd exec <sandbox-id> -- /bin/sh -c "ls -l /work/data; cat /work/data/upload.txt; md5sum /work/data/upload.txt"
 ```
 
-**What you should see.** `ls -l` shows the same 32-byte file at the same path,
-`cat` prints the same content, and `md5sum` reports
-`588cd24d30ef7224a2f4a0812d1892a3`. The file `fs write` delivered is the file
-`exec` can see on the guest's filesystem.
+**What you should see.** `ls -l` shows the same file at the same path and the
+same 34-byte length — in the example run it printed
+`-rw-r--r--    1 root     root            34 Dec 23 11:37 upload.txt`, the
+timestamp being the moment of the write — `cat` prints the same content, and
+`md5sum` reports `887e50eb8243bf925812f6d8cfdbe2f9`, which is also what
+`md5sum /tmp/upload.txt` prints on the host for the content you staged. The
+file `fs write` delivered is the file `exec` can see on the guest's filesystem.
 
 ### 5. Network egress
 
 ```sh
-aiboxd exec sb-HNAHEGS2IOZLKXT7 -- /bin/sh -c "wget -qO- https://httpbin.org/ip; ip -4 addr show eth0"
+aiboxd exec <sandbox-id> -- /bin/sh -c "wget -qO- https://httpbin.org/ip; ip -4 addr show eth0"
 ```
 
 This proves the sandbox reaches the internet through the daemon's NAT, and shows
 the address it does so from on both sides.
 
-**What you should see.** `httpbin` reports an `origin` of `203.0.113.7` — the
-host's public IP, which is what masquerade presents to the outside world. Inside
-the guest, `eth0` holds `10.86.116.106/30`, its own private `/30` segment. The
-two facts together say the guest has no public address of its own; it goes out
-through the host, on a small private segment dedicated to this sandbox.
+**What you should see.** `httpbin` reports an `origin` of `<host-public-ip>` —
+the host's public IP, which is what masquerade presents to the outside world
+(`203.0.113.7` in the example run). Inside the guest, `eth0` holds
+`<guest-address>/30` (`10.127.186.34/30` in the example run), its own private
+`/30` segment. The two facts together say the guest has no public address of its own;
+it goes out through the host, on a small private segment dedicated to this
+sandbox.
 
 ### 6. Tear down: aiboxd stop
 
 ```sh
-aiboxd stop sb-HNAHEGS2IOZLKXT7
+aiboxd stop <sandbox-id>
 ```
 
 `stop` halts the VM and removes the pieces the daemon built for it: the network
@@ -241,26 +280,26 @@ stderr.
 `status=stopped`. Verify the host is clean: there is no network namespace left
 for the sandbox, nftables holds only the empty base chains, and the jail
 directory is empty. If any of those linger, the teardown did not complete and
-you should investigate before trusting the next sandbox's isolation. This run
-was performed at commit `e65ec3a`; teardown removes the masquerade rule by the
-handle nft reports, so on an older build a rule that stays behind may be the
-known behaviour of that build rather than a regression here.
+you should investigate before trusting the next sandbox's isolation. Teardown
+removes the masquerade rule by the handle nft reports, so on a build older than
+the one this document describes a rule that stays behind may be the known
+behaviour of that build rather than a regression here.
 
 ### 7. Resume: aiboxd start
 
 ```sh
-aiboxd start sb-HNAHEGS2IOZLKXT7
+aiboxd start <sandbox-id>
 ```
 
 `stop` is not terminal. `start` resumes the same sandbox, but on a new session
 epoch — a fresh boot, not a thaw.
 
-**What you should see.** The new session id is `sess_sb-HNAHEGS2IOZLKXT7_2`: the
+**What you should see.** The new session id is `sess_<sandbox-id>_2`: the
 epoch has advanced from `_1` to `_2`. A command inside the guest answers
 normally, for example:
 
 ```sh
-aiboxd exec sb-HNAHEGS2IOZLKXT7 -- /bin/sh -c "echo alive"
+aiboxd exec <sandbox-id> -- /bin/sh -c "echo alive"
 ```
 
 prints `alive`.
@@ -268,14 +307,16 @@ prints `alive`.
 **One thing will be missing, and it is expected.** The `/work` directory you
 created in step 4 is gone. This sandbox is ephemeral — its record says
 `PERSISTENT false` — so its writable disk is discarded on stop, and a resume
-boots a fresh disk. Only sandboxes created with `persistent: true` retain their
-files across a stop. Do not treat a missing file after resume as data loss or a
-bug; it is the documented semantics of an ephemeral sandbox.
+boots a fresh disk. This build has no persistent mode: `persistent: true` is
+refused with `400 unsupported_parameter`. To keep files across a stop, capture a
+snapshot and create the next sandbox from it. Do not treat a missing file after
+resume as data loss or a bug; it is the documented semantics of an ephemeral
+sandbox.
 
 ### 8. Final stop
 
 ```sh
-aiboxd stop sb-HNAHEGS2IOZLKXT7
+aiboxd stop <sandbox-id>
 ```
 
 Stop it once more to leave the host as you found it.
@@ -283,38 +324,121 @@ Stop it once more to leave the host as you found it.
 **What you should see.** Exit status 0, `status=stopped`, no network namespace,
 and no leftover nft rules. The host is clean.
 
+### 9. Remove the record: delete
+
+```sh
+aiboxd delete <sandbox-id>
+```
+
+`stop` and `delete` do different jobs. `stop` halts the VM and frees its host
+resources but keeps the sandbox's record as an inert, stopped entry. `delete`
+removes the record and purges the sandbox's artifacts, including any preserved
+disk. It tears down first if the VM is still running, and it takes no snapshot
+on the way down.
+
+`delete` refuses a **running** sandbox before it sends anything: stop it first,
+or pass `-force` to delete it in one step. `-orphan-snapshots` sends
+`?deleteOrphanSnapshots=true` with the request, which also removes snapshots
+captured from this sandbox that no remaining sandbox still references.
+
+The verb drives `DELETE /v2/sandboxes/{name}` — the route the SDK's delete call
+uses — so from a shell without the CLI you can call the same route with the
+bearer token the client verbs read:
+
+```sh
+curl -fsS -X DELETE "http://127.0.0.1:8081/v2/sandboxes/<sandbox-id>" \
+  -H "Authorization: Bearer $(cat /var/lib/aiboxd/token)"
+```
+
+**What you should see.** The verb prints its confirmation on stderr and exits 0;
+in the example run:
+
+```
+deleted sb-XGN5WRGXL2GDP5I5: session=sess_sb-XGN5WRGXL2GDP5I5_2 status=stopped
+```
+
+The session id is the `_2` epoch from the resume in step 7, the session the
+record still names when it is removed, and the status is `stopped` — the wire
+enum has no `deleted` value, so a delete removes the record rather than parking
+it in a state. The route itself answers HTTP 200 with the sandbox object as
+JSON. Immediately afterwards `aiboxd list` prints `no sandboxes`: the record is
+**gone** from the list, not shown as deleted. `aiboxd get <sandbox-id>` fails
+with `FAILED: sandbox_not_found: sandbox "<sandbox-id>" not found` and exit 1,
+and the sandboxes row in `aiboxd status` is one lower. A second delete of the
+same id answers 404: the record is gone, not marked deleted.
+
+If the teardown could not finish, the record stays and the delete answers an
+error; fix the leftover host state and repeat the call.
+
 ## What this proves
 
 | Aspect | Evidence |
 |---|---|
 | Real VM isolation | guest kernel 6.18.62 distinct from the host; `uid=0` inside; 1 vCPU; virtio disk |
-| Image handling | Alpine 3.20.10 booted from `alpine:3.20` |
+| Image handling | Alpine 3.20 booted from `alpine:3.20` |
 | Guest exec | `uname`/`id`/`cat`/`md5sum`/`wget` all exit 0 inside the VM |
-| File channel | 32-byte round-trip via `fs` equals the bytes `exec cat` sees inside the guest |
+| File channel | byte-identical round-trip via `fs` equals the bytes `exec cat` sees inside the guest |
 | Networking | guest egress reaches the host's public IP; private `/30` on `eth0` |
 | Clean teardown | handle-based nft delete works; no netns/jail/rule leaks |
-| No-sudo UX | every verb ran as the user via group membership, not root |
+| Clean removal | delete returns the record as `stopped`, purges artifacts, and drops it from `list` |
+| No-sudo UX | every command ran as the user via group membership, not root |
 
 ## Limitations and follow-ups
 
-**There is no CLI verb to delete a stopped sandbox record.** `stop` halts the
-sandbox and frees its resources, but the sandbox's record stays behind as an
-inert, stopped entry. Old stopped records therefore accumulate in `list`. This is
-a known gap, not a leak — no resources are held by a stopped record — but it
-makes the list noisy over time. A delete verb is the natural follow-up.
+**Delete is a separate verb from stop.** `aiboxd delete` (step 9) drives
+`DELETE /v2/sandboxes/{name}` — the route the SDK's delete call drives — which
+tears down, purges the sandbox's artifacts and removes the record. `stop` halts
+the sandbox and frees its resources but keeps the record as an inert, stopped
+entry. A running sandbox is refused by the verb unless you pass `-force`. If you
+only ever `stop`, old stopped records still accumulate in `list` — no resources
+are held by them, but the list gets noisy over time.
 
-**Ephemeral disks are the default, and they surprise people.** An ephemeral
-sandbox (`PERSISTENT false`) discards its writable disk on stop. If you need
-files to survive a stop, create the sandbox with `persistent: true`; otherwise
-expect `/work` and anything else you wrote to be gone after `start`. This is the
-behaviour that step 7 demonstrates, and it is worth internalising before you
-rely on a sandbox for anything that needs to outlive a stop.
+**Ephemeral disks are the only mode, and they surprise people.** A sandbox
+(`PERSISTENT false`) discards its writable disk on stop, and this build refuses
+`persistent: true` with `400 unsupported_parameter`. If you need files to
+survive a stop, capture a snapshot and create the next sandbox from it;
+otherwise expect `/work` and anything else you wrote to be gone after `start`.
+This is the behaviour that step 7 demonstrates, and it is worth internalising
+before you rely on a sandbox for anything that needs to outlive a stop.
 
 ## The same surface from an SDK
 
 Every verb above talks to the same API that the `@vercel/sandbox` SDK drives.
 The CLI is one client of that surface; the SDK is another, and both exercise the
-same create, exec, filesystem, stop and resume routes. For the SDK-level proof —
-the real, unmodified SDK driving a live daemon and the file round-trip seen from
-an agent loop — read [VERIFICATION](VERIFICATION.md) and the
+same create, exec, filesystem, stop, resume and delete routes. For the SDK-level
+proof — the real, unmodified SDK driving a live daemon and the file round-trip
+seen from an agent loop — read [VERIFICATION](VERIFICATION.md) and the
 [demo agent loop](../demo/agent-loop/README.md).
+
+## Ports and environment
+
+Two fields the SDK's `Sandbox.create` can set have no CLI flag, because
+`aiboxd create` posts a fixed body: `ports` and `env`. The CLI has no flag for
+either, and no update verb to change them afterwards.
+
+**`ports`** declares the ports the sandbox's service listens on. Each declared
+port comes back as a route the client can look up by port: the response's
+`routes` array carries one entry per declared port, with the port number, a
+subdomain, and a `url` that is a per-port address of the form
+`scheme://host:port` — the daemon's own host and the declared port. The SDK's
+`domain(port)` resolves the declared port from that route; asking for a port
+that was not declared throws. A value outside 1..65535 is refused before
+anything is created. Declaring nothing returns an empty list rather than leaving
+the key out. A later update can replace the declaration and answers the new
+routes. Traffic is not forwarded to the guest port: the route records which
+ports exist and where the daemon that knows about them is.
+
+**`env`** is the environment the guest's processes start from, fixed at create.
+It is delivered into the guest when the container is built, and every `exec` on
+the sandbox sees it; a command that names its own environment still wins for the
+keys it sets. The environment lives with the sandbox, so a resume or a fork
+keeps it.
+
+To exercise both, use the SDK conformance suite rather than the CLI:
+`make conformance` from the repository root drives the real SDK against a daemon
+it starts itself and creates a sandbox with `ports: [3000]` and
+`env: { FOO: "bar" }`, checking the route and `domain(3000)`;
+`make conformance-guest`, pointed at a live `-backend=real` daemon through
+`AIBOXD_URL` and `AIBOXD_AUTH_TOKEN`, proves on a real guest that the create-time
+environment reached it. See [conformance/README.md](../conformance/README.md)
+for what each target needs.

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
+
+	"aiboxd/internal/adapters/outbound/host/assets/fetch"
 )
 
 // file copies src to dst with mode, streaming through the seam so a large asset
@@ -19,8 +21,18 @@ func file(opts *Opts, src, dst string, mode os.FileMode, stderr io.Writer) int {
 		return ExitFail
 	}
 	defer fs.CloseFile(srcFile)
+	var total int64
+	if fi, serr := fs.Fstat(srcFile); serr == nil {
+		total = fi.Size()
+	}
+	cfg := opts.Progress
+	if cfg.Writer == nil {
+		cfg.Writer = stderr
+	}
+	progress := fetch.NewProgress(filepath.Base(dst), total, cfg)
 	return writeAtomic(opts, dst, mode, "copy", func(tmp *os.File) error {
-		_, err := fs.Copy(tmp, srcFile)
+		_, err := fs.CopyProgress(tmp, srcFile, progress)
+		progress.Done()
 		return err
 	}, stderr)
 }

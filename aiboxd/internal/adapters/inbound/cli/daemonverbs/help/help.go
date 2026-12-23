@@ -164,6 +164,15 @@ var DocFor = map[string]daemonVerbDoc{
 			"  aiboxd start sb-1 -json",
 		},
 	},
+	"delete": {
+		description: "Delete a sandbox record from the running daemon. A running sandbox is refused unless -force is passed.",
+		operand:     "NAME",
+		examples: []string{
+			"  aiboxd delete sb-1",
+			"  aiboxd delete -force sb-1",
+			"  aiboxd delete -orphan-snapshots sb-1",
+		},
+	},
 	"stdin": {
 		description: "Stream local stdin into a running command on the daemon.",
 		operand:     "NAME CMDID",
@@ -262,6 +271,15 @@ var DocFor = map[string]daemonVerbDoc{
 			"  aiboxd sandbox stop sb-1 -json",
 		},
 	},
+	"sandbox delete": {
+		description: "Delete a sandbox record from the running daemon. A running sandbox is refused unless -force is passed.",
+		operand:     "NAME",
+		examples: []string{
+			"  aiboxd sandbox delete sb-1",
+			"  aiboxd sandbox delete -force sb-1",
+			"  aiboxd sandbox delete -orphan-snapshots sb-1",
+		},
+	},
 	"sandbox stdin": {
 		description: "Stream local stdin into a running command on the daemon.",
 		operand:     "NAME CMDID",
@@ -296,4 +314,4 @@ func daemonVerbDocFor(verb string) daemonVerbDoc {
 // cannot be listed here without being reachable. The `fs` group is a command of
 // its own with its own page, so its verbs are not spellings of `aiboxd <verb>`
 // and do not belong here.
-var Names = []string{"create", "list", "get", "exec", "stop", "start", "stdin", "logs"}
+var Names = []string{"create", "list", "get", "exec", "stop", "start", "delete", "stdin", "logs"}

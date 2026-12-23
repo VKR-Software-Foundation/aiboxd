@@ -36,6 +36,9 @@ func (d Deps) Run(dir string, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	if d.Progress.Writer == nil {
+		d.Progress.Writer = stderr
+	}
 	if err := d.FetchAll(dir, force, stdout); err != nil {
 		fmt.Fprintf(stderr, "FAILED: %v\n", err)
 		return 1

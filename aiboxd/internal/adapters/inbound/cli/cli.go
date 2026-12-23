@@ -116,6 +116,7 @@ var commands = map[string]command{
 		usage:   func() string { return daemonverbs.Usage("start") },
 		run:     daemonverbs.StartCmd,
 	},
+	"delete": {summary: "delete a sandbox record from the running daemon", usage: func() string { return daemonverbs.Usage("delete") }, run: daemonverbs.DeleteCmd},
 	"stdin": {
 		summary:      "stream stdin into a command on the running daemon",
 		usage:        func() string { return daemonverbs.Usage("stdin") },

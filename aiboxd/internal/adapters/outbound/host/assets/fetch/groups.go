@@ -262,10 +262,13 @@ func (d Deps) fetchToTemp(url, dest string, stdout io.Writer) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create temp for %s: %w", dest, err)
 	}
-	n, err := io.Copy(tmp, resp.Body)
+	progress := NewProgress(filepath.Base(dest), resp.ContentLength, d.Progress)
+	defer progress.Done()
+	n, err := io.Copy(tmp, progress.Reader(resp.Body))
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
+	progress.Done()
 	if err != nil {
 		os.Remove(tmp.Name())
 		return "", fmt.Errorf("download %s: %w", url, err)

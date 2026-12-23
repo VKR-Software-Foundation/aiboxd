@@ -58,8 +58,8 @@ func NewInvocationWithConfigPath(verb string, args []string, defaultConfigPath s
 			positional = append([]string{name}, argv...)
 		}
 		args = head
-	case "get", "stop", "start",
-		"sandbox inspect", "sandbox get", "sandbox stop", "sandbox start":
+	case "get", "stop", "start", "delete",
+		"sandbox inspect", "sandbox get", "sandbox stop", "sandbox start", "sandbox delete":
 		names, rest := options.SplitNameArg(args, probe)
 		positional = names
 		args = rest
@@ -126,8 +126,8 @@ func NewInvocationWithConfigPath(verb string, args []string, defaultConfigPath s
 // missing or blank, or "" for a verb that takes no sandbox NAME.
 func nameUsage(verb string) string {
 	switch verb {
-	case "get", "stop", "start",
-		"sandbox inspect", "sandbox get", "sandbox stop", "sandbox start":
+	case "get", "stop", "start", "delete",
+		"sandbox inspect", "sandbox get", "sandbox stop", "sandbox start", "sandbox delete":
 		return "aiboxd " + verb + " NAME"
 	case "exec", "sandbox exec":
 		return "aiboxd " + verb + " NAME -- CMD [ARG...]"

@@ -41,6 +41,11 @@ func StartCmd(args []string, stdout, stderr io.Writer) int {
 	return verbs.StartCmd(args, stdout, stderr)
 }
 
+// DeleteCmd is `aiboxd delete`.
+func DeleteCmd(args []string, stdout, stderr io.Writer) int {
+	return verbs.DeleteCmd(args, stdout, stderr)
+}
+
 // StdinCmd is `aiboxd stdin`; it reads the caller's stdin.
 func StdinCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return verbs.StdinCmd(args, stdin, stdout, stderr)

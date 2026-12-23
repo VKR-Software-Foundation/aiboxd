@@ -29,6 +29,11 @@ func (c *Client) Get(ctx context.Context, name string) (Sandbox, error) {
 	return sandbox.Get(ctx, c.t, name)
 }
 
+// Delete removes one sandbox and returns the deleted record.
+func (c *Client) Delete(ctx context.Context, name string, orphanSnapshots bool) (Sandbox, error) {
+	return sandbox.Delete(ctx, c.t, name, orphanSnapshots)
+}
+
 // Stop stops the session's sandbox and returns the session.
 func (c *Client) Stop(ctx context.Context, sessionID string) (Session, error) {
 	return sandbox.Stop(ctx, c.t, sessionID)

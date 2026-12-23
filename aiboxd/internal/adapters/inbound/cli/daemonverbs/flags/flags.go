@@ -50,6 +50,10 @@ type Flags struct {
 	Cwd         string
 	Mode        string
 
+	// delete's own flags.
+	Force           bool
+	OrphanSnapshots bool
+
 	// SourceSnapshot is create's OTHER source: the snapshot a new
 	// sandbox's disk is copied from. It is mutually exclusive with -image.
 	SourceSnapshot string
@@ -119,6 +123,11 @@ func registerVerbFlags(fs *flag.FlagSet, verb string, vf *Flags) {
 		fs.BoolVar(&vf.Quiet, options.SandboxQuietFlag, false, "print only the id, one per line")
 		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the daemon's JSON response")
 	case "get", "stop", "start":
+		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the daemon's JSON response")
+	case "delete":
+		fs.BoolVar(&vf.Force, "force", false, "delete a running sandbox without stopping it first")
+		fs.BoolVar(&vf.OrphanSnapshots, "orphan-snapshots", false,
+			"delete snapshots captured from this sandbox that no other sandbox references")
 		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the daemon's JSON response")
 	case "exec":
 		fs.BoolVar(&vf.Detach, "detach", false, "start detached and print the command id")

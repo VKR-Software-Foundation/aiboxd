@@ -49,7 +49,7 @@ func TestInstallWritesOnlyThroughItsFilesystemSeam(t *testing.T) {
 				files = append(files, e.Name())
 			}
 		}
-		want := []string{"imports_test.go", "install_assets_prefix_test.go", "install_assets_record_test.go", "install_cmd_test.go", "install_durability_test.go", "install_group_test.go", "install_hardening_test.go", "install_runtime_test.go", "install_systemd_test.go", "jailer_nofile_test.go"}
+		want := []string{"imports_test.go", "install_assets_prefix_test.go", "install_assets_record_test.go", "install_cmd_test.go", "install_durability_test.go", "install_group_test.go", "install_hardening_test.go", "install_progress_test.go", "install_runtime_test.go", "install_systemd_test.go", "jailer_nofile_test.go"}
 		if !sameStrings(files, want) {
 			t.Errorf("tests/ Go files = %v, want %v", files, want)
 		}
@@ -81,7 +81,7 @@ var forbiddenInstallMethods = map[string]string{
 	"Chmod":       "call FS.Chmod so a test can fail the chmod",
 }
 
-var expectedInstallProd = []string{"atomic.go", "config.go", "group.go", "install.go", "jailer_nofile.go", "preflight.go", "runtime.go", "systemd.go", "token.go", "uninstall.go"}
+var expectedInstallProd = []string{"config.go", "identity.go", "install.go", "jailer_nofile.go", "layout.go", "preflight.go", "remove.go", "runtime.go", "systemd.go", "uninstall.go", "write.go"}
 var expectedInstallSkipped = []string{"fs.go"}
 
 // expectedInstallTestFiles is empty: the durability test moved to tests/ as

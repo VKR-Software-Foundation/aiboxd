@@ -40,6 +40,8 @@ type Deps struct {
 	HTTPClient *http.Client
 	// FS is the filesystem seam; nil means the real os operations.
 	FS *AssetsFSFuncs
+	// Progress configures transfer progress rendering; the zero value is inert.
+	Progress ProgressConfig
 }
 
 // ArchFor maps a GOARCH token to the pinned release naming. An unsupported

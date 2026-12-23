@@ -31,7 +31,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.ConfigDir, "configdir", opts.ConfigDir, "where config.toml and config.toml.example are installed")
 	fs.StringVar(&opts.StateDir, "state-dir", opts.StateDir, "daemon state directory written into config.toml")
 	fs.StringVar(&opts.LogFile, "log-file", opts.LogFile, "daemon log file written into config.toml")
-	fs.StringVar(&opts.Backend, "backend", opts.Backend, "daemon backend written into config.toml (fake or real)")
+	fs.Var(newBackendValue(&opts.BackendSet, &opts.Backend), "backend",
+		"daemon backend written into config.toml (fake or real)")
 	fs.StringVar(&opts.BinarySource, "binary", "", "the aiboxd binary to install (default: the running executable)")
 	var configPath string
 	fs.StringVar(&configPath, options.ConfigFlagName(), "", "TOML settings file (accepted, unused here)")
@@ -70,6 +71,29 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return options.ExitFail
 	}
 	return install.Run(opts, stdout, stderr)
+}
+
+// backendValue is install's -backend: a string that also records whether the
+// flag was written, so an existing config.toml is rewritten only when the
+// operator named the backend explicitly. The value is seeded with the default
+// so the flag's page shows the same default as before.
+type backendValue struct {
+	set   *bool
+	value *string
+}
+
+func (v *backendValue) String() string { return *v.value }
+
+func (v *backendValue) Set(s string) error {
+	*v.value = s
+	*v.set = true
+	return nil
+}
+
+// newBackendValue seeds value with the default and returns the binding.
+func newBackendValue(set *bool, value *string) *backendValue {
+	*value = install.BackendFake
+	return &backendValue{set: set, value: value}
 }
 
 // UninstallRun is `aiboxd uninstall`: remove exactly what install writes.

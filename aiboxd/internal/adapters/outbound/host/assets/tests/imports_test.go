@@ -74,7 +74,7 @@ var assetsExpectedFiles = map[string][]string{
 	".":         {"assets.go", "clean.go", "status.go", "verify.go"},
 	"cli":       {"page.go", "parse.go", "verbs.go"},
 	"extract":   {"archive.go", "member.go"},
-	"fetch":     {"durability.go", "fetch.go", "files.go", "groups.go", "model.go", "pins.go"},
+	"fetch":     {"durability.go", "fetch.go", "files.go", "groups.go", "model.go", "pins.go", "progress.go"},
 	"partition": {"erofs.go", "table.go"},
 }
 
@@ -200,7 +200,7 @@ func minimalAssetsTree() fstest.MapFS {
 	add(".", "assets.go", "clean.go", "status.go", "verify.go")
 	add("cli", "verbs.go", "parse.go", "page.go")
 	add("extract", "member.go", "archive.go")
-	add("fetch", "model.go", "fetch.go", "groups.go", "durability.go", "files.go", "pins.go")
+	add("fetch", "model.go", "fetch.go", "groups.go", "durability.go", "files.go", "pins.go", "progress.go")
 	add("partition", "table.go", "erofs.go")
 	return m
 }

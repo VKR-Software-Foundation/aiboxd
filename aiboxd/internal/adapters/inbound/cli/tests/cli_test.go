@@ -303,6 +303,9 @@ func TestRunIsTheOnlyDaemonCommand(t *testing.T) {
 		// `sandbox` (the daemon-backed group), so the name of this test still
 		// records the rule it protects: `run` remains the one command that serves.
 		"create": true, "list": true, "get": true, "exec": true, "stop": true,
+		// delete removes the inert record a stop leaves behind; it is a client of
+		// the running daemon like stop and start.
+		"delete": true,
 		// start is the sixth client: it resumes a stopped sandbox, which is the
 		// answer to the 410 the session routes emit, and it is a client of the
 		// running daemon for the same reason stop is.

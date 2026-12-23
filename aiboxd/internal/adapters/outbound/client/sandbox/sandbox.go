@@ -111,6 +111,12 @@ type sandboxListResponse struct {
 	Sandboxes []Sandbox `json:"sandboxes"`
 }
 
+// deleteResponse is DELETE /v2/sandboxes/{name}: the deleted sandbox under
+// "sandbox" (UpdateSandboxResponse).
+type deleteResponse struct {
+	Sandbox Sandbox `json:"sandbox"`
+}
+
 // sessionResponse is POST .../stop and .../snapshot.
 //
 // The stop route answers session only today, but a response MAY carry the
@@ -203,6 +209,24 @@ func StopWithResult(ctx context.Context, c *transport.Client, sessionID string) 
 		return StopResult{}, err
 	}
 	return StopResult{Session: out.Session, Sandbox: out.Sandbox, Snapshot: out.Snapshot}, nil
+}
+
+// Delete removes one sandbox by name and returns the record as the daemon
+// reports it (status "stopped"). orphanSnapshots, when true, sends
+// deleteOrphanSnapshots=true; when false no query parameter is sent at all.
+//
+// An unknown name is *Error with CodeSandboxNotFound.
+func Delete(ctx context.Context, c *transport.Client, name string, orphanSnapshots bool) (Sandbox, error) {
+	var out deleteResponse
+	path := "/v2/sandboxes/" + url.PathEscape(name)
+	var q url.Values
+	if orphanSnapshots {
+		q = url.Values{"deleteOrphanSnapshots": []string{"true"}}
+	}
+	if err := c.Do(ctx, http.MethodDelete, path, q, nil, &out); err != nil {
+		return Sandbox{}, err
+	}
+	return out.Sandbox, nil
 }
 
 // Resume boots a NEW session epoch for a stopped sandbox and returns the sandbox

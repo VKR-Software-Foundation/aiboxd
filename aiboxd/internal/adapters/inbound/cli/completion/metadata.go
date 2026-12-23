@@ -88,11 +88,11 @@ var connectionFlagNames = map[string]bool{
 
 func dynamicVerbAllowed(command, verb string) bool {
 	switch command {
-	case "get", "exec", "stop", "start", "stdin", "logs":
+	case "get", "exec", "stop", "start", "delete", "stdin", "logs":
 		return verb == ""
 	case "sandbox":
 		switch verb {
-		case "inspect", "exec", "stop", "start", "stdin", "logs":
+		case "inspect", "exec", "stop", "start", "delete", "stdin", "logs":
 			return true
 		}
 	case "fs":

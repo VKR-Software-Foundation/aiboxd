@@ -72,7 +72,7 @@ func buildSpec() *completionSpec {
 			fs.String(options.ConfigFlagName(), "", "TOML settings file to validate")
 			fs.Bool(options.JSONFlagName, false, "emit the parsed values as JSON")
 			cs.Flags = mergeFlags(global, flagInfos(fs))
-		case "create", "list", "get", "exec", "stop", "start", "stdin", "logs":
+		case "create", "list", "get", "exec", "stop", "start", "delete", "stdin", "logs":
 			cs.Flags = mergeFlags(global, flagInfos(dflags.PageFlagSet(name)))
 		case "fs":
 			cs.Group = true

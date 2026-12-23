@@ -87,6 +87,11 @@ type daemonFixture struct {
 	// stopBody is POST .../stop's answer. It defaults to the session-only body
 	// the daemon answers today; a test about the snapshot fields replaces it.
 	stopBody string
+
+	// deleteBody is DELETE /v2/sandboxes/sb-7's answer, and deleteError, when
+	// set, answers that route instead of the body.
+	deleteBody  string
+	deleteError func(w http.ResponseWriter)
 }
 
 // stoppedThenResumable scripts the fixture so GET ?resume=true boots a new
@@ -176,6 +181,8 @@ func newDaemonFixture(t *testing.T) (*daemonFixture, string) {
 			`"region":"iad1","timeout":60000,"status":"stopped",` +
 			`"requestedAt":1700000000000,"createdAt":1700000000000,` +
 			`"cwd":"/vercel/sandbox","updatedAt":1700000000009}}`,
+		deleteBody: `{"sandbox":{"name":"sb-7","persistent":false,"createdAt":1700000000000,` +
+			`"updatedAt":1700000000009,"currentSessionId":"sess_sb-7","status":"stopped"}}`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
@@ -404,6 +411,12 @@ func (f *daemonFixture) serve(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{}`)
 	case r.Method == http.MethodPost && r.URL.Path == "/v2/sandboxes/sessions/sess_sb-7/stop":
 		io.WriteString(w, f.stopBody)
+	case r.Method == http.MethodDelete && r.URL.Path == "/v2/sandboxes/sb-7":
+		if f.deleteError != nil {
+			f.deleteError(w)
+			return
+		}
+		io.WriteString(w, f.deleteBody)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v2/sandboxes/sessions/"):
 		// A SESSION GET that reached here names a route this fixture does not
 		// implement, not a sandbox. Told apart from the sandbox lookup so a missing
@@ -464,6 +477,8 @@ func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return daemonverbs.ExecCmd(rest, stdout, stderr)
 	case "stop":
 		return daemonverbs.StopCmd(rest, stdout, stderr)
+	case "delete":
+		return daemonverbs.DeleteCmd(rest, stdout, stderr)
 	case "start":
 		return daemonverbs.StartCmd(rest, stdout, stderr)
 	case "stdin":

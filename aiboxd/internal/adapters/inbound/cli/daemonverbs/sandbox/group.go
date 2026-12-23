@@ -39,13 +39,14 @@ var sandboxVerbs = map[string]sandboxVerb{
 	"logs":    {summary: "print a command's recorded output"},
 	"start":   {summary: "resume a stopped sandbox and print its new session id"},
 	"stop":    {summary: "stop a sandbox's current session"},
+	"delete":  {summary: "delete a sandbox record from the running daemon"},
 	"stdin":   {summary: "stream local input into a running command"},
 	"help":    {summary: "print this page or a verb's page"},
 }
 
 // sandboxVerbOrder is the group page's listing order.
 var sandboxVerbOrder = []string{
-	"create", "ls", "inspect", "exec", "logs", "start", "stop", "stdin", "help",
+	"create", "ls", "inspect", "exec", "logs", "start", "stop", "delete", "stdin", "help",
 }
 
 // sandboxVerbAliases maps the shorthand spellings to the canonical verb.
@@ -93,6 +94,8 @@ func sandboxSplitFlagSet() *flag.FlagSet {
 	fs.Bool("detach", false, "start detached and print the command id")
 	fs.Bool("stdin", false, "attach stdin to a detached command")
 	fs.Bool("no-close", false, "leave the command's stdin open")
+	fs.Bool("force", false, "delete a running sandbox without stopping it first")
+	fs.Bool("orphan-snapshots", false, "delete orphaned snapshots with the sandbox")
 	fs.Bool("h", false, "print this command's page")
 	fs.Bool("help", false, "print this command's page")
 	return fs
@@ -172,6 +175,8 @@ func dispatchVerb(verb string, argv []string, stdin io.Reader, stdout, stderr io
 		return verbs.StartCmdAs(key, argv, stdout, stderr)
 	case "stop":
 		return verbs.StopCmdAs(key, argv, stdout, stderr)
+	case "delete":
+		return verbs.DeleteCmdAs(key, argv, stdout, stderr)
 	case "stdin":
 		return verbs.StdinCmdAs(key, argv, stdin, stdout, stderr)
 	}

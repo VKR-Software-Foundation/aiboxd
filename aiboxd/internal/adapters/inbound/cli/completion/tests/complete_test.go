@@ -62,7 +62,7 @@ func TestCompleteStaticGroupSubverbsIncludingAliases(t *testing.T) {
 		{
 			name: "sandbox",
 			args: []string{"sandbox", ""},
-			want: []string{"create", "ls", "inspect", "exec", "logs", "start", "stop", "stdin", "help", "list", "ps", "get"},
+			want: []string{"create", "ls", "inspect", "exec", "logs", "start", "stop", "delete", "stdin", "help", "list", "ps", "get"},
 		},
 		{
 			name: "fs",
