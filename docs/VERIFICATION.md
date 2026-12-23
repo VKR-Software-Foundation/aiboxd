@@ -9,7 +9,7 @@ prove. The evidence behind the claims in the [root README](../README.md) and the
 
 * [Quick start](#quick-start)
 * [Wire conformance (fake backend)](#wire-conformance-fake-backend)
-  * [make conformance (8/8)](#make-conformance-88)
+  * [make conformance (9/9)](#make-conformance-99)
   * [Ordering rules the SDK enforces](#ordering-rules-the-sdk-enforces)
   * [Provenance](#provenance)
 * [Real guest gates](#real-guest-gates)
@@ -34,7 +34,7 @@ From the repo root:
 
 | command | needs | success looks like |
 |---|---|---|
-| `make conformance` | Go, Node `>=22.19.0`, `npm ci` in `conformance/` on first run; no root or VM | `8/8 steps OK` |
+| `make conformance` | Go, Node `>=22.19.0`, `npm ci` in `conformance/` on first run; no root or VM | `9/9 steps OK` |
 | `make conformance-guest` | `AIBOXD_URL`, `AIBOXD_AUTH_TOKEN`, a live `-backend=real` daemon | `32/32 steps OK` |
 | `make conformance-fs` | same environment as `conformance-guest` | `13/13 steps OK` |
 | `make agent-demo` | same environment plus `OPENAI_API_KEY` and `OPENAI_MODEL`; `npm ci` in `demo/agent-loop/` | `4 steps`, guest `cat` matches the written file |
@@ -51,7 +51,7 @@ config, and drives the real, unmodified `@vercel/sandbox@5.4.0` against it. The
 SDK's own zod validators are the oracle, so a pass means the vendor's client
 accepted the responses — not that a transcribed schema matched.
 
-### make conformance (8/8)
+### make conformance (9/9)
 
 ```sh
 make conformance
@@ -61,6 +61,7 @@ Expected output (timings and per-step detail lines elided):
 
 ```
 OK   Sandbox.create
+OK   Sandbox.routes + domain(3000)
 OK   Sandbox.get
 OK   Sandbox.list
 OK   runCommand (stdout + exit 0)
@@ -69,17 +70,21 @@ OK   stop
 OK   stopped: get stays stopped, runCommand resumes once, get ?resume=true runs
 OK   snapshot: capture, get, list, create-from, delete (410 snapshot_not_found, source stays resumable)
 
-8/8 steps OK
+9/9 steps OK
 ```
 
-The eight steps cover create, get, list, `runCommand` (stdout and a non-zero
+The nine steps cover create, get, list, `runCommand` (stdout and a non-zero
 exit), stop, the stop/resume round-trip (`410 sandbox_stopped` → SDK
-`withResume` → `GET ?resume=true` → retry once, new session epoch), and the
+`withResume` → `GET ?resume=true` → retry once, new session epoch), the declared
+ports route (`create` with `ports:[3000]` answers a route for 3000, the SDK's
+`domain(3000)` resolves it, and an undeclared port throws), and the
 explicit-snapshot lifecycle (capture, get, list, create-from, delete with `410
-snapshot_not_found` and a scoped delete). It proves the HTTP surface and the use
-cases behind it against the scripted `fake` adapters. It does **not** prove a
-guest booted: that needs `-backend=real`, a jailer, a kernel and a Kata rootfs,
-and is a separate, host-specific run.
+snapshot_not_found` and a scoped delete). The port route is an address only —
+the URL names the declared port on the daemon's host and nothing listens or
+forwards traffic there; that is a scope boundary, not a defect. It proves the
+HTTP surface and the use cases behind it against the scripted `fake` adapters.
+It does **not** prove a guest booted: that needs `-backend=real`, a jailer, a
+kernel and a Kata rootfs, and is a separate, host-specific run.
 
 The resume step is the one to read. After `stop`, a command on the same handle
 is answered `410 sandbox_stopped`; the SDK's `withResume` resumes it
@@ -363,16 +368,17 @@ suite's seven steps against `aiboxd -backend=real` as root (`-jailer`,
 `-firecracker`, `-kernel`, `-rootfs`, `-chroot-base=/var/lib/aiboxd-jail`,
 `-cache-dir=/var/lib/aiboxd-cache`) returned OK at every step — create, get,
 list, both command forms, stop — with create at 4,661 ms against 24 ms for the
-same suite on the doubles (measured). The suite now has eight steps (the explicit
-snapshot step); `make conformance` passes 8/8. The real-guest suite
-(`make conformance-guest`) passed 32/32 including the stop/resume and snapshot
-round-trips, and `aiboxd/cmd/resume-spike` printed its PASS line. The run before
-it failed inside a booted guest (`vsock handshake failed … guest port 1024`), so
-the real path was live. Create also got past the carrier wait, which is where a
-`vdb` the VMM could not open would have surfaced — so constraint 7's chown is no
-longer untested, though the failure mode it prevents stays derived rather than
-observed: a VMM that cannot open `vdb` is expected to die before it attaches the
-NIC, and the symptom is a carrier timeout, not a permission error.
+same suite on the doubles (measured). The suite now has nine steps (the explicit
+snapshot step and the declared-ports route step); `make conformance` passes 9/9.
+The real-guest suite (`make conformance-guest`) passed 32/32 including the
+stop/resume and snapshot round-trips, and `aiboxd/cmd/resume-spike` printed its
+PASS line. The run before it failed inside a booted guest (`vsock handshake
+failed … guest port 1024`), so the real path was live. Create also got past the
+carrier wait, which is where a `vdb` the VMM could not open would have surfaced
+— so constraint 7's chown is no longer untested, though the failure mode it
+prevents stays derived rather than observed: a VMM that cannot open `vdb` is
+expected to die before it attaches the NIC, and the symptom is a carrier
+timeout, not a permission error.
 
 ## Guest identity and backend evidence
 
@@ -490,9 +496,36 @@ lives in the route rather than in the adapter.
 
 `fs/read` and `fs/mkdir` are guest-verified by `make conformance-fs` (13/13):
 the guest saw the 1040-character text and 200,000-byte Buffer read back, and the
-nested directory created by `fs/mkdir` (`test -d` exit 0). `fork` and
-`cmd/{id}/kill` are not routes at all, so they are `404`. Mounts, regions, and
-network policy have no implementation (`persistent:true` is
+nested directory created by `fs/mkdir` (`test -d` exit 0).
+
+`fork` and `cmd/{id}/kill` are registered routes, not `404`s, and neither has
+been exercised against a live guest. `POST /v2/sandboxes/{name}/fork` creates a
+new sandbox from the source's preserved disk (or its base image when the source
+has none), copies the source's config, and refuses the SDK fork fields this
+daemon does not model by name. It is **unit/integration-tested only**: no
+conformance step and no live-guest run cover it. `POST …/cmd/{cmdID}/kill`
+sends an explicit signal to one command's guest process, defaulting to SIGTERM
+when the body names none or names zero, refuses a command with no guest process
+bound yet, and answers a typed `501` under `-backend=fake` because only the real
+backend wires a signaller. It is **unverified against a live guest**: its tests
+stop at a stub agent behind real ttrpc.
+
+`DELETE /v2/sandboxes/{name}` is implemented, and the CLI has matching verbs:
+`aiboxd delete NAME` and `aiboxd sandbox delete NAME`. The CLI refuses a running
+sandbox before sending anything unless `-force` is given, and
+`-orphan-snapshots` sends `?deleteOrphanSnapshots=true`. The running refusal is
+enforced **server-side** as well: a `DELETE` on a running sandbox answers `409
+sandbox_running` unless the query carries `force=true` (the literal string).
+That gate is **live-proven**: a direct `curl` `DELETE` of a running sandbox
+returned `409`, and the same call with `?force=true` returned `200`. Orphan
+snapshot cleanup runs **before** the sandbox is removed, so a cleanup failure
+returns an error and changes nothing — the sandbox and its snapshot are still
+there and the call can be retried; the cleanup is triggered only by the literal
+`deleteOrphanSnapshots=true`. A successful delete answers `200` with the sandbox
+object reporting `stopped` (the wire enum has no `deleted`), and a second delete
+answers `404 sandbox_not_found`.
+
+Mounts, regions, and network policy have no implementation (`persistent:true` is
 `400 unsupported_parameter`; a create body carrying a field the schema does not
 model is `400` because unknown fields are rejected).
 
@@ -517,8 +550,10 @@ and on capture is best-effort, so a crash between the last guest write and the
 bounded `sync` can lose that write. A legacy stopped entry (stopped without a
 preserved disk, or before resume existed) answers `409 sandbox_not_resumable`;
 `persistent:true` is `400 unsupported_parameter`; there is no CLI snapshot
-subcommand (snapshots are SDK/HTTP only); and the internal `meta.json` beside a
-snapshot's disk carries `sizeBytes:0` (the API record carries the true size).
+subcommand — no verb captures, lists, gets or deletes a snapshot by id, and the
+CLI reaches snapshots only through `create -source-snapshot` and
+`delete -orphan-snapshots`; and the internal `meta.json` beside a snapshot's
+disk carries `sizeBytes:0` (the API record carries the true size).
 
 ### gid-policy, image map, region and cwd
 

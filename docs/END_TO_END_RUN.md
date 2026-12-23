@@ -5,7 +5,7 @@ check through booting a Firecracker microVM, running commands inside it, moving
 files into it, reaching the internet from it, tearing it down, and removing its
 record. Every command below is an ordinary shell command answered by the
 installed `-backend=real` daemon; nothing here is simulated. It describes the
-build at commit `a42f66f` on the `public` branch.
+build at commit `9ab23eb` on the `public` branch.
 
 Values that differ from run to run — the sandbox id, the session ids, the
 addresses the host and guest report — appear as `<...>` placeholders.
@@ -14,13 +14,15 @@ along from the top: the sequence is written so that an operator who has never
 seen this repository can reproduce it and recognise success at each step.
 
 **One worked example.** The concrete values quoted throughout are from a single
-run on this build: sandbox `sb-XGN5WRGXL2GDP5I5`, session
-`sess_sb-XGN5WRGXL2GDP5I5` — `sess_sb-XGN5WRGXL2GDP5I5_2` after the resume in
-step 7 — host public address `203.0.113.7`, and guest address
-`10.127.186.34/30`. Those four are yours to substitute; do not expect another
-run to produce them. The guest kernel `6.18.62`, Alpine `3.20.10`, one vCPU and
-a 54.7 MB rootfs on `/dev/vdb` are properties of the assets this build pins, so
-expect them on any host.
+run on this build: sandbox `sb-OYEOIFEW55B7ARRM`, session
+`sess_sb-OYEOIFEW55B7ARRM` — `sess_sb-OYEOIFEW55B7ARRM_2` after the resume in
+step 7 — and a second sandbox `sb-WUEUKI2KW7XMYJ3F`, session
+`sess_sb-WUEUKI2KW7XMYJ3F`, for steps 10–12; host public address
+`203.0.113.7` and the guest's `/30` address. Those ids, both addresses, and
+the `ls -l` timestamp in step 4 are yours to substitute; do not expect another
+run to produce them. The guest kernel `6.18.62`, Alpine `3.20.10`, one vCPU, a
+54.7 MB rootfs on `/dev/vdb`, and `uid=0(root) gid=0(root)` are properties of
+the assets this build pins, so expect them on any host.
 
 For installation and startup, read [OPERATIONS](OPERATIONS.md); for the full,
 host-specific gate suite behind the project's claims, read
@@ -42,6 +44,9 @@ host-specific gate suite behind the project's claims, read
   * [7. Resume: aiboxd start](#7-resume-aiboxd-start)
   * [8. Final stop](#8-final-stop)
   * [9. Remove the record: delete](#9-remove-the-record-delete)
+  * [10. Environment at create](#10-environment-at-create)
+  * [11. Delete refusal: running sandbox](#11-delete-refusal-running-sandbox)
+  * [12. The server-side 409 gate](#12-the-server-side-409-gate)
 * [What this proves](#what-this-proves)
 * [Limitations and follow-ups](#limitations-and-follow-ups)
 * [The same surface from an SDK](#the-same-surface-from-an-sdk)
@@ -117,6 +122,9 @@ and fix that step before continuing — later steps depend on it.
 | 7 | `aiboxd start <id>` | resume the sandbox on a fresh session epoch |
 | 8 | `aiboxd stop <id>` | leave the host clean |
 | 9 | `aiboxd delete <id>` (or `curl -X DELETE …/v2/sandboxes/<id>`) | remove the record and purge its artifacts |
+| 10 | `aiboxd create -image alpine:3.20 -env KEY=VALUE …`, `aiboxd exec` | set environment at create and see it inside the guest |
+| 11 | `aiboxd delete <id>` (no `-force`), then `aiboxd delete <id> -force` | refuse a running sandbox, then delete it with `-force` |
+| 12 | `curl -X DELETE …/v2/sandboxes/<id>` (no opt-in, then `?force=true`) | prove the daemon enforces the same running-delete gate |
 
 ### 0. Baseline: aiboxd status
 
@@ -231,7 +239,7 @@ that is expected, not a failure of the file channel.
 
 **What you should see.** The directory is created, the write reports
 `wrote /work/data/upload.txt to <sandbox-id> (34 bytes)` — 34, because the
-content above is 32 characters plus the newline `printf` appends — and the read
+content above is 33 characters plus the newline `printf` appends — and the read
 returns those same bytes back, identical to the source you staged.
 
 To prove the two channels agree — that `fs` and the guest's own disk are one and
@@ -242,12 +250,13 @@ aiboxd exec <sandbox-id> -- /bin/sh -c "ls -l /work/data; cat /work/data/upload.
 ```
 
 **What you should see.** `ls -l` shows the same file at the same path and the
-same 34-byte length — in the example run it printed
-`-rw-r--r--    1 root     root            34 Dec 23 11:37 upload.txt`, the
-timestamp being the moment of the write — `cat` prints the same content, and
-`md5sum` reports `887e50eb8243bf925812f6d8cfdbe2f9`, which is also what
-`md5sum /tmp/upload.txt` prints on the host for the content you staged. The
-file `fs write` delivered is the file `exec` can see on the guest's filesystem.
+same 34-byte length —
+`-rw-r--r--    1 root     root            34 <timestamp> upload.txt`, where the
+timestamp is the moment of the write and varies from run to run — `cat` prints
+the same content, and `md5sum` reports `887e50eb8243bf925812f6d8cfdbe2f9`,
+which is also what `md5sum /tmp/upload.txt` prints on the host for the content
+you staged. The file `fs write` delivered is the file `exec` can see on the
+guest's filesystem.
 
 ### 5. Network egress
 
@@ -261,10 +270,9 @@ the address it does so from on both sides.
 **What you should see.** `httpbin` reports an `origin` of `<host-public-ip>` —
 the host's public IP, which is what masquerade presents to the outside world
 (`203.0.113.7` in the example run). Inside the guest, `eth0` holds
-`<guest-address>/30` (`10.127.186.34/30` in the example run), its own private
-`/30` segment. The two facts together say the guest has no public address of its own;
-it goes out through the host, on a small private segment dedicated to this
-sandbox.
+`<guest-address>/30`, its own private `/30` segment. The two facts together say
+the guest has no public address of its own; it goes out through the host, on a
+small private segment dedicated to this sandbox.
 
 ### 6. Tear down: aiboxd stop
 
@@ -277,7 +285,9 @@ namespace, the nft rules, and the jail directory. It exits 0 and confirms on
 stderr.
 
 **What you should see.** Exit status 0 and a confirmation reporting
-`status=stopped`. Verify the host is clean: there is no network namespace left
+`status=stopped`; in the example run:
+`stopped sb-OYEOIFEW55B7ARRM: session=sess_sb-OYEOIFEW55B7ARRM status=stopped`.
+Verify the host is clean: there is no network namespace left
 for the sandbox, nftables holds only the empty base chains, and the jail
 directory is empty. If any of those linger, the teardown did not complete and
 you should investigate before trusting the next sandbox's isolation. Teardown
@@ -295,8 +305,10 @@ aiboxd start <sandbox-id>
 epoch — a fresh boot, not a thaw.
 
 **What you should see.** The new session id is `sess_<sandbox-id>_2`: the
-epoch has advanced from `_1` to `_2`. A command inside the guest answers
-normally, for example:
+epoch has advanced from `_1` to `_2`. In the example run the command printed
+`sess_sb-OYEOIFEW55B7ARRM_2` and then
+`resumed sb-OYEOIFEW55B7ARRM as sess_sb-OYEOIFEW55B7ARRM_2`. A command inside
+the guest answers normally, for example:
 
 ```sh
 aiboxd exec <sandbox-id> -- /bin/sh -c "echo alive"
@@ -321,8 +333,9 @@ aiboxd stop <sandbox-id>
 
 Stop it once more to leave the host as you found it.
 
-**What you should see.** Exit status 0, `status=stopped`, no network namespace,
-and no leftover nft rules. The host is clean.
+**What you should see.** Exit status 0, `status=stopped` — in the example run
+`stopped sb-OYEOIFEW55B7ARRM: session=sess_sb-OYEOIFEW55B7ARRM_2 status=stopped`
+— no network namespace, and no leftover nft rules. The host is clean.
 
 ### 9. Remove the record: delete
 
@@ -354,7 +367,7 @@ curl -fsS -X DELETE "http://127.0.0.1:8081/v2/sandboxes/<sandbox-id>" \
 in the example run:
 
 ```
-deleted sb-XGN5WRGXL2GDP5I5: session=sess_sb-XGN5WRGXL2GDP5I5_2 status=stopped
+deleted sb-OYEOIFEW55B7ARRM: session=sess_sb-OYEOIFEW55B7ARRM_2 status=stopped
 ```
 
 The session id is the `_2` epoch from the resume in step 7, the session the
@@ -370,6 +383,80 @@ same id answers 404: the record is gone, not marked deleted.
 If the teardown could not finish, the record stays and the delete answers an
 error; fix the leftover host state and repeat the call.
 
+### 10. Environment at create
+
+```sh
+aiboxd create -image alpine:3.20 -env FOO=bar -env BAZ=qux -env WITH_EQ=a=b,c
+aiboxd exec <sandbox-id> -- /bin/sh -c 'echo FOO=$FOO BAZ=$BAZ WITH_EQ=$WITH_EQ'
+```
+
+`-env KEY=VALUE` sets an environment variable for the guest's processes at
+create time and may be repeated. It takes one assignment per flag rather than a
+single comma-separated string because a value may legitimately contain `=` and
+`,`; only the first `=` splits the key from the value, so the rest survives
+untouched.
+
+**What you should see.** `create` prints the new sandbox id and the same
+summary as step 1. The `exec` prints the three values exactly as passed — in
+the example run:
+
+```
+FOO=bar BAZ=qux WITH_EQ=a=b,c
+```
+
+The value `WITH_EQ=a=b,c` is intact: the extra `=` and the comma were not
+parsed as syntax. Every later `exec` on this sandbox sees the same environment.
+
+### 11. Delete refusal: running sandbox
+
+```sh
+aiboxd delete <sandbox-id>
+aiboxd delete <sandbox-id> -force
+```
+
+`delete` refuses a running sandbox rather than stopping it implicitly. Without
+`-force` the verb stops before sending anything and fails with the sandbox
+named; `-force` is the opt-in that lets the daemon stop the VM and remove the
+record in one request.
+
+**What you should see.** The first command fails and names the sandbox:
+
+```
+FAILED: sandbox "sb-WUEUKI2KW7XMYJ3F" is running; stop it first or pass -force
+```
+
+The second deletes it:
+
+```
+deleted sb-WUEUKI2KW7XMYJ3F: session=sess_sb-WUEUKI2KW7XMYJ3F status=stopped
+```
+
+The confirmation says `status=stopped` because the daemon stops the sandbox as
+part of the delete; `-force` does not skip the stop, it only opts in to it.
+`aiboxd list` then prints `no sandboxes`.
+
+### 12. The server-side 409 gate
+
+The CLI's refusal in step 11 is local: it checks the sandbox's state and never
+sends the DELETE. That means the CLI alone cannot show whether the **server**
+also enforces the rule. To see the server gate, create a running sandbox (as in
+step 1) and call the route directly, bypassing the CLI:
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' -X DELETE \
+  "http://127.0.0.1:8081/v2/sandboxes/<sandbox-id>" \
+  -H "Authorization: Bearer $(cat /var/lib/aiboxd/token)"
+curl -sS -o /dev/null -w '%{http_code}\n' -X DELETE \
+  "http://127.0.0.1:8081/v2/sandboxes/<sandbox-id>?force=true" \
+  -H "Authorization: Bearer $(cat /var/lib/aiboxd/token)"
+```
+
+**What you should see.** The request without the opt-in answers `409` and
+leaves the sandbox running; the same request with `?force=true` answers `200`
+and removes it. `aiboxd list` then prints `no sandboxes`. This proves the
+refusal is enforced by the daemon, not only by the CLI: an SDK or raw HTTP
+caller cannot delete a running sandbox without opting in.
+
 ## What this proves
 
 | Aspect | Evidence |
@@ -381,6 +468,9 @@ error; fix the leftover host state and repeat the call.
 | Networking | guest egress reaches the host's public IP; private `/30` on `eth0` |
 | Clean teardown | handle-based nft delete works; no netns/jail/rule leaks |
 | Clean removal | delete returns the record as `stopped`, purges artifacts, and drops it from `list` |
+| Environment at create | `-env FOO=bar -env BAZ=qux -env WITH_EQ=a=b,c` reaches the guest intact (`FOO=bar BAZ=qux WITH_EQ=a=b,c`) |
+| Running-delete refusal | `delete` without `-force` names the running sandbox and refuses; `-force` deletes it and reports `status=stopped` |
+| Server-side 409 gate | direct DELETE of a running sandbox answers 409 without `?force=true` and 200 with it; `list` is empty after |
 | No-sudo UX | every command ran as the user via group membership, not root |
 
 ## Limitations and follow-ups
@@ -389,9 +479,10 @@ error; fix the leftover host state and repeat the call.
 `DELETE /v2/sandboxes/{name}` — the route the SDK's delete call drives — which
 tears down, purges the sandbox's artifacts and removes the record. `stop` halts
 the sandbox and frees its resources but keeps the record as an inert, stopped
-entry. A running sandbox is refused by the verb unless you pass `-force`. If you
-only ever `stop`, old stopped records still accumulate in `list` — no resources
-are held by them, but the list gets noisy over time.
+entry. A running sandbox is refused by the verb unless you pass `-force`; the
+daemon enforces the same gate, answering 409 to a direct DELETE without
+`?force=true`. If you only ever `stop`, old stopped records still accumulate in
+`list` — no resources are held by them, but the list gets noisy over time.
 
 **Ephemeral disks are the only mode, and they surprise people.** A sandbox
 (`PERSISTENT false`) discards its writable disk on stop, and this build refuses
@@ -412,9 +503,9 @@ seen from an agent loop — read [VERIFICATION](VERIFICATION.md) and the
 
 ## Ports and environment
 
-Two fields the SDK's `Sandbox.create` can set have no CLI flag, because
-`aiboxd create` posts a fixed body: `ports` and `env`. The CLI has no flag for
-either, and no update verb to change them afterwards.
+Two fields the SDK's `Sandbox.create` can set are `ports` and `env`. The CLI
+exposes `env` as a repeatable `-env KEY=VALUE` flag (step 10); `ports` has no
+CLI flag. Neither can be changed afterwards: there is no update verb for them.
 
 **`ports`** declares the ports the sandbox's service listens on. Each declared
 port comes back as a route the client can look up by port: the response's
@@ -432,9 +523,11 @@ ports exist and where the daemon that knows about them is.
 It is delivered into the guest when the container is built, and every `exec` on
 the sandbox sees it; a command that names its own environment still wins for the
 keys it sets. The environment lives with the sandbox, so a resume or a fork
-keeps it.
+keeps it. On the CLI, `-env KEY=VALUE` may be repeated; the key is validated and
+everything after the first `=` is the value, so `=` and `,` survive inside a
+value.
 
-To exercise both, use the SDK conformance suite rather than the CLI:
+To exercise `ports`, and the SDK's `env` path, use the SDK conformance suite:
 `make conformance` from the repository root drives the real SDK against a daemon
 it starts itself and creates a sandbox with `ports: [3000]` and
 `env: { FOO: "bar" }`, checking the route and `domain(3000)`;
