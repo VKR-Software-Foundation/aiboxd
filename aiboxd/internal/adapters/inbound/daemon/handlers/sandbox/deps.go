@@ -3,6 +3,7 @@ package sandbox
 import (
 	"aiboxd/internal/adapters/inbound/daemon/views"
 	domainsandbox "aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/session"
 	"aiboxd/internal/shared/kernel"
 )
 
@@ -18,4 +19,10 @@ type Deps struct {
 	Resume    *domainsandbox.ResumeSandbox
 	GIDPolicy kernel.UserGroupPolicy
 	DNS       []string
+	// Sessions is the ended-session history the session list renders beside the
+	// current sessions.
+	Sessions *session.Catalogue
+	// Token is the daemon's shared bearer token, handed back by the
+	// interactive route as the credential for its WebSocket endpoint.
+	Token string
 }

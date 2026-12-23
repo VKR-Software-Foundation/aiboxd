@@ -311,6 +311,7 @@ func TestResumeSignalsAreScoped(t *testing.T) {
 		{"get resume", http.MethodGet, "/v2/sandboxes/live?resume=true", nil},
 		{"get stopped", http.MethodGet, "/v2/sandboxes/stopped", nil},
 		{"list", http.MethodGet, "/v2/sandboxes", nil},
+		{"session list", http.MethodGet, "/v2/sandboxes/sessions", nil},
 		// The resume path's own refusals: stopped-but-discarded (409), stopping
 		// and snapshotting (422), failed (409) and booting (409). None may be a
 		// 410 — a 410 here is withResume retrying its own answer.
@@ -339,6 +340,9 @@ func TestResumeSignalsAreScoped(t *testing.T) {
 		{"stop", http.MethodPost, "/v2/sandboxes/sessions/sess_live/stop", nil},
 		{"stop stopped", http.MethodPost, "/v2/sandboxes/sessions/sess_stopped/stop", nil},
 		{"stop unknown", http.MethodPost, "/v2/sandboxes/sessions/sess_ghost/stop", nil},
+		{"interactive", http.MethodPost, "/v2/sandboxes/sessions/sess_live/interactive", []byte(`{}`)},
+		{"interactive stopped", http.MethodPost, "/v2/sandboxes/sessions/sess_stopped/interactive", []byte(`{}`)},
+		{"interactive ws", http.MethodGet, "/v2/sandboxes/sessions/sess_live/interactive/ws", nil},
 		// The snapshot surface. The session-scoped route emits sandbox_stopped
 		// (a stopped session cannot be snapshotted — that is the resume signal);
 		// the three snapshot-scoped routes emit snapshot_not_found, which is on

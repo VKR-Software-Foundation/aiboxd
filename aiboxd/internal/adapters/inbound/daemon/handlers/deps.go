@@ -34,6 +34,7 @@ import (
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/guestfs"
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/session"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/kernel"
 
@@ -74,6 +75,8 @@ type Deps struct {
 	Resume *sandbox.ResumeSandbox
 	// Snapshots is the explicit-snapshot service; installed after construction.
 	Snapshots *snapshot.SnapshotService
+	// Sessions is the ended-session history; installed after construction.
+	Sessions *session.Catalogue
 
 	// Fs is the guest control channel the fs routes issue their commands on.
 	Fs command.ExecAgent
@@ -170,6 +173,8 @@ func (d *Deps) sandboxDeps() sandboxh.Deps {
 		Resume:    d.Resume,
 		GIDPolicy: d.GIDPolicy,
 		DNS:       d.DNS,
+		Sessions:  d.Sessions,
+		Token:     d.Token,
 	}
 }
 

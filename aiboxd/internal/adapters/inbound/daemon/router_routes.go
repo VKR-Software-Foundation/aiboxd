@@ -49,6 +49,12 @@ func routes() []router.Route[deps] {
 		// (api-client.js:586-594). Body {expiration?} or none.
 		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/snapshot", Bind: (*deps).BindSnapshotSession},
 
+		// GET /v2/sandboxes/sessions — session history list (api-client.js:348-360).
+		// Like the snapshot routes it is three segments, so it must stay above
+		// GET /v2/sandboxes/{name}; TestSessionListRouteNotShadowedByNameRoute
+		// walks the dispatcher and fails if it resolves elsewhere.
+		{Method: http.MethodGet, Pattern: "/v2/sandboxes/sessions", Bind: (*deps).BindListSessions},
+
 		// GET /v2/sandboxes/snapshots — list (api-client.js:602-605).
 		{Method: http.MethodGet, Pattern: "/v2/sandboxes/snapshots", Bind: (*deps).BindSnapshotList},
 
@@ -96,5 +102,14 @@ func routes() []router.Route[deps] {
 		// response carries ONLY {"session": {...}} (capture.jsonl:22): no
 		// sandbox and no routes, unlike the create/get body.
 		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/stop", Bind: (*deps).BindStop},
+
+		// POST .../interactive — body {}, response {url, token}
+		// (api-client.js:331-337). The url names a real, dialable WebSocket
+		// endpoint on this daemon; the PTY itself is not implemented yet.
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/interactive", Bind: (*deps).BindOpenInteractive},
+
+		// GET .../interactive/ws — the WebSocket endpoint the interactive url
+		// names: real RFC 6455 upgrade, then a truthful not-implemented close.
+		{Method: http.MethodGet, Pattern: "/v2/sandboxes/sessions/{sessionID}/interactive/ws", Bind: (*deps).BindInteractiveWS},
 	}
 }

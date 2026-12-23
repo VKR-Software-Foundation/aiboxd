@@ -27,9 +27,30 @@ func BindList(get func() Deps) httpx.HandlerFunc {
 	}
 }
 
+// BindListSessions binds GET /v2/sandboxes/sessions.
+func BindListSessions(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleListSessions(w, r, p)
+	}
+}
+
 // BindStop binds POST .../sessions/{sessionID}/stop.
 func BindStop(get func() Deps) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
 		return get().handleStop(w, r, p)
+	}
+}
+
+// BindOpenInteractive binds POST .../sessions/{sessionID}/interactive.
+func BindOpenInteractive(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleOpenInteractive(w, r, p)
+	}
+}
+
+// BindInteractiveWS binds GET .../sessions/{sessionID}/interactive/ws.
+func BindInteractiveWS(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleInteractiveWS(w, r, p)
 	}
 }

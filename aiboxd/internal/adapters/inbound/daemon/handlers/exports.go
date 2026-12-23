@@ -8,6 +8,8 @@ import (
 	"aiboxd/internal/adapters/inbound/daemon/handlers/sandbox"
 	"aiboxd/internal/adapters/inbound/daemon/handlers/shared"
 	"aiboxd/internal/adapters/inbound/daemon/handlers/snapshot"
+	"aiboxd/internal/adapters/inbound/daemon/views"
+	"aiboxd/internal/domain/session"
 	domainsnapshot "aiboxd/internal/domain/snapshot"
 )
 
@@ -30,6 +32,25 @@ func StopError(err error, sessionID string) error { return shared.StopError(err,
 // SnapshotDTOFor renders the wire snapshot for snap.
 func SnapshotDTOFor(snap domainsnapshot.Snapshot) dto.SnapshotDTO {
 	return snapshot.SnapshotDTOFor(snap)
+}
+
+// SessionViewData reads the view fields the ended-session catalogue copies into
+// a record, degrading a missing view the same way the list and get routes do.
+func SessionViewData(store *views.Store, id string) session.ViewData {
+	v, ok := store.Get(id)
+	if !ok {
+		v = shared.DegradedView(views.NowMillis())
+	}
+	return session.ViewData{
+		Region:           v.Region,
+		Timeout:          v.Timeout,
+		Cwd:              v.Cwd,
+		RequestedAt:      v.RequestedAt,
+		CreatedAt:        v.CreatedAt,
+		UpdatedAt:        v.UpdatedAt,
+		ProjectID:        v.ProjectID,
+		SourceSnapshotID: v.SourceSnapshotID,
+	}
 }
 
 // WriteNDJSON writes one NDJSON record and flushes it.

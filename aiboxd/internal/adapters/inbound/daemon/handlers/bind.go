@@ -26,8 +26,23 @@ func (d *Deps) BindGet() httpx.HandlerFunc { return sandboxh.BindGet(d.sandboxDe
 // BindList binds GET /v2/sandboxes (list).
 func (d *Deps) BindList() httpx.HandlerFunc { return sandboxh.BindList(d.sandboxDeps) }
 
+// BindListSessions binds GET /v2/sandboxes/sessions.
+func (d *Deps) BindListSessions() httpx.HandlerFunc {
+	return sandboxh.BindListSessions(d.sandboxDeps)
+}
+
 // BindStop binds POST .../sessions/{sessionID}/stop.
 func (d *Deps) BindStop() httpx.HandlerFunc { return sandboxh.BindStop(d.sandboxDeps) }
+
+// BindOpenInteractive binds POST .../sessions/{sessionID}/interactive.
+func (d *Deps) BindOpenInteractive() httpx.HandlerFunc {
+	return sandboxh.BindOpenInteractive(d.sandboxDeps)
+}
+
+// BindInteractiveWS binds GET .../sessions/{sessionID}/interactive/ws.
+func (d *Deps) BindInteractiveWS() httpx.HandlerFunc {
+	return sandboxh.BindInteractiveWS(d.sandboxDeps)
+}
 
 // BindCommand binds POST .../sessions/{sessionID}/cmd.
 func (d *Deps) BindCommand() httpx.HandlerFunc { return commandh.BindCommand(d.commandDeps) }

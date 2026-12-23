@@ -26,8 +26,8 @@ func TestEveryErrorBodyHasCodeAndMessage(t *testing.T) {
 	for _, rt := range srv.Routes() {
 		rec := routeRequest(t, srv, rt.Method, rt.Pattern)
 		if rec.Code < 400 {
-			// Only the list route answers successfully to an empty request.
-			if rt.Pattern != "/v2/sandboxes" {
+			// Only the list routes answer successfully to an empty request.
+			if rt.Pattern != "/v2/sandboxes" && rt.Pattern != "/v2/sandboxes/sessions" {
 				t.Errorf("%s %s: status = %d, want an error status", rt.Method, rt.Pattern, rec.Code)
 			}
 			continue

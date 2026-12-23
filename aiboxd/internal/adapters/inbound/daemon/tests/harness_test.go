@@ -8,6 +8,7 @@ import (
 	commandstore "aiboxd/internal/domain/command/store"
 	"aiboxd/internal/domain/sandbox"
 	sandboxstore "aiboxd/internal/domain/sandbox/store"
+	"aiboxd/internal/domain/session"
 
 	"bytes"
 	"context"
@@ -44,6 +45,7 @@ type harness struct {
 	resumeUC  *sandbox.ResumeSandbox
 	runUC     *command.RunCommand
 	repo      *sandbox.Repo
+	sessions  *session.Catalogue
 	rec       *fake.Recorder
 	artifacts *fake.ArtifactStore
 	runtime   *fake.Runtime
@@ -126,6 +128,7 @@ func newHarness(t *testing.T) *harness {
 		resumeUC:       sandbox.NewResumeSandbox(sbDeps, repo),
 		runUC:          command.NewRunCommand(deps, repo),
 		repo:           repo,
+		sessions:       session.NewCatalogue(),
 		rec:            rec,
 		artifacts:      sbDeps.Artifacts.(*fake.ArtifactStore),
 		runtime:        sbDeps.Runtime.(*fake.Runtime),
@@ -144,6 +147,33 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.imageMap = imageMap
 	h.srv = h.newServer()
+	// The catalogue is attached once to the repo; its view function reads the
+	// current server's view store, so a rebuilt server (capSandboxes) still
+	// resolves the views that server rendered from.
+	h.sessions.Attach(repo, func(id string) session.ViewData {
+		v, ok := h.srv.Views.Get(id)
+		if !ok {
+			now := time.Now().UnixMilli()
+			return session.ViewData{
+				Region:      "iad1",
+				Timeout:     60000,
+				Cwd:         "/vercel/sandbox",
+				RequestedAt: now,
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			}
+		}
+		return session.ViewData{
+			Region:           v.Region,
+			Timeout:          v.Timeout,
+			Cwd:              v.Cwd,
+			RequestedAt:      v.RequestedAt,
+			CreatedAt:        v.CreatedAt,
+			UpdatedAt:        v.UpdatedAt,
+			ProjectID:        v.ProjectID,
+			SourceSnapshotID: v.SourceSnapshotID,
+		}
+	})
 	return h
 }
 
@@ -152,6 +182,7 @@ func (h *harness) newServer() *daemon.Server {
 	srv.SetCommandRunner(h.runUC)
 	srv.SetStopRunner(h.stopUC)
 	srv.SetResumeRunner(h.resumeUC)
+	srv.SetSessions(h.sessions)
 	// The resolved guest resolvers, as the composition root installs them. The
 	// use case REFUSES a create with none (a guest that cannot resolve boots
 	// Ready and then fails every name lookup), so a harness without this could

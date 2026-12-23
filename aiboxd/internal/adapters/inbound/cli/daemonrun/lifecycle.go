@@ -14,6 +14,7 @@ import (
 	"aiboxd/internal/composition/wiring"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/session"
 	"aiboxd/internal/domain/snapshot"
 )
 
@@ -94,6 +95,10 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// for every source=... request.
 	create := snapshot.NewCreateSandbox(snapDeps)
 	stop := sandbox.NewStopSandbox(deps, repo)
+	// The ended-session catalogue is created before the restore so the history
+	// the previous process persisted is loaded into it, and handed to ServeHTTP
+	// which attaches it to the repo with this process's view store.
+	sessions := session.NewCatalogue()
 
 	// The artifact tree every create, stop and resume writes to is swept before
 	// anything creates: a prior process that died between Writable and Provision
@@ -103,7 +108,7 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 	// startup failure rather than a sweep on a partial view. The fake backend
 	// stays ephemeral. A sweep failure is logged, never fatal.
 	sweepStore, _ := deps.Artifacts.(backend.SweepRecorder)
-	if err := RestoreAndSweep(ctx, opts, repo, snapDeps.Registry, sweepStore, func(f string, a ...any) {
+	if err := RestoreAndSweep(ctx, opts, repo, snapDeps.Registry, sessions, sweepStore, func(f string, a ...any) {
 		fmt.Fprintf(writerOr(d.logw, os.Stderr), f+"\n", a...)
 	}); err != nil {
 		return err
@@ -124,6 +129,7 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 			Deps:        deps,
 			CmdDeps:     cmdDeps,
 			SnapDeps:    snapDeps,
+			Sessions:    sessions,
 			BackendName: opts.Backend(),
 			GIDPolicy:   gidPolicy,
 			AuthToken:   authToken,

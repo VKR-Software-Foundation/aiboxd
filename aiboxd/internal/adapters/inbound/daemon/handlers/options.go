@@ -3,6 +3,7 @@ package handlers
 import (
 	"aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/session"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/kernel"
 )
@@ -56,6 +57,28 @@ func (d *Deps) SetSnapshots(snapshots *snapshot.SnapshotService) {
 		panic("daemon: SetSnapshots needs a snapshot service")
 	}
 	d.Snapshots = snapshots
+}
+
+// SetSessions wires the ended-session catalogue into a built server. Before it
+// is called the session list route answers 501, not a 500 and not a panic.
+func (d *Deps) SetSessions(sessions *session.Catalogue) {
+	if sessions == nil {
+		panic("daemon: SetSessions needs a session catalogue")
+	}
+	d.Sessions = sessions
+}
+
+// AttachSessions attaches cat to the repo with a view function reading this
+// server's view store, so an epoch advance appends the ended session with the
+// fields that session was created with. Called once per process, after the
+// restore.
+func (d *Deps) AttachSessions(cat *session.Catalogue) {
+	if cat == nil {
+		panic("daemon: AttachSessions needs a session catalogue")
+	}
+	cat.Attach(d.Repo, func(id string) session.ViewData {
+		return SessionViewData(d.Views, id)
+	})
 }
 
 // SetGIDPolicy installs the operator's -gid-policy for every sandbox this

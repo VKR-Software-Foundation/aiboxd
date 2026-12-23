@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/session"
 	"aiboxd/internal/domain/snapshot"
 )
 
@@ -16,15 +17,17 @@ const (
 	manifestVersion = 1
 	sandboxesFile   = "sandboxes.json"
 	snapshotsFile   = "snapshots.json"
+	sessionsFile    = "sessions.json"
 )
 
 // Loaded is what a daemon restores at startup.
 type Loaded struct {
 	Sandboxes []sandbox.Record
 	Snapshots []snapshot.Snapshot
+	Sessions  []session.Record
 }
 
-// Store owns the two state manifests under one directory.
+// Store owns the three state manifests under one directory.
 //
 // mu serializes every manifest operation, including the record collection a
 // Wire hook performs. Collection has to happen under the same lock as the
@@ -57,8 +60,8 @@ func (s *Store) report(err error) {
 	}
 }
 
-// Load reads both manifests. A missing manifest is an empty slice; malformed
-// JSON, an unknown version, or an invalid record is an error.
+// Load reads all three manifests. A missing manifest is an empty slice;
+// malformed JSON, an unknown version, or an invalid record is an error.
 func (s *Store) Load() (Loaded, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -79,6 +82,16 @@ func (s *Store) Load() (Loaded, error) {
 	}
 	if snapRaw != nil {
 		out.Snapshots, err = decodeSnapshots(snapshotsFile, snapRaw)
+		if err != nil {
+			return Loaded{}, err
+		}
+	}
+	sessRaw, err := readOptional(filepath.Join(s.dir, sessionsFile))
+	if err != nil {
+		return Loaded{}, err
+	}
+	if sessRaw != nil {
+		out.Sessions, err = decodeSessions(sessionsFile, sessRaw)
 		if err != nil {
 			return Loaded{}, err
 		}
@@ -207,6 +220,39 @@ func encodeSnapshots(records []snapshot.Snapshot) []snapshotJSON {
 	return encoded
 }
 
+func encodeSessions(records []session.Record) []session.Record {
+	out := make([]session.Record, len(records))
+	copy(out, records)
+	return out
+}
+
+func decodeSessions(name string, raw []byte) ([]session.Record, error) {
+	items, err := decodeHeader(name, raw)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]session.Record, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for i, item := range items {
+		var rec session.Record
+		if err := json.Unmarshal(item, &rec); err != nil {
+			return nil, fmt.Errorf("%s: record %d: malformed record: %w", name, i, err)
+		}
+		if err := session.ValidateRecord(rec); err != nil {
+			if rec.ID != "" {
+				return nil, fmt.Errorf("%s: record %d %q: %w", name, i, rec.ID, err)
+			}
+			return nil, fmt.Errorf("%s: record %d: %w", name, i, err)
+		}
+		if _, dup := seen[rec.ID]; dup {
+			return nil, fmt.Errorf("%s: record %d: duplicate session id %q", name, i, rec.ID)
+		}
+		seen[rec.ID] = struct{}{}
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
 // SaveSandboxes writes the sandbox manifest atomically.
 func (s *Store) SaveSandboxes(records []sandbox.Record) error {
 	return s.persist(sandboxesFile, func() any { return encodeSandboxes(records) })
@@ -215,6 +261,11 @@ func (s *Store) SaveSandboxes(records []sandbox.Record) error {
 // SaveSnapshots writes the snapshot manifest atomically.
 func (s *Store) SaveSnapshots(records []snapshot.Snapshot) error {
 	return s.persist(snapshotsFile, func() any { return encodeSnapshots(records) })
+}
+
+// SaveSessions writes the ended-session history manifest atomically.
+func (s *Store) SaveSessions(records []session.Record) error {
+	return s.persist(sessionsFile, func() any { return encodeSessions(records) })
 }
 
 // SaveSandboxesFrom collects and writes the sandbox manifest under one lock.
@@ -227,6 +278,12 @@ func (s *Store) SaveSnapshotsFrom(records func() []snapshot.Snapshot) error {
 	return s.persist(snapshotsFile, func() any { return encodeSnapshots(records()) })
 }
 
+// SaveSessionsFrom collects and writes the session history manifest under one
+// lock, for the catalogue's append hook.
+func (s *Store) SaveSessionsFrom(records func() []session.Record) error {
+	return s.persist(sessionsFile, func() any { return encodeSessions(records()) })
+}
+
 // Wire installs save hooks on repo and reg so every change is persisted. The
 // record collection runs inside persist's lock, which is what keeps two
 // concurrent hooks from writing their snapshots out of order.
@@ -236,5 +293,14 @@ func (s *Store) Wire(repo *sandbox.Repo, reg *snapshot.SnapshotRegistry) {
 	})
 	reg.SetOnChange(func() {
 		_ = s.SaveSnapshotsFrom(reg.Records)
+	})
+}
+
+// WireSessions installs the append hook on cat so every ended session is
+// persisted. Restoring happens before this is called, so Load does not rewrite
+// the manifest.
+func (s *Store) WireSessions(cat *session.Catalogue) {
+	cat.SetOnChange(func() {
+		_ = s.SaveSessionsFrom(cat.Records)
 	})
 }

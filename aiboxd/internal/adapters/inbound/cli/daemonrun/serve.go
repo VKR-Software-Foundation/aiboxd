@@ -17,6 +17,7 @@ import (
 	"aiboxd/internal/composition/wiring"
 	cmdp "aiboxd/internal/domain/command"
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/session"
 	"aiboxd/internal/domain/snapshot"
 	"aiboxd/internal/shared/kernel"
 )
@@ -50,6 +51,7 @@ type ServeConfig struct {
 	Deps        sandbox.Deps
 	CmdDeps     cmdp.Deps
 	SnapDeps    snapshot.Deps
+	Sessions    *session.Catalogue
 	BackendName string
 	GIDPolicy   kernel.UserGroupPolicy
 	AuthToken   string
@@ -125,6 +127,14 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	// underneath were perfectly capable.
 	snapSvc := snapshot.NewSnapshotService(cfg.SnapDeps, cfg.Repo)
 	srv.SetSnapshots(snapSvc)
+	// The ended-session catalogue is restored before this server exists; it is
+	// attached here, once, with the view store this server renders from, so a
+	// later resume appends the session it ended with the fields that session was
+	// created with.
+	if cfg.Sessions != nil {
+		srv.SetSessions(cfg.Sessions)
+		srv.AttachSessions(cfg.Sessions)
+	}
 	// The -gid-policy the process was started with reaches every sandbox created
 	// through the API. This is the path `make conformance` and every SDK client
 	// take, so without it the flag would be observable only in run()'s demo and

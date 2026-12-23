@@ -9,14 +9,16 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/outbound/state"
 	"aiboxd/internal/domain/sandbox"
+	"aiboxd/internal/domain/session"
 	"aiboxd/internal/domain/snapshot"
 )
 
 // loadPersistedState reads the state manifests under cacheDir/state and
-// restores every record into repo and reg. Running sandboxes are reconciled to
-// Failed before they are stored; the persistence hooks are wired only after the
-// restore so loading does not rewrite the manifests.
-func loadPersistedState(cacheDir string, repo *sandbox.Repo, reg *snapshot.SnapshotRegistry, log func(string, ...any)) error {
+// restores every record into repo, reg and the session catalogue. Running
+// sandboxes are reconciled to Failed before they are stored; the persistence
+// hooks are wired only after the restore so loading does not rewrite the
+// manifests.
+func loadPersistedState(cacheDir string, repo *sandbox.Repo, reg *snapshot.SnapshotRegistry, sessions *session.Catalogue, log func(string, ...any)) error {
 	stateDir := filepath.Join(cacheDir, "state")
 	if reg == nil {
 		return fmt.Errorf("load persisted state under %s: snapshot registry is nil", stateDir)
@@ -39,12 +41,20 @@ func loadPersistedState(cacheDir string, repo *sandbox.Repo, reg *snapshot.Snaps
 	if err := reg.Load(loaded.Snapshots); err != nil {
 		return fmt.Errorf("restore snapshots: %w", err)
 	}
+	if sessions != nil {
+		if err := sessions.Load(loaded.Sessions); err != nil {
+			return fmt.Errorf("restore session history: %w", err)
+		}
+	}
 	store.SetOnError(func(err error) {
 		if log != nil {
 			log("persist state: %v", err)
 		}
 	})
 	store.Wire(repo, reg)
+	if sessions != nil {
+		store.WireSessions(sessions)
+	}
 	return nil
 }
 
@@ -53,9 +63,9 @@ func loadPersistedState(cacheDir string, repo *sandbox.Repo, reg *snapshot.Snaps
 // fake backend persistence is skipped: the fake stays ephemeral. A restore
 // error is returned BEFORE the sweep runs, because sweeping on a partial or
 // corrupt view could delete disks a live record still names.
-func RestoreAndSweep(ctx context.Context, opts *options.Options, repo *sandbox.Repo, reg *snapshot.SnapshotRegistry, sweepStore backend.SweepRecorder, log func(string, ...any)) error {
+func RestoreAndSweep(ctx context.Context, opts *options.Options, repo *sandbox.Repo, reg *snapshot.SnapshotRegistry, sessions *session.Catalogue, sweepStore backend.SweepRecorder, log func(string, ...any)) error {
 	if opts.Backend() == options.BackendReal {
-		if err := loadPersistedState(opts.CacheDir(), repo, reg, log); err != nil {
+		if err := loadPersistedState(opts.CacheDir(), repo, reg, sessions, log); err != nil {
 			return err
 		}
 	}

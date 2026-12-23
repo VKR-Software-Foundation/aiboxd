@@ -21,9 +21,10 @@ import (
 // the domain: an on-change hook installed by the state adapter saves Records(),
 // and startup restores loaded aggregates through Put.
 type Repo struct {
-	mu       sync.RWMutex
-	items    map[string]*model.Sandbox
-	onChange func()
+	mu        sync.RWMutex
+	items     map[string]*model.Sandbox
+	onChange  func()
+	observers []func(*model.Sandbox)
 }
 
 // NewRepo returns an empty repository.
@@ -40,30 +41,55 @@ func (r *Repo) SetOnChange(fn func()) {
 	}
 	r.mu.Unlock()
 	for _, sb := range items {
-		sb.SetOnChange(r.notify)
+		r.bind(sb)
 	}
 }
 
-func (r *Repo) notify() {
+// AddOnChange registers an observer that receives the sandbox that changed. It
+// runs alongside the persistence hook installed by SetOnChange, outside the
+// repo and sandbox locks, on every Put and successful mutation; a refused
+// mutation fires neither.
+func (r *Repo) AddOnChange(fn func(*model.Sandbox)) {
+	if fn == nil {
+		return
+	}
+	r.mu.Lock()
+	r.observers = append(r.observers, fn)
+	items := make([]*model.Sandbox, 0, len(r.items))
+	for _, sb := range r.items {
+		items = append(items, sb)
+	}
+	r.mu.Unlock()
+	for _, sb := range items {
+		r.bind(sb)
+	}
+}
+
+func (r *Repo) bind(sb *model.Sandbox) {
+	sb.SetOnChange(func() { r.notifySandbox(sb) })
+}
+
+func (r *Repo) notifySandbox(sb *model.Sandbox) {
 	r.mu.RLock()
 	fn := r.onChange
+	observers := append([]func(*model.Sandbox){}, r.observers...)
 	r.mu.RUnlock()
 	if fn != nil {
 		fn()
+	}
+	for _, observer := range observers {
+		observer(sb)
 	}
 }
 
 // Put stores sb under its id, attaches the repo's hook to it and notifies
 // after releasing the lock.
 func (r *Repo) Put(sb *model.Sandbox) {
-	sb.SetOnChange(r.notify)
+	r.bind(sb)
 	r.mu.Lock()
 	r.items[sb.ID()] = sb
-	hook := r.onChange
 	r.mu.Unlock()
-	if hook != nil {
-		hook()
-	}
+	r.notifySandbox(sb)
 }
 
 // Get returns the sandbox with the given id.

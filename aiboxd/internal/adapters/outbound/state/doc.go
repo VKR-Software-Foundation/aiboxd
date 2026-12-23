@@ -1,3 +1,3 @@
-// Package state persists the sandbox and snapshot records across daemon
-// restarts as two atomic JSON manifests under the configured state directory.
+// Package state persists the sandbox, snapshot and ended-session records across
+// daemon restarts as three atomic JSON manifests under the configured state dir.
 package state

@@ -243,9 +243,23 @@ type SessionResponse struct {
 	Session SessionDTO `json:"session"`
 }
 
+// InteractiveSessionResponse answers POST .../sessions/{sessionID}/interactive
+// (validators.js:153-156): both keys are required and both are strings.
+type InteractiveSessionResponse struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
 // SandboxListResponse answers GET /v2/sandboxes (validators.js:260-263).
 type SandboxListResponse struct {
 	Sandboxes  []SandboxDTO     `json:"sandboxes"`
+	Pagination CursorPagination `json:"pagination"`
+}
+
+// SessionsResponse answers GET /v2/sandboxes/sessions. Sessions is always a
+// non-nil slice: a null array fails the SDK validator.
+type SessionsResponse struct {
+	Sessions   []SessionDTO     `json:"sessions"`
 	Pagination CursorPagination `json:"pagination"`
 }
 

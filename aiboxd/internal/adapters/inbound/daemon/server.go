@@ -146,6 +146,8 @@ type (
 	SessionResponse = dto.SessionResponse
 	// SandboxListResponse is dto.SandboxListResponse.
 	SandboxListResponse = dto.SandboxListResponse
+	// SessionsResponse is dto.SessionsResponse.
+	SessionsResponse = dto.SessionsResponse
 	// CursorPagination is dto.CursorPagination.
 	CursorPagination = dto.CursorPagination
 )

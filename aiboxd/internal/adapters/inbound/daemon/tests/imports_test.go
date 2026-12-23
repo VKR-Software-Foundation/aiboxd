@@ -62,6 +62,7 @@ var allowedImports = map[string]map[string]bool{
 	".": {
 		"aiboxd/internal/domain/command":                   true,
 		"aiboxd/internal/domain/sandbox":                   true,
+		"aiboxd/internal/domain/session":                   true,
 		"aiboxd/internal/adapters/inbound/daemon/dto":      true,
 		"aiboxd/internal/adapters/inbound/daemon/handlers": true,
 		"aiboxd/internal/adapters/inbound/daemon/router":   true,
@@ -89,6 +90,7 @@ var allowedImports = map[string]map[string]bool{
 		"aiboxd/internal/domain/guestfs":                            true,
 		"aiboxd/internal/shared/kernel":                             true,
 		"aiboxd/internal/domain/sandbox":                            true,
+		"aiboxd/internal/domain/session":                            true,
 		"aiboxd/internal/domain/snapshot":                           true,
 		"aiboxd/internal/adapters/inbound/daemon/dto":               true,
 		"aiboxd/internal/adapters/inbound/daemon/httpx":             true,
@@ -108,6 +110,7 @@ var allowedImports = map[string]map[string]bool{
 	},
 	"handlers/sandbox": {
 		"aiboxd/internal/domain/sandbox":                          true,
+		"aiboxd/internal/domain/session":                          true,
 		"aiboxd/internal/domain/snapshot":                         true,
 		"aiboxd/internal/shared/image":                            true,
 		"aiboxd/internal/shared/kernel":                           true,
