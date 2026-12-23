@@ -51,6 +51,11 @@ config, and drives the real, unmodified `@vercel/sandbox@5.4.0` against it. The
 SDK's own zod validators are the oracle, so a pass means the vendor's client
 accepted the responses — not that a transcribed schema matched.
 
+The gate names recorded in this document are still invoked through `make`. The
+Makefile is being retired in favour of the Go binary; once the `aiboxd dev` verbs
+land, these targets move there. The recorded results below stand as measured
+against the invocations shown.
+
 ### make conformance (9/9)
 
 ```sh

@@ -168,7 +168,8 @@ section).
    check-protos, layout-guard, cover) and, for the packaging metadata,
    `cd aiboxd && go test ./internal/adapters/outbound/host/assets/tests -run TestPackaging -count=1`.
    `TestPackagingManifestMatchesFetchPins` confirms `packaging/assets.sha256`
-   still matches the pins in `fetch/model.go`.
+   still matches the pins in `fetch/model.go`. The gate names here still run
+   through `make`; they move to `aiboxd dev` when the Makefile is retired.
 3. **Build the packages on the target distributions**: on Debian, from a source
    tree with `debian/` (or an unpacked orig tarball), `dpkg-buildpackage -us -uc`;
    on Arch, `makepkg -si`. Neither build downloads VM assets in a post-install

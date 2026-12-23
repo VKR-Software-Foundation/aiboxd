@@ -31,9 +31,9 @@ not argument.
   `vdb`), guest networking in both directions, and exec through `kata-agent`.
 - **The wire contract is proven against the vendor's own client.** `make
   conformance` drives the unmodified `@vercel/sandbox@5.4.0` against the
-  daemon and asserts 8/8 steps with the SDK's own zod validators as the oracle:
-  create, get, list, streaming and non-zero exits, stop, the stop/resume
-  round-trip, and the explicit-snapshot lifecycle.
+  daemon and asserts 9/9 steps with the SDK's own zod validators as the oracle:
+  create, the declared-ports route check, get, list, streaming and non-zero
+  exits, stop, the stop/resume round-trip, and the explicit-snapshot lifecycle.
 - **A real microVM has been driven end to end.** `make conformance-guest`
   passes 32/32 against `-backend=real`, `make conformance-fs` passes 13/13, and
   `make agent-demo` completed a multi-step file-write task in a real guest.
@@ -454,7 +454,7 @@ kata-containers.target` → vsock `Check` SERVING, `Version` agent 4.4.0 →
 | Guest route table | default via `10.0.0.1`; on-link `10.0.0.0/30` |
 | Real-backend create (`make conformance`) | 4,661 ms versus 24 ms on the doubles |
 | Guest-suite `Sandbox.create` | 4,492 ms cold, 2,861 ms warm |
-| `make conformance` | 8/8 steps OK (fake backend, wire only) |
+| `make conformance` | 9/9 steps OK (fake backend, wire only) |
 | `make conformance-guest` | 32/32 steps OK (real guest) |
 | `make conformance-fs` | 13/13 steps OK (real guest) |
 | `make agent-demo` | 4 steps, guest `cat` matched the written 441-byte file |

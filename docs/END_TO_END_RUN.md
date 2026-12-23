@@ -535,3 +535,7 @@ it starts itself and creates a sandbox with `ports: [3000]` and
 `AIBOXD_URL` and `AIBOXD_AUTH_TOKEN`, proves on a real guest that the create-time
 environment reached it. See [conformance/README.md](../conformance/README.md)
 for what each target needs.
+
+These gate names are still invoked through `make`; they move to `aiboxd dev` when
+the Makefile is retired. The transcript above is the recorded run and is left as
+it was measured.

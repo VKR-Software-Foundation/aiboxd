@@ -151,8 +151,13 @@ about the wire layer being tested.
 
 ### What `make conformance` proves
 
+> The conformance gates are still invoked through `make`. The Makefile is being
+> retired in favour of the Go binary; once the `aiboxd dev` verbs land, these
+> targets move there. Until then the target names are authoritative.
+
 It builds the binary, starts it on a temporary config, and drives the Vercel
-Sandbox API end to end through 8 steps: create, get, list, runCommand (stdout
+Sandbox API end to end through 9 steps: create, the declared-ports route check
+(`Sandbox.routes` + `domain(3000)`), get, list, runCommand (stdout
 and a non-zero exit), stop, the stop/resume round-trip (`410 sandbox_stopped` →
 SDK `withResume` → `GET ?resume=true` → retry once, new session epoch), and the
 explicit-snapshot lifecycle (capture, get, list, create-from, delete with
@@ -160,6 +165,12 @@ explicit-snapshot lifecycle (capture, get, list, create-from, delete with
 the use cases behind it against the scripted `fake` adapters. It does **not**
 prove a guest booted: that needs `-backend=real`, a jailer, a kernel and a Kata
 rootfs, and is a separate, host-specific run.
+
+The port route step checks the addresses aiboxd emits, not a listener: a route
+exists for every declared port and `domain(port)` resolves it, but no traffic is
+proxied or forwarded to that port, so nothing answers behind the URL. That
+boundary is deliberate — aiboxd reports where a port would be reachable and
+does not serve it.
 
 ## Installing
 
@@ -169,7 +180,7 @@ read that: its compiled-in default is `/usr/share/aiboxd/assets` (pinned by
 absolutely on `ExecStart`. `aiboxd install` is the step that puts it there.
 
 ```
-aiboxd install                                  # PREFIX=/usr/local, DESTDIR=
+aiboxd install                                  # -prefix /usr/local, no -destdir
 aiboxd install -destdir /tmp/stage               # same tree under /tmp/stage
 aiboxd install -prefix /usr -assets-prefix /srv/aiboxd/assets
 aiboxd install -backend real                     # write backend = "real" into config
@@ -179,24 +190,40 @@ With no `-binary`, `aiboxd install` installs the executable that is running the
 command; `-unitdir` defaults to `<prefix>/lib/systemd/system`, so a `-prefix`
 install puts the unit under the same prefix as the binary. The systemd unit
 template is embedded in the binary (`contrib/embed.go`), so an installed binary
-needs no checkout beside it. `make install` is a wrapper around this, so the
-Makefile variables `PREFIX`, `DESTDIR` and `ASSETS_PREFIX` still work; it uses
-the defaults for `-state-dir`, `-log-file` and `-backend`.
+needs no checkout beside it. Install it in two steps: build as yourself, then
+run the finished binary as root:
+
+```sh
+cd aiboxd
+go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.0" -o aiboxd ./cmd/aiboxd
+sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
+```
+
+`-assets-dir` defaults to `assets` **relative to the current working
+directory**, and the privileged command runs from the module directory, so it
+must be passed explicitly. `-X ...versioncmd.Version` is what stamps the
+release version into the binary; every build of `cmd/aiboxd` should pass it.
+
+The Makefile's `install` target used to orchestrate these two steps and is
+being retired in favour of the binary installing itself. Nothing needs a build
+system at install time, and the privileged step needs no access to the build
+tree — root cannot read a checkout under a `0700` home directory, and a
+per-user `go` is not on root's `PATH`.
 
 | what | where | how |
 |---|---|---|
-| the binary | `$(DESTDIR)$(PREFIX)/bin/aiboxd` | built with `go build`, then copied with mode 0755 |
-| the unit | `$(DESTDIR)$(PREFIX)/lib/systemd/system/aiboxd.service` | generated from the embedded `contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` replaced by the install options, so a relocated install cannot produce a unit pointing elsewhere |
-| a config example | `$(DESTDIR)/etc/aiboxd/config.toml.example` | mode 0644, always written |
-| the config | `$(DESTDIR)/etc/aiboxd/config.toml` | mode 0644, written on first install only when absent and never overwritten; the installed unit reads this path |
-| the assets | `$(DESTDIR)$(ASSETS_PREFIX)/` | **five files only**, ~138 MB |
-| the state directory | `$(DESTDIR)<state-dir>/` | mode 0755, with `jail/` and `cache/` subdirectories; `<state-dir>` defaults to `/var/lib/aiboxd` |
+| the binary | `<destdir>/<prefix>/bin/aiboxd` | the build you pass with `-binary` (or the running executable), copied with mode 0755 |
+| the unit | `<destdir>/<prefix>/lib/systemd/system/aiboxd.service` | generated from the embedded `contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` replaced by the install options, so a relocated install cannot produce a unit pointing elsewhere |
+| a config example | `<destdir>/<configdir>/config.toml.example` (default `/etc/aiboxd`) | mode 0644, always written |
+| the config | `<destdir>/<configdir>/config.toml` | mode 0644, written on first install only when absent and never overwritten; the installed unit reads this path |
+| the assets | `<destdir><assets-prefix>/` | **five files only**, ~138 MB |
+| the state directory | `<destdir><state-dir>/` | mode 0755, with `jail/` and `cache/` subdirectories; `<state-dir>` defaults to `/var/lib/aiboxd` |
 
-`ASSETS_PREFIX` defaults to `/usr/share/aiboxd/assets` — the binary's own
-default, hard-coded in the Makefile rather than derived from `PREFIX`. Deriving
-it would put the assets at `/usr/local/share/aiboxd/assets` while the binary and
-the unit still looked in `/usr/share`, which is exactly the defect this target
-exists to prevent. Change it only together with `assets-dir` in the config.
+`-assets-prefix` defaults to `/usr/share/aiboxd/assets` — the binary's own
+default, deliberately not derived from `-prefix`. Deriving it would put the
+assets at `/usr/local/share/aiboxd/assets` while the binary and the unit still
+looked in `/usr/share`, which is exactly the defect this design avoids. Change
+it only together with `assets-dir` in the config.
 
 `-state-dir` (default `/var/lib/aiboxd`) and `-log-file` (default
 `/var/log/aiboxd.log`) are written into the generated config example and, on
@@ -422,8 +449,8 @@ The whole of `assets/` is 1.3 GB; the installed tree is 138 MB.
 `install` is idempotent (atomic temp-file writes replace an existing file) and
 **fails loudly before writing anything** if any of the five is absent, because a
 unit installed beside no assets is a `Restart=on-failure` loop. It only
-`Lstat`-checks presence and does not hash-verify: run `aiboxd assets verify` /
-`make assets-verify` first. Each file is written to a temp file in the
+`Lstat`-checks presence and does not hash-verify: run `aiboxd assets verify`
+first. Each file is written to a temp file in the
 destination directory, `fsync`'d, renamed into place, and the destination
 directory is `fsync`'d; a symlink is replaced atomically the same way, so an
 interrupted install cannot leave a half-written binary, unit or link (the

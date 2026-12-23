@@ -63,7 +63,9 @@ and snapshot round-trips, every guest assertion through `Sandbox.runCommand`),
 `fs.mkdir` checked by guest commands), `make agent-demo` (4 steps, a real model
 wrote a 441-byte file into a real guest) and the `aiboxd/cmd/resume-spike`
 harness (`PASS marker-persisted boot-id-changed exec-ok`). Full transcripts and
-evidence are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+evidence are in [docs/VERIFICATION.md](docs/VERIFICATION.md). These gate names
+are still invoked through `make`; they move to `aiboxd dev` when the Makefile is
+retired.
 
 Who it is for:
 
@@ -202,52 +204,84 @@ go build -o aiboxd ./cmd/aiboxd
 downloadable files; `assets/` is gitignored. From the repo root:
 
 ```sh
-make assets          # wraps `aiboxd assets fetch` (via go run)
-make assets-status   # read-only: present/absent, hash-match/mismatch
-make assets-verify   # read-only: offline hash check, no network, no writes
+aiboxd assets fetch    # download, verify, extract and carve every asset
+aiboxd assets status   # read-only: present/absent, hash-match/mismatch
+aiboxd assets verify   # read-only: offline hash check, no network, no writes
 ```
+
+`-dir` names the tree to work on and defaults to `assets` relative to the
+working directory, so run these from the repo root or pass
+`aiboxd assets -dir /path/to/assets status`. `fetch` is the only verb that
+writes or needs the network; `verify` is strictly offline, and `clean` removes
+what `fetch` produced.
 
 `aiboxd assets fetch` verifies every asset against a hash pinned in the code
 for the host architecture (amd64/x86_64 or arm64/aarch64); the installed layout
 is the same on both. The erofs rootfs is carved out of partition 1 of
 `kata-containers.img` by the provisioner. Each installed asset is written to a temp file, `fsync`'d, renamed
 into place, and its destination directory is `fsync`'d — so an interrupted fetch
-cannot leave a half-written file under a final name. `assets-status` and
-`assets-verify` are read-only. See
+cannot leave a half-written file under a final name. `aiboxd assets status` and
+`aiboxd assets verify` are read-only. See
 [aiboxd/README.md](aiboxd/README.md#vm-assets) for the file table and provenance.
 
 ### Install the binary, unit and assets
 
-```sh
-# from the repo root, after `make assets` and `make assets-verify`.
-# Pass an absolute GO because sudo's secure_path may not contain a user-installed go.
-sudo make install GO="$(command -v go)"   # PREFIX=/usr/local, DESTDIR=, ASSETS_PREFIX=/usr/share/aiboxd/assets
+The binary is self-contained and installs itself; no build system is needed
+once it exists. Build as yourself first, then install as root, passing the
+built binary explicitly:
 
-# or build as yourself first (the step above), then install from the repo root
-# (default -assets-dir assets is relative to CWD):
-sudo ./aiboxd/aiboxd install
-./aiboxd/aiboxd install -destdir /tmp/stage -prefix /usr
+```sh
+# 1. build, as yourself — root cannot reach the repo
+cd aiboxd
+go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.0" -o aiboxd ./cmd/aiboxd
+
+# 2. install, as root, passing the built binary explicitly
+sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 ```
 
-`make install` builds `aiboxd/aiboxd` and wraps `aiboxd install`, passing the
-layout flags (`-prefix`, `-destdir`, `-assets-prefix`, `-assets-dir`, `-unitdir`,
-`-configdir`, `-binary`); `aiboxd install` also accepts `-state-dir`, `-log-file`
-and `-backend` (`fake` default, or `real`; any other value is refused). The
-`make` wrapper uses the defaults for those three. With no `-binary`, `aiboxd install` installs the
+Two things make the long form necessary rather than fussy:
+
+- **`-assets-dir` is CWD-relative.** The default is `assets`, resolved against
+  the current working directory. The second command runs as root from the
+  module directory, so left at the default it looks for `aiboxd/assets` and
+  refuses. Passing `"$PWD/../assets"` points it at the tree the repo root
+  holds.
+- **`-X ...versioncmd.Version` is what stamps the release.** `aiboxd version`
+  prints the version compiled into the binary, and without the flag that is the
+  development default rather than the version you intended to ship. `make` used
+  to inject this for you; the invariant that every build of `cmd/aiboxd` passes
+  LDFLAGS still holds, so keep the `-ldflags` when you build.
+
+To stage a tree without touching the host (packaging, inspection), add
+`-destdir`:
+
+```sh
+sudo ./aiboxd install -destdir /tmp/stage -prefix /usr -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
+```
+
+A live install (no `-destdir`) ends by enabling and restarting the service.
+
+`aiboxd install` takes the layout flags (`-prefix`, `-destdir`,
+`-assets-prefix`, `-assets-dir`, `-unitdir`, `-configdir`, `-binary`) and also
+accepts `-state-dir`, `-log-file` and `-backend` (`fake` default, or `real`;
+any other value is refused). Its defaults are the layout `make install` used:
+`-prefix /usr/local`, `-unitdir <prefix>/lib/systemd/system`,
+`-configdir /etc/aiboxd`, `-assets-prefix /usr/share/aiboxd/assets`,
+`-assets-dir assets`. With no `-binary`, `aiboxd install` installs the
 executable that is running the command; the systemd unit template is embedded in
-the binary, so neither needs a checkout beside it. `-unitdir` defaults to
-`<prefix>/lib/systemd/system`, so a `-prefix` install puts the unit under the
-same prefix as the binary. It does not fetch assets: run `make assets` (or
-`aiboxd assets fetch`) and `make assets-verify` first. What it installs:
+the binary, so neither needs a checkout beside it. Because `-unitdir` is derived
+from `-prefix`, a `-prefix` install puts the unit under the same prefix as the
+binary. It does not fetch assets: run `aiboxd assets fetch` and
+`aiboxd assets verify` first. What it installs:
 
 | what | where |
 |---|---|
-| binary (0755) | `$(DESTDIR)$(PREFIX)/bin/aiboxd` |
-| systemd unit | `$(DESTDIR)$(PREFIX)/lib/systemd/system/aiboxd.service`, generated from the embedded `aiboxd/contrib/aiboxd.service` (`aiboxd/contrib/embed.go`) with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` substituted with the live paths |
-| config example (0644) | `$(DESTDIR)/etc/aiboxd/config.toml.example` |
-| config file (0644) | `$(DESTDIR)/etc/aiboxd/config.toml`, written on first install only when absent and never overwritten; the unit reads this path |
-| the five assets (~138 MB) | `$(DESTDIR)$(ASSETS_PREFIX)/` (default `/usr/share/aiboxd/assets`) |
-| state directory (0755) | `$(DESTDIR)<state-dir>/` with `jail/` and `cache/` subdirectories (`<state-dir>` defaults to `/var/lib/aiboxd`) |
+| binary (0755) | `<destdir>/<prefix>/bin/aiboxd` |
+| systemd unit | `<destdir>/<prefix>/lib/systemd/system/aiboxd.service`, generated from the embedded `aiboxd/contrib/aiboxd.service` (`aiboxd/contrib/embed.go`) with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` substituted with the live paths |
+| config example (0644) | `<destdir>/<configdir>/config.toml.example` (default `/etc/aiboxd`) |
+| config file (0644) | `<destdir>/<configdir>/config.toml`, written on first install only when absent and never overwritten; the unit reads this path |
+| the five assets (~138 MB) | `<destdir><assets-prefix>/` (default `/usr/share/aiboxd/assets`) |
+| state directory (0755) | `<destdir><state-dir>/` with `jail/` and `cache/` subdirectories (`<state-dir>` defaults to `/var/lib/aiboxd`) |
 
 `-assets-dir` is the source tree `install` copies from (default `assets`);
 `-assets-prefix` is where the five files land. The daemon's own `-assets-dir`
@@ -257,8 +291,8 @@ daemon flags with no default; `install` creates `<state-dir>/jail` and
 `assets-dir` and `[log] file` keys into the generated config, along with
 `backend = "fake"` or `"real"` from `-backend`. `install` is idempotent and fails
 loudly before writing anything if any of the five assets is absent, but it only
-`Lstat`-checks presence — it does not hash-verify them. Run `make assets-verify`
-(or `aiboxd assets verify`) first to refuse stale or corrupted assets.
+`Lstat`-checks presence — it does not hash-verify them. Run
+`aiboxd assets verify` first to refuse stale or corrupted assets.
 `-state-dir` (default `/var/lib/aiboxd`) and `-log-file` (default
 `/var/log/aiboxd.log`) set those paths. All layout paths (`-prefix`, `-unitdir`,
 `-configdir`, `-assets-prefix`, `-state-dir`, `-log-file`) must be absolute,
@@ -291,6 +325,17 @@ removes the eight installed files (the binary, unit, config example and five
 assets), then runs `systemctl daemon-reload`; a `-destdir` uninstall makes no
 systemctl calls. It keeps an existing `config.toml`, the state directory and
 the log, and the `aiboxd` group is intentionally left in place.
+`aiboxd install` and `aiboxd uninstall` are the same steps the `make` targets
+wrap, and both take the layout flags directly.
+
+Why the install is split into an unprivileged build and a privileged install:
+a build system cannot be what installs a self-contained binary. On a typical
+host root's `HOME` is `/var/roothome` (mode `0700`) and the repo sits under a
+`0700` home directory too, so root cannot even `stat` the checkout, and a `go`
+installed for one user is not on root's `PATH`. A privileged step that reaches
+into the build tree therefore fails on exactly the hosts you most want to
+install on. Building as yourself and handing root a finished binary means the
+privileged half needs nothing but the binary and the asset tree.
 `aiboxd uninstall --purge` (or `make uninstall-purge`)
 additionally removes `<configdir>/config.toml` (default
 `/etc/aiboxd/config.toml`), the state directory recursively (token, jail,
@@ -394,11 +439,12 @@ overwrites an existing one (the example is always written beside it as
 
 ```sh
 sudo aiboxd config set max-sandboxes 8 -reload
-sudo systemctl reload aiboxd
 ```
 
-Keys baked into the listener, the jail root or the asset tree at startup still
-need a restart, so edit the file and restart:
+`-reload` sends the daemon the same `SIGHUP` that `systemctl reload aiboxd`
+sends, so running the two is redundant — either one applies the change. Keys
+baked into the listener, the jail root or the asset tree at startup still need a
+restart, so edit the file and restart:
 
 ```sh
 sudo vi /etc/aiboxd/config.toml
@@ -588,6 +634,7 @@ const sandbox = await Sandbox.create({
   projectId: "prj_dummy",                // required even with a custom baseUrl
   image: "vercel/sandbox/universal:latest",
   timeout: 120_000,
+  ports: [3000],                         // declared ports get a route, see below
 });
 
 const finished = await sandbox.runCommand({
@@ -614,9 +661,25 @@ uses literal dummies `team_dummy`, `prj_dummy`; the daemon checks the token, not
 these ids). Install the SDK with `cd conformance && npm ci` (pins 5.4.0) or in
 your own project.
 
+#### Routes are addresses, not served endpoints
+
+Every declared port produces one entry in the sandbox's `routes` array, and
+`sandbox.domain(3000)` returns the URL for one of them. That URL is an
+address aiboxd computes from its own host and the declared port: it reports
+where the port would be reachable, and that is all it does.
+
+No traffic is proxied, forwarded or tunnelled to the guest port. Nothing
+listens behind that URL, so `curl` against it fails rather than reaching a
+process inside the sandbox. Serving those ports is outside what aiboxd does —
+this is a deliberate boundary of the project, not a gap waiting to be filled.
+
 ### Gates
 
 From the repo root:
+
+> These gates are still run with `make` today. The Makefile is being retired in
+> favour of the Go binary; once the `aiboxd dev` verbs land, these targets move
+> there. Until then the target names below remain the way to run the suite.
 
 | target | what it runs | needs |
 |---|---|---|
@@ -631,7 +694,7 @@ From the repo root:
 | `make test-userns` | `go test -count=1 ./...` in `aiboxd/` inside `unshare -r` | Go, `unshare` with unprivileged user namespaces |
 | `make check` | `fmt vet test test-demo check-protos layout-guard cover` | Go, gofmt, `diff` |
 | `make check-full` | `check` plus `race` and `test-userns` | Go, gofmt, `diff`, gcc/CGO, `unshare` |
-| `make conformance` | starts a fake daemon on an ephemeral port, runs the conformance unit suite (`npm test`), then `conformance/live.mjs` (8/8, including the resume and snapshot steps) | Node, `npm ci` in `conformance/`; no root or VM |
+| `make conformance` | starts a fake daemon on an ephemeral port, runs the conformance unit suite (`npm test`), then `conformance/live.mjs` (9/9: create, the declared-ports route check, get, list, `runCommand` twice, stop, the stopped/resume matrix, and the snapshot round-trip) | Node, `npm ci` in `conformance/`; no root or VM |
 | `make conformance-guest` | `conformance/guest.mjs` (32/32, including the stop/resume and snapshot round-trips) against a live real daemon | `AIBOXD_URL`, `AIBOXD_AUTH_TOKEN`, `-backend=real` |
 | `make conformance-fs` | `conformance/fs-write.mjs` (13/13) against a live real daemon | same env, `-backend=real` |
 | `make resume-spike` | builds the `aiboxd/cmd/resume-spike` proof harness; run the built binary with `-backend=real` (see [aiboxd/README.md](aiboxd/README.md#the-resume-spike)) | Go; `-backend=real` needs root, KVM, the VM assets, `-chroot-base` and `-cache-dir` |
@@ -784,10 +847,21 @@ work before or after the verb.
 ```sh
 sudo aiboxd config set max-sandboxes 8 -config /etc/aiboxd/config.toml -reload
 sudo aiboxd config set http 127.0.0.1:9099 -config /etc/aiboxd/config.toml
-sudo aiboxd config get http -config /etc/aiboxd/config.toml
-sudo aiboxd config keys -config /etc/aiboxd/config.toml
+aiboxd config get http -config /etc/aiboxd/config.toml
+aiboxd config keys -config /etc/aiboxd/config.toml
 sudo aiboxd config unset dns -config /etc/aiboxd/config.toml
 ```
+
+Reading needs no privilege — the installed config is `root:aiboxd` mode `0644`,
+so an `aiboxd` group member can run `get` and `keys` directly. The two verbs that
+write need root, because the file is owned by root: `set` and `unset` rewrite it
+in place, and the mode it keeps is the restrictive one. That is deliberate. The
+config carries the daemon's bearer token path and listen address, so whoever can
+rewrite it can redirect the daemon; the read/write split follows from the file's
+own mode rather than from anything the verb decides.
+
+The verbs only need write permission on the file, not on its directory, and they
+leave the file's mode and owner untouched.
 
 `set` prints one line classifying the change:
 
@@ -851,11 +925,13 @@ reload class:
 Compatibility is measured, not asserted. The wire contract is proven against
 `@vercel/sandbox` `5.4.0` (the exact pin in `conformance/package.json`, not a
 caret range; later releases may drift and have not been validated), and the
-real-guest half is proven by separate gates against `-backend=real`:
+real-guest half is proven by separate gates against `-backend=real`. The gate
+names below are the recorded `make` invocations; they keep those names until the
+Makefile is retired in favour of `aiboxd dev`:
 
 | gate | result |
 |---|---|
-| `make conformance` (fake backend, real unmodified SDK) | 8/8 steps OK |
+| `make conformance` (fake backend, real unmodified SDK) | 9/9 steps OK |
 | `make conformance-guest` (real guest, `Sandbox.runCommand`) | 32/32 steps OK |
 | `make conformance-fs` (real guest, `fs.writeFile`/`fs.readFile`/`fs.mkdir`) | 13/13 steps OK |
 | `make agent-demo` (real model, real microVM) | 4 steps, 441-byte file |
@@ -866,6 +942,22 @@ Full transcripts, dates, measured values, negative-path assertions and caveats
 are in [docs/VERIFICATION.md](docs/VERIFICATION.md); the recorded SDK traffic
 and the wire-contract findings are in
 [conformance/FINDINGS.md](conformance/FINDINGS.md).
+
+The conformance suite on the fake backend, run directly:
+
+```
+OK   Sandbox.create (28ms)
+OK   Sandbox.routes + domain(3000) (0ms)
+OK   Sandbox.get (3ms)
+OK   Sandbox.list (2ms)
+OK   runCommand (stdout + exit 0) (7ms)
+OK   runCommand (exit 7, not thrown) (3ms)
+OK   stop (4ms)
+OK   stopped: get stays stopped, runCommand resumes once, get ?resume=true runs (16ms)
+OK   snapshot: capture, get, list, create-from, delete (410 snapshot_not_found, source stays resumable) (25ms)
+
+9/9 steps OK
+```
 
 ## Project Layout
 
@@ -899,8 +991,8 @@ Stated plainly, because the honest envelope matters more than the marketing:
   `501` comes from that handler finding its guest dependency unwired, so it means
   "this route needs a guest and this backend has none", never "there is no
   handler" and never a `404`.
-- **`-backend=real` needs root and the VM assets** (`make assets` fetches and
-  checksum-verifies them), plus the required `-chroot-base` and `-cache-dir`
+- **`-backend=real` needs root and the VM assets** (`aiboxd assets fetch` fetches
+  and checksum-verifies them), plus the required `-chroot-base` and `-cache-dir`
   (a live install creates them under the state directory). Put `-cache-dir` on
   a reflink-capable filesystem for cheap clones; otherwise it falls back to full
   copies.

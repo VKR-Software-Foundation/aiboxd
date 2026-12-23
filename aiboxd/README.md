@@ -53,8 +53,9 @@ use cases are real; a flag selects which adapters they run on.
   `-kernel`, `-rootfs`, `-chroot-base=/var/lib/aiboxd-jail`,
   `-cache-dir=/var/lib/aiboxd-cache`); all seven returned OK — create, get,
   list, both command forms, stop — with create at 4,661 ms against 24 ms for the
-  same suite on the doubles (measured). The suite now has eight steps (the
-  explicit snapshot step); `make conformance` passes 8/8. The real-guest suite
+  same suite on the doubles (measured). The suite now has nine steps (the
+  explicit snapshot step and the declared-ports route step); `make conformance`
+  passes 9/9. The real-guest suite
   (`make conformance-guest`) passed 32/32 including the stop/resume and snapshot
   round-trips, and `aiboxd/cmd/resume-spike` printed its PASS line. The run
   before it failed inside a booted guest (`vsock handshake failed … guest port
@@ -1076,7 +1077,7 @@ a symlinked component under `-destdir`. An existing `config.toml` is never
 overwritten. It is idempotent, durable (temp file, `fsync`, rename, directory
 `fsync`), and fails before writing anything if any of the five is absent, but
 it only `Lstat`-checks presence and does not hash-verify: run
-`make assets-verify` first.
+`aiboxd assets verify` first.
 
 A live install (no `-destdir`) also creates the `aiboxd` group idempotently
 (`groupadd --force`), pre-creates `<state-dir>/token` as `root:aiboxd` mode
@@ -1251,9 +1252,9 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   `TestStreamSelectionFollowsTheBackend`, `TestFileSystemIsWiredForTheRealBackend`,
   `TestVMIDsFeedBothAdapters`, `TestBackendRealRequiresAssets` — but those assert
   configuration and call order, not a boot. A privileged run of the conformance
-  suite's seven steps all returned OK against `-backend=real`, with
+  suite's steps all returned OK against `-backend=real`, with
   `Sandbox.create` at 4,661 ms against 24 ms on the doubles; the suite now has
-  eight steps and `make conformance` passes 8/8. **What that does not prove is
+  nine steps and `make conformance` passes 9/9. **What that does not prove is
   guest identity from the assertions**: the suite's two command assertions are
   `echo hello` and `sh -c "exit 7"`, which are exactly what the fake's script
   answers. Guest identity is proved by `conformance/guest.mjs` via
