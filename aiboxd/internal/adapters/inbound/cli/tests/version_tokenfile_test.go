@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	rootcli "aiboxd/internal/adapters/inbound/cli"
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/inbound/cli/versioncmd"
 )
 
 // --- version --------------------------------------------------------------
@@ -37,9 +37,9 @@ func TestVersionWritesNoTokenFile(t *testing.T) {
 // can set it with -ldflags -X. A const cannot be overridden and would report
 // the fallback forever.
 func TestVersionIsOverridableAtLinkTime(t *testing.T) {
-	orig := rootcli.Version
-	t.Cleanup(func() { rootcli.Version = orig })
-	rootcli.Version = "9.9.9-link-time"
+	orig := versioncmd.Version
+	t.Cleanup(func() { versioncmd.Version = orig })
+	versioncmd.Version = "9.9.9-link-time"
 
 	code, stdout, stderr := runVersion(t)
 	if code != options.ExitOK {
@@ -54,7 +54,7 @@ func TestVersionIsOverridableAtLinkTime(t *testing.T) {
 func runVersion(t *testing.T) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errb strings.Builder
-	code = rootcli.VersionCmd(nil, &out, &errb)
+	code = versioncmd.VersionCmd(nil, &out, &errb)
 	return code, out.String(), errb.String()
 }
 

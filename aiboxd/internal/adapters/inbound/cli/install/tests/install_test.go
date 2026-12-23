@@ -132,7 +132,7 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 }
 
 // TestMakefileInjectsVersionThroughLdflags: `aiboxd version` reads
-// cli.Version, which is a var precisely so the build can set it with -X. Every
+// versioncmd.Version, which is a var precisely so the build can set it with -X. Every
 // build of cmd/aiboxd in the Makefile must pass the shared LDFLAGS, or one
 // binary reports the fallback version while another reports VERSION.
 func TestMakefileInjectsVersionThroughLdflags(t *testing.T) {
@@ -144,8 +144,8 @@ func TestMakefileInjectsVersionThroughLdflags(t *testing.T) {
 		t.Fatal("the Makefile does not define VERSION")
 	}
 	ldflags := makeVariable(mk, "LDFLAGS")
-	if !strings.Contains(ldflags, "-X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)") {
-		t.Errorf("LDFLAGS = %q, want it to inject aiboxd/internal/adapters/inbound/cli.Version from $(VERSION)", ldflags)
+	if !strings.Contains(ldflags, "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)") {
+		t.Errorf("LDFLAGS = %q, want it to inject aiboxd/internal/adapters/inbound/cli/versioncmd.Version from $(VERSION)", ldflags)
 	}
 	builds := 0
 	for _, line := range strings.Split(mk, "\n") {

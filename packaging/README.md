@@ -109,7 +109,7 @@ dpkg-buildpackage -us -uc
 ```
 
 `debian/rules` exports `GOTOOLCHAIN=local` and runs `go build` with
-`-X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)`, where
+`-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)`, where
 `VERSION ?= 0.1.0`. `override_dh_auto_test` intentionally skips the full Go
 test suite during a package build: that suite is the CI gate and needs network
 and host privileges a Debian build must not require. `override_dh_auto_clean`
@@ -143,7 +143,7 @@ fetches.
 
 ## Version sync
 
-`cli.Version`'s fallback (`0.1.0`), `debian/rules`'s `VERSION ?= 0.1.0`,
+`versioncmd.Version`'s fallback (`0.1.0`), `debian/rules`'s `VERSION ?= 0.1.0`,
 `PKGBUILD`'s `pkgver=0.1.0` and the upstream part of the `debian/changelog`
 version (`0.1.0-1`) must be bumped together. `TestPackagingVersionsStayInSync`
 fails on drift, and `TestPackagingDebianMetadataIsComplete`,
@@ -160,7 +160,7 @@ not yet been built through `dpkg-buildpackage` / `makepkg` here (see the next
 section).
 
 1. **Bump the version in sync** (see [Version sync](#version-sync)): the
-   `cli.Version` fallback, `debian/rules`'s `VERSION`, `PKGBUILD`'s `pkgver`
+   `versioncmd.Version` fallback, `debian/rules`'s `VERSION`, `PKGBUILD`'s `pkgver`
    and the upstream part of `debian/changelog` must move together; add a
    `debian/changelog` entry for the new release.
    `TestPackagingVersionsStayInSync` fails on drift.

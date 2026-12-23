@@ -3,7 +3,7 @@ package tests
 import (
 	"testing"
 
-	rootcli "aiboxd/internal/adapters/inbound/cli"
+	"aiboxd/internal/adapters/inbound/cli/versioncmd"
 	"aiboxd/internal/adapters/outbound/host/assets"
 )
 
@@ -21,10 +21,10 @@ import (
 // surface), so this test is what makes the duplication safe: an import would make
 // the drift impossible, and this makes it a red test instead of a silent one.
 func TestAssetVersionsMatchTheInstaller(t *testing.T) {
-	if got, want := rootcli.FirecrackerVersion, assets.FirecrackerVersion(); got != want {
+	if got, want := versioncmd.FirecrackerVersion, assets.FirecrackerVersion(); got != want {
 		t.Errorf("the daemon reports firecracker %s; the installer pins %s", got, want)
 	}
-	if got, want := rootcli.KataVersion, assets.KataVersion(); got != want {
+	if got, want := versioncmd.KataVersion, assets.KataVersion(); got != want {
 		t.Errorf("the daemon reports kata %s; the installer pins %s", got, want)
 	}
 }

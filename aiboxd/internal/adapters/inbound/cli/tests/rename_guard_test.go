@@ -3,6 +3,7 @@ package tests
 import (
 	rootcli "aiboxd/internal/adapters/inbound/cli"
 	"aiboxd/internal/adapters/inbound/cli/options"
+	"aiboxd/internal/adapters/inbound/cli/versioncmd"
 	"strings"
 	"testing"
 )
@@ -31,7 +32,7 @@ func TestRenderedHelpNamesAiboxdEverywhere(t *testing.T) {
 		"root":       rootcli.RenderRootHelp(newRootFlagSet(), newRunFlagSet(t)),
 		"help -h":    options.HelpUsage(),
 		"run -h":     options.RunUsage(),
-		"version -h": rootcli.VersionUsage(),
+		"version -h": versioncmd.VersionUsage(),
 
 		// commandPage is the per-command renderer feeding `run -h`; keeping one
 		// synthetic call makes a name reintroduced in its prefix argument

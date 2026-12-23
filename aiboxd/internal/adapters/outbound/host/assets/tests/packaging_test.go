@@ -346,7 +346,7 @@ func TestPackagingPinsUpstreamAssetArchives(t *testing.T) {
 // version and the source format coherent. A changelog version with a Debian
 // revision belongs to 3.0 (quilt); a bare version belongs to 3.0 (native).
 //
-// Mutation that makes it red: bumping cli.Version, rules VERSION or pkgver
+// Mutation that makes it red: bumping versioncmd.Version, rules VERSION or pkgver
 // alone, or switching source/format without fixing the changelog version.
 func TestPackagingVersionsStayInSync(t *testing.T) {
 	changelog := readRepoFile(t, "packaging/debian/changelog")
@@ -386,7 +386,7 @@ func TestPackagingVersionsStayInSync(t *testing.T) {
 	}
 
 	cliVersion := ""
-	for _, line := range strings.Split(readRepoFile(t, "aiboxd/internal/adapters/inbound/cli/version.go"), "\n") {
+	for _, line := range strings.Split(readRepoFile(t, "aiboxd/internal/adapters/inbound/cli/versioncmd/version.go"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "var Version = ") {
 			cliVersion = strings.Trim(strings.TrimPrefix(trimmed, "var Version = "), `"`)
@@ -394,13 +394,13 @@ func TestPackagingVersionsStayInSync(t *testing.T) {
 		}
 	}
 	if cliVersion == "" {
-		t.Fatal("cli/version.go does not define var Version =")
+		t.Fatal("cli/versioncmd/version.go does not define var Version =")
 	}
 
 	for name, got := range map[string]string{
-		"debian/rules VERSION": rulesVersion,
-		"PKGBUILD pkgver":      pkgver,
-		"cli.Version fallback": cliVersion,
+		"debian/rules VERSION":        rulesVersion,
+		"PKGBUILD pkgver":             pkgver,
+		"versioncmd.Version fallback": cliVersion,
 	} {
 		if got != upstream {
 			t.Errorf("%s = %q, want upstream version %q from debian/changelog (%s)", name, got, upstream, debianVersion)

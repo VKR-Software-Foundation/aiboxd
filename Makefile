@@ -20,9 +20,9 @@ CONFORMANCE_DIR := conformance
 NODE_MIN := 22.19.0
 
 # The release version reported by `aiboxd version`. It is injected into
-# cli.Version at link time, so every build of cmd/aiboxd must pass LDFLAGS.
+# versioncmd.Version at link time, so every build of cmd/aiboxd must pass LDFLAGS.
 VERSION ?= 0.1.0
-LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli.Version=$(VERSION)
+LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)
 
 # Free port picked by node binding :0 and reporting the assignment. The server
 # and the driver both read this one value, so a conflict cannot silently pass.

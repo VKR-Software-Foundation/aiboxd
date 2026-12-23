@@ -5,9 +5,9 @@
 # runtime dependencies.
 
 pkgname=aiboxd
-# Must match cli.Version's fallback in
-# aiboxd/internal/adapters/inbound/cli/version.go and debian/rules VERSION;
-# bump together (packaging_test.go guards the drift).
+# Must match versioncmd.Version's fallback in
+# aiboxd/internal/adapters/inbound/cli/versioncmd/version.go and debian/rules
+# VERSION; bump together (packaging_test.go guards the drift).
 pkgver=0.1.0
 pkgrel=1
 pkgdesc="Self-hosted control plane for AI agent sandboxes on Firecracker/Kata"
@@ -33,7 +33,7 @@ sha256sums=(
 
 build() {
   cd "$srcdir/$pkgname/aiboxd"
-  go build -ldflags "-s -w -X aiboxd/internal/adapters/inbound/cli.Version=$pkgver" -o "$srcdir/aiboxd-bin" ./cmd/aiboxd
+  go build -ldflags "-s -w -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$pkgver" -o "$srcdir/aiboxd-bin" ./cmd/aiboxd
 
   # Assets are fetched/extracted at BUILD time, never in a post-install hook.
   # Stage the makepkg-verified archives where `assets fetch` looks for them;

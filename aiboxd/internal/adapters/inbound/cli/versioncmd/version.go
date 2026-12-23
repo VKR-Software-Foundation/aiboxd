@@ -1,4 +1,4 @@
-package cli
+package versioncmd
 
 import (
 	"fmt"
@@ -21,7 +21,7 @@ import (
 // bug being reported, and `version` must work on a host where nothing else does.
 
 // Version is the binary's own version. It is a var so a release build can set
-// it with `-ldflags -X aiboxd/internal/adapters/inbound/cli.Version=<version>`
+// it with `-ldflags -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=<version>`
 // (the Makefile's LDFLAGS does this); a plain `go build` or `go run` sees this
 // fallback.
 var Version = "0.1.0"
@@ -81,7 +81,7 @@ func VersionCmd(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "firecracker: %s\n", FirecrackerVersion)
 	fmt.Fprintf(stdout, "kata: %s\n", KataVersion)
 	fmt.Fprintf(stdout, "assets: %s %s\n", firecrackerPin, kataPin)
-	return exitOK
+	return options.ExitOK
 }
 
 // GoVersion is runtime.Version() with the toolchain's "go" prefix kept.
