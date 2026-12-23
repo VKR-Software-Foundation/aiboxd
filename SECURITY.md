@@ -13,15 +13,14 @@ commit, say which one when you report.
 
 Use either of these channels:
 
-1. **Private security advisory** — on the repository's host (Gitea), open a
-   *private* security advisory: repository -> **Security** -> **Advisories** ->
-   **New Advisory**. This creates a private thread visible only to you and the
+1. **Private security advisory** — on the repository's host, open a *private*
+   security advisory: repository → **Security** → **Advisories** → **New
+   Advisory**. This creates a private thread visible only to you and the
    maintainers.
 2. **Private contact with a maintainer** — if advisories are unavailable on the
    instance you are using, contact a maintainer through the contact details on
-   their repository profile (the owner of this repository is listed at
-   `https://git.vkr.software/Valikmeister/aiboxd`). Do not guess an email
-   address; use what the profile states.
+   their repository profile (the owner or maintainer of this repository, as
+   listed there). Do not guess an email address; use what the profile states.
 
 There is no dedicated security email address, and this file deliberately does
 not invent one. If that changes, it will be added here first.

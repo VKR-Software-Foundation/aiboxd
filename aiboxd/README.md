@@ -122,10 +122,11 @@ Five adapters are real code rather than fakes:
   bound to a handler**, so no route answers `501` from a nil handler: create,
   get, list, command, the two command recovery endpoints, `stdin`, `fs/write`,
   `fs/read`, `fs/mkdir` and `stop` are each served by an implementation. What the
-  two backends disagree about is the **wiring**, not the table: the four
-  guest-touching routes — `stdin`, `fs/write`, `fs/read`, `fs/mkdir` — are wired
-  only under `-backend=real`, and under the default backend each answers a typed
-  `501 not_implemented` from its handler's unset dependency. So a `501` from this
+  two backends disagree about is the **wiring**, not the table: the five
+  guest-touching routes — `stdin`, `fs/write`, `fs/read`, `fs/mkdir` and
+  `cmd/{cmdID}/kill` — are wired only under `-backend=real`, and under the
+  default backend each answers a typed `501 not_implemented` from its handler's
+  unset dependency. So a `501` from this
   daemon means "that route needs a guest and this backend has none", never "the
   daemon has no handler for it". "Implemented" means the route's own work —
   decoding, path resolution, bounds, payload — is built; `fs/write`, `fs/read`
@@ -184,15 +185,23 @@ guard:
 | `GET /v2/sandboxes/snapshots/{snapshotID}` | implemented | one snapshot; `410 snapshot_not_found` if deleted or unknown |
 | `DELETE /v2/sandboxes/snapshots/{snapshotID}` | implemented | delete it; `200` with `status:"deleted"`; second delete `410 snapshot_not_found` |
 | `GET /v2/sandboxes/{name}` | implemented | get; query key `projectId`; plain GET reports `stopped`; `?resume=true` never answers `410` — `200` with `resumed:true/false`, `409 sandbox_not_resumable`/`sandbox_not_ready`, `422` stopping/snapshotting, `404` unknown |
+| `PATCH /v2/sandboxes/{name}` | implemented | update; no field changes a running sandbox — unsupported fields are refused by name, an empty body returns the current sandbox |
+| `DELETE /v2/sandboxes/{name}` | implemented | delete; optional `?deleteOrphanSnapshots=true`; refuses a running sandbox unless `force`, then purges artifacts |
+| `POST /v2/sandboxes/{name}/fork` | implemented | fork; source is the path segment, body is the create body minus source/architecture/credentials |
+| `GET /v2/sandboxes/sessions` | implemented | session history list |
 | `POST /v2/sandboxes/sessions/{sessionID}/cmd` | implemented | run a command: waiting form streams NDJSON, detached form returns JSON |
 | `POST .../cmd/{cmdID}/stdin` | implemented; **501 under `fake`**; **guest acceptance unverified** | offset probe / data write / close, over kata-agent `WriteStdin`/`CloseStdin`; needs a live guest |
+| `POST .../cmd/{cmdID}/kill` | implemented; **501 under `fake`** | explicit signal, body `{signal?}`, default `SIGTERM`; unknown command `404 command_not_found`; a command with no guest exec id bound refuses rather than signalling it |
 | `GET .../cmd/{cmdID}` | implemented | finish marker; `?wait=true` on a running command is `409` |
 | `GET .../cmd/{cmdID}/logs` | implemented | NDJSON replay of `{stream,data}` after a truncated stream |
 | `POST .../fs/write` | implemented; **501 under `fake`**; **guest-verified by `make conformance-fs` (13/13)** | gzip'd tar + `x-cwd` → `mkdir -p` + chunked staging under `/tmp` + `mv -f` over `command.ExecAgent.Exec` |
 | `POST .../fs/read` | implemented; **501 under `fake`** | `test -f` then `cat --` over `command.ExecAgent.Exec`, raw bytes as `application/octet-stream`, `404` for a missing file |
 | `POST .../fs/mkdir` | implemented; **501 under `fake`** | `mkdir -p <resolved>` over `command.ExecAgent.Exec`, success body `{}` |
 | `POST .../stop` | implemented | stop the session; `200`, idempotent; stale epoch `410 sandbox_stopped`; stopping/snapshotting `422`; a `Failed` sandbox is a cleanup retry — `200` when the idempotent teardown finishes, `409 sandbox_not_ready` while a step still fails, and the sandbox stays `Failed` |
-| `fork`, `cmd/{id}/kill` | not registered | `404` |
+| `POST .../extend-timeout` | registered, **refused** | `400 unsupported_parameter` — there is no session timeout to extend |
+| `POST .../network-policy` | registered, **refused** | `400 unsupported_parameter` — there is no per-session network policy |
+| `POST .../interactive` | implemented | body `{}` → `{url, token}` naming a real, dialable WebSocket on this daemon |
+| `GET .../interactive/ws` | real upgrade, **no PTY** | RFC 6455 upgrade then a truthful not-implemented close |
 
 The snapshot routes are registered **before** `GET /v2/sandboxes/{name}` because
 lookup takes the first match; a sandbox named `snapshots` is therefore
@@ -885,8 +894,9 @@ owned by the running daemon. The daemon clients are the opposite: they are
 holds. They are the top-level verbs — `create`, `list`, `get`, `exec`, `stop`,
 `start`, `stdin`, `logs` — the `fs` group (`fs write`, `fs read`, `fs mkdir`)
 and the `sandbox` group:
-`aiboxd sandbox create|ls|inspect|exec|logs|start|stop|stdin|help` (aliases
-`list`/`ps` → `ls`, `get` → `inspect`). The top-level verbs remain shortcuts to
+`aiboxd sandbox create|ls|inspect|exec|logs|start|stop|delete|stdin|help` (aliases
+`list`/`ps` → `ls`, `get` → `inspect`; `delete` takes `-force` for a running
+sandbox and `-orphan-snapshots` to remove its snapshots with it). The top-level verbs remain shortcuts to
 the same daemon verbs; `ps` (→ `list`) and `inspect` (→ `get`) are hidden
 top-level aliases. The address comes from `-http`, then `AIBOXD_HTTP`, then the
 config file's `http`, then the default `127.0.0.1:8081` — the address the example

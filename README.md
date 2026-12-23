@@ -14,9 +14,12 @@ Valentin Kostuykovskiy Ramanovich.
 ## Table of Contents
 
 * [Why aiboxd](#why-aiboxd)
+* [Relationship to Vercel Sandbox](#relationship-to-vercel-sandbox)
+* [60-second path (no privileges)](#60-second-path-no-privileges)
+* [Where things live](#where-things-live)
 * [Quick Start](#quick-start)
-  * [Real backend (Firecracker/Kata)](#real-backend-firecrackerkata)
   * [Fake backend (no privileges)](#fake-backend-no-privileges)
+  * [Real backend (Firecracker/Kata)](#real-backend-firecrackerkata)
 * [Installation](#installation)
   * [Requirements](#requirements)
   * [VM assets](#vm-assets)
@@ -78,18 +81,159 @@ Who it is for:
   daemon, the microVMs and the OCI artifact cache are on your host; the only
   outbound traffic is the OCI registry pull for the image you choose.
 
+## Relationship to Vercel Sandbox
+
+Three Vercel packages are routinely confused because their names rhyme. They are
+unrelated pieces of software, and only one of them contains a sandbox runtime.
+
+- **[`@vercel/sandbox`](https://www.npmjs.com/package/@vercel/sandbox) is that
+  one, and it is what `aiboxd` implements.** It is Vercel's own Sandbox SDK in
+  JS/TS (there is a Python twin, `vercel-sandbox`): it creates sandboxes, runs
+  commands, moves files, and ships the client that drives a sandbox runtime.
+- **`@vercel/sdk` is a different thing wearing a similar name.** It is a
+  generated REST client for the Vercel platform whose only dependency is `zod`;
+  it carries no runtime and no execution engine. It reaches a sandbox over the
+  Vercel REST API rather than through the `@vercel/sandbox` client.
+- **`vercel/ai` (the AI SDK) is model calling, streaming and tool loops.** Its
+  `@ai-sdk/sandbox-vercel` package *depends on* `@vercel/sandbox` and wraps a
+  native `Sandbox` so agent tools can execute inside it; the runtime is not in
+  the AI SDK.
+
+`aiboxd` implements the wire contract `@vercel/sandbox` speaks, so the official
+SDK points at an `aiboxd` daemon instead of Vercel's API. That much is measured:
+`conformance/` runs the real, unmodified `@vercel/sandbox` `5.4.0` against this
+daemon and treats its zod validators as the oracle.
+
+The route table covers what that SDK calls — create, get, list, delete, update,
+fork, run command (streaming and detached), stdin with offset resume, command
+kill, the command finish and log-recovery endpoints, `fs/write`, `fs/read`,
+`fs/mkdir`, stop, session list, and the snapshot lifecycle. Two routes are
+registered but **refuse by name**: `extend-timeout` and `network-policy` answer a
+typed `400 unsupported_parameter`, because `aiboxd` has neither a session timeout
+to extend nor a per-session network policy to set. They refuse rather than
+`404`, so the reason is visible. `interactive` returns a real, dialable WebSocket
+URL, but the PTY behind it is not implemented and the socket closes with a
+truthful not-implemented message.
+
+The compatibility claim is bounded to the `@vercel/sandbox` client. The Vercel
+REST API is a larger surface than that client uses, and `aiboxd` does not claim
+it.
+
+### A route is an address, not a served endpoint
+
+Every declared port produces one entry in the sandbox's `routes` array, and
+`sandbox.domain(3000)` returns the URL for one of them. That URL is an address
+`aiboxd` computes from its own host and the declared port: it reports where the
+port would be reachable, and that is all it does.
+
+No traffic is proxied, forwarded or tunnelled to the guest port. Nothing
+listens behind that URL, so `curl` against it fails rather than reaching a
+process inside the sandbox. Serving those ports is outside what `aiboxd` does —
+this is a deliberate boundary of the project, not a gap waiting to be filled.
+It is stated here because the SDK's preview-URL idiom otherwise reads as a
+promise.
+
+`aiboxd` is not a Vercel product, is not affiliated with Vercel, and is not a
+hosted service. It is a self-hosted daemon you run on your own hardware.
+
+## 60-second path (no privileges)
+
+No root, no Firecracker, no VM assets. Two commands start a daemon and one drives
+the CLI against it; the real SDK follows below. `-backend=fake` proves the wire
+contract with in-memory doubles. Its command output is a scripted stub, not a
+shell — exactly right for deciding whether this project is interesting, not
+useful for learning what a command printed.
+
+```sh
+cd aiboxd
+go build -o aiboxd ./cmd/aiboxd
+./aiboxd run -backend=fake -http 127.0.0.1:8081 -auth-token dev-token
+```
+
+In another shell, the CLI is a client of that daemon:
+
+```sh
+export AIBOXD_AUTH_TOKEN=dev-token
+
+id=$(aiboxd create -image alpine:3.20)   # prints the sandbox id alone on stdout
+aiboxd exec "$id" -- /bin/sh -c 'uname -a'
+aiboxd stop "$id"
+```
+
+To prove the *SDK* rather than the CLI, run the conformance gate, which pins
+`@vercel/sandbox` `5.4.0` and runs the unmodified package against a fake daemon
+on an ephemeral port. It needs Node (`>=22.19.0`) and `npm ci` in
+`conformance/`:
+
+```sh
+aiboxd dev conformance
+```
+
+It prints nine `OK` lines (`Sandbox.create`, `routes`/`domain(3000)`, get, list,
+`runCommand` twice, stop, the stopped/resume matrix, the snapshot round-trip)
+and ends `9/9 steps OK`. To drive the SDK from your own code instead, see
+[First sandbox from the SDK](#first-sandbox-from-the-sdk).
+
+Five routes answer `501` under `fake` because they each need a guest — the
+`/fs/` trio, `stdin` and `cmd/{cmdID}/kill`. The reason is in
+[Status and Limitations](#status-and-limitations); running a real microVM is
+the next section.
+
+## Where things live
+
+The rest of this document is long because the wire contract is detailed. This is
+the map.
+
+| path | what is in it |
+|---|---|
+| `aiboxd/` | the Go daemon: hexagonal ports and adapters, and the HTTP adapter for the `@vercel/sandbox` wire contract |
+| `conformance/` | the wire-contract proof: the real SDK run against this daemon, plus `FINDINGS.md` |
+| `docs/` | `VERIFICATION.md` (evidence), `FEASIBILITY.md` (research), `OPERATIONS.md` (flags, install, startup) |
+| `demo/` | the Firecracker/Kata experiments the daemon was extracted from |
+| `packaging/` | Debian and Arch packaging templates and the pinned asset manifest |
+
+| you want | read |
+|---|---|
+| a real microVM, as root | [Quick Start](#quick-start), then [Installation](#installation) |
+| the wire contract, route by route | [HTTP API](#http-api) |
+| what is proven, and how | [Verification](#verification) |
+| the honest envelope | [Status and Limitations](#status-and-limitations) |
+| the architecture and its seven constraints | [aiboxd/README.md](aiboxd/README.md) |
+
 ## Quick Start
 
-Two backends. `-backend=real` is the tool: it wires Firecracker, the jailer,
-netns/TAP, veth egress and the Kata agent, and runs each sandbox as a microVM.
-`-backend=fake` (the default) is the zero-privilege path for hosts without root,
-Firecracker or a network.
+Two backends. Both are described here; the zero-privilege one comes first because
+you can run it before deciding anything. `-backend=fake` (the default) wires
+in-memory doubles and needs no root, Firecracker or network. `-backend=real` is
+the tool: it wires Firecracker, the jailer, netns/TAP, veth egress and the Kata
+agent, and runs each sandbox as a microVM.
+
+### Fake backend (no privileges)
+
+`-backend=fake` runs on any host with no root, no Firecracker and no network
+when you pass `-auth-token` (or `AIBOXD_AUTH_TOKEN`); without a supplied token
+`run` generates `/var/lib/aiboxd/token`, which needs root. It is what the
+conformance gate uses. Build and run it:
+
+```sh
+cd aiboxd
+go build -o aiboxd ./cmd/aiboxd
+
+./aiboxd run -backend=fake -http 127.0.0.1:8081 -auth-token dev-token
+# clients send AIBOXD_AUTH_TOKEN=dev-token; without a supplied token the daemon
+# generates the root-owned 0600 file /var/lib/aiboxd/token
+```
+
+Under `-backend=fake` the command output is a scripted stub, not a shell (see
+[Status and Limitations](#status-and-limitations)), so use the real backend when
+you care what the command printed. For the client half of this path, see
+[60-second path (no privileges)](#60-second-path-no-privileges) above.
 
 ### Real backend (Firecracker/Kata)
 
-`-backend=real` needs root, KVM and the VM assets installed, plus the
-required `-chroot-base` and `-cache-dir` (the installer creates them under the
-state directory). See
+This is the half that needs root, KVM and the VM assets. `-backend=real` requires
+all three, plus the required `-chroot-base` and `-cache-dir` (the installer
+creates them under the state directory). See
 [Installation](#installation) for prerequisites and the `run -backend=real`
 command, and [VM assets](#vm-assets) for provisioning the assets. Build the
 daemon:
@@ -130,26 +274,6 @@ UPDATED     1797631167236
 $ aiboxd stop sb-3
 stopped sb-3: session=sess_sb-3 status=stopped
 ```
-
-### Fake backend (no privileges)
-
-`-backend=fake` runs on any host with no root, no Firecracker and no network
-when you pass `-auth-token` (or `AIBOXD_AUTH_TOKEN`); without a supplied token
-`run` generates `/var/lib/aiboxd/token`, which needs root. It is what the
-conformance gate uses. Build and run it:
-
-```sh
-cd aiboxd
-go build -o aiboxd ./cmd/aiboxd
-
-./aiboxd run -backend=fake -http 127.0.0.1:8081 -auth-token dev-token
-# clients send AIBOXD_AUTH_TOKEN=dev-token; without a supplied token the daemon
-# generates the root-owned 0600 file /var/lib/aiboxd/token
-```
-
-Under `-backend=fake` the command output is a scripted stub, not a shell (see
-[Status and Limitations](#status-and-limitations)), so use the real backend when
-you care what the command printed.
 
 ## Installation
 
@@ -467,8 +591,9 @@ edit the config to switch). To prove the unit and config first, run
 
 The top-level `create`, `list`, `get`, `start`, `exec`, `stop`, `stdin` and
 `logs` verbs, the `fs` group (`fs write`, `fs read`, `fs mkdir`) and the
-`sandbox` group (`aiboxd sandbox create|ls|inspect|exec|logs|start|stop|stdin|help`;
-aliases `list`/`ps` → `ls`, `get` → `inspect`) are **clients of the running
+`sandbox` group (`aiboxd sandbox create|ls|inspect|exec|logs|start|stop|delete|stdin|help`;
+aliases `list`/`ps` → `ls`, `get` → `inspect`, and `delete` takes `-force` for a
+running sandbox and `-orphan-snapshots` to remove its snapshots with it) are **clients of the running
 daemon** over `-http` / `AIBOXD_HTTP` / the config file's `http`, defaulting to
 `127.0.0.1:8081` when none of them is given. The top-level verbs are shortcuts
 to the same daemon verbs; `ps` (→ `list`) and `inspect` (→ `get`) are hidden
@@ -545,6 +670,7 @@ COMMANDS
   completion   print a shell completion script for bash, zsh or fish
   create       create a sandbox on the running daemon
   delete       delete a sandbox record from the running daemon
+  dev          run the repository's local gates
   exec         run a command in a sandbox on the running daemon
   fs           read and write files on the running daemon
   get          show one sandbox on the running daemon
@@ -661,17 +787,11 @@ uses literal dummies `team_dummy`, `prj_dummy`; the daemon checks the token, not
 these ids). Install the SDK with `cd conformance && npm ci` (pins 5.4.0) or in
 your own project.
 
-#### Routes are addresses, not served endpoints
+#### Routes
 
-Every declared port produces one entry in the sandbox's `routes` array, and
-`sandbox.domain(3000)` returns the URL for one of them. That URL is an
-address aiboxd computes from its own host and the declared port: it reports
-where the port would be reachable, and that is all it does.
-
-No traffic is proxied, forwarded or tunnelled to the guest port. Nothing
-listens behind that URL, so `curl` against it fails rather than reaching a
-process inside the sandbox. Serving those ports is outside what aiboxd does —
-this is a deliberate boundary of the project, not a gap waiting to be filled.
+See [Relationship to Vercel Sandbox](#relationship-to-vercel-sandbox) for what
+a route is and is not. No traffic is proxied, forwarded or tunnelled to a
+declared guest port, and nothing listens behind the URL `domain(port)` returns.
 
 ### Gates
 
@@ -726,8 +846,13 @@ client:
 | `POST` | `/v3/sandboxes` | create a sandbox |
 | `GET` | `/v2/sandboxes` | list; query key **`project`** |
 | `GET` | `/v2/sandboxes/{name}` | get; query key **`projectId`**; `?resume=true` resumes a stopped sandbox (never `410`; `200` with `resumed:true/false`, `409`/`422` refusals, `404` unknown) |
+| `PATCH` | `/v2/sandboxes/{name}` | update; no field changes a running sandbox — unsupported fields are refused by name, an empty body returns the current sandbox |
+| `DELETE` | `/v2/sandboxes/{name}` | delete; optional `?deleteOrphanSnapshots=true` |
+| `POST` | `/v2/sandboxes/{name}/fork` | fork; the source is the path segment, body is the create body without source/architecture/credentials |
+| `GET` | `/v2/sandboxes/sessions` | session history list |
 | `POST` | `/v2/sandboxes/sessions/{sessionID}/cmd` | run a command; waiting form streams NDJSON, detached returns JSON |
 | `POST` | `…/sessions/{sessionID}/cmd/{cmdID}/stdin` | stdin: offset probe / data write / close |
+| `POST` | `…/sessions/{sessionID}/cmd/{cmdID}/kill` | explicit signal, body `{signal?}`, default `SIGTERM` |
 | `GET` | `…/sessions/{sessionID}/cmd/{cmdID}` | command finish marker; `?wait=true` on a running command is `409` |
 | `GET` | `…/sessions/{sessionID}/cmd/{cmdID}/logs` | NDJSON replay of `{stream,data}` after a truncated stream |
 | `POST` | `…/sessions/{sessionID}/fs/write` | gzip'd tar + `x-cwd` header |
@@ -735,6 +860,10 @@ client:
 | `POST` | `…/sessions/{sessionID}/fs/mkdir` | `mkdir -p`; success body `{}` |
 | `POST` | `…/sessions/{sessionID}/stop` | stop the session; `200`, idempotent, **bodyless**; a `Failed` sandbox is a cleanup retry — `200` once the idempotent teardown finishes, `409 sandbox_not_ready` while a step still fails, and the sandbox stays `Failed` |
 | `POST` | `…/sessions/{sessionID}/snapshot` | capture the session's disk as a snapshot and stop it; `{snapshot, session}` with `stopReason:"snapshot"` |
+| `POST` | `…/sessions/{sessionID}/extend-timeout` | **refused**: `400 unsupported_parameter` — there is no session timeout to extend |
+| `POST` | `…/sessions/{sessionID}/network-policy` | **refused**: `400 unsupported_parameter` — there is no per-session network policy |
+| `POST` | `…/sessions/{sessionID}/interactive` | `{url, token}` naming a real, dialable WebSocket |
+| `GET` | `…/sessions/{sessionID}/interactive/ws` | the WebSocket itself: a real upgrade, then a truthful not-implemented close (no PTY yet) |
 | `GET` | `/v2/sandboxes/snapshots` | list created snapshots; `{snapshots, pagination}` |
 | `GET` | `/v2/sandboxes/snapshots/{id}` | one snapshot; `410 snapshot_not_found` if deleted or unknown |
 | `DELETE` | `/v2/sandboxes/snapshots/{id}` | delete it; `200` with `status:"deleted"`; second delete `410` |
@@ -756,9 +885,12 @@ for cleanup: `POST …/stop` on it retries the idempotent teardown steps (stop a
 surviving machine, detach the remaining attachment, preserve the disk) and never
 discards the disk.
 
-`fork` and `cmd/{id}/kill` are not registered and answer `404`. The full
-snapshot status/code matrix — including which routes are resume-wrapped, so that
-`410` means `sandbox_stopped` there rather than `snapshot_not_found` — is
+`fork` and `cmd/{id}/kill` are registered and served. `kill` takes an optional
+`{signal}` body and defaults to `SIGTERM`; an unknown command is
+`404 command_not_found`, and a command whose guest process is not bound yet
+refuses rather than signalling an empty exec id. The full snapshot status/code
+matrix — including which routes are resume-wrapped, so that `410` means
+`sandbox_stopped` there rather than `snapshot_not_found` — is
 [conformance/FINDINGS.md](conformance/FINDINGS.md) §8.1.1.
 
 Quirks, stated because they are real and deliberate:
@@ -988,58 +1120,56 @@ Stated plainly, because the honest envelope matters more than the marketing:
   contract, not that a shell ran. (The script is shared across sandboxes and is
   exhausted after the first two commands, so the resume and snapshot steps assert
   that a command **returned**, not what it printed.)
-- **Four routes answer `501` under `fake`** (`stdin`, `fs/write`, `fs/read`,
-  `fs/mkdir`), because they need a guest. Every route is bound to a handler; the
-  `501` comes from that handler finding its guest dependency unwired, so it means
-  "this route needs a guest and this backend has none", never "there is no
-  handler" and never a `404`.
+- **Five routes answer `501` under `fake`** (`fs/write`, `fs/read`, `fs/mkdir`,
+  `stdin`, and `cmd/{cmdID}/kill`), because each needs a guest and `fake` has
+  none. Every route is bound to a handler; the `501` comes from that handler
+  finding its guest dependency unwired, so it means "this route needs a guest
+  and this backend has none", never "there is no handler" and never a `404`.
+  The snapshot routes are *not* in this set: the snapshot store is wired under
+  `fake`, so a snapshot request is served.
 - **`-backend=real` needs root and the VM assets** (`aiboxd assets fetch` fetches
   and checksum-verifies them), plus the required `-chroot-base` and `-cache-dir`
   (a live install creates them under the state directory). Put `-cache-dir` on
   a reflink-capable filesystem for cheap clones; otherwise it falls back to full
   copies.
-- **`fs/write` is guest-verified by `make conformance-fs` (13/13).** Delivery
-  runs the install as in-guest commands, chunked under the kernel argument
-  limit, finished with `mv -f`. The route used to compose a payload whose
-  destination no container could read — a real defect, since deleted. On a live
-  guest the 1040-byte write, the 200,000-byte write in 3 chunks (staging under
-  `/tmp` then `mv -f`), `fs/read` (text and Buffer) and `fs/mkdir` (recursive)
-  all matched the guest's own `md5sum`/`wc -c`/`cat`/`test -d`. In that image
-  (`vercel/sandbox/universal:latest`, guest Alpine 3.20.10) the rootfs is one
-  ext4 filesystem on `/dev/vdb`, shared by `/tmp`, `/vercel/sandbox` and every
-  normal container path (`/home`, `/root`, `/var`, `/etc`, `/usr`, `/opt`,
-  `/run`, ...), so the `/tmp` staging → `mv -f` rename is same-mount for those
-  paths (measured 2026-12-19); the only separate mounts are the pseudo/tmpfs
-  ones (`/proc`, `/sys`, `/dev`, `/dev/pts`, `/dev/shm`, `/dev/mqueue`), and a
-  target on one of those (e.g. `/dev/shm`) would be cross-device from `/tmp`
-  and is not covered. That is scoped to the measured image and layout, not every
-  possible mount or path. Scope remains: entries over the 64 MiB
-  `guestfs.MaxEntry` cap are refused `400`, the 256 MiB total bound still
-  applies while decompressing, and nothing on the route bounds an entry path.
-  See [docs/VERIFICATION.md](docs/VERIFICATION.md#fswrite-history-and-scope).
+- **`fs/write` is guest-verified by `make conformance-fs` (13/13), and its
+  coverage is scoped to a measured image.** Delivery runs the install as
+  in-guest commands, chunked under the kernel argument limit, finished with
+  `mv -f`. On a live guest the 1040-byte write, the 200,000-byte write in 3
+  chunks, `fs/read` (text and Buffer) and `fs/mkdir` (recursive) all matched the
+  guest's own `md5sum`/`wc -c`/`cat`/`test -d`. The `/tmp` staging → `mv -f`
+  rename is same-mount only because that image
+  (`vercel/sandbox/universal:latest`, guest Alpine 3.20.10) keeps its rootfs on
+  one ext4 filesystem on `/dev/vdb`; a target on a separate mount such as
+  `/dev/shm` would be cross-device and is **not covered**. Scope remains: entries
+  over the 64 MiB `guestfs.MaxEntry` cap are refused `400`, the 256 MiB total
+  bound still applies while decompressing, and nothing on the route bounds an
+  entry path. Full mount analysis, the dated measurement and the history of the
+  deleted compose-the-payload defect are in
+  [docs/VERIFICATION.md](docs/VERIFICATION.md#fswrite-history-and-scope); the
+  architecture and the route's own contract are in
+  [aiboxd/README.md](aiboxd/README.md).
 - **Resume and snapshots are filesystem-only; records persist locally on the
   real backend.** A stopped sandbox resumes from its preserved writable rootfs,
   and an explicit snapshot captures that rootfs as an immutable copy other
-  sandboxes can be created from. Neither restores the previous VM's **memory**:
+  sandboxes can be created from. **Neither restores the previous VM's memory**:
   each resume and each create-from-snapshot boots a fresh VM (the guest `boot_id`
-  changes), and the guest clock jumps to the new boot. On `-backend=real`,
-  sandbox and snapshot records are persisted as two atomic versioned JSON
-  manifests under `<cache-dir>/state/` (`sandboxes.json`, `snapshots.json`) and
-  loaded before the startup artifact sweep; non-settled sandboxes are reconciled
-  to `Failed` on restart with `machineRef` 0 and live network handles cleared
-  (address metadata kept), while `Stopped`/`Failed` keep their state. A corrupt
-  manifest fails startup before the sweep. `-backend=fake` remains ephemeral,
-  and command logs/ledger stay ephemeral. Sync on stop and on capture is
-  best-effort, so a crash between the last guest write and the bounded `sync`
-  can lose that write. The backing store is reflink-capable when `-cache-dir`
-  is on Btrfs, or XFS with `reflink=1`; the startup preflight probes
-  `-cache-dir` and warns when it cannot reflink, and per-sandbox disks fall back
-  to full copies.
-  Limits: a legacy stopped entry (stopped before resume existed, or without a
-  preserved disk) answers `409 sandbox_not_resumable`; `persistent:true` is
-  `400 unsupported_parameter`; there is no CLI snapshot subcommand (snapshots
-  are SDK/HTTP only); the internal `meta.json` beside a snapshot's disk carries
-  `sizeBytes:0` (the API record carries the true size); the snapshot store is a
+  changes) and the guest clock jumps. On `-backend=real`, sandbox and snapshot
+  records are two atomic versioned JSON manifests under `<cache-dir>/state/`,
+  loaded before the startup artifact sweep, with non-settled sandboxes
+  reconciled to `Failed` on restart; a corrupt manifest fails startup.
+  `-backend=fake` stays ephemeral, command logs/ledger stay ephemeral, and sync
+  on stop and capture is best-effort, so a crash between the last guest write and
+  the bounded `sync` can lose that write. Because the store lives under
+  `-cache-dir`, reflink support is whatever that filesystem has: Btrfs, or XFS with
+  `reflink=1`, gives cheap clones, and the startup preflight warns and falls back
+  to full copies otherwise. Persistence, manifest layout and reflink analysis are
+  in [docs/VERIFICATION.md](docs/VERIFICATION.md) and
+  [aiboxd/README.md](aiboxd/README.md). Limits: a legacy stopped entry
+  answers `409 sandbox_not_resumable`; `persistent:true` is
+  `400 unsupported_parameter`; there is no CLI snapshot subcommand (SDK/HTTP
+  only); the internal `meta.json` beside a snapshot's disk carries `sizeBytes:0`
+  while the API record carries the true size; and the snapshot store is a
   single-daemon local cache, not shared storage. See
   [`conformance/FINDINGS.md`](conformance/FINDINGS.md) §8.1.1 and §9.1.
 - **JSON request bodies are capped at 1 MiB; the `/fs/` routes own larger
