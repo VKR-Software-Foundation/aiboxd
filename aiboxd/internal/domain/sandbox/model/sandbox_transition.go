@@ -180,6 +180,31 @@ func (s *Sandbox) SetCurrentSnapshot(id string) error {
 	})
 }
 
+// SetSourceSnapshot records the snapshot a create-from-snapshot booted from AND
+// its capture time, in ONE critical section.
+//
+// The two come from ONE registry read (ports.SnapshotAttestation), so they must
+// be observable together: a reader that saw the new id with the previous capture
+// time would describe a source the sandbox never had. The id is validated before
+// the mutation, and the booted-state guard refuses both fields together.
+//
+// The capture time has no error of its own to return: the time is metadata beside
+// an id recorded in the same mutation, and the create has succeeded once that
+// mutation commits.
+func (s *Sandbox) SetSourceSnapshot(id string, at time.Time) error {
+	if err := kernel.ValidateSnapshotID(id); err != nil {
+		return err
+	}
+	return s.mutate(func() error {
+		if err := s.requireBootedState("record the source snapshot"); err != nil {
+			return err
+		}
+		s.currentSnapshotID = id
+		s.snapshottedAt = at
+		return nil
+	})
+}
+
 // ForgetSnapshot clears the snapshot reference, its capture time AND the stop
 // reason when that reason is the snapshot's, in one critical section.
 //
@@ -244,9 +269,10 @@ func (s *Sandbox) ClearNetwork() error {
 // SetSnapshottedAt records when the current snapshot was captured.
 //
 // The paths that reach Stopped or Ready record it with the transition
-// (SettleStop, SettleResume); it remains for a caller that only has the time,
-// and like the other snapshot-reference setters it refuses a sandbox that has not
-// booted.
+// (SettleStop, SettleResume), and create-from-snapshot records it with the id in
+// SetSourceSnapshot; it remains as a test seam for a caller that only has the
+// time, and like the other snapshot-reference setters it refuses a sandbox that
+// has not booted.
 func (s *Sandbox) SetSnapshottedAt(at time.Time) error {
 	return s.mutate(func() error {
 		if err := s.requireBootedState("record the capture time"); err != nil {

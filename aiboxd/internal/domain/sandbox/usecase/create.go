@@ -153,7 +153,7 @@ func (c *CreateSandbox) lockSourceSnapshot(ctx context.Context, cmd CreateComman
 //
 // Two steps, and both are required: Attest asks the source's owner whether the
 // snapshot is still addressable, and the aggregate records it only when it is.
-// Returning early on the happy path without the SetCurrentSnapshot call would
+// Returning early on the happy path without the SetSourceSnapshot call would
 // leave a sandbox that WAS created from a disk reporting no source at all,
 // which is indistinguishable from an ordinary image create.
 //
@@ -173,14 +173,9 @@ func (c *CreateSandbox) attestSource(sb *model.Sandbox, source ports.SnapshotRef
 	if live.ID == "" {
 		return nil
 	}
-	if err := sb.SetCurrentSnapshot(live.ID); err != nil {
+	if err := sb.SetSourceSnapshot(live.ID, live.SnapshottedAt); err != nil {
 		return err
 	}
-	// The capture time rides with the source and is set from the SAME
-	// observation, so a sandbox never names a snapshot whose time did not
-	// come from that record. Its error is not returned: the time is metadata
-	// beside an id that has already been recorded, and the create has succeeded.
-	sb.SetSnapshottedAt(live.SnapshottedAt)
 	return nil
 }
 
