@@ -31,6 +31,10 @@ func TestRuntimeIsTheComposedSandboxRuntime(t *testing.T) {
 	if rt.Config().JailerPath != "/x/jailer" {
 		t.Fatalf("Config().JailerPath = %q, want the validated value", rt.Config().JailerPath)
 	}
+	rt.SetResourceLimit("no-file=1234")
+	if got := rt.Config().ResourceLimit; got != "no-file=1234" {
+		t.Fatalf("Config().ResourceLimit = %q after SetResourceLimit, want no-file=1234", got)
+	}
 }
 
 // TestNewRejectsAnIncompleteConfig pins that the facade forwards construction

@@ -85,6 +85,13 @@ func NewSandboxServer(create *sandbox.CreateSandbox, repo *sandbox.Repo, images 
 	}
 }
 
+// SetAuthToken replaces the shared bearer token in the dispatcher's gate and
+// in the handler wiring, so a reloaded credential is enforced by both.
+func (s *Server) SetAuthToken(token string) {
+	s.Server.SetToken(token)
+	s.deps.SetAuthToken(token)
+}
+
 // NewSandboxServerWithCommandRegistry builds a Server over an existing command
 // registry instead of minting one inside the constructor. Callers that need a
 // registry configured at construction (for example with a stdin contention

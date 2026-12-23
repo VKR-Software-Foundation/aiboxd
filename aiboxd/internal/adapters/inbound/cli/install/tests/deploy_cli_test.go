@@ -73,6 +73,7 @@ func TestContribServiceUnitIsSimpleAndRunsThePrimitive(t *testing.T) {
 	for _, want := range []string{
 		"Type=simple",
 		"ExecStart=<BINARY> -config <CONFIG_PATH> run",
+		"ExecReload=/bin/kill -HUP $MAINPID",
 		"Restart=on-failure",
 		"User=root",
 		"AmbientCapabilities=",

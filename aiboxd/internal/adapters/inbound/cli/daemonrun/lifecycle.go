@@ -135,7 +135,14 @@ func runDaemon(ctx context.Context, d daemonRun) error {
 			AuthToken:   authToken,
 			ChrootBase:  opts.ChrootBase(),
 			DNS:         dns,
-			Logw:        d.logw,
+			Reload: ReloadConfig{
+				Signals:    d.reloadSignals,
+				ConfigPath: d.configPath,
+				Startup:    opts,
+				HostHard:   d.hostHard,
+				Logw:       d.logw,
+			},
+			Logw: d.logw,
 		})
 	}
 

@@ -83,6 +83,10 @@ func TestInstallLiveActivatesUnit(t *testing.T) {
 		"daemon-reload",
 		"restart aiboxd.service",
 	})
+	unit := string(readFile(t, unitPath))
+	if !strings.Contains(unit, "ExecReload=/bin/kill -HUP $MAINPID") {
+		t.Errorf("installed unit has no ExecReload=/bin/kill -HUP $MAINPID:\n%s", unit)
+	}
 }
 
 // TestInstallLiveDefaultUnitDirEnableUsesDerivedPath: with UnitDir empty the

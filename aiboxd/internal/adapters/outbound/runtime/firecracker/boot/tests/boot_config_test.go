@@ -221,6 +221,29 @@ func TestBootPassesTheProvenJailerArgs(t *testing.T) {
 	}
 }
 
+// TestSetResourceLimitReachesTheNextLaunch: a reloaded vmm-no-file budget is
+// handed to the NEXT jailer launch, not only stored on the booter's config.
+func TestSetResourceLimitReachesTheNextLaunch(t *testing.T) {
+	h := newHarness(t, nil)
+	h.rt.SetResourceLimit("no-file=1234")
+	if _, err := h.rt.Boot(context.Background(), h.spec); err != nil {
+		t.Fatalf("Boot: %v", err)
+	}
+	argv := h.readArgv(t)
+	found := false
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == "--resource-limit" {
+			found = true
+			if argv[i+1] != "no-file=1234" {
+				t.Errorf("--resource-limit = %q, want no-file=1234", argv[i+1])
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("jailer argv has no --resource-limit: %q", argv)
+	}
+}
+
 // TestBootDoesNotPartitionTheWritableDrive: the demo boots the raw ext4 as a
 // whole block device (the run.sh fc.json vdb path_on_host is /artifact.ext4).
 // A "p1" suffix or a /dev/ node there would silently boot a partition table

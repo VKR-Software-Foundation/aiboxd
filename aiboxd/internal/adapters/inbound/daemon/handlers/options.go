@@ -125,9 +125,19 @@ func (d *Deps) SetGIDPolicy(policy kernel.UserGroupPolicy) { d.GIDPolicy = polic
 // use case would refuse the create — loudly, which is the intended behaviour for
 // a daemon that resolved none. It is never silently replaced by a default.
 func (d *Deps) SetDNS(servers []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if servers == nil {
 		d.DNS = nil
 		return
 	}
 	d.DNS = append([]string(nil), servers...)
+}
+
+// SetAuthToken replaces the shared bearer token read by the handlers that
+// report or re-check it.
+func (d *Deps) SetAuthToken(token string) {
+	d.mu.Lock()
+	d.Token = token
+	d.mu.Unlock()
 }

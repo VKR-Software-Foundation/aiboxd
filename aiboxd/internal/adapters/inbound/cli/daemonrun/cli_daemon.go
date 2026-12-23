@@ -142,22 +142,29 @@ func daemonMain(opts *options.Options, root options.RootConfig, stderr io.Writer
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// SIGHUP is a RELOAD, never a shutdown: caught here so the default action
+	// (terminate) cannot happen, and handed to ServeHTTP's loop.
+	sighup := make(chan os.Signal, 1)
+	signal.Notify(sighup, syscall.SIGHUP)
+	defer signal.Stop(sighup)
 
 	return runDaemon(ctx, daemonRun{
-		image:     opts.Image(),
-		memMiB:    opts.MemMiB(),
-		vcpus:     opts.VCPUs(),
-		execLine:  opts.ExecLin(),
-		policy:    policy,
-		httpAddr:  opts.HTTPAddr(),
-		images:    images,
-		opts:      opts,
-		ids:       ids,
-		authToken: authToken,
-		authLine:  authLine,
-		dns:       dns,
-		hostHard:  hostHard,
-		logw:      logw,
+		configPath:    root.ConfigPath(),
+		reloadSignals: sighup,
+		image:         opts.Image(),
+		memMiB:        opts.MemMiB(),
+		vcpus:         opts.VCPUs(),
+		execLine:      opts.ExecLin(),
+		policy:        policy,
+		httpAddr:      opts.HTTPAddr(),
+		images:        images,
+		opts:          opts,
+		ids:           ids,
+		authToken:     authToken,
+		authLine:      authLine,
+		dns:           dns,
+		hostHard:      hostHard,
+		logw:          logw,
 	})
 }
 
@@ -184,6 +191,10 @@ type daemonRun struct {
 	dns       []string
 	hostHard  uint64
 	logw      io.Writer
+	// configPath is the resolved -config file, re-read on SIGHUP; empty means
+	// no file to reload.
+	configPath    string
+	reloadSignals <-chan os.Signal
 }
 
 // authField is the auth part of the startup line, falling back to the bare

@@ -140,6 +140,11 @@ WorkingDirectory=/
 # puts the tree.
 ExecStart=<BINARY> -config <CONFIG_PATH> run -assets-dir=<ASSETS_DIR>
 
+# SIGHUP re-reads the config file and applies the reloadable keys (max-sandboxes,
+# auth-token, dns, vmm-no-file, vmm-no-file-ceiling); restart-required keys are
+# refused and logged. It never stops the daemon.
+ExecReload=/bin/kill -HUP $MAINPID
+
 # The generated bearer token lives here. StateDirectory creates the directory
 # root-owned (0755) before ExecStart, which is what makes a token generated on
 # first start persist across restarts (0600 root:root by default; `aiboxd

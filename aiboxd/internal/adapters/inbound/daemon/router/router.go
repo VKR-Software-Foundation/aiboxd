@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
@@ -17,10 +18,26 @@ import (
 // mounted by the binary without a second entry point.
 type Server[D any] struct {
 	table []Route[D]
+	// mu guards token so a live reload can replace the credential while a
+	// request is being dispatched.
+	mu sync.RWMutex
 	// token is kept here rather than only inside deps because the DISPATCHER
 	// reads it, before any route is chosen: the gate is a property of serving,
 	// not of a handler.
 	token string
+}
+
+// SetToken replaces the shared bearer token the dispatcher checks.
+func (s *Server[D]) SetToken(token string) {
+	s.mu.Lock()
+	s.token = token
+	s.mu.Unlock()
+}
+
+func (s *Server[D]) currentToken() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.token
 }
 
 // New builds a Server from table, binds every route that declares a Bind to
@@ -62,7 +79,7 @@ func (s *Server[D]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	//
 	// An empty configured token makes every request fail here (httpx.Authorize),
 	// so a Server that was never given one is closed rather than open.
-	if err := httpx.Authorize(s.token, r); err != nil {
+	if err := httpx.Authorize(s.currentToken(), r); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}

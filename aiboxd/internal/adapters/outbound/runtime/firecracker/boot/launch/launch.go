@@ -43,6 +43,14 @@ func (l *Launcher) SetChown(chown func(path string, uid, gid int) error) { l.cfg
 // SetJailerPath replaces the jailer binary Launch execs.
 func (l *Launcher) SetJailerPath(path string) { l.cfg.JailerPath = path }
 
+// SetResourceLimit replaces the --resource-limit value handed to the next
+// jailer launch.
+func (l *Launcher) SetResourceLimit(limit string) {
+	l.mu.Lock()
+	l.cfg.ResourceLimit = limit
+	l.mu.Unlock()
+}
+
 // Launch execs the jailer exactly as run.sh's jailer launch block does.
 //
 // --netns is passed to the JAILER, not to the VMM: the jailer setns(2)s into the
@@ -61,6 +69,9 @@ func (l *Launcher) SetJailerPath(path string) { l.cfg.JailerPath = path }
 // error and a nil watch removes the staged jail, and a caller that sees an error
 // and a watch must not.
 func (l *Launcher) Launch(spec ports.BootSpec) (*Watch, error) {
+	l.mu.Lock()
+	resourceLimit := l.cfg.ResourceLimit
+	l.mu.Unlock()
 	cgArgs, err := l.cfg.CgroupArgs(spec)
 	if err != nil {
 		return nil, err
@@ -75,7 +86,7 @@ func (l *Launcher) Launch(spec ports.BootSpec) (*Watch, error) {
 	argv = append(argv,
 		"--chroot-base-dir", l.cfg.ChrootBase,
 		"--netns", filepath.Join(l.cfg.NetNSDir, spec.Network.NetworkID()),
-		"--resource-limit", l.cfg.ResourceLimit,
+		"--resource-limit", resourceLimit,
 		"--",
 		"--config-file", "/fc.json",
 		"--no-api",

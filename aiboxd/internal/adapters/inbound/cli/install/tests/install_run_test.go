@@ -77,6 +77,9 @@ func TestInstallRunDefaultsBinaryToRunningExecutable(t *testing.T) {
 	if !strings.Contains(string(unit), "ExecStart=/usr/local/bin/aiboxd ") {
 		t.Errorf("installed unit does not come from the embedded template:\n%s", unit)
 	}
+	if !strings.Contains(string(unit), "ExecReload=/bin/kill -HUP $MAINPID") {
+		t.Errorf("installed unit has no ExecReload:\n%s", unit)
+	}
 }
 
 // TestInstallUsageDocumentsEveryAcceptedFlag: both usage pages must document

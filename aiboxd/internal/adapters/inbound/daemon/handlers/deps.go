@@ -108,6 +108,10 @@ type Deps struct {
 	// Token is the shared bearer token every request must present.
 	Token string
 
+	// mu guards DNS and Token, which a live reload replaces while requests are
+	// reading the per-request feature Deps built from them.
+	mu sync.RWMutex
+
 	// detached tracks background stream work owned by the command routes:
 	// detached commands and the drains of streams whose client is gone. Drain
 	// waits on it so daemon shutdown can wait for Finish/Close to be recorded.
@@ -193,6 +197,9 @@ func (d *Deps) Drain(ctx context.Context) error {
 // The feature getters rebuild each feature's small Deps on every request, so a
 // setter installed after construction is observed by the next request.
 func (d *Deps) sandboxDeps() sandboxh.Deps {
+	d.mu.RLock()
+	dns, token := d.DNS, d.Token
+	d.mu.RUnlock()
 	return sandboxh.Deps{
 		Create:    d.Create,
 		Repo:      d.Repo,
@@ -203,10 +210,10 @@ func (d *Deps) sandboxDeps() sandboxh.Deps {
 		Resume:    d.Resume,
 		Fork:      d.Fork,
 		GIDPolicy: d.GIDPolicy,
-		DNS:       d.DNS,
+		DNS:       dns,
 		Sessions:  d.Sessions,
 		Snapshots: d.Snapshots,
-		Token:     d.Token,
+		Token:     token,
 	}
 }
 

@@ -67,6 +67,7 @@ type CreateSandbox struct {
 	// for a backend that serves no snapshots, and a command that names a source
 	// against one is refused rather than booted from nothing.
 	source ports.SnapshotSource
+	cap    capacityGuard
 }
 
 // NewCreateSandbox wires the use case against deps.
@@ -138,15 +139,16 @@ func (c *CreateSandbox) exists(id string) bool {
 // aggregate's package is what lets the N-1/N boundary be tested without a create
 // pipeline.
 func (c *CreateSandbox) admit() error {
-	if !c.deps.Capacity.Configured() {
+	capacity := c.capacity()
+	if !capacity.Configured() {
 		return nil
 	}
 	live := c.deps.Sandboxes.Live()
-	if c.deps.Capacity.Admits(live) {
+	if capacity.Admits(live) {
 		return nil
 	}
 	return fmt.Errorf("%w: %d sandbox(es) are live and -max-sandboxes is %d; raise the "+
-		"limit or stop a sandbox", ErrAtCapacity, live, int(c.deps.Capacity))
+		"limit or stop a sandbox", ErrAtCapacity, live, int(capacity))
 }
 
 // build validates the command and constructs the aggregate. Nothing is

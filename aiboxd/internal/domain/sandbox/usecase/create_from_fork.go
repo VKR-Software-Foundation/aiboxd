@@ -70,6 +70,7 @@ type ForkCommand struct {
 type ForkSandbox struct {
 	deps ports.Deps
 	repo *store.Repo
+	cap  capacityGuard
 }
 
 // NewForkSandbox wires the use case against deps and repo.
@@ -334,16 +335,16 @@ func (u *ForkSandbox) fail(ctx context.Context, sb *model.Sandbox, s forkSeed, c
 // admit reports whether one more sandbox may be created, or ErrAtCapacity naming
 // the limit.
 func (u *ForkSandbox) admit() error {
-	if !u.deps.Capacity.Configured() {
+	if !u.capacity().Configured() {
 		return nil
 	}
 	return u.admitLive(u.deps.Sandboxes.Live())
 }
 
 func (u *ForkSandbox) admitLive(live int) error {
-	if u.deps.Capacity.Admits(live) {
+	if u.capacity().Admits(live) {
 		return nil
 	}
 	return fmt.Errorf("%w: %d sandbox(es) are live and -max-sandboxes is %d; raise the "+
-		"limit or stop a sandbox", ErrAtCapacity, live, int(u.deps.Capacity))
+		"limit or stop a sandbox", ErrAtCapacity, live, int(u.capacity()))
 }

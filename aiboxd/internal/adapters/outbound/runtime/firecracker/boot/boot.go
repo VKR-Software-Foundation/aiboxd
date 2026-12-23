@@ -83,6 +83,13 @@ func (b *Booter) SetJailerPath(path string) {
 	b.launcher.SetJailerPath(path)
 }
 
+// SetResourceLimit replaces the jailer's --resource-limit value for subsequent
+// boots.
+func (b *Booter) SetResourceLimit(limit string) {
+	b.cfg.ResourceLimit = limit
+	b.launcher.SetResourceLimit(limit)
+}
+
 // SetConfinementCheck replaces the Boot-time confinement assertion.
 //
 // It exists for the same reason the other seams do: the check reads /proc, and

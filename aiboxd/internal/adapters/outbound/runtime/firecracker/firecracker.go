@@ -136,3 +136,10 @@ func (r *Runtime) SetChown(chown func(path string, uid, gid int) error) {
 
 // SetJailerPath replaces the jailer binary Boot execs.
 func (r *Runtime) SetJailerPath(path string) { r.booter.SetJailerPath(path) }
+
+// SetResourceLimit replaces the jailer's --resource-limit value for subsequent
+// boots.
+func (r *Runtime) SetResourceLimit(limit string) {
+	r.cfg.ResourceLimit = limit
+	r.booter.SetResourceLimit(limit)
+}

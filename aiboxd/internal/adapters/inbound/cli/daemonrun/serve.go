@@ -57,6 +57,7 @@ type ServeConfig struct {
 	AuthToken   string
 	ChrootBase  string
 	DNS         []string
+	Reload      ReloadConfig
 	Logw        io.Writer
 	// ShutdownTimeout bounds the post-cancel shutdown wait for in-flight
 	// requests and detached command drains. Zero uses defaultShutdownTimeout.
@@ -239,10 +240,14 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 		}
 	}()
 
-	select {
-	case err := <-errc:
-		return err
-	case <-ctx.Done():
+	for ctx.Err() == nil {
+		select {
+		case err := <-errc:
+			return err
+		case <-ctx.Done():
+		case <-cfg.Reload.Signals:
+			cfg.Reload.Apply(srv, cfg.Deps.Runtime, cfg.Logw)
+		}
 	}
 
 	shutdownTimeout := cfg.ShutdownTimeout

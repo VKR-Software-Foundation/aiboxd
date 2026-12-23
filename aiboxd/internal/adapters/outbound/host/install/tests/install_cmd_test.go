@@ -643,6 +643,9 @@ func TestInstallUsesEmbeddedUnitTemplate(t *testing.T) {
 		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
 	}
 	got := string(readFile(t, filepath.Join(dest, "usr/local/lib/systemd/system/aiboxd.service")))
+	if !strings.Contains(got, "ExecReload=/bin/kill -HUP $MAINPID") {
+		t.Errorf("installed unit from the embedded template has no ExecReload:\n%s", got)
+	}
 	want := strings.NewReplacer(
 		"<BINARY>", "/usr/local/bin/aiboxd",
 		"<CONFIG_PATH>", "/etc/aiboxd/config.toml",
