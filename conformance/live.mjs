@@ -187,9 +187,11 @@ await step("Sandbox.routes + domain(3000)", async () => {
     route.subdomain === `${RUN_NAME}-3000`,
     `route.subdomain ${JSON.stringify(route.subdomain)}, want ${JSON.stringify(`${RUN_NAME}-3000`)}`,
   );
+  const base = new URL(baseUrl);
+  const wantUrl = `${base.protocol}//${base.hostname}:3000`;
   assert(
-    route.url === baseUrl,
-    `route.url ${JSON.stringify(route.url)}, want the request host ${JSON.stringify(baseUrl)}`,
+    route.url === wantUrl,
+    `route.url ${JSON.stringify(route.url)}, want ${JSON.stringify(wantUrl)}`,
   );
   const domain = sandbox.domain(3000);
   assert(

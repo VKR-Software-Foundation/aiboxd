@@ -1,8 +1,10 @@
 package tests
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,6 +12,24 @@ import (
 	"aiboxd/internal/adapters/inbound/daemon"
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
 )
+
+// doWithHost issues one authenticated request with an explicit Host header, so
+// a test can pin the address the route URL is derived from.
+func doWithHost(t *testing.T, h *harness, method, target, host string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	var r *http.Request
+	if body == nil {
+		r = httptest.NewRequest(method, target, nil)
+	} else {
+		r = httptest.NewRequest(method, target, bytes.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+	}
+	r.Host = host
+	authed(r)
+	h.srv.ServeHTTP(rec, r)
+	return rec
+}
 
 // createWithBody posts a raw create body and returns the recorder.
 func createWithBody(t *testing.T, h *harness, body string) (int, string, *daemon.CreateSandboxResponse) {
@@ -220,5 +240,65 @@ func TestUpdateInvalidPortsIs400NamingValue(t *testing.T) {
 	if before.Body.String() != after.Body.String() {
 		t.Errorf("GET changed after a refused port update:\nbefore: %s\nafter:  %s",
 			before.Body.String(), after.Body.String())
+	}
+}
+
+// TestRoutesCarryTheirOwnPortInURL: each declared port gets its own url, and
+// that url addresses the declared port rather than repeating the bare origin.
+func TestRoutesCarryTheirOwnPortInURL(t *testing.T) {
+	h := newHarness(t)
+	code, raw, body := createWithBody(t, h,
+		`{"projectId":"prj_x","image":"vercel/sandbox/universal:latest","name":"url-ports","ports":[3000,8080]}`)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body %s", code, raw)
+	}
+	r3000 := wantRoute(t, "create", body.Routes, 3000)
+	r8080 := wantRoute(t, "create", body.Routes, 8080)
+	if r3000.URL == r8080.URL {
+		t.Fatalf("route urls are identical (%q) for ports 3000 and 8080", r3000.URL)
+	}
+	if r3000.URL != "http://example.com:3000" {
+		t.Errorf("route.url for port 3000 = %q, want http://example.com:3000", r3000.URL)
+	}
+	if r8080.URL != "http://example.com:8080" {
+		t.Errorf("route.url for port 8080 = %q, want http://example.com:8080", r8080.URL)
+	}
+}
+
+// TestRoutesURLReplacesHostPort: a request Host that already carries a port
+// still yields a single, correct port in the route url.
+func TestRoutesURLReplacesHostPort(t *testing.T) {
+	h := newHarness(t)
+	rec := doWithHost(t, h, http.MethodPost, "/v3/sandboxes", "127.0.0.1:18080",
+		[]byte(`{"projectId":"prj_x","image":"vercel/sandbox/universal:latest","name":"host-port","ports":[3000]}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
+	}
+	var body daemon.CreateSandboxResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("create response %s: %v", rec.Body.String(), err)
+	}
+	r := wantRoute(t, "create", body.Routes, 3000)
+	if r.URL != "http://127.0.0.1:3000" {
+		t.Errorf("route.url = %q, want http://127.0.0.1:3000", r.URL)
+	}
+}
+
+// TestRoutesURLKeepsIPv6Bracketed: an IPv6 Host stays bracketed around the
+// host, with the declared port replacing any port already present.
+func TestRoutesURLKeepsIPv6Bracketed(t *testing.T) {
+	h := newHarness(t)
+	rec := doWithHost(t, h, http.MethodPost, "/v3/sandboxes", "[2001:db8::1]:9999",
+		[]byte(`{"projectId":"prj_x","image":"vercel/sandbox/universal:latest","name":"ipv6-port","ports":[3000]}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
+	}
+	var body daemon.CreateSandboxResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("create response %s: %v", rec.Body.String(), err)
+	}
+	r := wantRoute(t, "create", body.Routes, 3000)
+	if r.URL != "http://[2001:db8::1]:3000" {
+		t.Errorf("route.url = %q, want http://[2001:db8::1]:3000", r.URL)
 	}
 }

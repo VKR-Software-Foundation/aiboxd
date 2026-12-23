@@ -1,8 +1,10 @@
 package sandbox
 
 import (
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"aiboxd/internal/adapters/inbound/daemon/dto"
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
@@ -22,20 +24,34 @@ func parsePorts(raw *[]int) ([]int, error) {
 }
 
 // routesFor builds the wire route array for sandboxID's declared ports. The url
-// is derived from the request's own host and transport, the same way
-// interactiveURL derives the WebSocket endpoint.
+// is the complete per-port address scheme://host:port derived from the request's
+// host and transport, replacing any port the request Host already carries.
 func routesFor(r *http.Request, sandboxID string, ports []int) []dto.RouteDTO {
 	out := make([]dto.RouteDTO, 0, len(ports))
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
 	}
+	host := hostWithoutPort(r.Host)
 	for _, p := range ports {
 		out = append(out, dto.RouteDTO{
-			URL:       scheme + "://" + r.Host,
+			URL:       scheme + "://" + net.JoinHostPort(host, strconv.Itoa(p)),
 			Subdomain: sandboxID + "-" + strconv.Itoa(p),
 			DHCPort:   p,
 		})
 	}
 	return out
+}
+
+// hostWithoutPort returns the host part of a request Host, dropping any port it
+// already carries and unwrapping an IPv6 literal's brackets so JoinHostPort can
+// add the declared port back exactly once.
+func hostWithoutPort(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		return strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	}
+	return host
 }

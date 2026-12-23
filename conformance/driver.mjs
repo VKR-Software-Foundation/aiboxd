@@ -66,8 +66,10 @@ await step("Sandbox.routes + domain", async () => {
   if (!sandbox) throw new Error("no sandbox (create failed)");
   const route = sandbox.routes.find((r) => r.port === 3000);
   if (!route) throw new Error(`routes ${JSON.stringify(sandbox.routes)} lack a port 3000 entry`);
-  if (route.url !== baseUrl) {
-    throw new Error(`route.url ${JSON.stringify(route.url)}, want ${JSON.stringify(baseUrl)}`);
+  const base = new URL(baseUrl);
+  const wantUrl = `${base.protocol}//${base.hostname}:3000`;
+  if (route.url !== wantUrl) {
+    throw new Error(`route.url ${JSON.stringify(route.url)}, want ${JSON.stringify(wantUrl)}`);
   }
   if (route.subdomain !== "golden-sandbox-3000") {
     throw new Error(`route.subdomain ${JSON.stringify(route.subdomain)}, want "golden-sandbox-3000"`);
