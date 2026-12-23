@@ -44,6 +44,7 @@ type harness struct {
 	stopUC    *sandbox.StopSandbox
 	deleteUC  *sandbox.DeleteSandbox
 	resumeUC  *sandbox.ResumeSandbox
+	forkUC    *sandbox.ForkSandbox
 	runUC     *command.RunCommand
 	repo      *sandbox.Repo
 	sessions  *session.Catalogue
@@ -128,6 +129,7 @@ func newHarness(t *testing.T) *harness {
 		stopUC:         sandbox.NewStopSandbox(sbDeps, repo),
 		deleteUC:       sandbox.NewDeleteSandbox(sbDeps, repo),
 		resumeUC:       sandbox.NewResumeSandbox(sbDeps, repo),
+		forkUC:         sandbox.NewForkSandbox(sbDeps, repo),
 		runUC:          command.NewRunCommand(deps, repo),
 		repo:           repo,
 		sessions:       session.NewCatalogue(),
@@ -185,6 +187,7 @@ func (h *harness) newServer() *daemon.Server {
 	srv.SetStopRunner(h.stopUC)
 	srv.SetDeleteRunner(h.deleteUC)
 	srv.SetResumeRunner(h.resumeUC)
+	srv.SetForkRunner(h.forkUC)
 	srv.SetSessions(h.sessions)
 	// The resolved guest resolvers, as the composition root installs them. The
 	// use case REFUSES a create with none (a guest that cannot resolve boots

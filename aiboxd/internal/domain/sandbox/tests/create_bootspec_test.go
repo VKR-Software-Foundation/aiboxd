@@ -72,6 +72,10 @@ func (s *bootSpecStore) Reopen(_ context.Context, art sandbox.Artifact, sandboxI
 	return art, nil
 }
 
+func (s *bootSpecStore) ClonePreserved(_ context.Context, art sandbox.Artifact, sourceSandboxID, destSandboxID string) (sandbox.Artifact, error) {
+	return art, nil
+}
+
 func (s *bootSpecStore) DiscardWritable(context.Context, string) error { return nil }
 
 func (s *bootSpecStore) SweepTransient(context.Context, []string, []string) (int, error) {

@@ -80,6 +80,12 @@ func routes() []router.Route[deps] {
 		// current sandbox.
 		{Method: http.MethodPatch, Pattern: "/v2/sandboxes/{name}", Bind: (*deps).BindUpdate},
 
+		// POST /v2/sandboxes/{name}/fork — fork (api-client.js:199-225). The
+		// sourceSandbox is the path segment, projectId/teamId ride the query,
+		// and the body is the create body minus source, architecture and
+		// credentials.
+		{Method: http.MethodPost, Pattern: "/v2/sandboxes/{name}/fork", Bind: (*deps).BindFork},
+
 		// POST /v2/sandboxes/sessions/{sessionID}/cmd — run command, waiting
 		// (NDJSON) or detached (JSON) form (capture.jsonl:3,5,13).
 		{Method: http.MethodPost, Pattern: "/v2/sandboxes/sessions/{sessionID}/cmd", Bind: (*deps).BindCommand},

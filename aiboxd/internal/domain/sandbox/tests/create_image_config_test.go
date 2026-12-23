@@ -52,6 +52,10 @@ func (s *imageConfigStore) Reopen(_ context.Context, art sandbox.Artifact, sandb
 	return art, nil
 }
 
+func (s *imageConfigStore) ClonePreserved(_ context.Context, art sandbox.Artifact, sourceSandboxID, destSandboxID string) (sandbox.Artifact, error) {
+	return art, nil
+}
+
 func (s *imageConfigStore) DiscardWritable(context.Context, string) error { return nil }
 
 func (s *imageConfigStore) SweepTransient(context.Context, []string, []string) (int, error) {

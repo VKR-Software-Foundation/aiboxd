@@ -223,6 +223,11 @@ func (h *support) stopper(repo *sandbox.Repo) *sandbox.StopSandbox {
 	return sandbox.NewStopSandbox(h.depsWithRepo(repo), repo)
 }
 
+// forker is the fork use case over the harness's ports and repo.
+func (h *support) forker(repo *sandbox.Repo) *sandbox.ForkSandbox {
+	return sandbox.NewForkSandbox(h.depsWithRepo(repo), repo)
+}
+
 // readySandbox creates a sandbox through the real create path and returns the
 // aggregate, so a test that stops or resumes one starts from what the use case
 // actually built rather than from one assembled by hand.

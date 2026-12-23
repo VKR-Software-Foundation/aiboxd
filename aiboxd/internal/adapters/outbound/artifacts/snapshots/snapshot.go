@@ -85,6 +85,42 @@ func Reopen(ctx context.Context, root string, cloner *disk.Cloner, art sandbox.A
 	return art, nil
 }
 
+// ClonePreserved reflinks sourceSandboxID's preserved disk to a fresh writable
+// for destSandboxID.
+//
+// It is Reopen's cross-sandbox variant: the same Cloner seam and the same
+// "preserved disk is the SOURCE" rule. The source's snapshot.ext4 is never
+// consumed or mutated, so the source remains resumable and forkable; the source's
+// live artifact.ext4 is never a clone source. The destination is destSandboxID's
+// writable (sandboxes/<dest>/artifact.ext4), not a second preserved disk.
+//
+// A missing source preserved disk is refused with a message naming it, before
+// the destination directory is created.
+func ClonePreserved(ctx context.Context, root string, cloner *disk.Cloner, art sandbox.Artifact, sourceSandboxID, destSandboxID string) (sandbox.Artifact, error) {
+	if err := layout.ValidateSandboxDirName(sourceSandboxID); err != nil {
+		return sandbox.Artifact{}, err
+	}
+	if err := layout.ValidateSandboxDirName(destSandboxID); err != nil {
+		return sandbox.Artifact{}, err
+	}
+	src := layout.PreservedPath(root, sourceSandboxID)
+	if _, err := os.Stat(src); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return sandbox.Artifact{}, fmt.Errorf("artifacts: fork %s: no preserved disk at %s", sourceSandboxID, src)
+		}
+		return sandbox.Artifact{}, fmt.Errorf("artifacts: fork %s: %w", sourceSandboxID, err)
+	}
+	dst := layout.WritablePath(root, destSandboxID)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return sandbox.Artifact{}, fmt.Errorf("artifacts: create %s: %w", filepath.Dir(dst), err)
+	}
+	if err := cloner.Clone(ctx, src, dst); err != nil {
+		return sandbox.Artifact{}, fmt.Errorf("artifacts: fork %s -> %s: %w", sourceSandboxID, destSandboxID, err)
+	}
+	art.WritablePath = dst
+	return art, nil
+}
+
 // DiscardWritable removes ONLY sandboxID's writable. A missing writable is
 // success; a preserved snapshot.ext4 in the same directory is untouched.
 //

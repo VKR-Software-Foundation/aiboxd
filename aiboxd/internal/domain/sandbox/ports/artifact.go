@@ -91,6 +91,20 @@ type ArtifactStore interface {
 	// A filesystem that cannot reflink is reported as ErrReflinkUnsupported, as
 	// for Writable.
 	Reopen(ctx context.Context, art Artifact, sandboxID string) (Artifact, error)
+	// ClonePreserved mints destSandboxID's writable from sourceSandboxID's
+	// PRESERVED disk: it reflinks sandboxes/<source>/snapshot.ext4 to
+	// sandboxes/<dest>/artifact.ext4 through the same Cloner seam Writable and
+	// Reopen use, and returns art with WritablePath set to that artifact path.
+	//
+	// It is the fork disk primitive. The source's preserved disk is the SOURCE:
+	// it is left in place and unmodified, so the source stays resumable and can
+	// be forked again. The source's live artifact.ext4 is never a clone source.
+	//
+	// A missing source snapshot.ext4 is an error naming the missing preserved
+	// disk; cloning nothing would surface as a VMM drive error naming neither
+	// the source nor the preserve it skipped. A filesystem that cannot reflink
+	// is reported as ErrReflinkUnsupported, as for Writable.
+	ClonePreserved(ctx context.Context, art Artifact, sourceSandboxID, destSandboxID string) (Artifact, error)
 	// DiscardWritable removes ONLY sandboxID's artifact.ext4, leaving a preserved
 	// snapshot.ext4 in place. A missing writable is success.
 	//

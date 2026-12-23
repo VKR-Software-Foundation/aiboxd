@@ -213,6 +213,10 @@ type (
 	ResumeCommand = usecase.ResumeCommand
 	// ResumeResult is what a resume produced.
 	ResumeResult = usecase.ResumeResult
+	// ForkSandbox creates a new sandbox from an existing one's disk and config.
+	ForkSandbox = usecase.ForkSandbox
+	// ForkCommand is a request to create a sandbox from another.
+	ForkCommand = usecase.ForkCommand
 )
 
 const SyncTimeout = usecase.SyncTimeout
@@ -246,6 +250,11 @@ func NewDeleteSandbox(deps Deps, repo *Repo) *DeleteSandbox {
 // NewResumeSandbox wires the resume use case against deps and repo.
 func NewResumeSandbox(deps Deps, repo *Repo) *ResumeSandbox {
 	return usecase.NewResumeSandbox(deps, repo)
+}
+
+// NewForkSandbox wires the fork use case against deps and repo.
+func NewForkSandbox(deps Deps, repo *Repo) *ForkSandbox {
+	return usecase.NewForkSandbox(deps, repo)
 }
 
 // Assess returns the state-typed refusal for a sandbox that cannot serve a verb

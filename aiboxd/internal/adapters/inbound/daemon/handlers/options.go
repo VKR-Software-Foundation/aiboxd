@@ -57,6 +57,16 @@ func (d *Deps) SetResumeRunner(resume *sandbox.ResumeSandbox) {
 	d.Resume = resume
 }
 
+// SetForkRunner wires the fork use case into a built server, for the same reason
+// SetResumeRunner exists. Before it is called POST /v2/sandboxes/{name}/fork
+// answers 501, not a 500.
+func (d *Deps) SetForkRunner(fork *sandbox.ForkSandbox) {
+	if fork == nil {
+		panic("daemon: SetForkRunner needs a fork use case")
+	}
+	d.Fork = fork
+}
+
 // SetSnapshots wires the explicit-snapshot service into a built server, for the
 // same reason SetStopRunner exists: the service needs the Deps the create use
 // case was built from, and the constructor signature is already depended on.

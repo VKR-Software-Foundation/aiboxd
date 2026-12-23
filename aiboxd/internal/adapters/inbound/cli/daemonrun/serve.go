@@ -121,7 +121,7 @@ func ServeHTTP(ctx context.Context, cfg ServeConfig) error {
 	// another field. It is wired, not optional: GET ?resume=true is how a client
 	// answers the 410 sandbox_stopped the session routes emit, and an unwired
 	// server would answer that 410 forever.
-	srv.SetResumeRunner(sandbox.NewResumeSandbox(cfg.Deps, cfg.Repo))
+	wireResumeAndFork(srv, cfg)
 	// The explicit-snapshot service is wired from the same Deps and repo, and
 	// for the same reason: the four snapshot routes are the surface an SDK
 	// client takes to capture a session and then boot a new sandbox from it, and

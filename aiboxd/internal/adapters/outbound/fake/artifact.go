@@ -28,6 +28,7 @@ type ArtifactStore struct {
 	// a caller's branch can be driven one verb at a time.
 	PreserveErr        error
 	ReopenErr          error
+	ClonePreservedErr  error
 	DiscardWritableErr error
 	SweepErr           error
 	// PurgeErr is the injected delete failure: the disk cannot be removed, so the
@@ -42,10 +43,11 @@ type ArtifactStore struct {
 	purged    []string
 	released  []image.ImageRef
 
-	preserved  []string
-	reopened   []string
-	writablesC []string
-	sweeps     []SweepCall
+	preserved       []string
+	reopened        []string
+	clonedPreserved []ClonePreservedCall
+	writablesC      []string
+	sweeps          []SweepCall
 
 	// configs overrides the ImageConfig a Materialize returns for a ref, so a
 	// test can exercise the container identity a resume re-provisions with
@@ -58,6 +60,14 @@ type ArtifactStore struct {
 type SweepCall struct {
 	Sandboxes []string
 	Snapshots []string
+}
+
+// ClonePreservedCall is one recorded ClonePreserved invocation: the source
+// sandbox whose preserved disk was cloned and the destination that received the
+// writable.
+type ClonePreservedCall struct {
+	Source string
+	Dest   string
 }
 
 func NewArtifactStore(rec *Recorder) *ArtifactStore { return &ArtifactStore{Rec: rec} }
@@ -165,6 +175,19 @@ func (s *ArtifactStore) Reopen(_ context.Context, art sandbox.Artifact, sandboxI
 	return art, nil
 }
 
+// ClonePreserved records the source/dest pair and marks the artifact writable
+// for the DESTINATION sandbox, like the real store: the fork boots from
+// WritablePath, so a zero there would be a forked sandbox with no vdb.
+func (s *ArtifactStore) ClonePreserved(_ context.Context, art sandbox.Artifact, sourceSandboxID, destSandboxID string) (sandbox.Artifact, error) {
+	s.Rec.Record("artifact.ClonePreserved")
+	s.clonedPreserved = append(s.clonedPreserved, ClonePreservedCall{Source: sourceSandboxID, Dest: destSandboxID})
+	if s.ClonePreservedErr != nil {
+		return sandbox.Artifact{}, s.ClonePreservedErr
+	}
+	art.WritablePath = filepath.Join("/fake/artifacts/writables", destSandboxID, "artifact.ext4")
+	return art, nil
+}
+
 func (s *ArtifactStore) DiscardWritable(_ context.Context, sandboxID string) error {
 	s.Rec.Record("artifact.DiscardWritable")
 	s.writablesC = append(s.writablesC, sandboxID)
@@ -197,6 +220,14 @@ func (s *ArtifactStore) Preserved() []string {
 func (s *ArtifactStore) Reopened() []string {
 	out := make([]string, len(s.reopened))
 	copy(out, s.reopened)
+	return out
+}
+
+// ClonedPreserved returns the source/dest pairs passed to ClonePreserved, in
+// order.
+func (s *ArtifactStore) ClonedPreserved() []ClonePreservedCall {
+	out := make([]ClonePreservedCall, len(s.clonedPreserved))
+	copy(out, s.clonedPreserved)
 	return out
 }
 

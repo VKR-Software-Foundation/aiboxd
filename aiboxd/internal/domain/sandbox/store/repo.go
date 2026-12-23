@@ -92,6 +92,24 @@ func (r *Repo) Put(sb *model.Sandbox) {
 	r.notifySandbox(sb)
 }
 
+// PutIfAbsent stores sb under its id ONLY when no aggregate is held there,
+// returning true when it was stored and false when the id was already taken.
+// The check and the insert are one critical section, so two writers naming the
+// same id cannot both succeed: the second is refused before it can replace (or,
+// on a failure path, purge) the first one's disk.
+func (r *Repo) PutIfAbsent(sb *model.Sandbox) bool {
+	r.bind(sb)
+	r.mu.Lock()
+	if _, ok := r.items[sb.ID()]; ok {
+		r.mu.Unlock()
+		return false
+	}
+	r.items[sb.ID()] = sb
+	r.mu.Unlock()
+	r.notifySandbox(sb)
+	return true
+}
+
 // Delete removes the aggregate held under id and notifies after releasing the
 // lock, exactly like Put: the persistence hook installed by SetOnChange must
 // observe the removal so the on-disk manifest stops naming the sandbox.

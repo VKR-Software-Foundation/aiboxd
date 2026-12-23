@@ -271,6 +271,12 @@ func (s *Store) Reopen(ctx context.Context, art sandbox.Artifact, sandboxID stri
 	return snapshots.Reopen(ctx, s.root, s.cloner, art, sandboxID)
 }
 
+// ClonePreserved reflinks sourceSandboxID's preserved disk to a fresh writable
+// for destSandboxID. See snapshots.ClonePreserved.
+func (s *Store) ClonePreserved(ctx context.Context, art sandbox.Artifact, sourceSandboxID, destSandboxID string) (sandbox.Artifact, error) {
+	return snapshots.ClonePreserved(ctx, s.root, s.cloner, art, sourceSandboxID, destSandboxID)
+}
+
 // DiscardWritable removes only sandboxID's writable. See
 // snapshots.DiscardWritable.
 func (s *Store) DiscardWritable(ctx context.Context, sandboxID string) error {

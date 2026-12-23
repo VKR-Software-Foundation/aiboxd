@@ -177,6 +177,9 @@ func (tdArtifacts) Preserve(context.Context, string) (int64, error) { return 0, 
 func (tdArtifacts) Reopen(_ context.Context, a sandbox.Artifact, _ string) (sandbox.Artifact, error) {
 	return a, nil
 }
+func (tdArtifacts) ClonePreserved(_ context.Context, a sandbox.Artifact, _, _ string) (sandbox.Artifact, error) {
+	return a, nil
+}
 func (tdArtifacts) DiscardWritable(context.Context, string) error { return nil }
 func (tdArtifacts) SweepTransient(context.Context, []string, []string) (int, error) {
 	return 0, nil

@@ -76,6 +76,9 @@ type Deps struct {
 	// Resume is the use case behind GET ?resume=true; installed after
 	// construction.
 	Resume *sandbox.ResumeSandbox
+	// Fork is the use case behind POST /v2/sandboxes/{name}/fork; installed
+	// after construction.
+	Fork *sandbox.ForkSandbox
 	// Snapshots is the explicit-snapshot service; installed after construction.
 	Snapshots *snapshot.SnapshotService
 	// Sessions is the ended-session history; installed after construction.
@@ -198,6 +201,7 @@ func (d *Deps) sandboxDeps() sandboxh.Deps {
 		Stop:      d.Stop,
 		Delete:    d.Delete,
 		Resume:    d.Resume,
+		Fork:      d.Fork,
 		GIDPolicy: d.GIDPolicy,
 		DNS:       d.DNS,
 		Sessions:  d.Sessions,

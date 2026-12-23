@@ -48,6 +48,13 @@ func BindUpdate(get func() Deps) httpx.HandlerFunc {
 	}
 }
 
+// BindFork binds POST /v2/sandboxes/{name}/fork (fork).
+func BindFork(get func() Deps) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {
+		return get().handleFork(w, r, p)
+	}
+}
+
 // BindExtendTimeout binds POST .../sessions/{sessionID}/extend-timeout.
 func BindExtendTimeout(get func() Deps) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, p httpx.Params) error {

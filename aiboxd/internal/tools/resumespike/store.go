@@ -120,6 +120,26 @@ func (s *FakeStore) Reopen(_ context.Context, art Artifact, id string) (Artifact
 	return art, nil
 }
 
+// ClonePreserved copies sourceID's snapshot.ext4 to destID's artifact.ext4,
+// leaving the source untouched. Like Reopen it copies rather than reflinks: the
+// spike asserts on path and content, not on clone sharing.
+func (s *FakeStore) ClonePreserved(_ context.Context, art Artifact, sourceID, destID string) (Artifact, error) {
+	src := s.dir + "/sandboxes/" + sourceID + "/snapshot.ext4"
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return Artifact{}, fmt.Errorf("no preserved disk at %s: %w", src, err)
+	}
+	dstDir := s.dir + "/sandboxes/" + destID
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		return Artifact{}, err
+	}
+	art.WritablePath = dstDir + "/artifact.ext4"
+	if err := os.WriteFile(art.WritablePath, data, 0o644); err != nil {
+		return Artifact{}, err
+	}
+	return art, nil
+}
+
 // DiscardWritable removes ONLY artifact.ext4. It must not be Discard under
 // another name: Discard removes the whole sandbox directory, which on a preserved
 // sandbox holds the snapshot the next resume depends on. A missing writable is

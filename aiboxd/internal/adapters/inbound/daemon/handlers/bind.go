@@ -37,6 +37,9 @@ func (d *Deps) BindDelete() httpx.HandlerFunc { return sandboxh.BindDelete(d.san
 // BindUpdate binds PATCH /v2/sandboxes/{name} (update).
 func (d *Deps) BindUpdate() httpx.HandlerFunc { return sandboxh.BindUpdate(d.sandboxDeps) }
 
+// BindFork binds POST /v2/sandboxes/{name}/fork (fork).
+func (d *Deps) BindFork() httpx.HandlerFunc { return sandboxh.BindFork(d.sandboxDeps) }
+
 // BindExtendTimeout binds POST .../sessions/{sessionID}/extend-timeout.
 func (d *Deps) BindExtendTimeout() httpx.HandlerFunc {
 	return sandboxh.BindExtendTimeout(d.sandboxDeps)

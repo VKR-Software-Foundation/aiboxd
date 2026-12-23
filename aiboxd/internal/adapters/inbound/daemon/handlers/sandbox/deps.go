@@ -19,6 +19,7 @@ type Deps struct {
 	Stop      *domainsandbox.StopSandbox
 	Delete    *domainsandbox.DeleteSandbox
 	Resume    *domainsandbox.ResumeSandbox
+	Fork      *domainsandbox.ForkSandbox
 	GIDPolicy kernel.UserGroupPolicy
 	DNS       []string
 	// Sessions is the ended-session history the session list renders beside the

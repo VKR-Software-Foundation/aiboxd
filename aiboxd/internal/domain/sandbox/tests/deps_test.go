@@ -101,6 +101,9 @@ func (stubArtifacts) Preserve(_ context.Context, sandboxID string) (int64, error
 func (stubArtifacts) Reopen(_ context.Context, art sandbox.Artifact, sandboxID string) (sandbox.Artifact, error) {
 	return art, nil
 }
+func (stubArtifacts) ClonePreserved(_ context.Context, art sandbox.Artifact, sourceSandboxID, destSandboxID string) (sandbox.Artifact, error) {
+	return art, nil
+}
 func (stubArtifacts) DiscardWritable(_ context.Context, sandboxID string) error { return nil }
 func (stubArtifacts) SweepTransient(_ context.Context, liveSandboxes, liveSnapshots []string) (int, error) {
 	return 0, nil
