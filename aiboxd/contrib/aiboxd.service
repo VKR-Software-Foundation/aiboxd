@@ -112,7 +112,9 @@
 
 [Unit]
 Description=aiboxd — Firecracker/Kata agent sandbox control plane
-Documentation=https://git.vkr.software/Valikmeister/aiboxd
+# Documentation= is intentionally unset until the public repository exists.
+# A URL naming an internal host must not ship into an installed unit, and a
+# `file:` path would name something no install target writes.
 After=network-online.target
 Wants=network-online.target
 

@@ -420,19 +420,26 @@ func TestContribServiceUnitHardeningDirectives(t *testing.T) {
 	}
 }
 
-// TestContribServiceUnitDocumentationPointsToRealDocs: Documentation= must name
-// a URL an operator can reach, not a file path no install target ever writes.
-func TestContribServiceUnitDocumentationPointsToRealDocs(t *testing.T) {
+// TestContribServiceUnitDocumentationIsUnset: the unit must carry no
+// Documentation= directive until a published URL exists.
+//
+// The template is embedded in the binary and written into every operator's
+// installed unit, so whatever it names ships. The public repository does not
+// exist yet, and naming one that does not resolve would be worse than silence;
+// so the correct current state is NO directive, and this pins it.
+//
+// The check names no host on purpose. An earlier version listed the project's
+// own domains and refused them, which put those domains in the test suite — the
+// same disclosure, one file sideways. A shape check ("is it a public host?")
+// was also tried and rejected: a privately-served domain is indistinguishable
+// from a public one by name alone. Only an exact rule survives review, so the
+// rule is exact: unset until the URL is chosen.
+//
+// When the URL is chosen, replace this with a test that pins that exact value.
+func TestContribServiceUnitDocumentationIsUnset(t *testing.T) {
 	src := idReadFile(t, "../../../../../../contrib/aiboxd.service")
-	line, ok := directiveLine(src, "Documentation=")
-	if !ok {
-		t.Fatal("contrib/aiboxd.service has no Documentation= directive")
-	}
-	if strings.HasPrefix(line, "Documentation=file:") {
-		t.Errorf("%s points at a local file the packaging never installs", line)
-	}
-	if !strings.Contains(line, "Documentation=https://") {
-		t.Errorf("%s is not an https documentation URL", line)
+	if line, ok := directiveLine(src, "Documentation="); ok {
+		t.Errorf("contrib/aiboxd.service sets %s; the public URL is not chosen yet, and the unit is embedded in the binary so it ships to every operator", line)
 	}
 	if !strings.Contains(src, "embedded") {
 		t.Errorf("the header does not say the template is embedded in the binary")
