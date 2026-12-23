@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"aiboxd/internal/adapters/outbound/network/firewall"
 	"aiboxd/internal/adapters/outbound/network/naming"
 	"aiboxd/internal/adapters/outbound/network/ports"
 	"aiboxd/internal/domain/sandbox/model"
@@ -62,10 +61,15 @@ func (e *Egress) DetachRule(ctx context.Context, att model.Attachment, errs *[]e
 		return
 	}
 	routeTo := naming.GuestRoutePrefix(subnet)
-	if derr := tool.DelMasquerade(ctx, e.run, routeTo, up); derr != nil && !firewall.IsRuleGone(derr) {
+	// The tool decides absence; the caller must not re-decide from a message.
+	// Both deletes below converge internally and confirm a gone classification
+	// against the host, so an error arriving here is a real failure: supposing
+	// its wording means "already gone" would report a stop as clean on the
+	// strength of a string, which is the defect this check used to be.
+	if derr := tool.DelMasquerade(ctx, e.run, routeTo, up); derr != nil {
 		*errs = append(*errs, fmt.Errorf("remove the masquerade rule: %w", derr))
 	}
-	if derr := tool.DelForwardAccept(ctx, e.run, routeTo); derr != nil && !firewall.IsRuleGone(derr) {
+	if derr := tool.DelForwardAccept(ctx, e.run, routeTo); derr != nil {
 		*errs = append(*errs, fmt.Errorf("remove the FORWARD ACCEPT rules: %w", derr))
 	}
 	e.forgetUplink(networkID)

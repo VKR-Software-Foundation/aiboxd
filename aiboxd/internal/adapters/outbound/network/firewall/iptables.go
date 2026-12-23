@@ -278,9 +278,10 @@ func defaultDev(out string) (string, error) {
 // It is a HINT, not proof. It is used on list, probe and delete errors alike, and
 // the three are not the same evidence: a gone LIST or PROBE is host state read
 // (a missing chain holds no rule), while a gone DELETE is a write whose effect
-// must be confirmed by re-reading the host before it is accepted. That is why the
-// two delete loops (deleteUntilAbsent and deleteForwardUntilAbsent) confirm a gone
-// delete through confirm.go rather than returning on the message.
+// must be confirmed by re-reading the host before it is accepted. That is why
+// every delete loop — deleteUntilAbsent and deleteForwardUntilAbsent here,
+// deleteNftRuleUntilAbsent in nft.go — confirms a gone delete through confirm.go
+// rather than returning on the message.
 //
 // There is deliberately NO `does not exist` clause. iptables prints
 // "Table does not exist (do you need to insmod?)" for a nat TABLE it cannot use,
@@ -289,15 +290,33 @@ func defaultDev(out string) (string, error) {
 // nothing to do with a firewall rule. Reading any of those as absence let a stop
 // report success on a host whose masquerade rule was still live.
 //
-// Its subject cannot rescue it either: "the chain is missing" is what iptables
+// ITS SUBJECT CANNOT RESCUE IT EITHER: "the chain is missing" is what iptables
 // actually says as `No chain/target/match by that name.`, a phrase of its own
 // below, so a chain-phrase qualifier would only ever match wording no frontend
-// emits. Every remaining clause is specific to a rule or chain being absent;
-// every other failure reaches the caller.
+// emits.
 //
-// It is exported because the egress teardown, its root Detach and the confirm
-// helpers all have to tell "already gone" from a real failure, and none may import
-// another's internals to do it.
+// KNOWN LIMITATION — `no chain/target/match`. That ONE sentence covers three
+// different failures, and only the first means the rule is gone:
+//
+//	missing chain   `No chain/target/match by that name.`            absent
+//	missing target  `Couldn't load target 'MASQUERADE': No chain/...`  see below
+//	missing match   `Couldn't load match 'comment': No chain/...`      see below
+//
+// A target or match that cannot load is a host that cannot ENFORCE egress, not a
+// rule that was removed. It is NOT the deleted `does not exist` clause in
+// disguise: that phrase is printed for a table the host cannot use at all, while
+// these two say the rule could not be INSTALLED either. So a teardown that
+// removes nothing here is not a leak — there was nothing to leak — but it is
+// also not proof of convergence, and this classifier cannot tell the three apart
+// because the wording is identical. Separating them needs a chain-existence probe
+// and is a design change of its own; until then the safe reading is "gone" (a
+// false failure here would make a clean host unstoppable) and the limitation is
+// stated rather than denied.
+//
+// It is exported for the confirm helpers and the delete loops that call it, none
+// of which may import another's internals to make the judgement. The egress
+// teardown used to consult it at its own boundary and no longer does: the tool
+// decides absence and DetachRule surfaces what the tool returns unchanged.
 func IsRuleGone(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "bad rule") ||

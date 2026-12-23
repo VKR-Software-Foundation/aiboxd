@@ -27,6 +27,11 @@ const (
 	// there. The classification was wrong for this rule, so the caller must
 	// retry rather than report success.
 	stillPresentConfirmed
+	// unknownConfirmed means the state was NEVER ESTABLISHED: the read that
+	// would have confirmed the delete failed. It is returned only alongside a
+	// non-nil error, and it is deliberately not one of the other two — "retry"
+	// and "converged" are both answers the host did not give.
+	unknownConfirmed
 )
 
 // confirmNftAbsent re-lists chain and reports whether any of want is still
@@ -39,21 +44,22 @@ const (
 // handle is returned as an error rather than as absence. A missing chain is
 // absence: a chain that does not exist cannot hold the rule.
 //
-// CONTRACT: a non-nil error carries stillPresentConfirmed — "unknown", not "still
-// present". IsRuleGone was not satisfied AND the re-read did not succeed, so the
-// state was never established. Callers must check the error FIRST; checking the
-// state first would read every failure as a surviving rule.
+// CONTRACT: an error carries unknownConfirmed, never a claim about the rule.
+// IsRuleGone was satisfied for the delete AND the re-read did not succeed, so the
+// state was never established. Callers still check the error FIRST — that is what
+// makes a failure a failure — but the state no longer contradicts the error, so a
+// caller that reversed the two would read "unknown", not "the rule survived".
 func confirmNftAbsent(ctx context.Context, run ports.RunFunc, chain string, want [][]string) (confirmedAbsent, error) {
 	out, err := listChain(ctx, run, chain)
 	if err != nil {
 		if IsRuleGone(err) {
 			return absentConfirmed, nil
 		}
-		return stillPresentConfirmed, err
+		return unknownConfirmed, err
 	}
 	_, found, herr := nftRuleHandle(out, chain, want)
 	if herr != nil {
-		return stillPresentConfirmed, herr
+		return unknownConfirmed, herr
 	}
 	if found {
 		return stillPresentConfirmed, nil
@@ -70,16 +76,16 @@ func confirmNftAbsent(ctx context.Context, run ports.RunFunc, chain string, want
 // that reports the rule gone confirms absence, and any other failure is returned
 // as an error rather than read as convergence.
 //
-// CONTRACT: a non-nil error carries stillPresentConfirmed — "unknown", not "still
-// present", since the probe failed for a reason other than a gone classification.
-// Callers must check the error FIRST; checking the state first would read every
-// failure as a surviving rule.
+// CONTRACT: an error carries unknownConfirmed, never a claim about the rule,
+// since the probe failed for a reason other than a gone classification. Callers
+// still check the error FIRST — that is what makes a failure a failure — but the
+// state no longer contradicts the error.
 func confirmIptablesAbsent(ctx context.Context, run ports.RunFunc, check []string) (confirmedAbsent, error) {
 	if _, err := run(ctx, check); err != nil {
 		if IsRuleGone(err) {
 			return absentConfirmed, nil
 		}
-		return stillPresentConfirmed, err
+		return unknownConfirmed, err
 	}
 	return stillPresentConfirmed, nil
 }

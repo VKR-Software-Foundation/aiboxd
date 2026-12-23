@@ -18,7 +18,13 @@ type firewallTool = ports.FirewallTool
 // firewallTool picks the NAT implementation, preferring nft and falling back
 // to iptables only when nft is unavailable. Neither being present is
 // ErrNoFirewallTool naming both in preference order.
+//
+// A pinned Firewall wins: that is the test seam, and it is deliberately the same
+// field the zero value leaves nil so production keeps asking the host.
 func (e *Egress) firewallTool() (ports.FirewallTool, error) {
+	if e.Firewall != nil {
+		return e.Firewall, nil
+	}
 	look := e.LookPath
 	var saw []string
 	for _, t := range []ports.FirewallTool{firewall.NFT(), firewall.IPTables()} {

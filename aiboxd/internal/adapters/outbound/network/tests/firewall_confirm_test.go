@@ -1,7 +1,9 @@
 package tests
 
 import (
+	"aiboxd/internal/adapters/outbound/network/egress"
 	"aiboxd/internal/adapters/outbound/network/firewall"
+	"aiboxd/internal/adapters/outbound/network/ports"
 	"aiboxd/internal/adapters/outbound/network/testkit"
 	"context"
 	"errors"
@@ -253,9 +255,11 @@ func TestNftTeardownConfirmingAGoneBodyIsBounded(t *testing.T) {
 // TestNftTeardownToleratesAMissingChainAfterAGone pins case 4: a missing chain is
 // the converged end state and produces neither an error nor a delete.
 //
-// It calls the TOOL rather than Egress.DetachRule on purpose: DetachRule already
-// discards an IsRuleGone error from DelMasquerade, so an assertion made through
-// it cannot distinguish the tool's tolerance from the caller's.
+// It calls the TOOL rather than Egress.DetachRule on purpose, and states the
+// tool's own tolerance at its own boundary. That tolerance is no longer masked
+// by the caller: DetachRule surfaces whatever DelMasquerade returns, unchanged
+// (TestDetachRuleReportsAGoneClassifiedErrorFromTheTool), so a gone-classified
+// error that ESCAPED the tool would reach the stop as a failure.
 //
 // Mutation that reddens this: dropping the gone classification at the list step
 // ("be strict about confirmations") — the chain-missing message is then reported
@@ -398,4 +402,77 @@ func errText(errs []error) string {
 		parts = append(parts, e.Error())
 	}
 	return strings.Join(parts, " ")
+}
+
+// teardownGoneDelMasquerade is a firewall tool that has ALREADY decided the rule
+// is absent and says so with the message nft prints for a handle delete that
+// removed nothing.
+//
+// It is a fake rather than the shipped nft model on purpose: both shipped
+// DelMasquerade paths confirm internally and return only real failures, so no
+// model of a real host can reach the caller's own tolerance. That is precisely
+// why the tolerance was invisible to this suite.
+type teardownGoneDelMasquerade struct{ delCalls int }
+
+func (*teardownGoneDelMasquerade) Name() string { return "fakenft" }
+
+func (*teardownGoneDelMasquerade) Uplink(context.Context, ports.RunFunc) (string, error) {
+	return provenUplink, nil
+}
+
+func (*teardownGoneDelMasquerade) AddMasquerade(context.Context, ports.RunFunc, string, string) error {
+	return nil
+}
+
+func (f *teardownGoneDelMasquerade) DelMasquerade(context.Context, ports.RunFunc, string, string) error {
+	f.delCalls++
+	return errors.New(nftGoneMessage)
+}
+
+func (*teardownGoneDelMasquerade) AddForwardAccept(context.Context, ports.RunFunc, string) error {
+	return nil
+}
+
+func (*teardownGoneDelMasquerade) DelForwardAccept(context.Context, ports.RunFunc, string) error {
+	return nil
+}
+
+// TestDetachRuleReportsAGoneClassifiedErrorFromTheTool pins the CALLER side of
+// this series: the tool decides absence, and DetachRule must not re-decide from a
+// string.
+//
+// The tool returns an error whose text IsRuleGone classifies as gone, and no
+// confirmation happened anywhere — the tool returned it, so for all the caller
+// knows a rule survived. `derr != nil && !firewall.IsRuleGone(derr)` discarded it,
+// and `stop` reported a cleaned-up sandbox on the strength of a message.
+//
+// Mutation that reddens this: restoring `&& !firewall.IsRuleGone(derr)` — the
+// error is swallowed and DetachRule accumulates nothing.
+func TestDetachRuleReportsAGoneClassifiedErrorFromTheTool(t *testing.T) {
+	att := egressAttachOK(t)
+	s := wantSubnetFor(t, att.NetworkID())
+	tool := &teardownGoneDelMasquerade{}
+	e := &egress.Egress{
+		Runner:   &testkit.Runner{},
+		LookPath: func(string) (string, error) { return "/usr/sbin/fakenft", nil },
+		Firewall: tool,
+	}
+
+	var errs []error
+	e.DetachRule(ctx(), attWithPeer(t, att, vethHostName(att.NetworkID()), s.HostIP), &errs)
+
+	if tool.delCalls != 1 {
+		t.Fatalf("DelMasquerade ran %d time(s), want 1: the fixture never reached the "+
+			"caller's error path", tool.delCalls)
+	}
+	if len(errs) == 0 {
+		t.Fatalf("DetachRule swallowed %q: the tool returned the error and nothing confirmed "+
+			"the rule was gone, so the stop reports success with no evidence the rule went",
+			nftGoneMessage)
+	}
+	if joined := errText(errs); !strings.Contains(joined, "remove the masquerade rule") ||
+		!strings.Contains(joined, nftGoneMessage) {
+		t.Errorf("DetachRule errors = %q, want the masquerade removal reported with the tool's "+
+			"own message; the operator has to see what the firewall said", joined)
+	}
 }

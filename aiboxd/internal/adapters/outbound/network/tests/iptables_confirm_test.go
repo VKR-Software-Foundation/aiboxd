@@ -200,8 +200,10 @@ func masqueradeSubnet(t *testing.T) string {
 }
 
 // delIptablesMasquerade calls the TOOL rather than Egress.DetachRule on purpose:
-// DetachRule discards an IsRuleGone error from DelMasquerade, so an assertion
-// made through it cannot tell the tool's convergence from the caller's tolerance.
+// these cases pin the tool's own convergence, and the caller adds nothing to it —
+// DetachRule surfaces what the tool returns unchanged. An assertion made through
+// DetachRule would still hold, but it would be a statement about two layers
+// instead of this one.
 func delIptablesMasquerade(t *testing.T, rec *testkit.Runner) error {
 	t.Helper()
 	run := func(c context.Context, argv []string) ([]byte, error) {
@@ -335,9 +337,18 @@ func TestIptablesMasqueradeConfirmingAGoneBodyIsBounded(t *testing.T) {
 // or a retry (which would spin a probe that keeps failing to the bound and report
 // "still present" for a rule nobody read).
 //
+// It ALSO pins what an unreadable probe is worth as a STATE: unknownConfirmed, not
+// stillPresentConfirmed and not absentConfirmed. The two older answers are both
+// lies a caller can act on — "delete again" or "converged" — while the truth is
+// that nobody read the host. The loop happens to check the error first and is
+// right today; the state must say the same thing so no later caller reading it
+// first can mistake a failed probe for a surviving rule.
+//
 // Mutation that reddens this: returning nil on the confirmation's error, folding
 // the error into the bound's still-present report instead of returning it, or
-// treating a failed probe as a surviving copy and deleting again.
+// treating a failed probe as a surviving copy and deleting again; and, for the
+// state half, returning stillPresentConfirmed (or absentConfirmed) alongside the
+// error.
 func TestIptablesMasqueradeConfirmingAnUnreadableProbeIsAnError(t *testing.T) {
 	rec := &testkit.Runner{}
 	key := masqueradeRuleKey(t)
@@ -369,6 +380,90 @@ func TestIptablesMasqueradeConfirmingAnUnreadableProbeIsAnError(t *testing.T) {
 	if f.deletes != 1 {
 		t.Errorf("DelMasquerade emitted %d deletes, want 1: a probe that cannot read the state must "+
 			"not drive further deletes", f.deletes)
+	}
+}
+
+// TestConfirmedAbsentStatesReadAsTheirMeaning pins the three values a delete's
+// classification can be worth once the host has been asked, and in particular
+// that "nobody read the host" is a state of its OWN.
+//
+// The helpers used to answer stillPresentConfirmed alongside a non-nil error to
+// mean unknown. A caller that checked the state before the error — the natural
+// reading of a (state, error) pair, and the reading the doc had to warn against —
+// saw "a wanted rule IS there" when in fact a probe failed. unknownConfirmed says
+// what happened, so the only wrong reading left is one a caller has to invent.
+//
+// Mutation that reddens this: giving the three constants the wrong order (absent,
+// still-present, unknown is the contract) — a helper that returns the constant
+// then answers with a state that means something else, and the cases below tell
+// the three apart.
+func TestConfirmedAbsentStatesReadAsTheirMeaning(t *testing.T) {
+	unreadable := &testkit.Runner{}
+	unreadable.Respond = func(c testkit.Cmd, _ int) ([]byte, error) {
+		if c.Name == "iptables" {
+			return nil, errors.New("iptables: Could not fetch rule set generation id")
+		}
+		return nil, errNoOpinion
+	}
+	// Every iptables command fails for the fixture, whatever the verb: the probe
+	// argv is opaque to confirmIptablesAbsent, which only runs it. It MUST carry
+	// the program name, because testkit.Runner.Run takes the name separately and
+	// these cases then match on it.
+	check := []string{"iptables", "-w", "-C", "FORWARD", "-s", "10.0.0.0/30", "-j", "ACCEPT"}
+
+	// 1. A probe that cannot read the table: an error, and "nobody knows".
+	state, err := confirmStateForTest(unreadable, check)
+	if err == nil {
+		t.Fatal("the probe failed and the confirmation reported no error")
+	}
+	if state != TestUnknownConfirmed {
+		t.Errorf("state on a FAILED probe = %d, want unknownConfirmed: the state must not claim "+
+			"a surviving rule nobody saw", state)
+	}
+
+	// 2. A probe that FINDS the rule: still present, and no error — the state a
+	//    caller is meant to retry on.
+	//
+	//    It needs an explicit responder: a bare Runner models a CLEAN host, whose
+	//    presence probe answers ErrAbsent, which is the opposite of what this case
+	//    asserts.
+	present := &testkit.Runner{}
+	present.Respond = func(c testkit.Cmd, _ int) ([]byte, error) {
+		if c.Name == "iptables" {
+			return nil, nil
+		}
+		return nil, errNoOpinion
+	}
+	state, err = confirmStateForTest(present, check)
+	if err != nil {
+		t.Fatalf("confirmation of a PRESENT rule = %v, want nil: a successful probe is host "+
+			"state, not a failure", err)
+	}
+	if state != TestStillPresentConfirmed {
+		t.Errorf("state on a probe that finds the rule = %d, want stillPresentConfirmed", state)
+	}
+	if TestAbsentConfirmed == TestUnknownConfirmed ||
+		TestAbsentConfirmed == TestStillPresentConfirmed ||
+		TestUnknownConfirmed == TestStillPresentConfirmed {
+		t.Error("two of the three confirmation states share a value: a caller cannot tell them apart")
+	}
+
+	// 3. A probe that reports the rule gone: the converged end state. Without it
+	//    the two negative cases above could both hold while absent and unknown
+	//    were swapped.
+	gone := &testkit.Runner{}
+	gone.Respond = func(c testkit.Cmd, _ int) ([]byte, error) {
+		if c.Name == "iptables" {
+			return nil, errors.New(iptablesGoneMessage)
+		}
+		return nil, errNoOpinion
+	}
+	state, err = confirmStateForTest(gone, check)
+	if err != nil {
+		t.Fatalf("confirmation of a GONE rule = %v, want nil", err)
+	}
+	if state != TestAbsentConfirmed {
+		t.Errorf("state on a probe that reports the rule gone = %d, want absentConfirmed", state)
 	}
 }
 
@@ -565,5 +660,48 @@ func TestIptablesMasqueradeConvergesOnAGenuineGone(t *testing.T) {
 	if f.deletes != 1 {
 		t.Errorf("DelMasquerade emitted %d deletes, want exactly 1: one copy needs one delete, "+
 			"and the probe after it is the confirmation", f.deletes)
+	}
+}
+
+// TestIsRuleGoneClassifiesTheMissingChainTargetAndMatch pins the classifier's
+// real breadth, which the doc insists on: `No chain/target/match by that name.`
+// is ONE iptables sentence for THREE failures, and only the first is a rule that
+// is gone.
+//
+//   - missing CHAIN: there is no chain to hold the rule, so absent (true).
+//   - missing TARGET extension: `Couldn't load target 'MASQUERADE'`. The host
+//     cannot load the module the rule needs, so no such rule was ever installed
+//     and none can be. Classified gone; see the KNOWN LIMITATION on IsRuleGone.
+//   - missing MATCH extension: `Couldn't load match 'comment'`. Same form and
+//     same classification.
+//
+// The last two are asserted because they are SHIPPED BEHAVIOUR, not because they
+// are the desired end state: separating them needs a chain-existence probe, which
+// is a design change of its own. Pinning them here means the distinction is
+// recorded in a test rather than hidden behind a doc that claims the phrase is
+// specific to an absent rule or chain.
+//
+// Mutation that reddens the first case: dropping the clause — a clean host cannot
+// be stopped. Mutation that reddens this comment's premise: narrowing the clause
+// so a target/match failure is reported, which must come with a new test
+// replacing these two.
+func TestIsRuleGoneClassifiesTheMissingChainTargetAndMatch(t *testing.T) {
+	const chainMissing = "iptables: No chain/target/match by that name."
+	const targetMissing = "iptables v1.8.9 (nf_tables): Couldn't load target `MASQUERADE': " +
+		"No chain/target/match by that name."
+	const matchMissing = "iptables v1.8.9 (nf_tables): Couldn't load match `comment': " +
+		"No chain/target/match by that name."
+
+	for _, tc := range []struct {
+		msg  string
+		gone bool
+	}{
+		{chainMissing, true},
+		{targetMissing, true},
+		{matchMissing, true},
+	} {
+		if got := firewall.IsRuleGone(errors.New(tc.msg)); got != tc.gone {
+			t.Errorf("IsRuleGone(%q) = %v, want %v", tc.msg, got, tc.gone)
+		}
 	}
 }

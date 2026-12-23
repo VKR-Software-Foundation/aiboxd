@@ -51,6 +51,10 @@ type Egress struct {
 	// firewall rules are installed. Zero uses the attachment's own
 	// WithHostPeer and WithUplink.
 	Recorder AttachmentRecorder
+	// Firewall pins the firewall tool. Zero asks LookPath, which is what
+	// production does; a test uses it to hand over a tool whose return values
+	// no real host can produce.
+	Firewall ports.FirewallTool
 
 	mu      sync.Mutex
 	uplinks map[string]string
