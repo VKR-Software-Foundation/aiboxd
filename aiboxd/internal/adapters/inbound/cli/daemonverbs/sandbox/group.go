@@ -82,12 +82,13 @@ func sandboxVerbNames() []string {
 func sandboxSplitFlagSet() *flag.FlagSet {
 	fs := options.NewFlagSet()
 	options.RegisterFlagsExcept(fs, []string{
-		"image", "source-snapshot", "project",
+		"image", "source-snapshot", "project", "env",
 		options.JSONFlagName, options.SandboxQuietFlag,
 		"detach", "stdin", "no-close", "h", "help",
 	})
 	fs.String("image", flags.DefaultCreateImage, "image reference to launch")
 	fs.String("source-snapshot", "", "snapshot id to create from, instead of -image")
+	fs.String("env", "", "environment variable KEY=VALUE, repeatable")
 	fs.String("project", "prj_aiboxd", "projectId the create route requires")
 	fs.Bool(options.JSONFlagName, false, "print the daemon's JSON response")
 	fs.Bool(options.SandboxQuietFlag, false, "print only the id, one per line")

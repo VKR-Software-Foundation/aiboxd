@@ -3,6 +3,7 @@ package flags
 import (
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"flag"
+	"fmt"
 	"strings"
 
 	wireclient "aiboxd/internal/adapters/outbound/client"
@@ -65,6 +66,9 @@ type Flags struct {
 	// needs: vf.Image always holds a default, so its value cannot tell an
 	// explicit -image from an unwritten one.
 	ImageSet bool
+	// Env is create's repeatable -env KEY=VALUE: the create-time environment.
+	// A repeated KEY keeps its LAST value; nil means no -env was given.
+	Env map[string]string
 }
 
 // Register binds verb's own flags on fs.
@@ -116,6 +120,8 @@ func registerVerbFlags(fs *flag.FlagSet, verb string, vf *Flags) {
 		// image".
 		fs.Var(newCreateSourceSnapshotValue(&vf.SourceSnapshotSet, &vf.SourceSnapshot),
 			"source-snapshot", "snapshot id to create from, instead of -image")
+		fs.Var(newCreateEnvValue(&vf.Env),
+			"env", "environment variable KEY=VALUE, repeatable")
 		fs.StringVar(&vf.Project, "project", daemonDefaultProject,
 			"projectId the create route requires")
 		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the sandbox as JSON")
@@ -201,6 +207,37 @@ func (v *createSourceSnapshotValue) Set(s string) error {
 func newCreateSourceSnapshotValue(set *bool, value *string) *createSourceSnapshotValue {
 	*value = ""
 	return &createSourceSnapshotValue{set: set, value: value}
+}
+
+// createEnvValue is create's repeatable -env KEY=VALUE: a flag.Value that
+// accumulates into a map, so a repeated KEY keeps its LAST value. Malformed
+// entries (no '=') and an empty KEY (=value) are refused at parse time, before
+// any request; an empty VALUE (KEY=) is legal.
+type createEnvValue struct {
+	env *map[string]string
+}
+
+func (v *createEnvValue) String() string { return "" }
+
+func (v *createEnvValue) Set(s string) error {
+	key, value, ok := strings.Cut(s, "=")
+	if !ok {
+		return fmt.Errorf("-env needs KEY=VALUE, got %q", s)
+	}
+	if key == "" {
+		return fmt.Errorf("-env needs a variable name before '='")
+	}
+	if *v.env == nil {
+		*v.env = map[string]string{}
+	}
+	(*v.env)[key] = value
+	return nil
+}
+
+// newCreateEnvValue returns the binding. Its seed is empty, so the page's
+// default is unchanged.
+func newCreateEnvValue(env *map[string]string) *createEnvValue {
+	return &createEnvValue{env: env}
 }
 
 // daemonDefaultProject is the projectId `create` sends when -project is absent.

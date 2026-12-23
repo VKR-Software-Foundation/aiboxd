@@ -79,7 +79,7 @@ type createSource struct {
 // server that keys on presence, and the SDK's own create sends image only when
 // the caller set one (api-client.js:169-198).
 func createRequestFor(verb string, vf *flags.Flags) (wireclient.CreateRequest, createSource, error) {
-	req := wireclient.CreateRequest{ProjectID: vf.Project}
+	req := wireclient.CreateRequest{ProjectID: vf.Project, Env: vf.Env}
 	snapshotID := strings.TrimSpace(vf.SourceSnapshot)
 	image := strings.TrimSpace(vf.Image)
 

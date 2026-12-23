@@ -81,9 +81,10 @@ type SandboxSession struct {
 // required" check is on the string, not on the key, but the pair check is on
 // presence, so an empty object would be read as a second source.
 type CreateRequest struct {
-	ProjectID string        `json:"projectId"`
-	Image     string        `json:"image,omitempty"`
-	Source    *CreateSource `json:"source,omitempty"`
+	ProjectID string            `json:"projectId"`
+	Image     string            `json:"image,omitempty"`
+	Source    *CreateSource     `json:"source,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
 }
 
 // CreateSource is the wire `source` of a create: what the new sandbox's writable

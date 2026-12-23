@@ -41,7 +41,7 @@ func TestVerbPagesShowOnlyConnectionAndVerbFlags(t *testing.T) {
 		verb string
 		want []string
 	}{
-		{"create", []string{"image", "source-snapshot", "project", "json", "h", "help"}},
+		{"create", []string{"image", "source-snapshot", "env", "project", "json", "h", "help"}},
 		{"list", []string{"q", "json", "h", "help"}},
 		{"get", []string{"json", "h", "help"}},
 		{"exec", []string{"detach", "stdin", "json", "h", "help"}},

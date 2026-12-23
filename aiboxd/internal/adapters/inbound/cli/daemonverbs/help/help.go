@@ -117,6 +117,7 @@ var DocFor = map[string]daemonVerbDoc{
 		description: "Create one sandbox on the running daemon and print its id. -image and -source-snapshot are alternative sources: give one, not both.",
 		examples: []string{
 			"  aiboxd create -image alpine:3.20",
+			"  aiboxd create -image alpine:3.20 -env FOO=bar -env BAZ=qux",
 			"  aiboxd create -source-snapshot snap_7",
 			"  aiboxd create -http 127.0.0.1:8081",
 		},
@@ -219,6 +220,7 @@ var DocFor = map[string]daemonVerbDoc{
 		description: "Create one sandbox on the running daemon and print its id. -image and -source-snapshot are alternative sources: give one, not both.",
 		examples: []string{
 			"  aiboxd sandbox create -image alpine:3.20",
+			"  aiboxd sandbox create -image alpine:3.20 -env FOO=bar -env BAZ=qux",
 			"  aiboxd sandbox create -source-snapshot snap_7",
 		},
 	},
