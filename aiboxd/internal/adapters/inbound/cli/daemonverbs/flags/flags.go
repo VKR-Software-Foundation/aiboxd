@@ -9,8 +9,10 @@ import (
 	wireclient "aiboxd/internal/adapters/outbound/client"
 )
 
-// This file is the five verbs that drive a RUNNING daemon over its HTTP API:
-// `create`, `list`, `get`, `exec` and `stop`, at the TOP LEVEL of the binary.
+// This file registers the flags of every verb that drives a RUNNING daemon over
+// its HTTP API: `create`, `list`, `get`, `exec`, `stop`, `start`, `delete`,
+// `stdin`, `logs` and the `fs` verbs, at the TOP LEVEL of the binary and under
+// `aiboxd sandbox`.
 //
 // The defect they close: `aiboxd sandbox ...` (sandbox.go) is in-process, so the
 // sandbox a verb creates lives in that one process and a later invocation sees an
@@ -131,7 +133,7 @@ func registerVerbFlags(fs *flag.FlagSet, verb string, vf *Flags) {
 	case "get", "stop", "start":
 		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the daemon's JSON response")
 	case "delete":
-		fs.BoolVar(&vf.Force, "force", false, "delete a running sandbox without stopping it first")
+		fs.BoolVar(&vf.Force, "force", false, "delete a running sandbox, stopping it as part of the delete")
 		fs.BoolVar(&vf.OrphanSnapshots, "orphan-snapshots", false,
 			"delete snapshots captured from this sandbox that no other sandbox references")
 		fs.BoolVar(&vf.JSON, options.JSONFlagName, false, "print the daemon's JSON response")
@@ -211,8 +213,10 @@ func newCreateSourceSnapshotValue(set *bool, value *string) *createSourceSnapsho
 
 // createEnvValue is create's repeatable -env KEY=VALUE: a flag.Value that
 // accumulates into a map, so a repeated KEY keeps its LAST value. Malformed
-// entries (no '=') and an empty KEY (=value) are refused at parse time, before
-// any request; an empty VALUE (KEY=) is legal.
+// entries (no '='), an empty KEY (=value) and a KEY outside
+// [A-Za-z_][A-Za-z0-9_]* are refused at parse time, before any request; an
+// empty VALUE (KEY=) is legal, and a VALUE may hold '=', spaces and newlines
+// because the entry splits at the FIRST '='.
 type createEnvValue struct {
 	env *map[string]string
 }
@@ -227,11 +231,34 @@ func (v *createEnvValue) Set(s string) error {
 	if key == "" {
 		return fmt.Errorf("-env needs a variable name before '='")
 	}
+	if !validEnvKey(key) {
+		return fmt.Errorf("-env key %q is invalid: keys must match [A-Za-z_][A-Za-z0-9_]*", key)
+	}
 	if *v.env == nil {
 		*v.env = map[string]string{}
 	}
 	(*v.env)[key] = value
 	return nil
+}
+
+// validEnvKey applies the POSIX-ish name rule [A-Za-z_][A-Za-z0-9_]*. It
+// rejects '=' (the entry separator), NUL, whitespace, control characters and
+// shell-hostile punctuation, which is what keeps the KEY safe to join into an
+// OCI env entry verbatim.
+func validEnvKey(k string) bool {
+	if k == "" {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		switch {
+		case c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'):
+		case i > 0 && c >= '0' && c <= '9':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // newCreateEnvValue returns the binding. Its seed is empty, so the page's

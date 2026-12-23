@@ -21,12 +21,15 @@ import "aiboxd/internal/domain/sandbox"
 // Sandbox.status and Session.status share this table: the SDK reuses Session's
 // enum for Sandbox (validators.js:220 `status: Session.shape.status`), so the
 // two views cannot disagree.
+// StatusRunning is the wire status shared by booting and ready sandboxes.
+const StatusRunning = "running"
+
 func Status(s sandbox.State) string {
 	switch s {
 	case sandbox.StatePending:
 		return "pending"
 	case sandbox.StateBooting, sandbox.StateReady:
-		return "running"
+		return StatusRunning
 	case sandbox.StateStopping:
 		return "stopping"
 	case sandbox.StateStopped:

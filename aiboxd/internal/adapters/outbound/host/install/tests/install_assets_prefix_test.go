@@ -171,6 +171,45 @@ func TestInstallExistingConfigDefaultAssetsDirRewrittenToFallback(t *testing.T) 
 	}
 }
 
+// TestInstallExistingConfigMatchesPreviouslyRecordedAssetsPrefix pins M8: an
+// existing config naming the tree an earlier install recorded (the fallback,
+// recorded in the unit's ExecStart) is updated when this install relocates the
+// assets back to the default root.
+func TestInstallExistingConfigMatchesPreviouslyRecordedAssetsPrefix(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	const oldPrefix = "/var/lib/aiboxd/assets"
+	unitPath := filepath.Join(dest, "usr/local/lib/systemd/system/aiboxd.service")
+	if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
+		t.Fatalf("mkdir unit dir: %v", err)
+	}
+	unit := "[Service]\nExecStart=/usr/local/bin/aiboxd -config /etc/aiboxd/config.toml run -assets-dir=" + oldPrefix + "\n"
+	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
+		t.Fatalf("seed old unit: %v", err)
+	}
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	if err := os.WriteFile(cfg, []byte("assets-dir = \""+oldPrefix+"\"\n"), 0o644); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.AssetsPrefix = install.InstalledAssetsDir
+	opts.FS = writableFS()
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	want := "assets-dir = \"" + install.InstalledAssetsDir + "\"\n"
+	if got := string(readFile(t, cfg)); got != want {
+		t.Errorf("config.toml = %q, want %q", got, want)
+	}
+}
+
 func TestInstallExistingConfigRewritesAssetsDirAndBackendTogether(t *testing.T) {
 	assets := seedInstallAssets(t)
 	bin := writeStandInBinary(t)

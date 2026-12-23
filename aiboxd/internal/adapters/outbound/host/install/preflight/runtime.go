@@ -1,4 +1,4 @@
-package install
+package preflight
 
 import (
 	"errors"
@@ -6,24 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-)
 
-// runtimeDirs are the directories the daemon needs under its state directory:
-// the state root itself, the jail base and the cache directory.
-func runtimeDirs(opts *Opts) []string {
-	stateDir := resolvedStateDir(opts)
-	return []string{
-		stateDir,
-		filepath.Join(stateDir, "jail"),
-		filepath.Join(stateDir, "cache"),
-	}
-}
+	"aiboxd/internal/adapters/outbound/host/install/options"
+)
 
 // validateRuntimeDirs refuses a runtime target that already exists as a
 // non-directory, and (under DESTDIR) a symlinked parent component, before any
 // write. Install-only: plain uninstall leaves the state tree alone.
-func validateRuntimeDirs(opts *Opts) error {
-	dirs := runtimeDirs(opts)
+func ValidateRuntimeDirs(opts *options.Opts) error {
+	dirs := options.RuntimeDirs(opts)
 	if opts.DestDir != "" {
 		root, err := os.OpenRoot(filepath.Clean(opts.DestDir))
 		if errors.Is(err, os.ErrNotExist) {
@@ -38,13 +29,13 @@ func validateRuntimeDirs(opts *Opts) error {
 				if rerr != nil {
 					return rerr
 				}
-				if err := rejectSymlinkComponents(root, rel); err != nil {
+				if err := options.RejectSymlinkComponents(root, rel); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	fs := opts.fs()
+	fs := options.ResolveFS(opts)
 	if opts.DestDir == "" {
 		for _, dir := range dirs {
 			if err := rejectSymlinkPathComponents(fs, dir); err != nil {
@@ -70,7 +61,7 @@ func validateRuntimeDirs(opts *Opts) error {
 
 // rejectSymlinkPathComponents refuses any symlinked component of an absolute
 // live path, walking from "/" with Lstat so the link is never followed.
-func rejectSymlinkPathComponents(fs FSOps, p string) error {
+func rejectSymlinkPathComponents(fs options.FSOps, p string) error {
 	clean := filepath.Clean(p)
 	parts := strings.Split(strings.TrimPrefix(clean, string(filepath.Separator)), string(filepath.Separator))
 	cur := string(filepath.Separator)
@@ -88,19 +79,6 @@ func rejectSymlinkPathComponents(fs FSOps, p string) error {
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("%s is a symlink; refusing to use it as a runtime directory component", cur)
-		}
-	}
-	return nil
-}
-
-// createRuntimeDirs creates the state, jail and cache directories (mode 0755)
-// through the filesystem seam.
-func createRuntimeDirs(opts *Opts) error {
-	fs := opts.fs()
-	for _, dir := range runtimeDirs(opts) {
-		full := opts.Under(dir)
-		if err := fs.MkdirAll(full, 0o755); err != nil {
-			return fmt.Errorf("mkdir %s: %w", full, err)
 		}
 	}
 	return nil

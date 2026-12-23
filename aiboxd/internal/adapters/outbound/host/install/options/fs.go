@@ -1,4 +1,4 @@
-package install
+package options
 
 import (
 	"errors"
@@ -36,7 +36,10 @@ type FSOps struct {
 	OpenNoFollow func(path string) (*os.File, error)
 	Owner        func(fi os.FileInfo) (int, bool)
 	Open         func(path string) (*os.File, error)
-	Copy         func(dst, src *os.File) (int64, error)
+	// Copy is the plain copy. A custom Copy owns its own progress: supply
+	// CopyProgress to report bytes, or progress stays off (the installer will
+	// not synthesize a single end-of-copy jump).
+	Copy func(dst, src *os.File) (int64, error)
 	// CopyProgress is Copy with a progress renderer wrapping the source.
 	CopyProgress func(dst, src *os.File, progress *fetch.Progress) (int64, error)
 	Rename       func(oldpath, newpath string) error
@@ -91,7 +94,7 @@ func defaultFSOps() FSOps {
 
 // fs resolves the filesystem dependency, filling any nil hook with the real os
 // implementation so a partial test struct still works.
-func (o *Opts) fs() FSOps {
+func ResolveFS(o *Opts) FSOps {
 	def := defaultFSOps()
 	if o.FS == nil {
 		return def
@@ -135,11 +138,7 @@ func (o *Opts) fs() FSOps {
 		if customCopy {
 			copyFn := out.Copy
 			out.CopyProgress = func(dst, src *os.File, progress *fetch.Progress) (int64, error) {
-				n, err := copyFn(dst, src)
-				if progress != nil {
-					progress.Add(n)
-				}
-				return n, err
+				return copyFn(dst, src)
 			}
 		} else {
 			out.CopyProgress = def.CopyProgress
@@ -195,12 +194,12 @@ func writableReal(path string) error {
 }
 
 // writeString routes a string body write through the resolved seam.
-func writeString(fs FSOps, f *os.File, body string) error {
+func WriteBody(fs FSOps, f *os.File, body string) error {
 	return fs.WriteFile(f, body)
 }
 
 // chmodFile routes the mode change through the resolved seam.
-func chmodFile(fs FSOps, f *os.File, mode os.FileMode) error {
+func ChmodFile(fs FSOps, f *os.File, mode os.FileMode) error {
 	return fs.Chmod(f, mode)
 }
 

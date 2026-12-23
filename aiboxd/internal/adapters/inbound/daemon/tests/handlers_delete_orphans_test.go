@@ -1,11 +1,31 @@
 package tests
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 
 	"aiboxd/internal/adapters/inbound/daemon/httpx"
 )
+
+// TestDeleteWithOrphanSnapshotCleanupFailureRemovesNothing: the
+// deleteOrphanSnapshots cleanup runs BEFORE the sandbox is removed, so a
+// cleanup failure answers 500 for a call that changed nothing and a retry
+// still finds both the sandbox and its snapshot.
+func TestDeleteWithOrphanSnapshotCleanupFailureRemovesNothing(t *testing.T) {
+	h := newSnapshotHarness(t)
+	snap := h.mustSnapshot(t, "srcfail").Snapshot
+	h.store.DeleteErr = errors.New("disk busy")
+
+	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/srcfail?deleteOrphanSnapshots=true", nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("DELETE with failing cleanup: status = %d, want 500; body %s", rec.Code, rec.Body.String())
+	}
+	rec = h.get(t, "/v2/sandboxes/srcfail")
+	wantStatus(t, rec, http.StatusOK)
+	rec = h.get(t, "/v2/sandboxes/snapshots/"+snap.ID)
+	wantStatus(t, rec, http.StatusOK)
+}
 
 // TestDeleteWithDeleteOrphanSnapshotsTrueRemovesSnapshotsFromTheDeletedSandbox:
 // the SDK's delete({deleteOrphanSnapshots: true}) sends the literal query value

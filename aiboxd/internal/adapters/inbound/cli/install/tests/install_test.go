@@ -74,12 +74,15 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 	//    copied, or systemd would see a literal <ABS_PATH>.
 	//
 	//    THE SUBSTITUTION MOVED: it used to be a node -e line in the recipe and is
-	//    now in install.go. The guard follows it rather than being dropped, because
-	//    the failure it exists to stop is unchanged — a unit installed with the
-	//    placeholder still in it, or with a relative path where systemd needs an
-	//    absolute one. So the expectation is checked against the code that performs
-	//    it, and the recipe is checked only for delegating there.
-	installGo := string(readFileTest(t, filepath.Join("..", "..", "..", "..", "..", "..", "internal", "adapters", "outbound", "host", "install", "install.go")))
+	//    now in install.go and systemd/unit.go. The guard follows it rather than
+	//    being dropped, because the failure it exists to stop is unchanged — a
+	//    unit installed with the placeholder still in it, or with a relative path
+	//    where systemd needs an absolute one. So the expectation is checked against
+	//    the code that performs it, and the recipe is checked only for delegating
+	//    there.
+	installDir := filepath.Join("..", "..", "..", "..", "..", "..", "internal", "adapters", "outbound", "host", "install")
+	installGo := string(readFileTest(t, filepath.Join(installDir, "install.go"))) +
+		"\n" + string(readFileTest(t, filepath.Join(installDir, "systemd", "unit.go")))
 	for _, want := range []struct{ literal, why string }{
 		{"<BINARY>", "install.go no longer knows the placeholder, so it cannot dial " +
 			"it out of the installed unit"},

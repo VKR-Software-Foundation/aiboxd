@@ -49,6 +49,29 @@ func TestCreateInvalidNameRefusedBeforeAnySideEffect(t *testing.T) {
 	}
 }
 
+// TestCreateInvalidEnvRefusedBeforeAnySideEffect: an env KEY outside
+// [A-Za-z_][A-Za-z0-9_]* is refused before the first side effect, so the
+// aggregate and the repo stay untouched.
+func TestCreateInvalidEnvRefusedBeforeAnySideEffect(t *testing.T) {
+	h := newSupport()
+	cmd := validCreateCommand()
+	cmd.Env = map[string]string{"A B": "v"}
+
+	sb, err := h.creater().CreateSandbox(context.Background(), cmd)
+	if !errors.Is(err, sandbox.ErrInvalidEnv) {
+		t.Fatalf("CreateSandbox(invalid env) = %v, want ErrInvalidEnv", err)
+	}
+	if sb != nil {
+		t.Fatalf("CreateSandbox returned aggregate %q for a refused env", sb.ID())
+	}
+	if got := h.calls(); len(got) != 0 {
+		t.Fatalf("a refused env performed side effects: %v", got)
+	}
+	if ids := h.repo.IDs(); len(ids) != 0 {
+		t.Fatalf("repo ids = %v, want none", ids)
+	}
+}
+
 // TestCreateNameAtTheLimitIsAccepted: the bound must not refuse a name the
 // jailer and every path validator accept.
 func TestCreateNameAtTheLimitIsAccepted(t *testing.T) {

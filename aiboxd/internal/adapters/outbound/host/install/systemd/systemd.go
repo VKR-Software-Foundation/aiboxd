@@ -1,4 +1,4 @@
-package install
+package systemd
 
 import (
 	"bytes"
@@ -7,6 +7,8 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+
+	"aiboxd/internal/adapters/outbound/host/install/options"
 )
 
 // systemdRunError carries systemctl's stderr so the caller can classify an
@@ -50,7 +52,7 @@ func defaultSystemd(args ...string) error {
 
 // systemdRunner resolves the systemd dependency, defaulting to the real
 // systemctl.
-func (o *Opts) systemdRunner() func(args ...string) error {
+func systemdRunner(o *options.Opts) func(args ...string) error {
 	if o.Systemd != nil {
 		return o.Systemd
 	}
@@ -94,8 +96,8 @@ func classifySystemdError(err error) (systemdOutcome, string) {
 // runSystemdSteps runs one systemctl sequence. An absent or non-running
 // systemd warns and skips the rest; an absent/unloaded unit warns and continues;
 // any other failure returns ExitFail.
-func runSystemdSteps(opts *Opts, command string, steps [][]string, stderr io.Writer) int {
-	run := opts.systemdRunner()
+func runSystemdSteps(opts *options.Opts, command string, steps [][]string, stderr io.Writer) int {
+	run := systemdRunner(opts)
 	for _, args := range steps {
 		if err := run(args...); err != nil {
 			outcome, reason := classifySystemdError(err)
@@ -103,22 +105,22 @@ func runSystemdSteps(opts *Opts, command string, steps [][]string, stderr io.Wri
 			switch outcome {
 			case systemdSkipSequence:
 				fmt.Fprintf(stderr, "%s: warning: %s; skipped %s\n", command, reason, joined)
-				return ExitOK
+				return options.ExitOK
 			case systemdContinue:
 				fmt.Fprintf(stderr, "%s: warning: %s (%v); continuing\n", command, reason, err)
 				continue
 			default:
 				fmt.Fprintf(stderr, "%s: systemctl %s: %v\n", command, joined, err)
-				return ExitFail
+				return options.ExitFail
 			}
 		}
 	}
-	return ExitOK
+	return options.ExitOK
 }
 
 // activateUnit enables the installed unit path, reloads systemd and restarts
 // the service. Live installs only: a staged install makes no systemctl calls.
-func activateUnit(opts *Opts, unitPath string, stderr io.Writer) int {
+func ActivateUnit(opts *options.Opts, unitPath string, stderr io.Writer) int {
 	return runSystemdSteps(opts, "aiboxd install", [][]string{
 		{"enable", unitPath},
 		{"daemon-reload"},
@@ -127,7 +129,7 @@ func activateUnit(opts *Opts, unitPath string, stderr io.Writer) int {
 }
 
 // deactivateUnit stops and disables the service before its files are removed.
-func deactivateUnit(opts *Opts, stderr io.Writer) int {
+func DeactivateUnit(opts *options.Opts, stderr io.Writer) int {
 	return runSystemdSteps(opts, "aiboxd uninstall", [][]string{
 		{"stop", "aiboxd.service"},
 		{"disable", "aiboxd.service"},
@@ -135,7 +137,7 @@ func deactivateUnit(opts *Opts, stderr io.Writer) int {
 }
 
 // reloadUnit reloads systemd after the files were removed or purged.
-func reloadUnit(opts *Opts, stderr io.Writer) int {
+func ReloadUnit(opts *options.Opts, stderr io.Writer) int {
 	return runSystemdSteps(opts, "aiboxd uninstall", [][]string{
 		{"daemon-reload"},
 	}, stderr)

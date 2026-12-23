@@ -268,7 +268,6 @@ func (d Deps) fetchToTemp(url, dest string, stdout io.Writer) (string, error) {
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
-	progress.Done()
 	if err != nil {
 		os.Remove(tmp.Name())
 		return "", fmt.Errorf("download %s: %w", url, err)

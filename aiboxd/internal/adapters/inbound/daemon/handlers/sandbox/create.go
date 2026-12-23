@@ -141,6 +141,9 @@ func (d Deps) handleCreate(w http.ResponseWriter, r *http.Request, _ httpx.Param
 	if err != nil {
 		return err
 	}
+	if err := validateCreateEnv(req.Env); err != nil {
+		return err
+	}
 
 	if req.ProjectID == "" {
 		return httpx.Errorf(httpx.CodeBadRequest, "projectId is required")

@@ -198,6 +198,8 @@ func (c *CreateSandbox) build(cmd CreateCommand, source ports.SnapshotRef) (*mod
 	if err := sb.SetPorts(cmd.Ports); err != nil {
 		return nil, err
 	}
-	sb.SetEnv(cmd.Env)
+	if err := sb.SetEnv(cmd.Env); err != nil {
+		return nil, err
+	}
 	return sb, nil
 }

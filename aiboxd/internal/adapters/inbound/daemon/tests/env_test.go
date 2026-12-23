@@ -49,6 +49,81 @@ func TestCreateEnvReachesGuestProvisionSpec(t *testing.T) {
 	}
 }
 
+// TestCreateRejectsInvalidEnvKey: the daemon validates the incoming env map
+// itself, so an API or SDK caller cannot inject an invalid KEY (empty, '=',
+// whitespace, control characters, or outside [A-Za-z_][A-Za-z0-9_]*) into the
+// OCI spec. The refusal is 400 before anything is provisioned.
+func TestCreateRejectsInvalidEnvKey(t *testing.T) {
+	cases := []struct {
+		name string
+		key  string
+	}{
+		{"empty key", ""},
+		{"space in key", "A B"},
+		{"tab in key", "A\tB"},
+		{"newline in key", "A\nB"},
+		{"NUL in key", "A\x00B"},
+		{"equals in key", "A=B"},
+		{"dash in key", "A-B"},
+		{"leading digit", "1A"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			body, err := json.Marshal(map[string]any{
+				"projectId": "prj_x",
+				"image":     "vercel/sandbox/universal:latest",
+				"name":      "bad-env",
+				"env":       map[string]string{tc.key: "v"},
+			})
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			rec := h.post(t, "/v3/sandboxes", body)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body %s", rec.Code, rec.Body.String())
+			}
+			if got := errorCode(t, rec); got != "bad_request" {
+				t.Errorf("error.code = %q, want bad_request", got)
+			}
+			if ids := h.repo.IDs(); len(ids) != 0 {
+				t.Errorf("repo ids = %v after a refused create, want none", ids)
+			}
+			if specs := h.agent.Specs(); len(specs) != 0 {
+				t.Errorf("guest specs = %d after a refused create, want 0", len(specs))
+			}
+		})
+	}
+}
+
+// TestCreateAcceptsEnvValuesWithEqualsSpacesAndNewlines: only the key is
+// validated; a value may contain '=', spaces and newlines.
+func TestCreateAcceptsEnvValuesWithEqualsSpacesAndNewlines(t *testing.T) {
+	h := newHarness(t)
+	body, err := json.Marshal(map[string]any{
+		"projectId": "prj_x",
+		"image":     "vercel/sandbox/universal:latest",
+		"name":      "good-env",
+		"env": map[string]string{
+			"A":      "B=C",
+			"SPACED": "hello world",
+			"MULTI":  "line1\nline2",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	rec := h.post(t, "/v3/sandboxes", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body %s", rec.Code, rec.Body.String())
+	}
+	got := specEnv(t, "create", h.agent.Specs(), "good-env")
+	want := map[string]string{"A": "B=C", "SPACED": "hello world", "MULTI": "line1\nline2"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("guest spec env = %v, want %v", got, want)
+	}
+}
+
 // TestForkInheritsAndOverridesEnv: a fork with no env override inherits the
 // source's env; an explicit env replaces it.
 func TestForkInheritsAndOverridesEnv(t *testing.T) {

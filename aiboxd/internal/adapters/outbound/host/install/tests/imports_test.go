@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -38,22 +39,11 @@ func TestInstallWritesOnlyThroughItsFilesystemSeam(t *testing.T) {
 	for _, e := range checkExpectedInstallFiles(checked, skipped) {
 		t.Error(e)
 	}
-	t.Run("tests directory is closed and non-empty", func(t *testing.T) {
-		entries, err := os.ReadDir(filepath.Join(dirOf(t), "tests"))
-		if err != nil {
-			t.Fatalf("read tests dir: %v", err)
-		}
-		var files []string
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
-				files = append(files, e.Name())
-			}
-		}
-		want := []string{"imports_test.go", "install_assets_prefix_test.go", "install_assets_record_test.go", "install_cmd_test.go", "install_durability_test.go", "install_group_test.go", "install_hardening_test.go", "install_progress_test.go", "install_runtime_test.go", "install_systemd_test.go", "jailer_nofile_test.go"}
-		if !sameStrings(files, want) {
-			t.Errorf("tests/ Go files = %v, want %v", files, want)
-		}
-	})
+	for _, dir := range expectedInstallTestDirs {
+		t.Run("tests directory "+dir+" is closed and non-empty", func(t *testing.T) {
+			assertTestDir(t, dir)
+		})
+	}
 	t.Run("guard self-tests", installGuardSelfTests)
 }
 
@@ -81,63 +71,162 @@ var forbiddenInstallMethods = map[string]string{
 	"Chmod":       "call FS.Chmod so a test can fail the chmod",
 }
 
-var expectedInstallProd = []string{"config.go", "identity.go", "install.go", "jailer_nofile.go", "layout.go", "preflight.go", "remove.go", "runtime.go", "systemd.go", "uninstall.go", "write.go"}
-var expectedInstallSkipped = []string{"fs.go"}
+var expectedInstallProd = []string{
+	"config/config.go",
+	"identity/identity.go",
+	"install.go",
+	"jailer_nofile.go",
+	"layout.go",
+	"options/layout.go",
+	"preflight/preflight.go",
+	"preflight/runtime.go",
+	"preflight/validate.go",
+	"systemd/systemd.go",
+	"systemd/unit.go",
+	"uninstall.go",
+	"write/remove.go",
+	"write/runtime.go",
+	"write/write.go",
+}
+var expectedInstallSkipped = []string{"options/fs.go"}
 
 // expectedInstallTestFiles is empty: the durability test moved to tests/ as
 // package tests, and no test file may sit beside the production code.
 var expectedInstallTestFiles = []string{}
-var expectedInstallDirs = []string{"tests"}
+var expectedInstallDirs = []string{"config", "identity", "options", "preflight", "systemd", "tests", "write"}
+var expectedInstallSubdirs = []string{"config", "identity", "options", "preflight", "systemd", "write"}
+var expectedInstallTestDirs = []string{
+	"tests",
+	"config/tests",
+	"identity/tests",
+	"options/tests",
+	"preflight/tests",
+	"systemd/tests",
+	"write/tests",
+}
+var expectedInstallTests = map[string][]string{
+	"tests": {
+		"imports_test.go",
+		"install_assets_prefix_test.go",
+		"install_assets_record_test.go",
+		"install_cmd_test.go",
+		"install_durability_test.go",
+		"install_group_test.go",
+		"install_hardening_test.go",
+		"install_progress_test.go",
+		"install_runtime_test.go",
+		"install_systemd_test.go",
+		"jailer_nofile_test.go",
+	},
+	"config/tests":    {"config_test.go"},
+	"identity/tests":  {"identity_test.go"},
+	"options/tests":   {"options_test.go"},
+	"preflight/tests": {"preflight_test.go"},
+	"systemd/tests":   {"systemd_test.go"},
+	"write/tests":     {"write_test.go"},
+}
 
-// guardInstallFS scans the root of fsys, returning the non-test Go files checked,
-// the exact seam file skipped, and every violation found. Expected entries are
+func assertTestDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(dirOf(t), filepath.FromSlash(dir)))
+	if err != nil {
+		t.Fatalf("read %s dir: %v", dir, err)
+	}
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+			files = append(files, e.Name())
+		}
+	}
+	want := expectedInstallTests[dir]
+	if !sameStrings(files, want) {
+		t.Errorf("%s/ Go files = %v, want %v", dir, files, want)
+	}
+}
+
+func allowedInstallDir(p string) bool {
+	if !strings.Contains(p, "/") {
+		return containsString(expectedInstallDirs, p)
+	}
+	for _, sub := range expectedInstallSubdirs {
+		if p == sub+"/tests" {
+			return true
+		}
+	}
+	return false
+}
+
+func expectedInstallTestFile(p string) bool {
+	i := strings.LastIndex(p, "/")
+	if i < 0 {
+		return false
+	}
+	want, ok := expectedInstallTests[p[:i]]
+	if !ok {
+		return false
+	}
+	return containsString(want, p[i+1:])
+}
+
+// guardInstallFS scans fsys, returning the non-test Go files checked, the
+// exact seam file skipped, and every violation found. Expected entries are
 // enumerated: any other subdirectory or file is reported rather than silently
 // skipped.
 func guardInstallFS(fsys fs.FS) (checked, skipped []string, errs []string) {
-	entries, err := fs.ReadDir(fsys, ".")
-	if err != nil {
-		return nil, nil, []string{"read package dir: " + err.Error()}
-	}
 	fset := token.NewFileSet()
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() {
-			if !containsString(expectedInstallDirs, name) {
-				errs = append(errs, "unexpected subdirectory "+name)
+	walkErr := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			errs = append(errs, "walk "+p+": "+err.Error())
+			return nil
+		}
+		if p == "." {
+			return nil
+		}
+		if d.IsDir() {
+			if allowedInstallDir(p) {
+				return nil
 			}
-			continue
+			errs = append(errs, "unexpected subdirectory "+p)
+			return fs.SkipDir
 		}
-		if !containsString(expectedInstallProd, name) &&
-			!containsString(expectedInstallSkipped, name) &&
-			!containsString(expectedInstallTestFiles, name) {
-			errs = append(errs, "unexpected file "+name)
+		name := d.Name()
+		if strings.HasSuffix(name, "_test.go") {
+			if !expectedInstallTestFile(p) {
+				errs = append(errs, "unexpected file "+p)
+			}
+			return nil
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+		if !containsString(expectedInstallProd, p) &&
+			!containsString(expectedInstallSkipped, p) &&
+			!containsString(expectedInstallTestFiles, p) {
+			errs = append(errs, "unexpected file "+p)
 		}
-		if name == "fs.go" {
-			skipped = append(skipped, name)
-			continue
+		if !strings.HasSuffix(name, ".go") {
+			return nil
 		}
-		checked = append(checked, name)
-		b, rerr := fs.ReadFile(fsys, name)
+		if p == "options/fs.go" {
+			skipped = append(skipped, p)
+			return nil
+		}
+		checked = append(checked, p)
+		b, rerr := fs.ReadFile(fsys, p)
 		if rerr != nil {
-			errs = append(errs, name+": read: "+rerr.Error())
-			continue
+			errs = append(errs, p+": read: "+rerr.Error())
+			return nil
 		}
 		if lines := countLines(b); lines > maxProdLines {
-			errs = append(errs, name+": exceeds the "+itoa(maxProdLines)+"-line cap ("+itoa(lines)+" lines)")
+			errs = append(errs, p+": exceeds the "+itoa(maxProdLines)+"-line cap ("+itoa(lines)+" lines)")
 		}
-		f, perr := parser.ParseFile(fset, name, b, 0)
+		f, perr := parser.ParseFile(fset, p, b, 0)
 		if perr != nil {
-			errs = append(errs, name+": parse: "+perr.Error())
-			continue
+			errs = append(errs, p+": parse: "+perr.Error())
+			return nil
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if callExpr, ok := n.(*ast.CallExpr); ok {
 				if sel, ok := callExpr.Fun.(*ast.SelectorExpr); ok {
 					if why, bad := forbiddenInstallMethods[sel.Sel.Name]; bad {
-						errs = append(errs, name+": direct ."+sel.Sel.Name+" bypasses the filesystem seam: "+why)
+						errs = append(errs, p+": direct ."+sel.Sel.Name+" bypasses the filesystem seam: "+why)
 					}
 				}
 			}
@@ -151,11 +240,17 @@ func guardInstallFS(fsys fs.FS) (checked, skipped []string, errs []string) {
 			}
 			call := "os." + sel.Sel.Name
 			if why, bad := forbiddenInstallCalls[call]; bad {
-				errs = append(errs, name+": "+call+" bypasses the filesystem seam: "+why)
+				errs = append(errs, p+": "+call+" bypasses the filesystem seam: "+why)
 			}
 			return true
 		})
+		return nil
+	})
+	if walkErr != nil {
+		errs = append(errs, "read package dir: "+walkErr.Error())
 	}
+	sort.Strings(checked)
+	sort.Strings(skipped)
 	if len(checked) == 0 {
 		errs = append(errs, "found no non-test Go files: the walk is looking in the wrong directory, so it would pass vacuously")
 	}
@@ -255,17 +350,17 @@ func installGuardSelfTests(t *testing.T) {
 		}
 	})
 	t.Run("only exact fs.go is skipped", func(t *testing.T) {
-		body := []byte("package install\nimport \"os\"\nfunc f() { _ = os.Rename(\"a\", \"b\") }\n")
+		body := []byte("package options\nimport \"os\"\nfunc f() { _ = os.Rename(\"a\", \"b\") }\n")
 		m := fstest.MapFS{
-			"fs.go":      {Data: body},
-			"otherfs.go": {Data: body},
+			"options/fs.go":      {Data: body},
+			"options/otherfs.go": {Data: body},
 		}
 		checked, skipped, errs := guardInstallFS(m)
-		if !sameStrings(checked, []string{"otherfs.go"}) || !sameStrings(skipped, []string{"fs.go"}) {
-			t.Fatalf("checked=%v skipped=%v, want otherfs.go checked and fs.go skipped", checked, skipped)
+		if !sameStrings(checked, []string{"options/otherfs.go"}) || !sameStrings(skipped, []string{"options/fs.go"}) {
+			t.Fatalf("checked=%v skipped=%v, want options/otherfs.go checked and options/fs.go skipped", checked, skipped)
 		}
-		if !strings.Contains(strings.Join(errs, "\n"), "otherfs.go: os.Rename") {
-			t.Fatalf("errs=%v, want otherfs.go os.Rename violation", errs)
+		if !strings.Contains(strings.Join(errs, "\n"), "options/otherfs.go: os.Rename") {
+			t.Fatalf("errs=%v, want options/otherfs.go os.Rename violation", errs)
 		}
 	})
 	t.Run("unexpected subdirectory fails", func(t *testing.T) {

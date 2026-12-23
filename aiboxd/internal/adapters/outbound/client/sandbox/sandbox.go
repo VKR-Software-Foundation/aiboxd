@@ -12,6 +12,11 @@ import (
 // The sandbox and session verbs: what a client does to a sandbox that exists or
 // is being created.
 
+// StatusRunning is the wire status of a sandbox that is booting or ready. It
+// is the value a caller compares against when deciding whether a delete needs
+// the force opt-in.
+const StatusRunning = "running"
+
 // Sandbox is one sandbox as the wire describes it (the daemon's SandboxDTO).
 type Sandbox struct {
 	Name             string `json:"name"`
@@ -214,15 +219,23 @@ func StopWithResult(ctx context.Context, c *transport.Client, sessionID string) 
 
 // Delete removes one sandbox by name and returns the record as the daemon
 // reports it (status "stopped"). orphanSnapshots, when true, sends
-// deleteOrphanSnapshots=true; when false no query parameter is sent at all.
+// deleteOrphanSnapshots=true; force, when true, sends force=true (the
+// server-side opt-in for deleting a running sandbox). A false flag sends no
+// query parameter at all.
 //
 // An unknown name is *Error with CodeSandboxNotFound.
-func Delete(ctx context.Context, c *transport.Client, name string, orphanSnapshots bool) (Sandbox, error) {
+func Delete(ctx context.Context, c *transport.Client, name string, orphanSnapshots, force bool) (Sandbox, error) {
 	var out deleteResponse
 	path := "/v2/sandboxes/" + url.PathEscape(name)
 	var q url.Values
 	if orphanSnapshots {
 		q = url.Values{"deleteOrphanSnapshots": []string{"true"}}
+	}
+	if force {
+		if q == nil {
+			q = url.Values{}
+		}
+		q.Set("force", "true")
 	}
 	if err := c.Do(ctx, http.MethodDelete, path, q, nil, &out); err != nil {
 		return Sandbox{}, err

@@ -166,7 +166,7 @@ var DocFor = map[string]daemonVerbDoc{
 		},
 	},
 	"delete": {
-		description: "Delete a sandbox record from the running daemon. A running sandbox is refused unless -force is passed.",
+		description: "Delete a sandbox record from the running daemon. A running sandbox is refused unless -force is passed; -force stops it as part of the delete.",
 		operand:     "NAME",
 		examples: []string{
 			"  aiboxd delete sb-1",
@@ -274,7 +274,7 @@ var DocFor = map[string]daemonVerbDoc{
 		},
 	},
 	"sandbox delete": {
-		description: "Delete a sandbox record from the running daemon. A running sandbox is refused unless -force is passed.",
+		description: "Delete a sandbox record from the running daemon. A running sandbox is refused unless -force is passed; -force stops it as part of the delete.",
 		operand:     "NAME",
 		examples: []string{
 			"  aiboxd sandbox delete sb-1",

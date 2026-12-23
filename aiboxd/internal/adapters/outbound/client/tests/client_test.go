@@ -322,6 +322,51 @@ func TestGetSurfacesNotFoundByCode(t *testing.T) {
 	}
 }
 
+// --- client.Delete ------------------------------------------------------------------
+
+// TestDeleteSendsTheOptInQueryParameters pins the DELETE route's query string:
+// force=true and deleteOrphanSnapshots=true are sent only when asked, and the
+// deleted sandbox is unwrapped from the UpdateSandboxResponse body.
+func TestDeleteSendsTheOptInQueryParameters(t *testing.T) {
+	const deletedBody = `{"sandbox":{"name":"sb-7","persistent":false,` +
+		`"createdAt":1700000000000,"updatedAt":1700000000009,` +
+		`"currentSessionId":"sess_sb-7","status":"stopped"}}`
+	cases := []struct {
+		name      string
+		orphans   bool
+		force     bool
+		wantQuery string
+	}{
+		{"neither", false, false, ""},
+		{"orphans", true, false, "deleteOrphanSnapshots=true"},
+		{"force", false, true, "force=true"},
+		{"both", true, true, "deleteOrphanSnapshots=true&force=true"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotMethod, gotPath, gotQuery string
+			c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+				gotMethod, gotPath, gotQuery = r.Method, r.URL.Path, r.URL.RawQuery
+				io.WriteString(w, deletedBody)
+			})
+
+			sb, err := c.Delete(context.Background(), "sb-7", tc.orphans, tc.force)
+			if err != nil {
+				t.Fatalf("Delete: %v", err)
+			}
+			if gotMethod != http.MethodDelete || gotPath != "/v2/sandboxes/sb-7" {
+				t.Errorf("Delete sent %s %s, want DELETE /v2/sandboxes/sb-7", gotMethod, gotPath)
+			}
+			if gotQuery != tc.wantQuery {
+				t.Errorf("Delete sent query %q, want %q", gotQuery, tc.wantQuery)
+			}
+			if sb.Name != "sb-7" || sb.Status != "stopped" {
+				t.Errorf("Delete returned %q/%q, want sb-7/stopped", sb.Name, sb.Status)
+			}
+		})
+	}
+}
+
 // --- client.Stop --------------------------------------------------------------------
 
 // TestStopPostsToTheSessionStopRoute pins the stop route's SHAPE: v2, SESSIONS,

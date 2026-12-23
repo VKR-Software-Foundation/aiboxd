@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -134,6 +136,93 @@ func TestProgressNonTTYPlainModeHasNoControlCharsOrBar(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("plain progress %q does not contain %q", got, want)
 		}
+	}
+}
+
+// TestProgressNonTerminalCharDeviceIsNotTTY: /dev/null is a character device
+// (ModeCharDevice) but not a terminal, so auto-detection must not treat it as
+// one and emit \r spinner sequences into it.
+func TestProgressNonTerminalCharDeviceIsNotTTY(t *testing.T) {
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open %s: %v", os.DevNull, err)
+	}
+	defer devNull.Close()
+
+	p := fetch.NewProgress("x.bin", 100, fetch.ProgressConfig{Writer: devNull})
+	if got := progressModeOf(p); got == fetch.ProgressTTY {
+		t.Errorf("%s auto-detected as ProgressTTY (%d); a character device that is not a terminal must not be TTY", os.DevNull, got)
+	}
+	if got := progressModeOf(p); got != fetch.ProgressPlain {
+		t.Errorf("%s auto-detected as mode %d, want ProgressPlain (%d)", os.DevNull, got, fetch.ProgressPlain)
+	}
+
+	// A pipe is still plain.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if got := progressModeOf(fetch.NewProgress("x.bin", 100, fetch.ProgressConfig{Writer: w})); got != fetch.ProgressPlain {
+		t.Errorf("pipe auto-detected as mode %d, want ProgressPlain (%d)", got, fetch.ProgressPlain)
+	}
+}
+
+// progressModeOf reads the unexported mode field of a Progress so a test can
+// observe what detectProgressMode chose without writing to a terminal.
+func progressModeOf(p *fetch.Progress) fetch.ProgressMode {
+	return fetch.ProgressMode(reflect.ValueOf(p).Elem().FieldByName("mode").Int())
+}
+
+// erroringWriter fails every write and counts attempts.
+type erroringWriter struct{ calls int }
+
+func (w *erroringWriter) Write(p []byte) (int, error) {
+	w.calls++
+	return 0, io.ErrClosedPipe
+}
+
+// TestProgressWriterFailureDoesNotBreakCopy: a progress writer that errors
+// must never fail the transfer, and after the first failed write the renderer
+// stops trying (rendering is dead) rather than hammering the broken writer.
+func TestProgressWriterFailureDoesNotBreakCopy(t *testing.T) {
+	w := &erroringWriter{}
+	clock := &progressTestClock{now: time.Unix(1000, 0)}
+	p := fetch.NewProgress("x.bin", 100,
+		fetch.ProgressConfig{Writer: w, Mode: fetch.ProgressTTY, Now: clock.Now})
+	for i := 0; i < 5; i++ {
+		clock.Advance(time.Second)
+		p.Add(10)
+	}
+	p.Done()
+	if w.calls == 0 {
+		t.Fatal("fixture: progress never wrote")
+	}
+	if w.calls > 1 {
+		t.Errorf("progress kept writing to a failing writer: %d attempts, want 1 (then dead)", w.calls)
+	}
+
+	// The download still completes and installs the file.
+	dir := filepath.Join(t.TempDir(), "assets")
+	deps := testArchiveDeps()
+	fcTgz := firecrackerArchivePath(dir)
+	body := syntheticFirecrackerTgz(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		_, _ = rw.Write(body)
+	}))
+	defer srv.Close()
+	deps.ArchiveURLs[fcTgz] = srv.URL
+	pinSyntheticFirecrackerOutputs(t, deps, dir)
+	deps.Pins[fcTgz] = sha256Hex(body)
+	var stdout bytes.Buffer
+	deps.Progress = fetch.ProgressConfig{Writer: &erroringWriter{}, Mode: fetch.ProgressTTY, Now: clock.Now}
+	if err := deps.FetchFirecrackerGroup(dir, false, &stdout); err != nil {
+		t.Fatalf("FetchFirecrackerGroup with failing progress writer: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "installed ") {
+		t.Errorf("download did not complete with a failing progress writer:\n%s", stdout.String())
 	}
 }
 

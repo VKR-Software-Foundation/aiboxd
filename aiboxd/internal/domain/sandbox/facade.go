@@ -77,6 +77,7 @@ var (
 	ErrInvalidCapacity   = model.ErrInvalidCapacity
 	ErrInvalidExpiration = model.ErrInvalidExpiration
 	ErrInvalidPort       = model.ErrInvalidPort
+	ErrInvalidEnv        = model.ErrInvalidEnv
 )
 
 // NewSandbox constructs the aggregate.
@@ -117,6 +118,9 @@ func ValidateSandboxID(id string) error { return model.ValidateSandboxID(id) }
 
 // ValidatePorts validates a port declaration for callers outside the slice.
 func ValidatePorts(ports []int) error { return model.ValidatePorts(ports) }
+
+// ValidateEnv validates an env map's KEYS for callers outside the slice.
+func ValidateEnv(env map[string]string) error { return model.ValidateEnv(env) }
 
 // MergeEnv overlays overrides on base and returns sorted KEY=VALUE entries.
 func MergeEnv(base map[string]string, overrides []string) []string {

@@ -128,7 +128,25 @@ func TestDeleteForceAllowsRunningSandbox(t *testing.T) {
 			if last := f.last(t); last.method != http.MethodDelete || last.path != "/v2/sandboxes/sb-7" {
 				t.Errorf("%v sent %s %s, want DELETE /v2/sandboxes/sb-7", tc.args, last.method, last.path)
 			}
+			if got := f.last(t).query; got != "force=true" {
+				t.Errorf("%v sent query %q, want force=true", tc.args, got)
+			}
 		})
+	}
+}
+
+// TestDeleteForceAndOrphanSnapshotsSendBothOptIns pins the combination: -force
+// and -orphan-snapshots both reach the DELETE query string, so the server-side
+// gate and the snapshot cleanup both see the client's intent.
+func TestDeleteForceAndOrphanSnapshotsSendBothOptIns(t *testing.T) {
+	f, addr := newDaemonFixture(t)
+
+	code, _, stderr := daemonCLI(t, f, addr, "delete", "-force", "-orphan-snapshots", "sb-7")
+	if code != options.ExitOK {
+		t.Fatalf("delete -force -orphan-snapshots exited %d (stderr %q)", code, stderr)
+	}
+	if got, want := f.last(t).query, "deleteOrphanSnapshots=true&force=true"; got != want {
+		t.Errorf("delete query = %q, want %q", got, want)
 	}
 }
 

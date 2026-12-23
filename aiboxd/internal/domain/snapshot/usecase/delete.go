@@ -62,11 +62,16 @@ func (u *SnapshotService) DeleteSnapshot(ctx context.Context, id string) (model.
 // DeleteOrphanSnapshots removes every created snapshot captured from sandboxID
 // that no remaining sandbox still references, and returns how many it removed.
 //
-// It is the deleteOrphanSnapshots=true half of DELETE /v2/sandboxes/{name}. It
-// runs AFTER the sandbox aggregate has been removed from the repository and its
-// lock released: DeleteSnapshot takes the snapshot lock and then the sandbox
-// locks, so calling this while the delete still held the deleted sandbox's lock
-// would deadlock.
+// It is the deleteOrphanSnapshots=true half of DELETE /v2/sandboxes/{name}. The
+// route runs it BEFORE the sandbox aggregate is removed so a cleanup failure
+// changes nothing: DeleteSnapshot takes the snapshot lock and then the sandbox
+// locks, and the route holds no lock across the two calls, so the one lock
+// order is preserved without a deadlock.
+//
+// The sandbox being deleted is EXCLUDED from the in-use scan: it is still in
+// the repository when this runs, and a snapshot captured from it that IT
+// currently names must not keep itself alive through its own soon-to-be-gone
+// record.
 //
 // A snapshot is "in use" when any remaining sandbox names it as its
 // CurrentSnapshotID — a sandbox created from it, or one resumed from it. Such a
@@ -81,6 +86,9 @@ func (u *SnapshotService) DeleteSnapshot(ctx context.Context, id string) (model.
 func (u *SnapshotService) DeleteOrphanSnapshots(ctx context.Context, sandboxID string) (int, error) {
 	inUse := map[string]bool{}
 	for _, id := range u.repo.IDs() {
+		if id == sandboxID {
+			continue
+		}
 		sb, err := u.repo.Get(id)
 		if err != nil {
 			continue

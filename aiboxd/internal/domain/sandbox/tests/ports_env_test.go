@@ -17,7 +17,9 @@ func TestPortsAndEnvSurviveRecordRoundTrip(t *testing.T) {
 	if err := sb.SetPorts([]int{3000, 8080}); err != nil {
 		t.Fatalf("SetPorts: %v", err)
 	}
-	sb.SetEnv(map[string]string{"FOO": "bar"})
+	if err := sb.SetEnv(map[string]string{"FOO": "bar"}); err != nil {
+		t.Fatalf("SetEnv: %v", err)
+	}
 
 	restored, err := sandbox.NewSandboxFromRecord(sb.Record())
 	if err != nil {
@@ -28,6 +30,49 @@ func TestPortsAndEnvSurviveRecordRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(restored.Env(), map[string]string{"FOO": "bar"}) {
 		t.Fatalf("restored env = %v, want FOO=bar", restored.Env())
+	}
+}
+
+// TestSetEnvReturnsTheMutationError: SetEnv returns the mutate error instead
+// of dropping it, and a refused env applies nothing and fires no observer.
+func TestSetEnvReturnsTheMutationError(t *testing.T) {
+	sb := newTestSandbox(t)
+	calls := 0
+	sb.SetOnChange(func() { calls++ })
+
+	if err := sb.SetEnv(map[string]string{"A B": "v"}); !errors.Is(err, sandbox.ErrInvalidEnv) {
+		t.Fatalf("SetEnv(invalid key) = %v, want ErrInvalidEnv", err)
+	}
+	if calls != 0 {
+		t.Fatalf("refused SetEnv fired onChange %d time(s), want 0", calls)
+	}
+	if env := sb.Env(); len(env) != 0 {
+		t.Fatalf("refused SetEnv applied env %v, want empty", env)
+	}
+	if err := sb.SetEnv(map[string]string{"FOO": "bar"}); err != nil {
+		t.Fatalf("SetEnv(valid) = %v, want nil", err)
+	}
+	if calls != 1 {
+		t.Fatalf("valid SetEnv fired onChange %d time(s), want 1", calls)
+	}
+}
+
+// TestValidateEnvRejectsInvalidKey: the key rule is
+// [A-Za-z_][A-Za-z0-9_]*; values are unrestricted.
+func TestValidateEnvRejectsInvalidKey(t *testing.T) {
+	for _, key := range []string{"", "A B", "A\tB", "A\nB", "A\x00B", "A=B", "A-B", "1A"} {
+		if err := sandbox.ValidateEnv(map[string]string{key: "v"}); !errors.Is(err, sandbox.ErrInvalidEnv) {
+			t.Errorf("ValidateEnv(%q) = %v, want ErrInvalidEnv", key, err)
+		}
+	}
+	ok := map[string]string{
+		"FOO":       "bar",
+		"_X1":       "B=C",
+		"SPACED":    "hello world",
+		"MULTILINE": "line1\nline2",
+	}
+	if err := sandbox.ValidateEnv(ok); err != nil {
+		t.Errorf("ValidateEnv(valid) = %v, want nil", err)
 	}
 }
 

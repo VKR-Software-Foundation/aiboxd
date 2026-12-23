@@ -5,9 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
-	"aiboxd/contrib"
+	"aiboxd/internal/adapters/outbound/host/install/config"
+	"aiboxd/internal/adapters/outbound/host/install/identity"
+	"aiboxd/internal/adapters/outbound/host/install/preflight"
+	"aiboxd/internal/adapters/outbound/host/install/systemd"
+	"aiboxd/internal/adapters/outbound/host/install/write"
 )
 
 // This file is `aiboxd install` and `aiboxd uninstall`: what `make install` used
@@ -47,11 +50,11 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
 		return ExitFail
 	}
-	if err := validateOptsPaths(opts); err != nil {
+	if err := preflight.ValidateOptsPaths(opts); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
 		return ExitFail
 	}
-	if err := validateRuntimeDirs(opts); err != nil {
+	if err := preflight.ValidateRuntimeDirs(opts); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
 		return ExitFail
 	}
@@ -59,71 +62,58 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	// THE PREFLIGHT, before a single write. An absent, non-regular or unreadable
 	// asset, a dangling kernel link, and a dangling config.toml symlink are all
 	// refused here, so a failed install leaves nothing behind.
-	if code := preflightAssets(opts, stderr); code != ExitOK {
+	if code := preflight.PreflightAssets(opts, stderr); code != ExitOK {
 		return code
 	}
-	existingConfig, configExists, configMode, code := preflightConfig(opts, stderr)
+	existingConfig, configExists, configMode, configTarget, code := preflight.PreflightConfig(opts, stderr)
 	if code != ExitOK {
 		return code
 	}
 	assetsPrefix := resolvedAssetsPrefix(opts)
-	if code := preflightWritable(opts, assetsPrefix, stderr); code != ExitOK {
+	recordedAssetsPrefix := ""
+	if configExists {
+		// Read the unit's record BEFORE step 2 rewrites it with the new prefix.
+		recordedAssetsPrefix = preflight.RecordedUnitAssetsPrefix(opts)
+	}
+	if code := preflight.PreflightWritable(opts, assetsPrefix, stderr); code != ExitOK {
 		return code
 	}
 
-	// The unit template is embedded in the binary, so an installed binary needs
-	// no checkout beside it. <BINARY>, <CONFIG_PATH> and <ASSETS_DIR> are
-	// substituted with the LIVE paths, never the DESTDIR-prefixed ones.
-	tmpl := contrib.ServiceUnit
-	for _, placeholder := range []string{"<BINARY>", "<CONFIG_PATH>", "<ASSETS_DIR>"} {
-		if !strings.Contains(tmpl, placeholder) {
-			fmt.Fprintf(stderr, "aiboxd install: embedded aiboxd.service has no %s placeholder\n", placeholder)
-			return ExitFail
-		}
+	unit, execStart, code := systemd.RenderUnit(opts, assetsPrefix, stderr)
+	if code != ExitOK {
+		return code
 	}
-	execStart := filepath.Join(opts.Prefix, "bin", "aiboxd")
-	// The config path and the asset root are DERIVED from the install options, so
-	// a --configdir or --assets-prefix install writes a unit that points at what
-	// it actually installed. A hardcoded /etc/aiboxd here is the drift this
-	// substitution exists to prevent: the assets would land in one tree and the
-	// unit would name another.
-	//
-	// The binary placeholder is the WHOLE binary path, not a prefix the template
-	// appends "/aiboxd" to. The template used to write "<BINARY>/aiboxd" and
-	// substitute the prefix, which silently produced ".../bin/aiboxd/aiboxd" for
-	// any prefix other than the default. One placeholder, one meaning.
-	configPath := filepath.Join(opts.ConfigDir, "config.toml")
-	unit := strings.NewReplacer(
-		"<BINARY>", execStart,
-		"<CONFIG_PATH>", configPath,
-		"<ASSETS_DIR>", assetsPrefix,
-	).Replace(tmpl)
 
 	// 1. The binary.
 	binDst := filepath.Join(opts.Prefix, "bin", "aiboxd")
-	if code := file(opts, opts.BinarySource, binDst, 0o755, stderr); code != 0 {
+	if code := write.File(opts, opts.BinarySource, binDst, 0o755, stderr); code != 0 {
 		return code
 	}
 	// 2. The unit.
 	unitDir := opts.ResolvedUnitDir()
-	if code := content(opts, filepath.Join(unitDir, "aiboxd.service"), unit, 0o644, stderr); code != 0 {
+	if code := write.Content(opts, filepath.Join(unitDir, "aiboxd.service"), unit, 0o644, stderr); code != 0 {
 		return code
 	}
 	// 3. The config example, and the real config when absent.
-	configBody := configExampleWithPaths(assetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts), resolvedBackend(opts))
-	if code := content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"), configBody, 0o644, stderr); code != 0 {
+	configBody := config.ExampleWithPaths(assetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts), resolvedBackend(opts))
+	if code := write.Content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"), configBody, 0o644, stderr); code != 0 {
 		return code
 	}
+	configPath := filepath.Join(opts.ConfigDir, "config.toml")
 	configWritten := false
 	if !configExists {
-		if code := content(opts, configPath, configBody, 0o644, stderr); code != 0 {
+		if code := write.Content(opts, configPath, configBody, 0o644, stderr); code != 0 {
 			return code
 		}
 		configWritten = true
-	} else if updated, changed := rewriteExistingConfig(
-		string(existingConfig), opts.AssetsPrefix, assetsPrefix, resolvedBackend(opts), opts.BackendSet,
+	} else if updated, changed := config.RewriteExistingConfig(
+		string(existingConfig), opts.AssetsPrefix, assetsPrefix, resolvedBackend(opts), opts.BackendSet, recordedAssetsPrefix,
 	); changed {
-		if code := content(opts, configPath, updated, configMode, stderr); code != 0 {
+		fullConfig := opts.Under(configPath)
+		if configTarget != "" {
+			fullConfig = configTarget
+		}
+		if code := write.ContentAt(opts, fullConfig, updated, configMode, stderr); code != 0 {
 			return code
 		}
 	}
@@ -138,7 +128,7 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 			}
 			continue
 		}
-		if code := file(opts, src, dst, 0o755, stderr); code != 0 {
+		if code := write.File(opts, src, dst, 0o755, stderr); code != 0 {
 			return code
 		}
 	}
@@ -150,19 +140,19 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return ExitFail
 	}
 
-	if err := createRuntimeDirs(opts); err != nil {
+	if err := write.CreateRuntimeDirs(opts); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: %v\n", err)
 		return ExitFail
 	}
 	groupReady := false
 	if opts.DestDir == "" {
-		gid, ready, code := ensureGroup(opts, stderr)
+		gid, ready, code := identity.EnsureGroup(opts, stderr)
 		if code != ExitOK {
 			return code
 		}
 		groupReady = ready
 		if ready {
-			if code := ensureToken(opts, gid, stderr); code != ExitOK {
+			if code := identity.EnsureToken(opts, gid, stderr); code != ExitOK {
 				return code
 			}
 		}
@@ -175,12 +165,12 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	if configWritten || configExists {
 		fmt.Fprintf(stdout, "  %s\n", opts.Under(configPath))
 	}
-	fmt.Fprintf(stdout, "  %s/  (5 files)\n\n", opts.Under(assetsPrefix))
+	fmt.Fprintf(stdout, "  %s/  (%d files)\n\n", opts.Under(assetsPrefix), len(planAssetsFor(opts)))
 	if opts.DestDir == "" && groupReady {
-		printGroupInstruction(stdout)
+		identity.PrintGroupInstruction(stdout)
 	}
 	if opts.DestDir == "" {
-		if code := activateUnit(opts, filepath.Join(unitDir, "aiboxd.service"), stderr); code != ExitOK {
+		if code := systemd.ActivateUnit(opts, filepath.Join(unitDir, "aiboxd.service"), stderr); code != ExitOK {
 			return code
 		}
 	}

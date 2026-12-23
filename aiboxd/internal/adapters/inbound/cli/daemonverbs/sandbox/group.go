@@ -95,7 +95,7 @@ func sandboxSplitFlagSet() *flag.FlagSet {
 	fs.Bool("detach", false, "start detached and print the command id")
 	fs.Bool("stdin", false, "attach stdin to a detached command")
 	fs.Bool("no-close", false, "leave the command's stdin open")
-	fs.Bool("force", false, "delete a running sandbox without stopping it first")
+	fs.Bool("force", false, "delete a running sandbox, stopping it as part of the delete")
 	fs.Bool("orphan-snapshots", false, "delete orphaned snapshots with the sandbox")
 	fs.Bool("h", false, "print this command's page")
 	fs.Bool("help", false, "print this command's page")

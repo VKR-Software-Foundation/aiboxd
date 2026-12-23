@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -62,6 +63,7 @@ type Progress struct {
 	lastDraw time.Time
 	started  bool
 	cleared  bool
+	dead     bool
 	bytes    int64
 	draws    int
 	lastLen  int
@@ -90,9 +92,9 @@ func NewProgress(label string, total int64, cfg ProgressConfig) *Progress {
 	return p
 }
 
-// detectProgressMode classifies the writer: a character device (terminal) is
-// in-place, any other *os.File (pipe, log file) is plain, and anything else is
-// inert. For the production stderr this is os.Stderr.Stat().
+// detectProgressMode classifies the writer: a terminal is in-place, any other
+// *os.File (pipe, log file, /dev/null) is plain, and anything else is inert.
+// For the production stderr this is os.Stderr.Stat() plus a TCGETS ioctl.
 func detectProgressMode(w io.Writer) ProgressMode {
 	f, ok := w.(*os.File)
 	if !ok {
@@ -102,10 +104,21 @@ func detectProgressMode(w io.Writer) ProgressMode {
 	if err != nil {
 		return ProgressOff
 	}
-	if fi.Mode()&os.ModeCharDevice != 0 {
+	if fi.Mode()&os.ModeCharDevice != 0 && isTerminal(f) {
 		return ProgressTTY
 	}
 	return ProgressPlain
+}
+
+// isTerminal reports whether f is a terminal. It asks the kernel with the
+// TCGETS ioctl and a NULL destination: a tty's ioctl tries to copy the termios
+// to user space and fails with EFAULT, while a non-terminal fd (pipe, /dev/null,
+// regular file) fails with ENOTTY before any copy. Using a NULL pointer keeps
+// the check free of `unsafe` (forbidden by this slice's import guard) and of
+// golang.org/x/sys (not a dependency).
+func isTerminal(f *os.File) bool {
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), syscall.TCGETS, 0)
+	return errno == syscall.EFAULT
 }
 
 // Reader wraps r so bytes read are reported as they stream through. Nothing is
@@ -132,7 +145,7 @@ func (r *progressReader) Read(b []byte) (int, error) {
 
 // Add records n transferred bytes and redraws when the throttle allows.
 func (p *Progress) Add(n int64) {
-	if n <= 0 || p.mode == ProgressOff {
+	if n <= 0 || p.mode == ProgressOff || p.dead {
 		return
 	}
 	p.bytes += n
@@ -152,11 +165,23 @@ func (p *Progress) Add(n int64) {
 // Done clears the in-place line (if one was drawn) so the next message starts
 // on a clean line. It is safe to call more than once.
 func (p *Progress) Done() {
-	if p.mode != ProgressTTY || p.lastLen == 0 || p.cleared {
+	if p.mode != ProgressTTY || p.lastLen == 0 || p.cleared || p.dead {
 		return
 	}
 	p.cleared = true
-	fmt.Fprintf(p.writer, "\r%s\r", strings.Repeat(" ", p.lastLen))
+	p.write("\r" + strings.Repeat(" ", p.lastLen) + "\r")
+}
+
+// write emits progress text and records rendering as dead on the first error:
+// a broken progress writer must never fail the transfer, and there is no point
+// hammering it again.
+func (p *Progress) write(s string) {
+	if p.dead {
+		return
+	}
+	if _, err := io.WriteString(p.writer, s); err != nil {
+		p.dead = true
+	}
 }
 
 func (p *Progress) draw(now time.Time) {
@@ -168,9 +193,9 @@ func (p *Progress) draw(now time.Time) {
 			line += strings.Repeat(" ", pad)
 		}
 		p.lastLen = len(line)
-		fmt.Fprintf(p.writer, "\r%s", line)
+		p.write("\r" + line)
 	case ProgressPlain:
-		fmt.Fprintln(p.writer, p.plainLine(rate))
+		p.write(p.plainLine(rate) + "\n")
 	}
 	p.draws++
 }

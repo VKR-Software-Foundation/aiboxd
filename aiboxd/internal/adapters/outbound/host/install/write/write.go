@@ -1,4 +1,4 @@
-package install
+package write
 
 import (
 	"errors"
@@ -9,16 +9,17 @@ import (
 	"sync/atomic"
 
 	"aiboxd/internal/adapters/outbound/host/assets/fetch"
+	"aiboxd/internal/adapters/outbound/host/install/options"
 )
 
 // file copies src to dst with mode, streaming through the seam so a large asset
 // (p1.erofs is ~97.5 MB) is never buffered whole in memory.
-func file(opts *Opts, src, dst string, mode os.FileMode, stderr io.Writer) int {
-	fs := opts.fs()
+func File(opts *options.Opts, src, dst string, mode os.FileMode, stderr io.Writer) int {
+	fs := options.ResolveFS(opts)
 	srcFile, err := fs.Open(src)
 	if err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: read %s: %v\n", src, err)
-		return ExitFail
+		return options.ExitFail
 	}
 	defer fs.CloseFile(srcFile)
 	var total int64
@@ -30,69 +31,78 @@ func file(opts *Opts, src, dst string, mode os.FileMode, stderr io.Writer) int {
 		cfg.Writer = stderr
 	}
 	progress := fetch.NewProgress(filepath.Base(dst), total, cfg)
-	return writeAtomic(opts, dst, mode, "copy", func(tmp *os.File) error {
+	code := writeAtomic(opts, opts.Under(dst), mode, "copy", func(tmp *os.File) error {
 		_, err := fs.CopyProgress(tmp, srcFile, progress)
-		progress.Done()
 		return err
 	}, stderr)
+	if code == options.ExitOK {
+		progress.Done()
+	}
+	return code
 }
 
-// content writes body to dst atomically: a temp file in the destination
+// Content writes body to dst atomically: a temp file in the destination
 // directory, fsync'd and renamed, so an interrupted install cannot leave a
 // half-written file a service would try to execute. The destination directory is
 // fsync'd after the rename, so the new NAME is durable too and not only the file
 // it points at.
-func content(opts *Opts, dst, body string, mode os.FileMode, stderr io.Writer) int {
-	fs := opts.fs()
-	return writeAtomic(opts, dst, mode, "write", func(tmp *os.File) error {
-		return writeString(fs, tmp, body)
+func Content(opts *options.Opts, dst, body string, mode os.FileMode, stderr io.Writer) int {
+	return ContentAt(opts, opts.Under(dst), body, mode, stderr)
+}
+
+// ContentAt is Content for an already-resolved path under DESTDIR, used when
+// the destination is a symlink's target rather than an install path.
+func ContentAt(opts *options.Opts, full, body string, mode os.FileMode, stderr io.Writer) int {
+	fs := options.ResolveFS(opts)
+	return writeAtomic(opts, full, mode, "write", func(tmp *os.File) error {
+		return options.WriteBody(fs, tmp, body)
 	}, stderr)
 }
 
 // writeAtomic is the shared atomic-write path for string bodies and streamed
-// file copies. The temp file is always removed on failure.
-func writeAtomic(opts *Opts, dst string, mode os.FileMode, verb string, fill func(tmp *os.File) error, stderr io.Writer) int {
-	full := opts.Under(dst)
-	fs := opts.fs()
+// file copies. full is the destination path (already under DESTDIR). The temp
+// file is always removed on failure.
+func writeAtomic(opts *options.Opts, full string, mode os.FileMode, verb string, fill func(tmp *os.File) error, stderr io.Writer) int {
+	fs := options.ResolveFS(opts)
 	if err := fs.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: mkdir %s: %v\n", filepath.Dir(full), err)
-		return ExitFail
+		return options.ExitFail
 	}
 	tmp, err := fs.CreateTemp(filepath.Dir(full), ".aiboxd-install-*")
 	if err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: temp file: %v\n", err)
-		return ExitFail
+		return options.ExitFail
 	}
 	defer fs.Remove(tmp.Name())
 
 	if err := fill(tmp); err != nil {
 		fs.CloseFile(tmp)
 		fmt.Fprintf(stderr, "aiboxd install: %s %s: %v\n", verb, full, err)
-		return ExitFail
+		return options.ExitFail
 	}
-	if err := chmodFile(fs, tmp, mode); err != nil {
+	if err := options.ChmodFile(fs, tmp, mode); err != nil {
 		fs.CloseFile(tmp)
 		fmt.Fprintf(stderr, "aiboxd install: chmod %s: %v\n", full, err)
-		return ExitFail
+		return options.ExitFail
 	}
 	if err := fs.SyncFile(tmp); err != nil {
 		fs.CloseFile(tmp)
 		fmt.Fprintf(stderr, "aiboxd install: fsync %s: %v\n", full, err)
-		return ExitFail
+		return options.ExitFail
 	}
 	if err := fs.CloseFile(tmp); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: close %s: %v\n", full, err)
-		return ExitFail
+		return options.ExitFail
 	}
 	if err := fs.Rename(tmp.Name(), full); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: rename into %s: %v\n", full, err)
-		return ExitFail
+		return options.ExitFail
 	}
 	if err := fs.SyncDir(filepath.Dir(full)); err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: fsync %s: %v\n", filepath.Dir(full), err)
-		return ExitFail
+		return options.ExitFail
 	}
-	return ExitOK
+	return options.ExitOK
 }
 
 // symlinkTempSeq makes temp link names unique within this process; the pid
@@ -115,10 +125,10 @@ func tempLinkPath(full string) string {
 //
 // The temp link is created directly with symlink(2) at a unique non-existent
 // name, retrying on EEXIST; no temp file is pre-created at that name.
-func Symlink(opts *Opts, linkPath, target string) error {
+func Symlink(opts *options.Opts, linkPath, target string) error {
 	full := opts.Under(linkPath)
 	dir := filepath.Dir(full)
-	fs := opts.fs()
+	fs := options.ResolveFS(opts)
 	if err := fs.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

@@ -1,4 +1,4 @@
-package install
+package preflight
 
 import (
 	"errors"
@@ -7,14 +7,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"aiboxd/internal/adapters/outbound/host/install/config"
+	"aiboxd/internal/adapters/outbound/host/install/options"
 )
 
 // preflightAssets refuses a missing, non-regular or unreadable asset and a
 // dangling kernel link before any write, so a failed install leaves nothing
 // behind.
-func preflightAssets(opts *Opts, stderr io.Writer) int {
+func PreflightAssets(opts *options.Opts, stderr io.Writer) int {
 	failed := false
-	for _, rel := range planAssetsFor(opts) {
+	for _, rel := range options.PlanAssets(opts) {
 		p := filepath.Join(opts.AssetsDir, rel)
 		fi, err := os.Lstat(p)
 		if err != nil {
@@ -22,7 +25,7 @@ func preflightAssets(opts *Opts, stderr io.Writer) int {
 			failed = true
 			continue
 		}
-		if rel == kernelLinkRel {
+		if rel == options.KernelLinkRel {
 			if _, err := os.Stat(p); err != nil {
 				fmt.Fprintf(stderr, "MISSING: %s (dangling kernel symlink: %v)\n", p, err)
 				failed = true
@@ -45,49 +48,86 @@ func preflightAssets(opts *Opts, stderr io.Writer) int {
 	if failed {
 		fmt.Fprintf(stderr, "FAILED: the asset tree %s/ is incomplete; run 'aiboxd assets fetch'\n", opts.AssetsDir)
 		fmt.Fprintln(stderr, "        (installing a unit now would give systemd a service that cannot start)")
-		return ExitFail
+		return options.ExitFail
 	}
-	return ExitOK
+	return options.ExitOK
 }
 
-// preflightConfig checks config.toml before any write: absent means it will be
-// created; an existing path must resolve (no dangling symlink) to a readable
-// regular file, which an upgrade preserves. It reports the existing body and
-// whether a valid config already exists.
-func preflightConfig(opts *Opts, stderr io.Writer) ([]byte, bool, os.FileMode, int) {
+// PreflightConfig checks config.toml before any write: absent means it will be
+// created; an existing path must resolve (no dangling symlink, one hop only) to
+// a readable regular file, which an upgrade preserves. It reports the existing
+// body, whether a valid config already exists, its mode, and the resolved target
+// path when the config is a symlink so the atomic rewrite lands on the target
+// and the link survives.
+func PreflightConfig(opts *options.Opts, stderr io.Writer) ([]byte, bool, os.FileMode, string, int) {
 	full := opts.Under(filepath.Join(opts.ConfigDir, "config.toml"))
-	fi, err := opts.fs().Lstat(full)
+	fi, err := options.ResolveFS(opts).Lstat(full)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, 0, ExitOK
+		return nil, false, 0, "", options.ExitOK
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: stat %s: %v\n", full, err)
-		return nil, false, 0, ExitFail
+		return nil, false, 0, "", options.ExitFail
 	}
+	resolved := ""
 	if fi.Mode()&os.ModeSymlink != 0 {
-		target, serr := os.Stat(full)
-		if serr != nil {
-			fmt.Fprintf(stderr, "aiboxd install: %s is a dangling symlink: %v\n", full, serr)
-			return nil, false, 0, ExitFail
+		target, terr := resolveConfigSymlinkTarget(opts, full)
+		if terr != nil {
+			fmt.Fprintf(stderr, "aiboxd install: %v\n", terr)
+			return nil, false, 0, "", options.ExitFail
 		}
-		fi = target
+		tfi, lerr := os.Lstat(target)
+		if lerr != nil {
+			fmt.Fprintf(stderr, "aiboxd install: %s is a dangling symlink: %v\n", full, lerr)
+			return nil, false, 0, "", options.ExitFail
+		}
+		if tfi.Mode()&os.ModeSymlink != 0 {
+			fmt.Fprintf(stderr, "aiboxd install: %s points at %s, which is itself a symlink; refusing to follow more than one hop\n", full, target)
+			return nil, false, 0, "", options.ExitFail
+		}
+		fi = tfi
+		resolved = target
 	}
 	if !fi.Mode().IsRegular() {
 		fmt.Fprintf(stderr, "aiboxd install: %s exists but is not a regular file (mode %v)\n", full, fi.Mode())
-		return nil, false, 0, ExitFail
+		return nil, false, 0, "", options.ExitFail
 	}
 	f, err := os.Open(full)
 	if err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: %s exists but is not readable: %v\n", full, err)
-		return nil, true, 0, ExitFail
+		return nil, true, 0, "", options.ExitFail
 	}
 	defer f.Close()
 	body, err := io.ReadAll(f)
 	if err != nil {
 		fmt.Fprintf(stderr, "aiboxd install: read %s: %v\n", full, err)
-		return nil, true, 0, ExitFail
+		return nil, true, 0, "", options.ExitFail
 	}
-	return body, true, fi.Mode().Perm(), ExitOK
+	return body, true, fi.Mode().Perm(), resolved, options.ExitOK
+}
+
+// resolveConfigSymlinkTarget resolves one symlink hop at full. A relative
+// target resolves against the link's directory; an absolute target names an
+// install path, which under DESTDIR maps into the staged tree unless it already
+// points inside it. A link to a path outside the install tree is still followed:
+// that is what the operator asked for by linking.
+func resolveConfigSymlinkTarget(opts *options.Opts, full string) (string, error) {
+	link, err := os.Readlink(full)
+	if err != nil {
+		return "", fmt.Errorf("read symlink %s: %w", full, err)
+	}
+	target := link
+	if filepath.IsAbs(target) {
+		if opts.DestDir != "" {
+			cleanDest := filepath.Clean(opts.DestDir)
+			if target != cleanDest && !strings.HasPrefix(target, cleanDest+string(filepath.Separator)) {
+				target = opts.Under(target)
+			}
+		}
+	} else {
+		target = filepath.Join(filepath.Dir(full), target)
+	}
+	return filepath.Clean(target), nil
 }
 
 // resolvedAssetsPrefix is the asset root install WOULD choose for these options.
@@ -102,14 +142,14 @@ func preflightConfig(opts *Opts, stderr io.Writer) ([]byte, bool, os.FileMode, i
 // change between install and uninstall, and recomputing then targets a tree
 // install never wrote. Uninstall goes through uninstallAssetsPrefix, which reads
 // the prefix install recorded.
-func resolvedAssetsPrefix(opts *Opts) string {
-	if opts.AssetsPrefix != InstalledAssetsDir {
+func ResolvedAssetsPrefix(opts *options.Opts) string {
+	if opts.AssetsPrefix != options.InstalledAssetsDir {
 		return opts.AssetsPrefix
 	}
-	if err := opts.fs().Writable(opts.Under(InstalledAssetsDir)); err == nil {
-		return InstalledAssetsDir
+	if err := options.ResolveFS(opts).Writable(opts.Under(options.InstalledAssetsDir)); err == nil {
+		return options.InstalledAssetsDir
 	}
-	return filepath.Join(resolvedStateDir(opts), "assets")
+	return filepath.Join(options.ResolvedStateDir(opts), "assets")
 }
 
 // assetsDirFlag is the ExecStart flag that records the installed asset root.
@@ -128,7 +168,7 @@ type assetsPrefixRecord struct {
 
 // unitsRecordingPrefix returns the unit file paths that may carry the record,
 // the paths install actually wrote for these options.
-func unitsRecordingPrefix(opts *Opts) []string {
+func unitsRecordingPrefix(opts *options.Opts) []string {
 	return []string{filepath.Join(opts.ResolvedUnitDir(), "aiboxd.service")}
 }
 
@@ -142,10 +182,12 @@ func unitsRecordingPrefix(opts *Opts) []string {
 // its shape, and purgeTarget for DESTDIR containment. An unusable record is an
 // error, never a quiet fallback: falling back would remove from a tree the
 // record contradicts.
-func assetsPrefixRecordAt(opts *Opts) assetsPrefixRecord {
-	fs := opts.fs()
+func AssetsPrefixRecordAt(opts *options.Opts) assetsPrefixRecord {
+	fs := options.ResolveFS(opts)
 	var firstErr error
-	for _, rel := range append(unitsRecordingPrefix(opts), filepath.Join(opts.ConfigDir, "config.toml")) {
+	files := append([]string{}, unitsRecordingPrefix(opts)...)
+	files = append(files, filepath.Join(opts.ConfigDir, "config.toml"))
+	for _, rel := range files {
 		full := opts.Under(rel)
 		body, err := fs.Open(full)
 		if errors.Is(err, os.ErrNotExist) {
@@ -165,11 +207,11 @@ func assetsPrefixRecordAt(opts *Opts) assetsPrefixRecord {
 			}
 			continue
 		}
-		path := recordedPrefixIn(rel, string(text))
+		path := RecordedPrefixIn(rel, string(text))
 		if path == "" {
 			continue
 		}
-		if err := validatePath("assets prefix recorded in "+full, path); err != nil {
+		if err := ValidatePath("assets prefix recorded in "+full, path); err != nil {
 			return assetsPrefixRecord{err: err}
 		}
 		return assetsPrefixRecord{prefix: path, found: true}
@@ -183,7 +225,7 @@ func assetsPrefixRecordAt(opts *Opts) assetsPrefixRecord {
 // recordedPrefixIn extracts the asset prefix from one recorded file: the
 // `-assets-dir=` operand of a unit's ExecStart, or the `assets-dir = "..."` value
 // of a config.
-func recordedPrefixIn(name, body string) string {
+func RecordedPrefixIn(name, body string) string {
 	if strings.HasSuffix(name, ".service") {
 		for _, line := range strings.Split(body, "\n") {
 			if !strings.HasPrefix(strings.TrimSpace(line), "ExecStart=") {
@@ -197,22 +239,30 @@ func recordedPrefixIn(name, body string) string {
 		}
 		return ""
 	}
-	for _, line := range strings.Split(body, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		eq := strings.Index(trimmed, "=")
-		if eq < 0 || strings.TrimSpace(trimmed[:eq]) != "assets-dir" {
-			continue
-		}
-		value := strings.TrimSpace(trimmed[eq+1:])
-		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
-			return value[1 : len(value)-1]
-		}
+	if value, ok := config.TopLevelValue(body, "assets-dir"); ok {
 		return value
 	}
 	return ""
+}
+
+// RecordedUnitAssetsPrefix is the asset prefix an earlier install recorded in
+// the unit's ExecStart for these options, or "" when there is no unit or no
+// record. Install reads it before rewriting the unit so a relocated config is
+// matched against what install itself last recorded, never the operator's own
+// config value.
+func RecordedUnitAssetsPrefix(opts *options.Opts) string {
+	fs := options.ResolveFS(opts)
+	full := opts.Under(unitsRecordingPrefix(opts)[0])
+	f, err := fs.Open(full)
+	if err != nil {
+		return ""
+	}
+	text, rerr := io.ReadAll(f)
+	fs.CloseFile(f)
+	if rerr != nil {
+		return ""
+	}
+	return RecordedPrefixIn("aiboxd.service", string(text))
 }
 
 // uninstallAssetsPrefix is the asset root an uninstall removes from: the prefix
@@ -223,21 +273,21 @@ func recordedPrefixIn(name, body string) string {
 // An unusable record falls back to the session's -assets-prefix, never to the
 // <StateDir>/assets relocation: that relocation is install's write-time choice
 // and removing from it on a guess is how the wrong tree gets deleted.
-func uninstallAssetsPrefix(opts *Opts) string {
-	rec := assetsPrefixRecordAt(opts)
+func UninstallAssetsPrefix(opts *options.Opts) string {
+	rec := AssetsPrefixRecordAt(opts)
 	if rec.err != nil {
 		return opts.AssetsPrefix
 	}
 	if rec.found {
 		return rec.prefix
 	}
-	return resolvedAssetsPrefix(opts)
+	return ResolvedAssetsPrefix(opts)
 }
 
 // preflightWritable refuses an unwritable destination directory before any
 // write, so a failed install cannot leave a config or unit naming a tree it
 // could not create.
-func preflightWritable(opts *Opts, assetsPrefix string, stderr io.Writer) int {
+func PreflightWritable(opts *options.Opts, assetsPrefix string, stderr io.Writer) int {
 	type dest struct{ kind, path string }
 	dirs := []dest{
 		{"bin directory", filepath.Join(opts.Prefix, "bin")},
@@ -245,10 +295,10 @@ func preflightWritable(opts *Opts, assetsPrefix string, stderr io.Writer) int {
 		{"config directory", opts.ConfigDir},
 		{"assets directory", assetsPrefix},
 	}
-	for _, d := range runtimeDirs(opts) {
+	for _, d := range options.RuntimeDirs(opts) {
 		dirs = append(dirs, dest{"runtime directory", d})
 	}
-	fs := opts.fs()
+	fs := options.ResolveFS(opts)
 	failed := false
 	for _, d := range dirs {
 		p := opts.Under(d.path)
@@ -259,7 +309,7 @@ func preflightWritable(opts *Opts, assetsPrefix string, stderr io.Writer) int {
 	}
 	if failed {
 		fmt.Fprintln(stderr, "FAILED: refusing to install into an unwritable destination; nothing was written")
-		return ExitFail
+		return options.ExitFail
 	}
-	return ExitOK
+	return options.ExitOK
 }

@@ -1,24 +1,16 @@
-package install
+package write
 
 import (
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"aiboxd/internal/adapters/outbound/host/install/options"
 )
 
-// purgePaths is what -purge adds: config.toml, the state tree and the log file.
-func purgePaths(opts *Opts) []string {
-	return []string{
-		filepath.Join(opts.ConfigDir, "config.toml"),
-		resolvedStateDir(opts),
-		resolvedLogFile(opts),
-	}
-}
-
 // removeStagedTarget removes full under the DESTDIR root, never following links.
-func removeStagedTarget(opts *Opts, root *os.Root, full string, recursive bool) (bool, error) {
+func RemoveStagedTarget(opts *options.Opts, root *os.Root, full string, recursive bool) (bool, error) {
 	if root == nil {
 		if !recursive {
 			if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -31,7 +23,7 @@ func removeStagedTarget(opts *Opts, root *os.Root, full string, recursive bool) 
 	rel, err := filepath.Rel(filepath.Clean(opts.DestDir), full)
 	if err != nil {
 		return false, err
-	} else if err := rejectSymlinkComponents(root, rel); err != nil {
+	} else if err := options.RejectSymlinkComponents(root, rel); err != nil {
 		return false, err
 	}
 	if !recursive {
@@ -43,24 +35,8 @@ func removeStagedTarget(opts *Opts, root *os.Root, full string, recursive bool) 
 	return removeInRoot(opts, root, rel)
 }
 
-// rejectSymlinkComponents refuses a symlinked parent component in rel.
-func rejectSymlinkComponents(root *os.Root, rel string) error {
-	parts := strings.Split(rel, string(filepath.Separator))
-	for i := 1; i < len(parts); i++ {
-		p := filepath.Join(parts[:i]...)
-		if fi, err := root.Lstat(p); errors.Is(err, os.ErrNotExist) {
-			return nil
-		} else if err != nil {
-			return err
-		} else if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s is a symlink; refusing to traverse under DESTDIR", p)
-		}
-	}
-	return nil
-}
-
 // removeTree removes path recursively via opened roots, never following symlinks.
-func removeTree(opts *Opts, path string) (bool, error) {
+func removeTree(opts *options.Opts, path string) (bool, error) {
 	parent, err := os.OpenRoot(filepath.Dir(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -73,7 +49,7 @@ func removeTree(opts *Opts, path string) (bool, error) {
 }
 
 // sameFile is the identity check removeInRoot uses against directory swaps.
-func sameFile(opts *Opts, a, b os.FileInfo) bool {
+func sameFile(opts *options.Opts, a, b os.FileInfo) bool {
 	if opts != nil && opts.SameFile != nil {
 		return opts.SameFile(a, b)
 	}
@@ -81,7 +57,7 @@ func sameFile(opts *Opts, a, b os.FileInfo) bool {
 }
 
 // removeInRoot removes name relative to root, refusing a directory swapped to a link.
-func removeInRoot(opts *Opts, root *os.Root, name string) (bool, error) {
+func removeInRoot(opts *options.Opts, root *os.Root, name string) (bool, error) {
 	fi, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil

@@ -36,4 +36,9 @@ var (
 
 	// ErrInvalidPort names a port declaration outside 1..65535.
 	ErrInvalidPort = errors.New("invalid port")
+
+	// ErrInvalidEnv names an environment KEY outside [A-Za-z_][A-Za-z0-9_]*.
+	// Values are unrestricted: the OCI spec joins KEY=VALUE verbatim, so only
+	// the key can corrupt the container environment.
+	ErrInvalidEnv = errors.New("invalid env key")
 )

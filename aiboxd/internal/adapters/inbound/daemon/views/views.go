@@ -111,6 +111,14 @@ func (s *Store) Get(id string) (View, bool) {
 	return v, true
 }
 
+// Delete removes the view for id, if one was recorded. The delete route calls
+// it so a removed sandbox is no longer enumerated by this store.
+func (s *Store) Delete(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, id)
+}
+
 // All returns every recorded view, ordered by sequence, with each env map
 // copied. The order is the list order, so a list response is stable.
 func (s *Store) All() []View {

@@ -6,6 +6,7 @@ import (
 	"aiboxd/internal/adapters/inbound/cli/daemonverbs/help"
 	"aiboxd/internal/adapters/inbound/cli/testhelp"
 	"flag"
+	"os"
 	"strings"
 	"testing"
 )
@@ -114,6 +115,56 @@ func TestFsGroupPageShowsOnlyConnectionFlags(t *testing.T) {
 	for _, name := range []string{"backend", "chroot-base", "cache-dir", "max-sandboxes", "source", "cwd", "mode"} {
 		if strings.Contains(options, "-"+name) {
 			t.Errorf("fs -h GLOBAL OPTIONS documents -%s, which is not a group-level flag:\n%s", name, options)
+		}
+	}
+}
+
+// TestDeleteHelpSaysForceStopsTheSandbox: the daemon's teardown stops a running
+// sandbox as part of the delete, so -force does NOT delete it "without stopping
+// it first". The description must say the sandbox is stopped as part of the
+// delete, on both the delete and sandbox delete pages and on the flag itself.
+func TestDeleteHelpSaysForceStopsTheSandbox(t *testing.T) {
+	for _, verb := range []string{"delete", "sandbox delete"} {
+		page := help.VerbUsage(verb)
+		if strings.Contains(page, "without stopping") {
+			t.Errorf("%s -h still claims -force skips stopping:\n%s", verb, page)
+		}
+		if !strings.Contains(strings.ToLower(page), "stop") {
+			t.Errorf("%s -h does not say the running sandbox is stopped as part of the delete:\n%s", verb, page)
+		}
+	}
+	usage := flags.PageFlagSet("delete").Lookup("force").Usage
+	if strings.Contains(usage, "without stopping") {
+		t.Errorf("-force usage still claims it deletes without stopping: %q", usage)
+	}
+	if !strings.Contains(strings.ToLower(usage), "stop") {
+		t.Errorf("-force usage does not say the sandbox is stopped: %q", usage)
+	}
+}
+
+// TestFlagsHeaderNamesEveryDaemonVerb pins L8: the flags.go header must name
+// every daemon verb the file registers, not "the five verbs" with a partial
+// list.
+func TestFlagsHeaderNamesEveryDaemonVerb(t *testing.T) {
+	b, err := os.ReadFile("../flags/flags.go")
+	if err != nil {
+		t.Fatalf("read flags.go: %v", err)
+	}
+	src := string(b)
+	start := strings.Index(src, "// This file")
+	if start < 0 {
+		t.Fatal("flags.go has no leading file comment")
+	}
+	header := src[start:]
+	if i := strings.Index(header, "\n\n"); i >= 0 {
+		header = header[:i]
+	}
+	if strings.Contains(header, "five verbs") {
+		t.Errorf("flags.go header still says \"five verbs\":\n%s", header)
+	}
+	for _, verb := range []string{"create", "list", "get", "exec", "stop", "start", "delete", "stdin", "logs", "fs"} {
+		if !strings.Contains(header, "`"+verb+"`") {
+			t.Errorf("flags.go header does not name %q:\n%s", verb, header)
 		}
 	}
 }

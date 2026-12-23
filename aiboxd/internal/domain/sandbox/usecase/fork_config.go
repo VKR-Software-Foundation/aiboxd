@@ -16,6 +16,5 @@ func applyForkConfig(sb, src *model.Sandbox, cmd ForkCommand) error {
 	if err := sb.SetPorts(ports); err != nil {
 		return err
 	}
-	sb.SetEnv(env)
-	return nil
+	return sb.SetEnv(env)
 }

@@ -54,10 +54,42 @@ func (s *Sandbox) SetPorts(ports []int) error {
 	})
 }
 
+// ValidateEnv refuses any env KEY outside [A-Za-z_][A-Za-z0-9_]*, naming the
+// offending key. Values are not validated: the entry splits at the first '=',
+// so a value may hold '=', spaces and newlines.
+func ValidateEnv(env map[string]string) error {
+	for k := range env {
+		if !validEnvKey(k) {
+			return fmt.Errorf("%w: %q is not a key matching [A-Za-z_][A-Za-z0-9_]*", ErrInvalidEnv, k)
+		}
+	}
+	return nil
+}
+
+func validEnvKey(k string) bool {
+	if k == "" {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		switch {
+		case c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'):
+		case i > 0 && c >= '0' && c <= '9':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // SetEnv replaces the environment through the mutation path so persistence
-// observers fire. An empty map clears it.
-func (s *Sandbox) SetEnv(env map[string]string) {
-	_ = s.mutate(func() error {
+// observers fire. An empty map clears it. An invalid key is refused before
+// any mutation, so the aggregate and the observer stay untouched.
+func (s *Sandbox) SetEnv(env map[string]string) error {
+	if err := ValidateEnv(env); err != nil {
+		return err
+	}
+	return s.mutate(func() error {
 		s.env = cloneEnv(env)
 		return nil
 	})

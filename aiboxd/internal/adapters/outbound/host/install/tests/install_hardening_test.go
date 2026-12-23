@@ -324,6 +324,106 @@ func TestInstallRefusesDanglingConfigSymlinkBeforeWriting(t *testing.T) {
 	}
 }
 
+// TestInstallPreservesConfigSymlinkAndWritesTarget pins H3: when config.toml
+// is a symlink, the atomic rewrite must land on the link's target so the link
+// survives and the target holds the new content.
+func TestInstallPreservesConfigSymlinkAndWritesTarget(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	target := filepath.Join(dest, "etc/shared/config.toml")
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("mkdir target dir: %v", err)
+	}
+	if err := os.WriteFile(target, []byte("backend = \"fake\"\n"), 0o640); err != nil {
+		t.Fatalf("seed target: %v", err)
+	}
+	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	const link = "../shared/config.toml"
+	if err := os.Symlink(link, cfg); err != nil {
+		t.Fatalf("seed config symlink: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+	opts.Backend = "real"
+	opts.BackendSet = true
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
+		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
+	}
+	fi, err := os.Lstat(cfg)
+	if err != nil {
+		t.Fatalf("lstat config: %v", err)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("install replaced the config.toml symlink with a regular file (mode %v)", fi.Mode())
+	}
+	if got, err := os.Readlink(cfg); err != nil || got != link {
+		t.Errorf("config.toml symlink target = %q, %v; want %q", got, err, link)
+	}
+	if got := string(readFile(t, target)); got != "backend = \"real\"\n" {
+		t.Errorf("symlink target body = %q, want rewritten backend", got)
+	}
+}
+
+// TestInstallRefusesConfigSymlinkToSymlinkBeforeWriting pins H3's one-hop
+// rule: a config symlink whose target is itself a symlink is refused before
+// any write.
+func TestInstallRefusesConfigSymlinkToSymlinkBeforeWriting(t *testing.T) {
+	assets := seedInstallAssets(t)
+	bin := writeStandInBinary(t)
+	dest := t.TempDir()
+	dir := filepath.Join(dest, "etc/aiboxd")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	real := filepath.Join(dir, "real.toml")
+	if err := os.WriteFile(real, []byte("backend = \"fake\"\n"), 0o644); err != nil {
+		t.Fatalf("seed real config: %v", err)
+	}
+	if err := os.Symlink("real.toml", filepath.Join(dir, "link.toml")); err != nil {
+		t.Fatalf("seed second hop: %v", err)
+	}
+	if err := os.Symlink("link.toml", filepath.Join(dir, "config.toml")); err != nil {
+		t.Fatalf("seed config symlink: %v", err)
+	}
+	opts := installOptions(assets, dest)
+	opts.BinarySource = bin
+
+	var out, errb bytes.Buffer
+	if code := install.Run(opts, &out, &errb); code != install.ExitFail {
+		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitFail, out.String(), errb.String())
+	}
+	if !strings.Contains(strings.ToLower(errb.String()), "symlink") {
+		t.Errorf("refusal does not name the symlink target:\n%s", errb.String())
+	}
+	if _, err := os.Lstat(filepath.Join(dest, "usr/local/bin/aiboxd")); err == nil {
+		t.Errorf("install wrote the binary despite the two-hop config symlink")
+	}
+}
+
+// TestInstallSourceDerivesCountAndCopiesRecordPaths pins two install
+// nitpicks: the summary count is derived from the plan rather than a literal
+// "(5 files)", and the recorded-prefix path list is copied explicitly before
+// appending.
+func TestInstallSourceDerivesCountAndCopiesRecordPaths(t *testing.T) {
+	installSrc := string(readFile(t, filepath.Join("..", "install.go")))
+	if strings.Contains(installSrc, "(5 files)") {
+		t.Errorf("install.go still hardcodes the asset count in its summary")
+	}
+	if !strings.Contains(installSrc, "len(planAssetsFor(opts))") {
+		t.Errorf("install.go summary does not derive the asset count from planAssetsFor")
+	}
+	preflightSrc := string(readFile(t, filepath.Join("..", "preflight", "preflight.go")))
+	if strings.Contains(preflightSrc, "append(unitsRecordingPrefix(opts),") {
+		t.Errorf("preflight.go still appends directly onto unitsRecordingPrefix's slice")
+	}
+}
+
 // TestInstallReportsPreservedConfigTomlTruthfully: an existing readable
 // regular config.toml is preserved and the summary still names it.
 func TestInstallReportsPreservedConfigTomlTruthfully(t *testing.T) {

@@ -34,7 +34,7 @@ func TestDeleteIsIdempotentOrNotFound(t *testing.T) {
 	h := newHarness(t)
 	h.create(t, "gone")
 
-	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/gone", nil)
+	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/gone?force=true", nil)
 	wantStatus(t, rec, http.StatusOK)
 
 	rec = h.do(t, http.MethodDelete, "/v2/sandboxes/gone", nil)
@@ -49,6 +49,32 @@ func TestDeleteIsIdempotentOrNotFound(t *testing.T) {
 	}
 }
 
+// TestDeleteRunningSandboxRequiresForceOptIn: the running-sandbox refusal is
+// enforced by the SERVER, not only the CLI: a DELETE of a running sandbox
+// without force=true answers 409 and changes nothing, and the same request
+// with force=true removes it.
+func TestDeleteRunningSandboxRequiresForceOptIn(t *testing.T) {
+	h := newHarness(t)
+	h.create(t, "running-one")
+
+	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/running-one", nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("DELETE running without force: status = %d, want 409; body %s", rec.Code, rec.Body.String())
+	}
+	if got := errorCode(t, rec); got != httpx.CodeSandboxRunning {
+		t.Errorf("error.code = %q, want %q", got, httpx.CodeSandboxRunning)
+	}
+	rec = h.get(t, "/v2/sandboxes/running-one")
+	wantStatus(t, rec, http.StatusOK)
+
+	rec = h.do(t, http.MethodDelete, "/v2/sandboxes/running-one?force=true", nil)
+	wantStatus(t, rec, http.StatusOK)
+	rec = h.get(t, "/v2/sandboxes/running-one")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET after forced DELETE: status = %d, want 404; body %s", rec.Code, rec.Body.String())
+	}
+}
+
 // TestDeleteResponseParsesAsUpdateSandboxResponse: the SDK's delete() still runs
 // the response validator (UpdateSandboxResponse = {sandbox: Sandbox, routes?}),
 // so the body must be the full sandbox object with every required field, a
@@ -58,7 +84,7 @@ func TestDeleteResponseParsesAsUpdateSandboxResponse(t *testing.T) {
 	h := newHarness(t)
 	h.create(t, "parse-me")
 
-	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/parse-me", nil)
+	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/parse-me?force=true", nil)
 	wantStatus(t, rec, http.StatusOK)
 
 	var body daemon.UpdateSandboxResponse
@@ -110,6 +136,29 @@ func TestDeleteResponseParsesAsUpdateSandboxResponse(t *testing.T) {
 	}
 }
 
+// TestDeleteRemovesTheViewFromTheStore: deleting a sandbox must remove its
+// view rather than storing a stale one, so the view store neither gets nor
+// enumerates the deleted sandbox afterwards.
+func TestDeleteRemovesTheViewFromTheStore(t *testing.T) {
+	h := newHarness(t)
+	h.create(t, "viewed")
+	if _, ok := h.srv.Views.Get("viewed"); !ok {
+		t.Fatal("fixture: create did not record a view")
+	}
+
+	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/viewed?force=true", nil)
+	wantStatus(t, rec, http.StatusOK)
+
+	if _, ok := h.srv.Views.Get("viewed"); ok {
+		t.Error("view store still holds the deleted sandbox")
+	}
+	for _, v := range h.srv.Views.All() {
+		if v.SandboxID == "viewed" {
+			t.Errorf("view store still enumerates the deleted sandbox: %+v", v)
+		}
+	}
+}
+
 // TestDeleteRemovesFromPersistedManifest: the repo's delete must fire the
 // persistence hook outside its lock so the on-disk sandbox manifest stops naming
 // the removed aggregate. A restart after this delete must not restore it.
@@ -127,7 +176,7 @@ func TestDeleteRemovesFromPersistedManifest(t *testing.T) {
 		t.Fatalf("persisted sandboxes after create = %+v, want [persisted]", loaded.Sandboxes)
 	}
 
-	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/persisted", nil)
+	rec := h.do(t, http.MethodDelete, "/v2/sandboxes/persisted?force=true", nil)
 	wantStatus(t, rec, http.StatusOK)
 
 	loaded, err = store.Load()

@@ -53,4 +53,6 @@ const (
 	CodeSnapshotNotFound = transport.CodeSnapshotNotFound
 	// StdinChunkBytes is how much stdin one POST carries.
 	StdinChunkBytes = command.StdinChunkBytes
+	// StatusRunning is the wire status of a booting or ready sandbox.
+	StatusRunning = sandbox.StatusRunning
 )

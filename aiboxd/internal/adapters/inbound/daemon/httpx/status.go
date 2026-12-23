@@ -74,6 +74,12 @@ const (
 	// schema but cannot honour (persistent). Failing at the call that asks for
 	// the guarantee beats failing silently later.
 	CodeUnsupportedParameter = "unsupported_parameter"
+	// CodeSandboxRunning is the 409 for DELETE of a sandbox whose wire status is
+	// "running" (Booting or Ready) when the request did not opt in with
+	// force=true. The CLI's local gate gives the nicer message, but the server
+	// enforces the same refusal so an API or SDK caller cannot bypass it. It is
+	// not one of the SDK's resume signals, so withResume leaves it alone.
+	CodeSandboxRunning = "sandbox_running"
 	// CodeSandboxExists is the 409 for a create naming a sandbox that already
 	// exists, where the caller asked for a specific one. 409 and not 404: the
 	// SDK's getOrCreate reads 404 as "create one", so 404 here would be the
@@ -273,8 +279,8 @@ func StatusForCode(code string) int {
 	case CodeSandboxStopping, CodeSandboxSnapshotting:
 		// 422: the SDK's two transient signals (sandbox.js:47-48), retried.
 		return http.StatusUnprocessableEntity
-	case CodeSandboxNotResumable, CodeSandboxNotReady, CodeSandboxExists, CodeCommandNotFinished,
-		CodeGuestCommandFailed:
+	case CodeSandboxNotResumable, CodeSandboxNotReady, CodeSandboxExists, CodeSandboxRunning,
+		CodeCommandNotFinished, CodeGuestCommandFailed:
 		return http.StatusConflict
 	case CodeSandboxCapacityExhausted:
 		// 503, the one status meaning "valid request, cannot be served now". It
