@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"aiboxd/internal/adapters/inbound/daemon"
@@ -264,4 +265,61 @@ func TestListSessionsDedupesBySessionID(t *testing.T) {
 	if s.Status != wireStopped || s.CreatedAt != 1000 || s.RequestedAt != 1000 || s.UpdatedAt != 2000 {
 		t.Errorf("kept session %+v, want the recorded history (stopped, 1000/1000/2000)", s)
 	}
+}
+
+// TestListSessionsSortsByCreatedAtThenID pins both halves of the list
+// comparator: createdAt orders sessions with distinct timestamps, and the
+// session id breaks a createdAt tie. The records carry fixed timestamps so
+// neither branch depends on whether two creates land in the same wall-clock
+// millisecond.
+func TestListSessionsSortsByCreatedAtThenID(t *testing.T) {
+	seed := func(t *testing.T, h *harness, rec session.Record) {
+		t.Helper()
+		rec.Status = session.StatusStopped
+		if err := h.sessions.Append(rec); err != nil {
+			t.Fatalf("Append %q: %v", rec.ID, err)
+		}
+	}
+	listIDs := func(t *testing.T, h *harness, target string) []string {
+		t.Helper()
+		rec := h.get(t, target)
+		wantStatus(t, rec, http.StatusOK)
+		var body daemon.SessionsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: unmarshal: %v; body %s", target, err, rec.Body.String())
+		}
+		ids := make([]string, 0, len(body.Sessions))
+		for _, s := range body.Sessions {
+			ids = append(ids, s.ID)
+		}
+		return ids
+	}
+
+	t.Run("distinct createdAt orders by timestamp", func(t *testing.T) {
+		h := newHarness(t)
+		// The ids are deliberately in the opposite order to createdAt, so an
+		// id-ordered result cannot pass for a createdAt-ordered one.
+		seed(t, h, session.Record{ID: "sess_zeta_1", SandboxID: "zeta", CreatedAt: 1000})
+		seed(t, h, session.Record{ID: "sess_alpha_1", SandboxID: "alpha", CreatedAt: 2000})
+
+		if got, want := listIDs(t, h, "/v2/sandboxes/sessions?sortOrder=asc"), []string{"sess_zeta_1", "sess_alpha_1"}; !slices.Equal(got, want) {
+			t.Errorf("asc ids = %v, want %v", got, want)
+		}
+		if got, want := listIDs(t, h, "/v2/sandboxes/sessions?sortOrder=desc"), []string{"sess_alpha_1", "sess_zeta_1"}; !slices.Equal(got, want) {
+			t.Errorf("desc ids = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("equal createdAt breaks tie by id", func(t *testing.T) {
+		h := newHarness(t)
+		seed(t, h, session.Record{ID: "sess_beta_1", SandboxID: "beta", CreatedAt: 3000})
+		seed(t, h, session.Record{ID: "sess_alpha_1", SandboxID: "alpha", CreatedAt: 3000})
+
+		if got, want := listIDs(t, h, "/v2/sandboxes/sessions?sortOrder=asc"), []string{"sess_alpha_1", "sess_beta_1"}; !slices.Equal(got, want) {
+			t.Errorf("asc ids = %v, want %v", got, want)
+		}
+		if got, want := listIDs(t, h, "/v2/sandboxes/sessions?sortOrder=desc"), []string{"sess_beta_1", "sess_alpha_1"}; !slices.Equal(got, want) {
+			t.Errorf("desc ids = %v, want %v", got, want)
+		}
+	})
 }

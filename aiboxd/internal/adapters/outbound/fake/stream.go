@@ -280,10 +280,11 @@ func (st *execStream) pump() {
 		out := make([]byte, len(chunk))
 		copy(out, chunk)
 		select {
-		case st.stdout <- out:
 		case <-st.closed:
 			return
+		default:
 		}
+		st.stdout <- out
 	}
 }
 

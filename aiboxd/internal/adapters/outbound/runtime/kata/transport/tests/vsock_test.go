@@ -242,6 +242,87 @@ func (l *singleConnListener) Close() error {
 
 func (l *singleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }
 
+type testAddr string
+
+func (a testAddr) Network() string { return "test" }
+func (a testAddr) String() string  { return string(a) }
+
+// deadlineReadConn accepts every write and blocks reads until the connection's
+// deadline expires, so the read-timeout path cannot race the CONNECT write.
+type deadlineReadConn struct {
+	mu        sync.Mutex
+	deadline  time.Time
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func newDeadlineReadConn() *deadlineReadConn {
+	return &deadlineReadConn{closed: make(chan struct{})}
+}
+
+func (c *deadlineReadConn) Read([]byte) (int, error) {
+	c.mu.Lock()
+	deadline := c.deadline
+	c.mu.Unlock()
+	if deadline.IsZero() {
+		<-c.closed
+		return 0, io.EOF
+	}
+	wait := time.Until(deadline)
+	if wait <= 0 {
+		return 0, &net.OpError{Op: "read", Net: "test", Err: os.ErrDeadlineExceeded}
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-c.closed:
+		return 0, io.EOF
+	case <-timer.C:
+		return 0, &net.OpError{Op: "read", Net: "test", Err: os.ErrDeadlineExceeded}
+	}
+}
+
+func (c *deadlineReadConn) Write(p []byte) (int, error) { return len(p), nil }
+
+func (c *deadlineReadConn) Close() error {
+	c.closeOnce.Do(func() { close(c.closed) })
+	return nil
+}
+
+func (c *deadlineReadConn) LocalAddr() net.Addr  { return testAddr("local") }
+func (c *deadlineReadConn) RemoteAddr() net.Addr { return testAddr("remote") }
+
+func (c *deadlineReadConn) SetDeadline(t time.Time) error {
+	c.mu.Lock()
+	c.deadline = t
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *deadlineReadConn) SetReadDeadline(t time.Time) error { return c.SetDeadline(t) }
+func (c *deadlineReadConn) SetWriteDeadline(time.Time) error  { return nil }
+
+// pastDeadlineCtx reports a deadline that has already passed while its Done
+// channel stays open, matching the window where the socket deadline fires
+// before the context timer goroutine closes Done and sets Err.
+type pastDeadlineCtx struct {
+	deadline time.Time
+}
+
+func (c pastDeadlineCtx) Deadline() (time.Time, bool) { return c.deadline, true }
+func (pastDeadlineCtx) Done() <-chan struct{}         { return nil }
+func (pastDeadlineCtx) Err() error                    { return nil }
+func (pastDeadlineCtx) Value(any) any                 { return nil }
+
+// writeFailConn fails every Write with err regardless of scheduling, so the
+// write-error branch of Handshake is always taken.
+type writeFailConn struct {
+	net.Conn
+	err error
+}
+
+func (c *writeFailConn) Write([]byte) (int, error) { return 0, c.err }
+
 // TestNewVsockSendsConnectWithTheGuestPort pins the exact wire bytes. The
 // muxer parses the line as text, so a missing "\n" or a wrong port is not a
 // formatting nit: Firecracker would read the ttrpc framing that follows as part
@@ -410,46 +491,74 @@ func TestNewVsockErrorsWhenTheMuxerNeverReplies(t *testing.T) {
 
 // TestHandshakeReturnsTheContextErrorWhenTheContextExpires pins the identity of
 // the error a bounded handshake returns, independently of the vsock dial: it
-// drives handshake directly on a socket that is never written to.
+// drives handshake directly on a connection whose write succeeds and whose read
+// returns the deadline timeout.
 //
 // The socket deadline and the context deadline fall on the same instant, and Go
 // closes ctx.Done on a timer goroutine a little AFTER the deadline it reports
 // (measured ~200µs on an idle box). The deadline-induced read error therefore
 // routinely arrives while ctx.Err() is still nil, so an implementation that
 // rewrites only on a non-nil ctx.Err() returns the raw *net.OpError i/o timeout
-// instead of the caller's own error. The original code did exactly that and
-// failed here on the fifth iteration; the assertion is on the identity, via
-// errors.Is, because a caller has to be able to tell an expired bound from a
-// broken muxer.
+// instead of the caller's own error. pastDeadlineCtx holds Done open and leaves
+// Err nil to reproduce that window deterministically, and the assertion is on
+// the identity, via errors.Is, because a caller has to be able to tell an
+// expired bound from a broken muxer.
 func TestHandshakeReturnsTheContextErrorWhenTheContextExpires(t *testing.T) {
-	// The original defect lost this race within the first handful of tries
-	// (rep 5 on the failing run), so 20 samples with a 5ms budget is ample
-	// evidence and keeps -count=50 affordable.
-	const reps = 20
-	for i := 0; i < reps; i++ {
-		client, server := net.Pipe()
-		t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
-		// Drain the CONNECT line so the write cannot block, then stay silent:
-		// the muxer accepted and never answers.
-		go func() {
-			b := make([]byte, 256)
-			_, _ = server.Read(b)
-		}()
+	conn := newDeadlineReadConn()
+	t.Cleanup(func() { _ = conn.Close() })
+	ctx := pastDeadlineCtx{deadline: time.Now().Add(-time.Second)}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
-		_, _, err := transport.Handshake(ctx, client, testGuestPort)
+	_, _, err := transport.Handshake(ctx, conn, testGuestPort)
+
+	if err == nil {
+		t.Fatal("handshake on a silent peer succeeded")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want it to wrap context.DeadlineExceeded; a caller cannot distinguish an expired bound from a broken muxer", err)
+	}
+	if !errors.Is(err, transport.ErrHandshake) {
+		t.Fatalf("err = %v, want it to wrap transport.ErrHandshake too", err)
+	}
+}
+
+// TestHandshakeReportsAWriteFailure drives the write-error branch of Handshake
+// with a connection whose Write always fails, so the branch is covered on every
+// run rather than only when the deadline happens to beat the write.
+func TestHandshakeReportsAWriteFailure(t *testing.T) {
+	t.Run("live context returns the write error", func(t *testing.T) {
+		conn := &writeFailConn{Conn: newDeadlineReadConn(), err: io.ErrClosedPipe}
+		t.Cleanup(func() { _ = conn.Close() })
+
+		_, _, err := transport.Handshake(context.Background(), conn, testGuestPort)
+		if err == nil {
+			t.Fatal("Handshake with a failing Write = nil, want the write error")
+		}
+		if !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("err = %v, want it to wrap io.ErrClosedPipe", err)
+		}
+		if !strings.Contains(err.Error(), "write CONNECT 1024") {
+			t.Fatalf("err = %v, want it to name the CONNECT write", err)
+		}
+	})
+
+	t.Run("cancelled context returns the context error", func(t *testing.T) {
+		conn := &writeFailConn{Conn: newDeadlineReadConn(), err: io.ErrClosedPipe}
+		t.Cleanup(func() { _ = conn.Close() })
+
+		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
+		_, _, err := transport.Handshake(ctx, conn, testGuestPort)
 		if err == nil {
-			t.Fatalf("rep %d: handshake on a silent peer succeeded", i)
+			t.Fatal("Handshake with a cancelled context and a failing Write = nil")
 		}
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("rep %d: err = %v, want it to wrap context.DeadlineExceeded; a caller cannot distinguish an expired bound from a broken muxer", i, err)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want it to wrap context.Canceled", err)
 		}
 		if !errors.Is(err, transport.ErrHandshake) {
-			t.Fatalf("rep %d: err = %v, want it to wrap transport.ErrHandshake too", i, err)
+			t.Fatalf("err = %v, want it to wrap transport.ErrHandshake", err)
 		}
-	}
+	})
 }
 
 // TestHandshakeWithNoContextDeadlineStillTimesOut is the no-binding guard: the
