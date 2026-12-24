@@ -24,7 +24,7 @@ NODE_MIN := 22.19.0
 
 # The release version reported by `aiboxd version`. It is injected into
 # versioncmd.Version at link time, so every build of cmd/aiboxd must pass LDFLAGS.
-VERSION ?= 0.1.0
+VERSION ?= 0.1.2
 LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)
 
 # Free port picked by node binding :0 and reporting the assignment. The server

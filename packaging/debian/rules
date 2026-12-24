@@ -7,7 +7,7 @@
 # Must match versioncmd.Version's fallback in
 # aiboxd/internal/adapters/inbound/cli/versioncmd/version.go and PKGBUILD's
 # pkgver; bump all three together (packaging_test.go guards the drift).
-VERSION ?= 0.1.0
+VERSION ?= 0.1.2
 
 # go.mod requires Go 1.27.5. Fail on an older distro toolchain instead of
 # letting Go download a newer one over the network during the package build.

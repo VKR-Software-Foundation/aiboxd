@@ -346,8 +346,8 @@ aiboxd delete <sandbox-id>
 `stop` and `delete` do different jobs. `stop` halts the VM and frees its host
 resources but keeps the sandbox's record as an inert, stopped entry. `delete`
 removes the record and purges the sandbox's artifacts, including any preserved
-disk. It tears down first if the VM is still running, and it takes no snapshot
-on the way down.
+disk. It takes no snapshot on the way down, and it will not take down a live VM
+on your behalf — you stop it first, or pass force.
 
 `delete` refuses a **running** sandbox before it sends anything: stop it first,
 or pass `-force` to delete it in one step. `-orphan-snapshots` sends

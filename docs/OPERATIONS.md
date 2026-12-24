@@ -195,7 +195,7 @@ run the finished binary as root:
 
 ```sh
 cd aiboxd
-go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.0" -o aiboxd ./cmd/aiboxd
+go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.2" -o aiboxd ./cmd/aiboxd
 sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 ```
 
@@ -219,7 +219,7 @@ paths and it needs nothing but the finished binary and the asset tree.
 | the binary | `<destdir>/<prefix>/bin/aiboxd` | the build you pass with `-binary` (or the running executable), copied with mode 0755 |
 | the unit | `<destdir>/<prefix>/lib/systemd/system/aiboxd.service` | generated from the embedded `contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` replaced by the install options, so a relocated install cannot produce a unit pointing elsewhere |
 | a config example | `<destdir>/<configdir>/config.toml.example` (default `/etc/aiboxd`) | mode 0644, always written |
-| the config | `<destdir>/<configdir>/config.toml` | mode 0644, written on first install only when absent and never overwritten; the installed unit reads this path |
+| the config | `<destdir>/<configdir>/config.toml` | mode 0644, created on first install when absent. On a later install it is preserved except for two keys: `assets-dir` (when the file still holds a value an earlier install recorded) and `backend` (only when `-backend` is passed). The installed unit reads this path |
 | the assets | `<destdir><assets-prefix>/` | **five files only**, ~138 MB |
 | the state directory | `<destdir><state-dir>/` | mode 0755, with `jail/` and `cache/` subdirectories; `<state-dir>` defaults to `/var/lib/aiboxd` |
 
@@ -241,8 +241,11 @@ segment and no quotes, backslashes or control characters, and must resolve
 inside `-destdir` when set; invalid values are refused before any write.
 `install` creates the state, jail and cache directories (0755) through its
 filesystem seam and refuses a symlinked component under `-destdir`. An existing
-`config.toml` is never overwritten, so a later install changes only
-`config.toml.example`; `-backend` only affects the first install's file.
+`config.toml` is rewritten in place only where it must be: `assets-dir` is
+updated when the file still carries a value an earlier install recorded, so a
+relocated assets tree is not left stale, and `backend` is written when `-backend`
+was passed explicitly. Every other line, comment and key is preserved byte for
+byte, including the line endings.
 
 A live install (no `-destdir`) also creates the `aiboxd` group idempotently
 (`groupadd --force`), pre-creates `<state-dir>/token` as `root:aiboxd` mode
@@ -434,12 +437,12 @@ still succeeds and the sweep logs a warning naming the cgroup path.
 
 ### The five files, and what is deliberately not copied
 
-`INSTALL_ASSETS` is the list `aiboxd install` copies (the authoritative copy is
-`Assets`/`planAssets` in
-`internal/adapters/outbound/host/install/install.go`), and it is the five outputs
-of `fetch.Plan` — which are also the daemon's four defaults plus the kernel
-symlink. Everything else in `assets/` is an **input** to the provisioner, not
-something the daemon reads:
+The five copied files are the output of the installer's asset plan
+(`planAssetsFor` in `internal/adapters/outbound/host/install/layout.go`, whose
+public form is `PlanAssets`), and they are the five outputs of `fetch.Plan` —
+which are also the daemon's four defaults plus the kernel symlink. The list is
+also exposed as the `INSTALL_ASSETS` Makefile variable. Everything else in
+`assets/` is an **input** to the provisioner, not something the daemon reads:
 
 | in `assets/` | size | copied? |
 |---|---|---|
@@ -633,8 +636,10 @@ either behaviour.
 
 ### The `config` verbs: reading and writing the file
 
-Reading needs no privilege — the installed config is `root:aiboxd` mode `0644`,
-so an `aiboxd` group member can run `get` and `keys` directly. The two verbs that
+Reading needs no privilege — the installed config is mode `0644` and owned by
+root, so any local user can run `get` and `keys` directly. (The daemon's token is
+different: that file is `root:aiboxd` mode `0640`, readable by the `aiboxd`
+group. The config is not chowned to that group.) The two verbs that
 write need root, because the file is owned by root. That is deliberate: the
 config carries the daemon's bearer token path and listen address, so whoever can
 rewrite it can redirect the daemon. The read/write split follows from the file's
@@ -653,8 +658,13 @@ aiboxd config set: http needs a restart; -reload not sent (reloadable keys: auth
 `set` rewrites the one line and preserves every other line, the quote style, CRLF
 endings and the trailing newline, reusing the TOML handling the installer uses. A
 value that would make the file invalid is refused by the same validator
-`config <path>` runs, and the file is left untouched. The write is atomic: a temp
-file in the same directory, `fsync`, rename, with the original mode preserved.
+`config <path>` runs, and the file is left untouched. The write goes to the
+file's own inode — open, write, `fsync`, close — which keeps the mode and the
+owner exactly as they were. It deliberately does *not* use a temp file and
+rename: `rename(2)` needs write permission on the containing directory, which a
+caller editing a root-owned file does not have. The accepted trade-off is that a
+write interrupted mid-way can leave the file truncated; the guard is that the
+candidate is validated before the call, so every refusal happens first.
 
 Two things the verbs refuse rather than guess at. A path that does not exist is
 not created — creating a config is `install`'s job, and a `set` that materialised

@@ -2,10 +2,10 @@
 
 ## Supported versions
 
-This project is still pre-1.0 (version `0.1.0`). `v0.1.0` is the first tagged
-release, and only the latest tag is supported. Security fixes land on the
-`public` branch and in the next tagged release. If you depend on a specific
-commit, say which one when you report.
+This project is still pre-1.0 (current version `0.1.2`). `v0.1.0` was the first
+tagged release and `v0.1.2` is the current one; only the latest tag is
+supported. Security fixes land on the `public` branch and in the next tagged
+release. If you depend on a specific commit, say which one when you report.
 
 ## Reporting a vulnerability
 

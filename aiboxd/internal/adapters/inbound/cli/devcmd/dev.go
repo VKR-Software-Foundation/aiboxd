@@ -71,7 +71,7 @@ func GroupUsage() string {
 		options.Section{Header: "EXAMPLES", Lines: []string{
 			"  aiboxd dev check",
 			"  aiboxd dev check -floor 83",
-			"  aiboxd dev conformance -ldflags \"-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.0\"",
+			"  aiboxd dev conformance -ldflags \"-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.2\"",
 		}},
 		options.Section{Header: "SEE ALSO", Lines: []string{"  aiboxd(8)"}},
 	)

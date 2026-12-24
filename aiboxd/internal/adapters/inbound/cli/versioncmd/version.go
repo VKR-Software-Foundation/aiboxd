@@ -24,7 +24,7 @@ import (
 // it with `-ldflags -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=<version>`
 // (the Makefile's LDFLAGS does this); a plain `go build` or `go run` sees this
 // fallback.
-var Version = "0.1.0"
+var Version = "0.1.2"
 
 // The pinned asset versions, duplicated from the assets package's constants.
 //

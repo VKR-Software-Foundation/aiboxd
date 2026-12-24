@@ -16,8 +16,8 @@ import (
 // is `make check` with no variables set.
 const (
 	// DefaultLdflags is what `make` passes to every build of cmd/aiboxd
-	// (Makefile:24-25 with VERSION=0.1.0).
-	DefaultLdflags = "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.0"
+	// (Makefile:24-25 with VERSION=0.1.2).
+	DefaultLdflags = "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.2"
 	// DefaultFloor is COVER_FLOOR (Makefile:398) and the number CONSTRAINTS.md
 	// §8 prints. devgate/tests/floor_test.go pins the two together.
 	DefaultFloor = 82.0

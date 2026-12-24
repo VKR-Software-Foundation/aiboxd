@@ -21,7 +21,7 @@ contact address; replace all of them together when publishing.
 | `packaging/arch/PKGBUILD` | Arch Linux package template |
 | `packaging/debian/control` | Debian source and binary package control |
 | `packaging/debian/rules` | debhelper 13 build/install rules (mode 755) |
-| `packaging/debian/changelog` | `aiboxd (0.1.0-1) unstable; urgency=medium` |
+| `packaging/debian/changelog` | `aiboxd (0.1.2-1) unstable; urgency=medium` |
 | `packaging/debian/copyright` | DEP-5 copyright and license |
 | `packaging/debian/source/format` | `3.0 (quilt)` |
 
@@ -102,11 +102,11 @@ against its own pins and extracts offline.
 ## Debian source package
 
 `debian/source/format` is `3.0 (quilt)` and the changelog version is
-`0.1.0-1` (upstream `0.1.0`, Debian revision `-1`): the project is an upstream
+`0.1.2-1` (upstream `0.1.2`, Debian revision `-1`): the project is an upstream
 with its own release cadence, not a Debian-native package, so the conventional
 quilt format with an orig tarball and an optional `debian/patches/` series is
 the coherent choice. Build from a source tree or from an unpacked
-`aiboxd_0.1.0.orig.tar.gz` plus this `debian/` directory:
+`aiboxd_0.1.2.orig.tar.gz` plus this `debian/` directory:
 
 ```sh
 dpkg-buildpackage -us -uc
@@ -114,7 +114,7 @@ dpkg-buildpackage -us -uc
 
 `debian/rules` exports `GOTOOLCHAIN=local` and runs `go build` with
 `-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)`, where
-`VERSION ?= 0.1.0`. `override_dh_auto_test` intentionally skips the full Go
+`VERSION ?= 0.1.2`. `override_dh_auto_test` intentionally skips the full Go
 test suite during a package build: that suite is the CI gate and needs network
 and host privileges a Debian build must not require. `override_dh_auto_clean`
 removes only the built `aiboxd/aiboxd` binary, leaving any pre-seeded `assets/`
@@ -148,9 +148,9 @@ fetches.
 
 ## Version sync
 
-`versioncmd.Version`'s fallback (`0.1.0`), `debian/rules`'s `VERSION ?= 0.1.0`,
-`PKGBUILD`'s `pkgver=0.1.0` and the upstream part of the `debian/changelog`
-version (`0.1.0-1`) must be bumped together. `TestPackagingVersionsStayInSync`
+`versioncmd.Version`'s fallback (`0.1.2`), `debian/rules`'s `VERSION ?= 0.1.2`,
+`PKGBUILD`'s `pkgver=0.1.2` and the upstream part of the `debian/changelog`
+version (`0.1.2-1`) must be bumped together. `TestPackagingVersionsStayInSync`
 fails on drift, and `TestPackagingDebianMetadataIsComplete`,
 `TestPackagingMaintainerContactIsConsistent`,
 `TestPackagingPinsUpstreamAssetArchives` and

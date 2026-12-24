@@ -180,14 +180,20 @@ func presentTransportError(err error) (string, bool) {
 	return "", false
 }
 
-// isProtocolCode reports whether a wire error code names the HTTP/router
-// plumbing rather than a daemon domain refusal.
+// isProtocolCode reports whether a wire error names the HTTP/router plumbing
+// rather than a daemon domain refusal.
+//
+// IT KEYS ON FACTS ONLY THE PLUMBING PRODUCES. `http_` codes are synthesised by
+// the client for a status it could not parse; "no route for M P" and "M is not
+// allowed on P" are the router's own 404/405 message shapes (router.go:150,148).
+// A bare code is NOT such a fact: not_found, method_not_allowed and
+// not_implemented are also handler vocabulary — the unbound fake routes refuse
+// with not_implemented — so matching the code alone would throw away the
+// operator's only clue about which refusal happened.
 func isProtocolCode(e *wireclient.Error) bool {
-	switch e.Code {
-	case "not_found", "method_not_allowed", "not_implemented":
-		return true
-	}
-	return strings.HasPrefix(e.Code, "http_") || strings.Contains(e.Message, "no route for ")
+	return strings.HasPrefix(e.Code, "http_") ||
+		strings.Contains(e.Message, "no route for ") ||
+		strings.Contains(e.Message, " is not allowed on ")
 }
 
 // DialTarget reads the address and the credential out of the resolved

@@ -1,3 +1,23 @@
+aiboxd (0.1.2-1) unstable; urgency=medium
+
+  * aiboxd now names the daemon's own error code on failure instead of
+    collapsing several codes into one generic message; router plumbing
+    stays hidden.
+  * Correct the documentation to match the code, and move developer-only
+    material off the README front page.
+
+ -- VKR Foundation LLC <package@example.invalid>  Thu, 24 Dec 2026 14:30:00 +0100
+
+aiboxd (0.1.1-1) unstable; urgency=medium
+
+  * aiboxd now names the daemon's own error code on failure instead of
+    collapsing several codes into one generic message; router plumbing
+    stays hidden.
+  * Correct documentation around install and config behaviour and the
+    CLI surface.
+
+ -- VKR Foundation LLC <package@example.invalid>  Thu, 24 Dec 2026 12:00:00 +0100
+
 aiboxd (0.1.0-1) unstable; urgency=medium
 
   * Initial release.

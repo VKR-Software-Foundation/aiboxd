@@ -22,7 +22,7 @@ Valentin Kostuykovskiy Ramanovich.
 - **Wire-compatible.** The unmodified `@vercel/sandbox` `5.4.1` SDK points at
   `aiboxd` instead of Vercel. No SDK fork, no client change, no tool rewrite.
 - **Measured, not asserted.** The conformance suite runs the real SDK's own zod
-  validators as the oracle. `aiboxd dev conformance` — `9/9` steps.
+  validators as the oracle, over nine steps.
 - **Guest exit status passes through.** `runCommand` returns the guest's real
   exit code. An agent tool that fails is a failing exit code — not an error
   swallowed into a log.
@@ -61,13 +61,9 @@ $ aiboxd exec sb-1 -- /bin/sh -c 'exit 7'; echo $?
 7
 ```
 
-Then prove the **SDK** rather than the CLI — the unmodified `@vercel/sandbox`
-`5.4.1` against a fake daemon, its zod validators as the oracle (needs Node
-`>=22.19.0` and `npm ci` in `conformance/`):
-
-```sh
-aiboxd dev conformance     # nine OK lines, ending 9/9 steps OK
-```
+Then prove the **SDK** rather than the CLI. The unmodified `@vercel/sandbox`
+`5.4.1` runs against this daemon with its own zod validators as the oracle, and
+the transcripts are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 > **`fake` is a development stub, not the product.** Against it your commands
 > never execute: output is a fixed script, `hello` and exit 0 on the first
@@ -206,16 +202,11 @@ replaces the machine.
   no command output leaving the host.
 
 Beyond the wire suite, the real-guest half has run against a booted microVM:
-`make conformance-guest` (32/32 steps, including the stop/resume and snapshot
-round-trips, every guest assertion through `Sandbox.runCommand`),
-`make conformance-fs` (13/13, `Sandbox.fs.writeFile`, `fs.readFile` and
-`fs.mkdir` checked by guest commands), `make agent-demo` (4 steps, a real model
-wrote a 441-byte file into a real guest) and the `aiboxd/cmd/resume-spike`
-harness (`PASS marker-persisted boot-id-changed exec-ok`). Full transcripts and
-evidence are in [docs/VERIFICATION.md](docs/VERIFICATION.md); the recorded SDK
-traffic is in [conformance/FINDINGS.md](conformance/FINDINGS.md). These gate
-names are still invoked through `make`; they move to `aiboxd dev` when the
-Makefile is retired.
+the full sandbox lifecycle through `Sandbox.runCommand`, file writes and reads
+through `Sandbox.fs`, and a resume that keeps its disk across a guest reboot. A
+real model has also driven a real guest end to end. Full transcripts and evidence
+are in [docs/VERIFICATION.md](docs/VERIFICATION.md); the recorded SDK traffic is
+in [conformance/FINDINGS.md](conformance/FINDINGS.md).
 
 Who it is for:
 
@@ -362,7 +353,7 @@ Three commands take you from a checkout to a running service:
 ```sh
 cd aiboxd
 aiboxd assets fetch                       # five assets, ~138 MB, hash-verified
-go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.0" -o aiboxd ./cmd/aiboxd
+go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.2" -o aiboxd ./cmd/aiboxd
 sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 ```
 
@@ -371,11 +362,13 @@ directory, so a relative default would look in the wrong tree and refuse. `$PWD`
 is expanded by your shell *before* `sudo` runs. The `-ldflags` stamps the
 release — without it `aiboxd version` reports the development default.
 
-`install` is idempotent, refuses invalid paths before writing anything, never
-overwrites an existing `config.toml`, and ends by enabling and restarting the
-unit. It creates the `aiboxd` group, whose members can read the daemon's token
-and therefore hold a **root-equivalent** credential — the same trust model as
-`docker`.
+`install` is idempotent, refuses invalid paths before writing anything, and ends
+by enabling and restarting the unit. An existing `config.toml` is preserved
+except for `assets-dir` (updated when it still holds a value an earlier install
+recorded) and `backend` (written when you pass `-backend` explicitly) — every
+other line and comment survives byte for byte. It creates the `aiboxd` group,
+whose members can read the daemon's token and therefore hold a
+**root-equivalent** credential — the same trust model as `docker`.
 
 Then prove it on a real guest, end to end:
 
@@ -387,7 +380,6 @@ Then prove it on a real guest, end to end:
 - Assets support **amd64/x86_64 and arm64/aarch64**, each with its own pinned
   hashes; `aiboxd assets` refuses any other, naming what it observed.
 
-
 ## Authentication
 
 Every request must present `Authorization: Bearer <token>`; there is no
@@ -398,10 +390,11 @@ file's `token-file` key, defaulting to `/var/lib/aiboxd/token`. If none supplies
 one, `run` generates 32 random bytes, persists them `0600` at that path
 (creating the file needs root), prints only the path, and reuses the file
 byte-for-byte on later starts. The file ends with a newline. The daemon never
-trims the credential and compares it verbatim with a constant-time compare, so
-clients must send the exact value; a credential containing a space or tab is
-refused as malformed rather than trimmed to match, so a trailing newline read
-from the token file must be stripped by the client, not trusted to the server.
+trims the credential and compares it verbatim with a constant-time compare. It is
+the *client* that strips surrounding whitespace when it reads the token file, so
+the value on the wire carries no trailing newline; if you set the credential
+yourself, send the exact bytes. A credential containing a space or tab is refused
+as malformed rather than trimmed to match.
 An explicitly empty token is an error, not "generate instead", and the value is
 never logged. If the path is moved off
 `/var/lib/aiboxd`, its directory must exist and be root-owned (the unit's
@@ -416,7 +409,12 @@ token and therefore hold the daemon's full bearer credential — root-equivalent
 API access, since the API creates and drives root-privileged sandboxes; treat
 the group like `docker` and add only trusted users.
 `sudo aiboxd ...` still works. `aiboxd status` is a read-only health check that
-reports daemon state and exits 0 when healthy.
+reports daemon state and exits 0 when it can confirm the daemon is healthy. Two
+conditions make it exit 1 rather than a false OK: it probes the runtime lock
+file, so a non-root caller outside the `aiboxd` group can see a healthy daemon
+reported as `stale` when the lock is not readable — the message says so — and a
+lock left behind by a daemon that died without releasing it is reported as stale
+too. Run it under `sudo` or as a group member for an authoritative answer.
 
 The SDK's `token` must therefore match exactly. The bundled CLI is laxer on its
 own side only: it trims trailing whitespace off the token file it reads, so a
@@ -468,7 +466,8 @@ This matches `@vercel/sandbox` 5.4.1 as exercised by `conformance/fs-write.mjs`
 and `conformance/guest.mjs`: `Sandbox.create` takes `baseUrl`, `token`,
 `teamId`, `projectId`, `image` and `timeout`; `runCommand` takes `{ cmd, args }`;
 `fs.writeFile(path, data)` resolves to `undefined`; `fs.readFile(path, "utf8")`
-returns a string. The token must match byte-for-byte — no trimming. The seam is
+returns a string. The credential the SDK sends must match the daemon's token
+byte-for-byte — the server trims nothing. The seam is
 the SDK's `baseUrl` option; `VERCEL_SANDBOX_API_URL` also works as an env-var
 seam without passing `baseUrl`, and without either the SDK really hits Vercel.
 `teamId` and `projectId` are mandatory even with a custom `baseUrl` (the repo
@@ -508,8 +507,12 @@ aiboxd create -image alpine:3.20                 # prints the id alone on stdout
 aiboxd exec sb-1 -- /bin/sh -c 'uname -a'        # streams; exits with the guest's status
 aiboxd fs write sb-1 /work/hello.txt < hello.txt # fs read/write/mkdir need -backend=real
 aiboxd stop sb-1
+aiboxd start sb-1                                # resume a stopped one; its disk is kept
 aiboxd delete sb-1                               # -force for a running one
 ```
+
+`aiboxd completion bash|zsh|fish` prints a completion script; it is not listed
+in the sequence above because it talks to no daemon.
 
 For what those verbs print on a live guest, see
 [Live demo: a full lifecycle on a real guest](#live-demo-a-full-lifecycle-on-a-real-guest) above.
@@ -517,67 +520,31 @@ For what those verbs print on a live guest, see
 The address is `-http`, then `AIBOXD_HTTP`, then the config file, then
 `127.0.0.1:8081`. The credential comes from `-auth-token`, then
 `AIBOXD_AUTH_TOKEN`, then the config, then the token file. `list -q` prints bare
-ids; `-json` prints the daemon's own response; a refusal prints the daemon's code
-(`sandbox_not_found: …`) rather than an HTTP status.
+ids; `list -json` and `config set -json` print the daemon's own response. The
+`-json` flag is per-verb, not global — `aiboxd <verb> -h` says whether a verb
+accepts it. On failure the CLI prints the daemon's own code and message
+(`FAILED: not_implemented: …`, `FAILED: sandbox_not_found: no sandbox named sb-9`)
+rather than an HTTP status. The one thing it hides is router plumbing: a request
+for a path that does not exist, or a method a path does not serve, is reported as
+`daemon rejected the request`, so `no route for GET /v2/…` never reaches you.
 
 **The full verb reference** — detached commands with `-stdin`/`logs`, every `fs`
 flag, exit codes, the `sandbox` group and its aliases, and shell completion for
 bash/zsh/fish — is in **[aiboxd/README.md](aiboxd/README.md#driving-a-running-daemon)**.
 The binary documents itself too: `aiboxd help`, `aiboxd <command> -h`.
 
-
-### Gates
-
-The binary carries the gates, so a contributor needs no build system:
-
-```sh
-aiboxd dev check          # fmt, vet, both test suites, proto drift, layout, coverage
-aiboxd dev conformance    # the real @vercel/sandbox against a fake daemon (9/9)
-```
-
-Coverage has a floor of **82.0%** over production packages. The per-gate table,
-the three live real-guest gates, and what each one actually proves are in
-[docs/VERIFICATION.md](docs/VERIFICATION.md).
-
 ## Verification
 
 Compatibility is measured, not asserted. The wire contract is proven against
 `@vercel/sandbox` `5.4.1` (the exact pin in `conformance/package.json`, not a
-caret range), and the real-guest half is proven by separate gates against
-`-backend=real`:
+caret range) with no changes to the SDK, and the real-guest half is proven by
+separate gates against `-backend=real`: sandbox lifecycle, `runCommand`,
+`fs.writeFile`/`fs.readFile`/`fs.mkdir`, and a resume that keeps its disk across
+a guest reboot.
 
-| gate | result |
-|---|---|
-| `aiboxd dev conformance` (fake backend, real unmodified SDK) | 9/9 steps OK |
-| `make conformance-guest` (real guest, `Sandbox.runCommand`) | 32/32 steps OK |
-| `make conformance-fs` (real guest, `fs.writeFile`/`fs.readFile`/`fs.mkdir`) | 13/13 steps OK |
-| `make agent-demo` (real model, real microVM) | 4 steps, 441-byte file |
-| `aiboxd/cmd/resume-spike` (real guest) | `PASS marker-persisted boot-id-changed exec-ok` |
-| privileged real-backend conformance run (2026-12-17) | 7/7 steps OK, create 4,661 ms vs 24 ms on doubles |
-
-Every step is reproducible: `aiboxd dev conformance` needs nothing but Go and
-Node; the three real-guest gates run on a live host. Transcripts, dates,
-negative-path assertions and caveats are in
+Transcripts, dates, negative-path assertions and caveats are in
 [docs/VERIFICATION.md](docs/VERIFICATION.md); the wire-contract findings are in
 [conformance/FINDINGS.md](conformance/FINDINGS.md).
-
-## Project Layout
-
-```
-aiboxd/        Go daemon: hexagonal ports & adapters (domain, adapters, composition, shared, tools)
-               and the HTTP adapter for the @vercel/sandbox wire contract
-conformance/   wire-contract proof: the real SDK run against this daemon
-demo/          Firecracker/Kata experiments the daemon was extracted from
-docs/          FEASIBILITY.md (research), VERIFICATION.md (evidence), OPERATIONS.md (flags, install, startup)
-packaging/     Debian and Arch packaging templates, pinned asset manifest and runtime-dependency list
-```
-
-The wire layer (`aiboxd/internal/adapters/inbound/daemon`) is what the SDK talks
-to. The lifecycle domain and the four guest/host adapters (Kata agent over
-ttrpc, Firecracker + jailer, netns/TAP + egress, OCI artifact store) sit behind
-ports. Those five are the real adapters; `fake` is the sixth directory and holds
-in-memory doubles for every port. The deep dive, including the seven constraints
-the port contracts encode, is in [aiboxd/README.md](aiboxd/README.md).
 
 ## Scope and Limitations
 

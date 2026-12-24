@@ -109,8 +109,9 @@ request is served.
 Route by route, the places where the surface stops. Each entry names what is
 served and what is not, so a reader does not mistake a `200` for a guarantee.
 
-- **`GET /v2/sandboxes/{name}?resume=true` and `POST …/session`**
-  (`POST …/sessions/{sessionID}/snapshot`). Resume and explicit snapshots are
+- **`GET /v2/sandboxes/{name}?resume=true` and
+  `POST /v2/sandboxes/sessions/{sessionID}/snapshot`**. Resume and explicit
+  snapshots are
   **filesystem-only**. A stopped sandbox resumes from its preserved writable
   rootfs, and an explicit snapshot captures that rootfs as an immutable copy
   other sandboxes can be created from. **Neither restores the previous VM's

@@ -8,7 +8,7 @@ pkgname=aiboxd
 # Must match versioncmd.Version's fallback in
 # aiboxd/internal/adapters/inbound/cli/versioncmd/version.go and debian/rules
 # VERSION; bump together (packaging_test.go guards the drift).
-pkgver=0.1.0
+pkgver=0.1.2
 pkgrel=1
 pkgdesc="Self-hosted control plane for AI agent sandboxes on Firecracker/Kata"
 arch=('x86_64')
