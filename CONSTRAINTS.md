@@ -31,6 +31,11 @@ removed.
 cannot compile a package whose non-test files do not build, so a broken build
 fails that step. The demo modules are built implicitly by `make test-demo`.
 
+The CI definitions themselves live outside this tree: the public release carries
+no CI configuration, and the pipeline that runs these gates belongs to the
+private repository. Each dimension below names its job and step so it can be
+matched against that pipeline.
+
 Add both to any manual pre-merge check; CI covers them transitively.
 
 ---
@@ -40,14 +45,12 @@ Add both to any manual pre-merge check; CI covers them transitively.
 **Command:** `make test` → `cd aiboxd && go test -count=1 ./...`
 **Expected:** exit 0; every package `ok` or `no test files`. `-count=1` disables
 the test cache so a green run proves the tree passes now.
-**CI job:** `gates` → step `make test (aiboxd module)`
-(`.gitea/workflows/ci.yml`).
+**CI job:** `gates` → step `make test (aiboxd module)`.
 
 **Demo modules:** `make test-demo` → `go test ./...` in `demo/` and
 `demo/agent-probe/` separately, because `go test ./...` in `aiboxd/` cannot
 descend into another module.
-**CI job:** `gates` → step `make test-demo (demo modules)`
-(`.gitea/workflows/ci.yml`).
+**CI job:** `gates` → step `make test-demo (demo modules)`.
 
 **Local gates:** `aiboxd dev check` runs `fmt vet test test-demo check-protos
 layout-guard cover`; `make check-full` runs those plus `race test-userns`.
@@ -59,8 +62,7 @@ layout-guard cover`; `make check-full` runs those plus `race test-userns`.
 **Command:** `make race` → `cd aiboxd && CGO_ENABLED=1 go test -count=1 -race ./...`
 **Expected:** exit 0.
 **Baseline:** exit 0 (P0, `/tmp/opencode/baseline/race.txt`).
-**CI job:** `gates` → step `make race` (`.gitea/workflows/ci.yml`). The runner
-must provide gcc and CGO; this is documented in the workflow header comment.
+**CI job:** `gates` → step `make race`. The runner must provide gcc and CGO.
 `make check-full` runs it locally together with the other gates.
 
 `go test` without `-race` cannot fail on a race, so a green `make test` says
@@ -73,9 +75,9 @@ nothing about this dimension.
 **Command:** `aiboxd dev conformance`
 **Expected:** exit 0. Runs the real `@vercel/sandbox` SDK against the built
 binary on the fake backend, plus its unit suite.
-**CI job:** `gates` → step `make conformance (fake backend, wire gate + unit suite)`
-(`.gitea/workflows/ci.yml`). Requires `npm ci` in `conformance/` first
-(step `Install conformance dependencies`).
+**CI job:** `gates` → step
+`make conformance (fake backend, wire gate + unit suite)`. Requires `npm ci` in
+`conformance/` first (step `Install conformance dependencies`).
 
 ---
 
@@ -83,7 +85,7 @@ binary on the fake backend, plus its unit suite.
 
 **Command:** `make fmt` → `cd aiboxd && gofmt -l .`; fails if the output is non-empty.
 **Expected:** exit 0, prints `gofmt clean`.
-**CI job:** `gates` → step `make fmt` (`.gitea/workflows/ci.yml`).
+**CI job:** `gates` → step `make fmt`.
 
 `make fmt` covers `aiboxd/` only. The demo modules are not gofmt-gated in CI.
 
@@ -95,7 +97,7 @@ binary on the fake backend, plus its unit suite.
 demo module.
 **Expected:** exit 0.
 **Baseline:** exit 0 (P0).
-**CI job:** `gates` → step `make vet` (`.gitea/workflows/ci.yml`).
+**CI job:** `gates` → step `make vet`.
 
 The compile-time half of this dimension — that a package's dependencies are a
 DAG with no cycles — is enforced by the build itself (dimension 1). The
@@ -172,8 +174,7 @@ the slice roots.
 - The `tests` packages pass.
 
 **CI job:** gated by `make test` (`go test -count=1 ./...`) and an explicit
-`make layout-guard (repo-wide)` step (`.gitea/workflows/ci.yml`). The
-structural half is asserted by
+`make layout-guard (repo-wide)` step. The structural half is asserted by
 `aiboxd/internal/tools/layout/tests/layout_test.go` — repo-wide checks
 `TestSliceRootsStayThin`, `TestNoRootTestFiles`, `TestNoGenericBucketFileNames`,
 `TestNoSubpackageImportsItsSliceRoot` and the
@@ -198,8 +199,7 @@ ls aiboxd/internal/shared/kernel/*_test.go aiboxd/internal/shared/image/*_test.g
 **Expected:** exit 0; prints `coverage: X% (covered/total statements), floor 82.0%`.
 **Floor:** 82.0% (`COVER_FLOOR` in `Makefile`), measured **82.3%**
 (9112/11069 statements) on this tree with `go 1.27.5`.
-**CI job:** `gates` → step `make cover (aggregate statement coverage floor)`
-(`.gitea/workflows/ci.yml`).
+**CI job:** `gates` → step `make cover (aggregate statement coverage floor)`.
 
 `go test -cover ./...` reports 0.0% for every package whose tests live in a
 sibling `tests/` package, so `make cover` passes `-coverpkg` over every
