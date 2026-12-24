@@ -7,7 +7,7 @@ larger surface, and `aiboxd` does not claim it.
 
 Every declared port produces one entry in a sandbox's `routes` array, and
 `sandbox.domain(3000)` returns the URL for one of them. That URL is an address
-`aiboxd` computes from its own host and the declared port — where the port
+`aiboxd` computes from its own host and the declared port: where the port
 *would* be reachable. **No traffic is proxied, forwarded or tunnelled to the
 guest port.** Nothing listens behind that URL, so `curl` against it fails rather
 than reaching a process inside the sandbox. Serving those ports is outside what
@@ -20,9 +20,9 @@ than reaching a process inside the sandbox. Serving those ports is outside what
 | `POST` | `/v3/sandboxes` | create a sandbox |
 | `GET` | `/v2/sandboxes` | list; query key **`project`** |
 | `GET` | `/v2/sandboxes/{name}` | get; query key **`projectId`**; `?resume=true` resumes a stopped sandbox (never `410`; `200` with `resumed:true/false`, `409`/`422` refusals, `404` unknown) |
-| `PATCH` | `/v2/sandboxes/{name}` | update; no field changes a running sandbox — unsupported fields are refused by name, an empty body returns the current sandbox |
+| `PATCH` | `/v2/sandboxes/{name}` | update; no field changes a running sandbox: unsupported fields are refused by name, an empty body returns the current sandbox |
 | `DELETE` | `/v2/sandboxes/{name}` | delete; optional `?deleteOrphanSnapshots=true` |
-| `POST` | `/v2/sandboxes/{name}/fork` | fork; the source is the path segment, **`projectId` is a required query key** (`teamId` optional), and the body is the create body without source/architecture/credentials — a `projectId` in the body is an unknown field and is refused |
+| `POST` | `/v2/sandboxes/{name}/fork` | fork; the source is the path segment, **`projectId` is a required query key** (`teamId` optional), and the body is the create body without source/architecture/credentials; a `projectId` in the body is an unknown field and is refused |
 | `GET` | `/v2/sandboxes/sessions` | session history list |
 | `POST` | `/v2/sandboxes/sessions/{sessionID}/cmd` | run a command; waiting form streams NDJSON, detached returns JSON |
 | `POST` | `…/sessions/{sessionID}/cmd/{cmdID}/stdin` | stdin: offset probe / data write / close |
@@ -32,10 +32,10 @@ than reaching a process inside the sandbox. Serving those ports is outside what
 | `POST` | `…/sessions/{sessionID}/fs/write` | gzip'd tar + `x-cwd` header |
 | `POST` | `…/sessions/{sessionID}/fs/read` | read a file; raw bytes as `application/octet-stream`, `404` if missing |
 | `POST` | `…/sessions/{sessionID}/fs/mkdir` | `mkdir -p`; success body `{}` |
-| `POST` | `…/sessions/{sessionID}/stop` | stop the session; `200`, idempotent, **bodyless**; a `Failed` sandbox is a cleanup retry — `200` once the idempotent teardown finishes, `409 sandbox_not_ready` while a step still fails, and the sandbox stays `Failed` |
+| `POST` | `…/sessions/{sessionID}/stop` | stop the session; `200`, idempotent, **bodyless**; a `Failed` sandbox is a cleanup retry: `200` once the idempotent teardown finishes, `409 sandbox_not_ready` while a step still fails, and the sandbox stays `Failed` |
 | `POST` | `…/sessions/{sessionID}/snapshot` | capture the session's disk as a snapshot and stop it; `{snapshot, session}` with `stopReason:"snapshot"` |
-| `POST` | `…/sessions/{sessionID}/extend-timeout` | **refused**: `400 unsupported_parameter` — there is no session timeout to extend |
-| `POST` | `…/sessions/{sessionID}/network-policy` | **refused**: `400 unsupported_parameter` — there is no per-session network policy |
+| `POST` | `…/sessions/{sessionID}/extend-timeout` | **refused**: `400 unsupported_parameter`; there is no session timeout to extend |
+| `POST` | `…/sessions/{sessionID}/network-policy` | **refused**: `400 unsupported_parameter`, since there is no per-session network policy |
 | `POST` | `…/sessions/{sessionID}/interactive` | `{url, token}` naming a real, dialable WebSocket |
 | `GET` | `…/sessions/{sessionID}/interactive/ws` | the WebSocket itself: a real upgrade, then a truthful not-implemented close (no PTY yet) |
 | `GET` | `/v2/sandboxes/snapshots` | list created snapshots; `{snapshots, pagination}` |
@@ -50,7 +50,7 @@ The same `POST /v3/sandboxes`, with `source:{type:"snapshot",snapshotId}` and
 ## Stop, resume and failure semantics
 
 A session route on a **stopped-with-preserved** sandbox answers
-`410 sandbox_stopped` — the SDK's resume signal — and `withResume` calls
+`410 sandbox_stopped` (the SDK's resume signal), and `withResume` calls
 `GET /v2/sandboxes/{name}?resume=true` and retries once. A stopped-without-
 preserved or failed sandbox answers `409 sandbox_not_resumable`; stopping and
 snapshotting answer `422`; a stopped sandbox is still readable as `stopped` by a
@@ -58,8 +58,8 @@ plain `GET`. `GET ?resume=true` never answers `410`, because the request *is* th
 resume.
 
 A `Failed` sandbox is terminal for resume (`409 sandbox_not_resumable`) but not
-for cleanup: `POST …/stop` on it retries the idempotent teardown steps — stop a
-surviving machine, detach the remaining attachment, preserve the disk — and never
+for cleanup: `POST …/stop` on it retries the idempotent teardown steps (stop a
+surviving machine, detach the remaining attachment, preserve the disk) and never
 discards the disk.
 
 ## fork and kill
@@ -69,8 +69,8 @@ discards the disk.
 `404 command_not_found`, and a command whose guest process is not bound yet
 refuses rather than signalling an empty exec id.
 
-The full snapshot status/code matrix — including which routes are resume-wrapped,
-so that `410` means `sandbox_stopped` there rather than `snapshot_not_found` — is
+The full snapshot status/code matrix (including which routes are resume-wrapped,
+so that `410` means `sandbox_stopped` there rather than `snapshot_not_found`) is
 in [conformance/FINDINGS.md](../conformance/FINDINGS.md) §8.1.1.
 
 ## Quirks of the surface, reproduced on purpose
@@ -100,7 +100,7 @@ Under `-backend=fake` five routes answer `501` because each needs a real guest:
 
 Every route is bound to a handler; the `501` comes from that handler finding its
 guest dependency unwired, so it means "this route needs a guest and this backend
-has none" — never "there is no handler" and never a `404`. The snapshot routes
+has none", never "there is no handler" and never a `404`. The snapshot routes
 are **not** in this set: the snapshot store is wired under `fake`, so a snapshot
 request is served.
 
@@ -117,39 +117,39 @@ served and what is not, so a reader does not mistake a `200` for a guarantee.
   other sandboxes can be created from. **Neither restores the previous VM's
   memory:** each resume and each create-from-snapshot boots a fresh VM (the
   guest `boot_id` changes) and the guest clock jumps to the new boot.
-- **`POST …/sessions/{sessionID}/snapshot`** — the internal `meta.json` beside a
+- **`POST …/sessions/{sessionID}/snapshot`**: the internal `meta.json` beside a
   snapshot's disk carries `sizeBytes:0` while the API record carries the true
   size. The snapshot store is a single-daemon local cache, not shared storage.
   On `-backend=real`, sandbox and snapshot records are two atomic versioned JSON
   manifests under `<cache-dir>/state/`, loaded before the startup artifact
   sweep, with non-settled sandboxes reconciled to `Failed` on restart; a corrupt
   manifest fails startup. `-backend=fake` stays ephemeral, command logs and the
-  ledger stay ephemeral, and sync on stop and capture is best-effort — a crash
+  ledger stay ephemeral, and sync on stop and capture is best-effort; a crash
   between the last guest write and the bounded `sync` can lose that write.
   Because the store lives under `-cache-dir`, reflink support is whatever that
   filesystem has: Btrfs, or XFS with `reflink=1`, gives cheap clones, and the
   startup preflight warns and falls back to full copies otherwise. There is no
-  CLI snapshot subcommand — the SDK and HTTP only. A legacy stopped entry (one
+  CLI snapshot subcommand: the SDK and HTTP only. A legacy stopped entry (one
   without a preserved disk, or from before resume existed) answers
   `409 sandbox_not_resumable`.
-- **Create body** — `persistent:true` is `400 unsupported_parameter`. Mounts,
+- **Create body**: `persistent:true` is `400 unsupported_parameter`. Mounts,
   regions and network policy have no implementation; a create body carrying a
   field the schema does not model is `400` because unknown fields are rejected.
-- **`POST …/sessions/{sessionID}/stdin`** — implemented and wired for
+- **`POST …/sessions/{sessionID}/stdin`**: implemented and wired for
   `-backend=real`, but **not exercised against a live guest, and not to be read
   as proven.** Its tests stop at a stub agent behind real ttrpc, which pins
   framing and payload fields, not guest behaviour. Two guest-side facts remain
   unverified: (1) whether kata-agent accepts a `WriteStdin` for an exec started
-  on an earlier, now-closed connection — the adapter dials fresh per call, and
+  on an earlier, now-closed connection; the adapter dials fresh per call, and
   the assumption that the agent keys processes by `(container, exec id)` in its
   own state is documented as a hypothesis; (2) that the guest is not idempotent
   on close, so the "already closed" behaviour lives in the route rather than in
   the adapter.
-- **`POST …/cmd/{cmdID}/kill`** — implemented; unverified against a live guest
+- **`POST …/cmd/{cmdID}/kill`**: implemented; unverified against a live guest
   (its tests stop at a stub agent behind real ttrpc).
-- **`POST /v2/sandboxes/{name}/fork`** — unit/integration-tested only: no
+- **`POST /v2/sandboxes/{name}/fork`**: unit/integration-tested only: no
   conformance step and no live-guest run cover it.
-- **`POST …/sessions/{sessionID}/fs/write`** — guest-verified by
+- **`POST …/sessions/{sessionID}/fs/write`**: guest-verified by
   `make conformance-fs` (13/13), scoped to a measured image. Delivery runs the
   install as in-guest commands, chunked under the kernel argument limit,
   finished with `mv -f`. The `/tmp` staging → `mv -f` rename is same-mount only
@@ -159,7 +159,7 @@ served and what is not, so a reader does not mistake a `200` for a guarantee.
   Entries over the 64 MiB `guestfs.MaxEntry` cap are refused `400`, the 256 MiB
   total bound still applies while decompressing, and nothing on the route bounds
   an entry path.
-- **Every non-`/fs/` route** — JSON request bodies are capped at 1 MiB.
+- **Every non-`/fs/` route**: JSON request bodies are capped at 1 MiB.
   `http.MaxBytesReader` wraps every non-`/fs/` request body after authorization
   and route resolution; an over-cap body is `400 bad_request`
   (`request body exceeds 1048576 bytes`) and is refused while read, not buffered
@@ -168,7 +168,7 @@ served and what is not, so a reader does not mistake a `200` for a guarantee.
   256 MiB (`guestfs.MaxBody`) and bounds decompressed content at 256 MiB total /
   64 MiB per entry (`guestfs.MaxTotal` / `guestfs.MaxEntry`).
 
-Deeper caveats — the image map's placeholder targets, the region/cwd defaults,
-the 500 ms exit drain, and the security gaps in ingest — are in
+Deeper caveats (the image map's placeholder targets, the region/cwd defaults,
+the 500 ms exit drain, and the security gaps in ingest) are in
 [docs/VERIFICATION.md](VERIFICATION.md) and
 [aiboxd/README.md](../aiboxd/README.md).

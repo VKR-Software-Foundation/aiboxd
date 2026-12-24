@@ -13,7 +13,7 @@ All commands run from the repository root unless stated otherwise.
 
 **Tooling note.** The Makefile is being retired in favour of the Go binary,
 which is self-contained. This is a two-phase change: Phase 1 (done) replaces the
-*install* instructions, which were the ones that actually broke — `make install`
+*install* instructions, which were the ones that actually broke: `make install`
 could not run as root on a host with no system-wide `go`, and its relative
 operands resolved against root's directory rather than the checkout. Phase 2
 adds `aiboxd dev check` / `aiboxd dev conformance` and deletes the Makefile
@@ -27,9 +27,10 @@ removed.
 
 **Command:** `cd aiboxd && go build ./...`
 **Expected:** exit 0, no output.
-**CI job:** none directly — `make test` (job `gates`, step `make test (aiboxd module)`)
-cannot compile a package whose non-test files do not build, so a broken build
-fails that step. The demo modules are built implicitly by `make test-demo`.
+**CI job:** none directly; `make test` cannot compile a package whose non-test
+files do not build, so a broken build fails that step (job `gates`, step
+`make test (aiboxd module)`). The demo modules are built implicitly by
+`make test-demo`.
 
 The CI definitions themselves live outside this tree: the public release carries
 no CI configuration, and the pipeline that runs these gates belongs to the
@@ -99,8 +100,8 @@ demo module.
 **Baseline:** exit 0 (P0).
 **CI job:** `gates` → step `make vet`.
 
-The compile-time half of this dimension — that a package's dependencies are a
-DAG with no cycles — is enforced by the build itself (dimension 1). The
+The compile-time half of this dimension (that a package's dependencies are a
+DAG with no cycles) is enforced by the build itself (dimension 1). The
 direction of each edge is pinned by the architecture tests below, which DO run
 in CI as part of `make test`:
 
@@ -142,9 +143,9 @@ The layout rule the restructure is built on:
   the other rules); no production file under `internal/` or `cmd/` exceeds 350
   lines (generated `*.pb.go` and test-only `tests/` and `testkit/` trees are
   exempt from the 350-line cap). The closed production leaf list in
-  `layout_test.go` — `internal/shared/kernel`, `internal/shared/config`,
-  `internal/adapters/outbound/fake` (the in-memory backend at 9 files/~1284
-  lines), and `internal/tools/resumespike` — is exempt from the thin-root rule
+  `layout_test.go` (namely `internal/shared/kernel`, `internal/shared/config`,
+  `internal/adapters/outbound/fake`, the in-memory backend at 9 files/~1284
+  lines, and `internal/tools/resumespike`) is exempt from the thin-root rule
   only, and every entry is checked to be a slice root that exceeds the cap. The
   daemon slice root (`internal/adapters/inbound/daemon`) is a thin root of three
   production files (`doc.go`, `server.go`, `router_routes.go`); its
@@ -175,12 +176,12 @@ the slice roots.
 
 **CI job:** gated by `make test` (`go test -count=1 ./...`) and an explicit
 `make layout-guard (repo-wide)` step. The structural half is asserted by
-`aiboxd/internal/tools/layout/tests/layout_test.go` — repo-wide checks
+`aiboxd/internal/tools/layout/tests/layout_test.go` (repo-wide checks
 `TestSliceRootsStayThin`, `TestNoRootTestFiles`, `TestNoGenericBucketFileNames`,
 `TestNoSubpackageImportsItsSliceRoot` and the
 `production files do not import testkit` subtest of
 `TestLayoutGuardInspectedSlices`, plus the per-file line-cap subtest of
-`TestSliceRootsStayThin` — plus each slice's `tests/imports_test.go` and
+`TestSliceRootsStayThin`), plus each slice's `tests/imports_test.go` and
 `tests/layout_test.go` guards. The root-test and banned-name legacy exemption
 lists are empty and must stay empty, and the daemon slice root is no longer
 thin-root exempt. `*.pb.go` and test-only `testkit/` trees are exempt.

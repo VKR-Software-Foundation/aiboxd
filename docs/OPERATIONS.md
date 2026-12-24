@@ -35,8 +35,8 @@ the built-in defaults. `run` and `config` have no default config path, and
 auto-discover `/etc/aiboxd/config.toml` when it exists and no explicit `-config`
 is given (an explicit flag wins).
 
-`aiboxd config -config PATH [-json]` validates a config file **offline** — no
-daemon, no environment, no run flags and no host reads: it does not stat the
+`aiboxd config -config PATH [-json]` validates a config file **offline**: no
+daemon, no environment, no run flags and no host reads. It does not stat the
 assets, open the log file or touch the token file. `-config` is required and has
 no default path (it does not auto-discover `/etc/aiboxd/config.toml`), and
 `AIBOXD_CONFIG` is never read. It parses the same strict TOML subset as `run`
@@ -77,11 +77,11 @@ shows the daemon's `RUN OPTIONS`, and the root page shows `GLOBAL OPTIONS` and
 | `-vcpus` | guest vCPU count (default 1) |
 | `-exec` | command the demo runs in the guest (default `/bin/sh -c true`) |
 | `-gid-policy` | `root` or `from-uid`, for an image whose `User` names only a uid; `AIBOXD_GID_POLICY` is consulted when the flag was not set explicitly; validated at startup and carried into the container spec and the artifact store |
-| `-http` | listen address for the Vercel-compatible API (e.g. `127.0.0.1:8081`); empty runs the demo instead. The server serves only the API — the demo's sandbox is not created, so a list does not depend on whether the demo ran. `AIBOXD_HTTP` is consulted when the flag was not set explicitly. The daemon-client verbs (`create`, `list`, `get`, `exec`, `stop`, `start`, `stdin`, `logs`, `fs` and the `sandbox` group) read the same chain — `-http`, then `AIBOXD_HTTP`, then the config file's `http` (auto-discovering `/etc/aiboxd/config.toml` when present and no explicit `-config` is given) — and dial `127.0.0.1:8081` when none of them supplies an address, so `aiboxd list` works against the installed service with no environment |
+| `-http` | listen address for the Vercel-compatible API (e.g. `127.0.0.1:8081`); empty runs the demo instead. The server serves only the API: the demo's sandbox is not created, so a list does not depend on whether the demo ran. `AIBOXD_HTTP` is consulted when the flag was not set explicitly. The daemon-client verbs (`create`, `list`, `get`, `exec`, `stop`, `start`, `stdin`, `logs`, `fs` and the `sandbox` group) read the same chain (`-http`, then `AIBOXD_HTTP`, then the config file's `http` (auto-discovering `/etc/aiboxd/config.toml` when present and no explicit `-config` is given)) and dial `127.0.0.1:8081` when none of them supplies an address, so `aiboxd list` works against the installed service with no environment |
 | `-image-map` | path to an `imagemap.json` replacing the compiled-in table; the map is loaded before anything else so a bad table fails startup with the entry named |
-| `-auth-token` | the shared bearer token every request must present as `Authorization: Bearer <token>`. `AIBOXD_AUTH_TOKEN` is consulted when the flag was not set explicitly; the flag wins if both are. **If none of flag, env or config supplies one, `run` generates 32 random bytes and persists them `0600` at the token file** (default `/var/lib/aiboxd/token`, see `-token-file`), printing only the path — so there is nothing to invent or paste. A live `aiboxd install` pre-creates that file as `root:aiboxd` mode `0640` (or fixes an existing token's owner and mode), so members of the `aiboxd` group can read it without `sudo`; the client verbs auto-discover the config and token file. Group membership is privileged: `aiboxd` members can read the token and therefore hold the daemon's full bearer credential — root-equivalent API access, since the API creates and drives root-privileged sandboxes; treat it like the `docker` group and add only trusted users. An existing file is reused byte-for-byte across restarts. A supplied token wins over the file. There is no unauthenticated mode and no default token; an explicitly empty value is an error, not "generate instead". The value is never logged |
+| `-auth-token` | the shared bearer token every request must present as `Authorization: Bearer <token>`. `AIBOXD_AUTH_TOKEN` is consulted when the flag was not set explicitly; the flag wins if both are. **If none of flag, env or config supplies one, `run` generates 32 random bytes and persists them `0600` at the token file** (default `/var/lib/aiboxd/token`, see `-token-file`), printing only the path, so there is nothing to invent or paste. A live `aiboxd install` pre-creates that file as `root:aiboxd` mode `0640` (or fixes an existing token's owner and mode), so members of the `aiboxd` group can read it without `sudo`; the client verbs auto-discover the config and token file. Group membership is privileged: `aiboxd` members can read the token and therefore hold the daemon's full bearer credential: root-equivalent API access, since the API creates and drives root-privileged sandboxes; treat it like the `docker` group and add only trusted users. An existing file is reused byte-for-byte across restarts. A supplied token wins over the file. There is no unauthenticated mode and no default token; an explicitly empty value is an error, not "generate instead". The value is never logged |
 | `-token-file` | path of the token file `run` generates or reads and the daemon clients read. Resolution order: `-token-file`, then `AIBOXD_TOKEN_FILE`, then the config file's `token-file` key, then `/var/lib/aiboxd/token`. Moving it off `/var/lib/aiboxd` means its directory must exist and be root-owned (the unit's `StateDirectory=aiboxd` only creates `/var/lib/aiboxd`) |
-| `-dns` | the guest's resolver list. Repeatable and comma-separated (`-dns A,B -dns C` accumulates **in order**, because resolv.conf is tried front to back — a plain `StringVar` would keep only the last). Resolution order: `-dns` when set, else `AIBOXD_DNS`, else derived from `/etc/resolv.conf`, **skipping every `127.0.0.0/8` entry** as unreachable from a sandbox netns. When `/etc/resolv.conf` yields only loopback nameservers, the daemon falls back to `/run/systemd/resolve/resolv.conf` and uses its non-loopback nameservers; if that file is absent, unreadable or loopback-only, the previous startup error remains, naming `/etc/resolv.conf` and the `-dns`/`AIBOXD_DNS`/config remedy. A list that leaves nothing usable is a startup error naming the flag and the variable, not an empty resolver. Loopback is refused from `-dns`, `AIBOXD_DNS` and the config file's `dns` with the same named sentinel error (`ErrSystemdResolvedStub`) |
+| `-dns` | the guest's resolver list. Repeatable and comma-separated (`-dns A,B -dns C` accumulates **in order**, because resolv.conf is tried front to back: a plain `StringVar` would keep only the last). Resolution order: `-dns` when set, else `AIBOXD_DNS`, else derived from `/etc/resolv.conf`, **skipping every `127.0.0.0/8` entry** as unreachable from a sandbox netns. When `/etc/resolv.conf` yields only loopback nameservers, the daemon falls back to `/run/systemd/resolve/resolv.conf` and uses its non-loopback nameservers; if that file is absent, unreadable or loopback-only, the previous startup error remains, naming `/etc/resolv.conf` and the `-dns`/`AIBOXD_DNS`/config remedy. A list that leaves nothing usable is a startup error naming the flag and the variable, not an empty resolver. Loopback is refused from `-dns`, `AIBOXD_DNS` and the config file's `dns` with the same named sentinel error (`ErrSystemdResolvedStub`) |
 
 ### Real backend only
 
@@ -92,9 +92,9 @@ constructed:
 | flag | meaning |
 |------|---------|
 | `-jailer`, `-firecracker` | the two binaries the runtime adapter execs; the firecracker basename names the jail and the pid file |
-| `-kernel`, `-rootfs` | the guest kernel and the **kata guest rootfs** (`vda`), both booted read-only. Neither is the OCI image: the image is packed into the per-sandbox `vdb` — see [The three drives](../aiboxd/README.md#the-three-drives) |
-| `-chroot-base` | **required, no default**: the jailer's `--chroot-base-dir`. `-backend=real` claims this directory **exclusively** for the process lifetime — see [Startup](#startup-the-chroot-base-lock-and-the-orphan-sweep) |
-| `-cache-dir` | **required, no default**: the OCI artifact cache. Put it on a reflink-capable filesystem — Btrfs, or XFS with `reflink=1`; ext4, overlayfs and tmpfs do not support reflink. Startup probes this directory and warns when it cannot reflink; per-sandbox disks then fall back to full copies, and a read-only or unwritable cache directory still fails the probe with the underlying I/O error |
+| `-kernel`, `-rootfs` | the guest kernel and the **kata guest rootfs** (`vda`), both booted read-only. Neither is the OCI image: the image is packed into the per-sandbox `vdb`; see [The three drives](../aiboxd/README.md#the-three-drives) |
+| `-chroot-base` | **required, no default**: the jailer's `--chroot-base-dir`. `-backend=real` claims this directory **exclusively** for the process lifetime; see [Startup](#startup-the-chroot-base-lock-and-the-orphan-sweep) |
+| `-cache-dir` | **required, no default**: the OCI artifact cache. Put it on a reflink-capable filesystem: Btrfs, or XFS with `reflink=1`; ext4, overlayfs and tmpfs do not support reflink. Startup probes this directory and warns when it cannot reflink; per-sandbox disks then fall back to full copies, and a read-only or unwritable cache directory still fails the probe with the underlying I/O error |
 | `-netns-dir` | where `ip netns` keeps namespace handles (default `/var/run/netns`); created by `run` if absent and it can |
 | `-assets-dir` | the root the four asset paths derive from (default `/usr/share/aiboxd/assets`). Absolute; a relative value is made absolute once against the CWD. A supplied `-jailer`/`-kernel`/etc. wins over the derived path |
 | `-vmm-uid`, `-vmm-gid` | one pair, passed to the jailer **and** to the TAP owner, so they cannot drift |
@@ -103,8 +103,8 @@ constructed:
 
 Per-sandbox writable disks and snapshots are created with `cp --reflink=always`.
 When the filesystem cannot reflink, the cloner removes the partial destination
-and retries with `cp --reflink=never`, so a sandbox still runs on a full copy —
-correct, but multi-megabyte per clone instead of a metadata-cost clone.
+and retries with `cp --reflink=never`, so a sandbox still runs on a full copy,
+correct but multi-megabyte per clone instead of a metadata-cost clone.
 
 Use Btrfs, or XFS with `reflink=1` (check an existing XFS mount with `xfs_info`).
 ext4, overlayfs and tmpfs do not support reflink. At startup on `-backend=real`,
@@ -145,7 +145,7 @@ host that created it; restoring across differing GIC versions is not possible.
 The default is what `aiboxd dev conformance` exercises: it starts the daemon
 with a `-config` file and no `-backend`, so the default must be the one that
 needs no assets, no root and no jailer. A default of `real` would make the
-conformance run a host-dependent test — it would pass only where the assets
+conformance run a host-dependent test: it would pass only where the assets
 happen to be installed, and fail with a missing-asset message that says nothing
 about the wire layer being tested.
 
@@ -169,7 +169,7 @@ rootfs, and is a separate, host-specific run.
 The port route step checks the addresses aiboxd emits, not a listener: a route
 exists for every declared port and `domain(port)` resolves it, but no traffic is
 proxied or forwarded to that port, so nothing answers behind the URL. That
-boundary is deliberate — aiboxd reports where a port would be reachable and
+boundary is deliberate: aiboxd reports where a port would be reachable and
 does not serve it.
 
 ## Installing
@@ -200,8 +200,8 @@ sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 ```
 
 `-assets-dir` defaults to `assets` **relative to the current working
-directory**, and the privileged command does not keep your working directory —
-it starts in root's — so it must be passed explicitly. `$PWD` is expanded by
+directory**, and the privileged command does not keep your working directory
+(it starts in root's), so it must be passed explicitly. `$PWD` is expanded by
 your own shell before `sudo` runs, so the operand reaches the installer
 absolute. `-X ...versioncmd.Version` is what stamps the
 release version into the binary; every build of `cmd/aiboxd` should pass it.
@@ -223,7 +223,7 @@ paths and it needs nothing but the finished binary and the asset tree.
 | the assets | `<destdir><assets-prefix>/` | **five files only**, ~138 MB |
 | the state directory | `<destdir><state-dir>/` | mode 0755, with `jail/` and `cache/` subdirectories; `<state-dir>` defaults to `/var/lib/aiboxd` |
 
-`-assets-prefix` defaults to `/usr/share/aiboxd/assets` — the binary's own
+`-assets-prefix` defaults to `/usr/share/aiboxd/assets`, the binary's own
 default, deliberately not derived from `-prefix`. Deriving it would put the
 assets at `/usr/local/share/aiboxd/assets` while the binary and the unit still
 looked in `/usr/share`, which is exactly the defect this design avoids. Change
@@ -257,7 +257,7 @@ aiboxd`), and enables and restarts the service:
 `systemctl restart aiboxd.service`. A missing `groupadd` or `systemctl` warns
 and continues; any other failure fails the install. **`aiboxd` group membership
 is privileged:** members can read `/var/lib/aiboxd/token` and so hold the
-daemon's full bearer credential — root-equivalent API access, since the API
+daemon's full bearer credential: root-equivalent API access, since the API
 creates and drives root-privileged sandboxes. Treat it like the `docker` group
 and add only trusted users. A staged install (`-destdir`) makes no systemctl
 calls and skips group and token work entirely, so it needs no root; a package
@@ -278,7 +278,7 @@ and Kata archive in `source`/`sha256sums` and stages them into `$srcdir/assets`,
 so `aiboxd assets fetch` verifies and extracts offline; the Debian build fetches
 the archives at build time (or uses pre-seeded archives). Neither has a
 post-install network hook. The templates have not been run through `makepkg` or
-`dpkg-buildpackage` in this environment — verify them against the target
+`dpkg-buildpackage` in this environment; verify them against the target
 distribution's tooling before shipping (see `packaging/README.md`).
 
 ### Hardening and writable paths
@@ -304,7 +304,7 @@ sysctls. `ProtectControlGroups=no`, `Delegate=yes`, and
 subtree `Delegate=yes` gives the unit, and `DelegateSubgroup=daemon` keeps the
 unit's own cgroup process-free so controllers can be enabled for its children.
 `ProtectProc`, `ProcSubset`, `PrivateDevices` and `RestrictSUIDSGID` are
-deliberately omitted — the daemon must read `/proc/<pid>/root`,
+deliberately omitted: the daemon must read `/proc/<pid>/root`,
 `/proc/<pid>/exe` and `/proc/<pid>/ns/*` of the dropped-uid VMM, and must see
 the KVM and TUN devices.
 
@@ -423,7 +423,7 @@ chain; `ProtectControlGroups=no` keeps `/sys/fs/cgroup` writable for that.
 for its children (the kernel's no-internal-process rule), so without the
 subgroup the jailer's write to `aiboxd.service/cgroup.subtree_control` fails
 with `EBUSY`. The host must have cgroup v2 mounted at `/sys/fs/cgroup` with the
-`cpu`, `memory` and `pids` controllers available — check
+`cpu`, `memory` and `pids` controllers available; check
 `cat /sys/fs/cgroup/cgroup.controllers`. A missing controller or a non-delegated
 unit makes the jailer exit non-zero and the boot fail with its stderr quoted.
 The legacy cgroup v1 hierarchy is available only by setting the adapter's
@@ -432,23 +432,23 @@ The legacy cgroup v1 hierarchy is available only by setting the adapter's
 Cleanup: Stop removes the per-VM leaf after the VMM is gone and the jail tree is
 removed. The startup orphan sweep removes the leaf of each dead jail it sweeps.
 Only the leaf is ever removed; the shared `aiboxd` parent cgroup (under the
-derived parent path) is never deleted. A cleanup failure is non-fatal — Stop
+derived parent path) is never deleted. A cleanup failure is non-fatal: Stop
 still succeeds and the sweep logs a warning naming the cgroup path.
 
 ### The five files, and what is deliberately not copied
 
 The five copied files are the output of the installer's asset plan
 (`planAssetsFor` in `internal/adapters/outbound/host/install/layout.go`, whose
-public form is `PlanAssets`), and they are the five outputs of `fetch.Plan` —
+public form is `PlanAssets`), and they are the five outputs of `fetch.Plan`,
 which are also the daemon's four defaults plus the kernel symlink. The list is
 also exposed as the `INSTALL_ASSETS` Makefile variable. Everything else in
 `assets/` is an **input** to the provisioner, not something the daemon reads:
 
 | in `assets/` | size | copied? |
 |---|---|---|
-| `kata/kata-static-4.4.0-amd64.tar.zst` or `kata/kata-static-4.4.0-arm64.tar.zst` | 999 MB (amd64) | **no** — an input (`InputArchives`); re-fetched, not installed |
-| `kata/rootfs-extracted/` | 156 MB | **no** — scratch from an extraction |
-| `boot/`, `firecracker/`, `rpm/` | small | **no** — scratch/local notes and scratch |
+| `kata/kata-static-4.4.0-amd64.tar.zst` or `kata/kata-static-4.4.0-arm64.tar.zst` | 999 MB (amd64) | **no**: an input (`InputArchives`); re-fetched, not installed |
+| `kata/rootfs-extracted/` | 156 MB | **no**: scratch from an extraction |
+| `boot/`, `firecracker/`, `rpm/` | small | **no**: scratch/local notes and scratch |
 | the five `INSTALL_ASSETS` files | 138 MB | **yes** |
 
 The whole of `assets/` is 1.3 GB; the installed tree is 138 MB.
@@ -475,7 +475,7 @@ systemctl calls. A missing `systemctl` warns and continues. It leaves empty
 directories in place and never `rm -rf`s the asset root: that path may hold an
 operator's own files, and deleting the wrong tree is worse than having no
 uninstall. `/etc/aiboxd/config.toml`, `/var/lib/aiboxd` (the generated token,
-the jail) and `/var/log/aiboxd.log` are kept for the same reason — they are
+the jail) and `/var/log/aiboxd.log` are kept for the same reason: they are
 state or operator settings, not installation. The `aiboxd` group is
 intentionally left in place.
 
@@ -498,12 +498,24 @@ group is left in place even with `--purge`.
 
 ### Checksums
 
-`aiboxd assets fetch` verifies every asset against a per-architecture hash pinned in `internal/adapters/outbound/host/assets/fetch/pins.go` — never against a Makefile variable, so the checksum and the code enforcing it cannot drift apart. The Firecracker tarball is verified against the checksum published in the release's `firecracker-v1.17.0-<arch>.tgz.sha256.txt` asset (`-x86_64` or `-aarch64`) before extraction, and its two binaries against the hashes from the release's own `SHA256SUMS` after extraction; both are pinned per architecture in `fetch/pins.go`. **Kata publishes no checksum file**, so the kata artifacts (tarball, vmlinux, p1.erofs) are **TOFU (trust-on-first-use)**: the observed sha256 was pinned on 2026-12-18 for amd64 and 2026-12-22 for arm64, with the dates recorded. A pinned TOFU hash still catches a corrupted download, which is the point — but it does not prove the upstream artifact untampered.
+`aiboxd assets fetch` verifies every asset against a per-architecture hash
+pinned in `internal/adapters/outbound/host/assets/fetch/pins.go`, never
+against a Makefile variable, so the checksum and the code enforcing it cannot
+drift apart. The Firecracker tarball is verified against the checksum published
+in the release's `firecracker-v1.17.0-<arch>.tgz.sha256.txt` asset (`-x86_64`
+or `-aarch64`) before extraction, and its two binaries against the hashes from
+the release's own `SHA256SUMS` after extraction; both are pinned per
+architecture in `fetch/pins.go`. **Kata publishes no checksum file**, so the
+kata artifacts (tarball, vmlinux, p1.erofs) are **TOFU
+(trust-on-first-use)**: the observed sha256 was pinned on 2026-12-18 for amd64
+and 2026-12-22 for arm64, with the dates recorded. A pinned TOFU hash still
+catches a corrupted download, which is the point, but it does not prove the
+upstream artifact untampered.
 
 **`p1.erofs` is not a member of the kata tarball.** Listing
 `kata-static-4.4.0-amd64.tar.zst` with `tar --zstd -tf` shows no `.erofs`
 member; it carries `kata-containers*.img` instead. That is not a gap in
-`aiboxd assets fetch` — it is why the carve exists. The tarball supplies the
+`aiboxd assets fetch`: it is why the carve exists. The tarball supplies the
 kernel and the disk image; the provisioner derives the rootfs from the image's
 partition 1. `verified` 2026-12-18.
 
@@ -514,28 +526,29 @@ Shutdown does not stop sandboxes. `serveHTTP` stops accepting requests on
 streams (detached commands and the drains of disconnected streams) to finish,
 all bounded by one 10-second shutdown timeout; if that deadline passes it
 returns a wrapped error naming the wait rather than hanging. It still walks no
-`Repo` entry and signals no VMM. That is not an oversight in the request path —
+`Repo` entry and signals no VMM. That is not an oversight in the request path;
 it is a consequence of the spawn: `Boot` starts the jailer with
 `SysProcAttr{Setsid: true}`, deliberately, so the VM does not share the daemon's
 session. The sandbox and snapshot records are persisted across restarts (see
 below), but a persisted record is bookkeeping, not a running process: it cannot
 make the previous daemon's VMMs stop. The daemon therefore starts on top of
-whatever a previous life had left behind — live VMMs and jail directories that
-no code would ever remove — unless the startup sweeps below reclaim them.
+whatever a previous life had left behind (live VMMs and jail directories that
+no code would ever remove), unless the startup sweeps below reclaim them.
 
 `Pdeathsig` was considered for this and **rejected as insufficient**.
 `PR_SET_PDEATHSIG` is cleared across `execve`, and the jailer `execv`s into the
 VMM, so a death signal set on the jailer cannot reach the process that actually
 orphans. It is not a fix and not a planned one. What replaces it is a startup
-sweep, which is the only point where the host's own state can be reconciled —
-the daemon is about to own the base again, and its record store is rebuilt from the persisted manifests (or empty on a first start).
+sweep, which is the only point where the host's own state can be reconciled:
+the daemon is about to own the base again, and its record store is rebuilt from
+the persisted manifests (or empty on a first start).
 
 **Persisted state.** On `-backend=real`, sandbox and snapshot records survive a
 restart as two single JSON manifests under `<cache-dir>/state`:
 `sandboxes.json` and `snapshots.json`, each `{"version":1,"records":[...]}` in
 camelCase. Every successful aggregate mutation rewrites the relevant manifest
-atomically — a temp file in the same directory, `fsync`, `rename`, then an
-`fsync` of the directory — and a save failure is logged (`persist state: ...`)
+atomically (a temp file in the same directory, `fsync`, `rename`, then an
+`fsync` of the directory), and a save failure is logged (`persist state: ...`)
 without stopping the daemon. Commands remain ephemeral and are not persisted.
 `-backend=fake` stays ephemeral and never reads or writes the state directory.
 
@@ -551,8 +564,8 @@ and TAP) are dropped while the address metadata and snapshot fields are kept;
 Stopped and Failed records keep their state, with any machine ref and live
 handles cleared the same way. Loaded snapshot records,
 including deleted ones, are restored into the registry. The artifact sweep then
-receives the restored live sets — every stored sandbox id and every
-created, unexpired snapshot id — so their directories are kept and only unnamed
+receives the restored live sets (every stored sandbox id and every
+created, unexpired snapshot id), so their directories are kept and only unnamed
 transient directories are removed.
 
 Three things happen before `net.Listen`, in this order, and the order is the
@@ -572,7 +585,7 @@ contract:
    shared lock; a root-owned 0644 lock probed by a non-root uid reports held
    with an unknown holder rather than "not running".
 2. **The sweep**, under that lock. `Runtime.SweepOrphans` reads one level,
-   `<ChrootBase>/<exec-base>/`, and never walks deeper — deeper would find a
+   `<ChrootBase>/<exec-base>/`, and never walks deeper: deeper would find a
    jail's own `root/` and treat a jail's contents as a jail. A missing jail level
    is "swept nothing", not an error; a stray non-directory at that level is left
    alone.
@@ -583,7 +596,7 @@ contract:
    create collides `EEXIST` with the previous daemon's handle. A handle is
    deleted **only** when no process holds its nsfs inode: each `netns-*`
    handle's `(st_dev, st_ino)` is matched against every `/proc/<pid>/ns/net`.
-   Inode matching is the only available proof of liveness — the handle is
+   Inode matching is the only available proof of liveness: the handle is
    reachable only through the bind mount held by processes started with
    `--netns <NetNSDir>/<NetworkID>`, and `kill -0` cannot attribute a pid to a
    namespace. A handle that cannot be stat'd is **kept**, and an unreadable
@@ -591,7 +604,7 @@ contract:
    and per-boot-unique names are both rejected: the first steals a live
    namespace, the second contradicts the id-derived name and hides surviving
    orphan VMMs from `ip netns list`. `Attach` applies the same rule at the point
-   of use — it deletes a namespace only when its own `ip netns add` succeeded,
+   of use: it deletes a namespace only when its own `ip netns add` succeeded,
    so an `EEXIST` never runs `ip netns del` on somebody else's (possibly live)
    namespace.
 
@@ -633,13 +646,13 @@ the failure mode is "ignore and log" rather than "exit and let `Restart=` bring
 it back".
 
 Before the handler existed the daemon caught only `SIGINT` and `SIGTERM`, so
-`SIGHUP` took the default action and killed it — a `systemctl reload` would have
+`SIGHUP` took the default action and killed it; a `systemctl reload` would have
 been an outage. Anything scripted against the older binary should not assume
 either behaviour.
 
 ### The `config` verbs: reading and writing the file
 
-Reading needs no privilege — the installed config is mode `0644` and owned by
+Reading needs no privilege: the installed config is mode `0644` and owned by
 root, so any local user can run `get` and `keys` directly. (The daemon's token is
 different: that file is `root:aiboxd` mode `0640`, readable by the `aiboxd`
 group. The config is not chowned to that group.) The two verbs that
@@ -650,8 +663,8 @@ own mode rather than from anything the verb decides. The verbs need write
 permission on the file, not on its directory, and leave the file's mode and owner
 untouched.
 
-`set` prints one line classifying the change — `reload will apply` or
-`restart required` — using the key sets in the table above. With `-reload` on a
+`set` prints one line classifying the change (`reload will apply` or
+`restart required`), using the key sets in the table above. With `-reload` on a
 restart-required key it sends nothing and names the reloadable keys instead:
 
 ```
@@ -662,7 +675,7 @@ aiboxd config set: http needs a restart; -reload not sent (reloadable keys: auth
 endings and the trailing newline, reusing the TOML handling the installer uses. A
 value that would make the file invalid is refused by the same validator
 `config <path>` runs, and the file is left untouched. The write goes to the
-file's own inode — open, write, `fsync`, close — which keeps the mode and the
+file's own inode (open, write, `fsync`, close), which keeps the mode and the
 owner exactly as they were. It deliberately does *not* use a temp file and
 rename: `rename(2)` needs write permission on the containing directory, which a
 caller editing a root-owned file does not have. The accepted trade-off is that a
@@ -670,7 +683,7 @@ write interrupted mid-way can leave the file truncated; the guard is that the
 candidate is validated before the call, so every refusal happens first.
 
 Two things the verbs refuse rather than guess at. A path that does not exist is
-not created — creating a config is `install`'s job, and a `set` that materialised
+not created: creating a config is `install`'s job, and a `set` that materialised
 a one-key file would start a daemon on defaults with the intended value buried. A
 key with no top-level line in the file is not added, because `set` rewrites an
 existing line and does not append one:
@@ -705,7 +718,7 @@ Per jail directory there are exactly three verdicts, decided in this order:
 
 | state | verdict |
 |---|---|
-| no pid file, unparsable, or non-positive pid | remove the jail, no signal — the proof is not even consulted |
+| no pid file, unparsable, or non-positive pid | remove the jail, no signal: the proof is not even consulted |
 | pid not alive | remove, no signal |
 | pid alive but a zombie | remove, no signal (only reaping is outstanding, and reaping belongs to whoever spawned it) |
 | pid alive, ownership **proven** | `SIGKILL`, then the existing 2 s `awaitGone`, then remove |
@@ -716,17 +729,17 @@ less is kept and logged. That rule is the reason this is safe to run as root: th
 default outcome for a process whose ownership cannot be shown is no action at all.
 The proof is in `sweep/ownership.go`:
 
-1. `/proc/<pid>/root/fc.json` stats — the process is chrooted into a jail of this
+1. `/proc/<pid>/root/fc.json` stats: the process is chrooted into a jail of this
    layout (`errProbeJailConfig`).
-2. `/proc/<pid>/exe` reads back as `/<exec-base>` — the process runs the jail's
+2. `/proc/<pid>/exe` reads back as `/<exec-base>`: the process runs the jail's
    own copy of this adapter's configured binary (`checkJailExec`,
    `errProbeExecFile`).
-3. `/proc/<pid>/root/serial.log` stats — this adapter's `launch()` created it, so
+3. `/proc/<pid>/root/serial.log` stats: this adapter's `launch()` created it, so
    this adapter booted this jail (`errProbeConsole`).
 
 Each failure has its own named error, so the kept-jail line says *which* probe
 failed. The proof reads `/proc` only; it never signals and never mutates. A kill
-that cannot be confirmed gone keeps the tree for the same reason `Stop` does —
+that cannot be confirmed gone keeps the tree for the same reason `Stop` does:
 the tree is the evidence, and unlinking it under a live VMM is worse than
 leaving it. The signal is a single pid, never a process group.
 
@@ -757,8 +770,8 @@ and `startup netns reconcile: %d netns handle(s) removed, %d kept` for the
 namespaces). Under `-backend=fake` none of this runs and there is no summary
 line.
 
-The VMM's behaviour on daemon death at the kernel level — whether a `SIGKILL`ed
-daemon's `Setsid` VMM genuinely survives — is **not established here**. It is
+The VMM's behaviour on daemon death at the kernel level (whether a `SIGKILL`ed
+daemon's `Setsid` VMM genuinely survives) is **not established here**. It is
 unverified pending a probe. The sweep does not depend on the answer: it also
 clears the dead-directory case, and it is correct whether or not the VMM
 survived.

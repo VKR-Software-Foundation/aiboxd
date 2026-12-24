@@ -1,4 +1,4 @@
-# aiboxd demo — OCI → ext4 ingestion
+# aiboxd demo: OCI → ext4 ingestion
 
 Runnable proof that the OCI→ext4 ingestion path works without a daemon:
 pull a real image with `go-containerregistry`, apply layers with
@@ -115,7 +115,7 @@ others are not exposed at all:
   ```
 
   The `hex` form is byte-ordered, so `/dev/ttyS0` prints `04:64 (hex 04:40)`.
-  `debugfs -R "ls -l <dir>"` does **not** — it shows only the mode, e.g.
+  `debugfs -R "ls -l <dir>"` does **not**: it shows only the mode, e.g.
   `20644 (3)` for a char 0644 node or `60660 (4)` for a block 0660 node, where
   the parenthesised digit is `1`=regular, `2`=dir, `3`=char, `4`=block,
   `5`=fifo, `6`=socket, `7`=symlink. So the `-ext4` manifest must read nodes
@@ -154,13 +154,13 @@ authoritative claim is the marker-content check, not the size figure.
   longer the only route: `mkfs.ext4 -d` from a plain directory preserves
   device type, major, minor, mode, uid and gid, confirmed by `debugfs -R
   "stat"` as `/dev/null 01:03` 0644, `/dev/ttyS0 04:64` 0644, `/dev/vdb
-  254:16` 0600, `/dev/loop0 07:00` 0660, uid/gid 0/0, inodes 14–17. The same
+  254:16` 0600, `/dev/loop0 07:00` 0660, uid/gid 0/0, inodes 14 to 17. The same
   holds for `archive.Apply` (containerd) feeding `mkfs.ext4 -d`: both images
   came out identical, same values and same inode numbers.
   One caveat keeps this root-only: containerd's `pkg/archive` **silently
   skips** block/char entries when `RunningInUserNS()`
   (`tar_unix.go`), so a user-namespace ingestion loses device nodes
-  with no error — only real root exercises the mknod path. Also,
+  with no error; only real root exercises the mknod path. Also,
   `mkfs.ext4 -d <tarball>` is unavailable on this host (e2fsprogs is built
   `--without-libarchive`), so a source directory is required.
 - **Layer uid/gid cannot be carried on the real image here.** See below.

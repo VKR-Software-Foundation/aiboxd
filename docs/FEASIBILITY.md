@@ -1,4 +1,4 @@
-# Feasibility and design record — self-hosted AI-SDK-compatible sandbox
+# Feasibility and design record: self-hosted AI-SDK-compatible sandbox
 
 This is the research and decision record for aiboxd. It explains why the
 architecture looks the way it does and what was measured. For what to run and
@@ -86,7 +86,7 @@ unmodified @vercel/sandbox SDK          ← the vendor's HTTP contract is the se
 
 `kata-agent` (Rust), the OCI runtime spec it applies, and the kernel and rootfs
 built by `osbuilder` are the reused Kata half. Ours are the control plane and the
-three host services above — artifacts, network and VMM lifecycle. Deliberately
+three host services above: artifacts, network and VMM lifecycle. Deliberately
 absent: no containerd daemon, no shim, no `TaskService`, no CRI, no Kubernetes.
 
 The jailer is in the path, not optional. Firecracker runs with
@@ -102,14 +102,14 @@ was resolved upstream, and the fourth became settled scope.
 
 | Correction | Status now |
 |---|---|
-| **C1** — runtime class name `io.containerd.kata-fc.v2` does not select Firecracker | **Moot.** containerd is out of the lifecycle path, so there is no shim and no runtime class to name. Firecracker is selected by configuration, not by a runtime name. |
-| **C2** — the AI SDK interface does not exist as named | **Moot as a correction.** The daemon serves the vendor's HTTP contract; that contract, not an AI SDK provider interface, is what is proven. |
-| **C3** — `@vercel/sandbox ^3.9.0` had no `baseUrl` | **Resolved upstream.** v5.4.0 ships `baseUrl` and `VERCEL_SANDBOX_API_URL`, and the seam was exercised against a local server. |
-| **C4** — pause/resume is not a containerd primitive for microVMs | **Stands, as scope rather than a correction.** Memory snapshots are out of scope; stop/resume and explicit snapshots are filesystem-only and boot a fresh VM. |
+| **C1**: runtime class name `io.containerd.kata-fc.v2` does not select Firecracker | **Moot.** containerd is out of the lifecycle path, so there is no shim and no runtime class to name. Firecracker is selected by configuration, not by a runtime name. |
+| **C2**: the AI SDK interface does not exist as named | **Moot as a correction.** The daemon serves the vendor's HTTP contract; that contract, not an AI SDK provider interface, is what is proven. |
+| **C3**: `@vercel/sandbox ^3.9.0` had no `baseUrl` | **Resolved upstream.** v5.4.0 ships `baseUrl` and `VERCEL_SANDBOX_API_URL`, and the seam was exercised against a local server. |
+| **C4**: pause/resume is not a containerd primitive for microVMs | **Stands, as scope rather than a correction.** Memory snapshots are out of scope; stop/resume and explicit snapshots are filesystem-only and boot a fresh VM. |
 
 **C4 in practice.** `stop` preserves the writable rootfs and a
 stopped-with-preserved sandbox resumes in-process. A session route on it
-answers `410 sandbox_stopped` — the SDK's resume signal — and `GET
+answers `410 sandbox_stopped` (the SDK's resume signal) and `GET
 ?resume=true` boots a fresh VM. An explicit snapshot captures the rootfs as a
 reflink copy. Neither restores memory, and the guest clock jumps to the new
 boot. See [conformance/FINDINGS.md](../conformance/FINDINGS.md) §8.
@@ -159,7 +159,7 @@ list.
 | containerd shim | write `containerd-shim-<name>-v2` translating `TaskService` → `AgentService` | **write a supervisor that speaks `AgentService` directly** | removes a translation layer; halves processes per VM; `GET /v1/vms` becomes a journal read |
 | devmapper | required once OCI images are in scope | **not required** | pull → merge → `mkfs.ext4 -d` → virtio-blk needs no device-mapper; the direct path was run end to end with no devmapper, snapshotter or containerd daemon |
 | writable layer | pack overlayfs directory to ext4 per boot | **reflink clone from a cached ext4 artifact** | measured 23 ms for a 4 GiB clone on XFS versus 1,737 ms on ext4; needs nothing in the guest; the reflinked file is itself the snapshot delta; XFS or btrfs for reflink, otherwise falls back to a full copy |
-| warm pool | pool of pre-booted leased VMs, 5-minute lease TTL | **dropped; warm snapshot cache with on-demand restore** | neither Vercel nor E2B runs a pool of leased running VMs; cold boot is small relative to a session; a 5-minute TTL cannot bound a 1–24 hour session |
+| warm pool | pool of pre-booted leased VMs, 5-minute lease TTL | **dropped; warm snapshot cache with on-demand restore** | neither Vercel nor E2B runs a pool of leased running VMs; cold boot is small relative to a session; a 5-minute TTL cannot bound a session of 1 to 24 hours |
 | memory snapshot/restore | deferred to v2 | **not needed for Vercel parity** | Vercel's `stop()` snapshots the filesystem only; resume boots a fresh session from that artifact; lazy memory restore is out of scope, not deferred |
 | density | ~337 VMs per 64 GiB host for idle snapshot-restored forks | **~34 concurrent agentic sessions per 64 GiB host, RAM-bound in practice** | guest pages never return to the host; `-max-sandboxes` is the only admission check; `aiboxd status` reports the bounds side by side |
 | parity scope | create/exec/stop | **two tiers**: AI-SDK-adapter parity versus full `@vercel/sandbox` parity | keeps the adapter scoped to the surface an agentic demo needs; `NetworkPolicy` defaults to `"allow-all"`, not deny-all |
@@ -245,7 +245,7 @@ Fstype:"ext4", MountPoint:"/run/kata-containers/rootfs", Options:["rw"]}`;
 `/proc`, `/sys`, `/dev`, `/dev/pts`, `/dev/shm` and `/dev/mqueue`, and
 `Spec.Root.Path` equals the storage mount point.
 
-Steps 9–13 are `Provision`: a ttrpc dial, `Check`, then the ordered sequence.
+Steps 9 to 13 are `Provision`: a ttrpc dial, `Check`, then the ordered sequence.
 Every step is sequenced because each is a precondition of the next.
 `SandboxPidns` belongs on the real container only; the pause container creates
 the namespace.
@@ -272,7 +272,7 @@ paths; it is not a hardcoded root. The identity is resolved once at
 provisioning and stamped onto every later exec.
 
 The wire surface is mixed-version: create is `POST /v3/sandboxes`; every other
-route is `/v2` — sandbox get/list, command exec/stdin/logs, `fs/write`,
+route is `/v2`: sandbox get/list, command exec/stdin/logs, `fs/write`,
 `fs/read`, `fs/mkdir`, stop, and the snapshot routes. Streamed command output
 is NDJSON on the waiting form and plain JSON when detached. Every non-`/fs/`
 request body is capped at 1 MiB; an over-limit body answers `400 bad_request`.
@@ -289,7 +289,7 @@ resume: lookup preserved disk → cp --reflink → boot as Create
 ```
 
 `DestroySandbox` terminates the agent; no agent RPC may follow it. Stop is
-`Runtime.Stop → Network.Detach → Preserve` — the writable is preserved, not
+`Runtime.Stop → Network.Detach → Preserve`: the writable is preserved, not
 discarded. Resume and capture are filesystem-only: memory is not restored and
 the guest `boot_id` changes.
 
@@ -327,7 +327,7 @@ Three conditions decide whether the ext4 artifact is a usable image of the tree.
    host rather than leaving the decision to the applier, whose behaviour
    differs under user namespaces.
 3. **e2fsprogs ≥ 1.43.3.** Hardlink support in `-d` landed in 1.43.0;
-   1.43.0–1.43.2 produce corrupt images when hardlinked files are present.
+   1.43.0 to 1.43.2 produce corrupt images when hardlinked files are present.
 
 `mke2fs -d` preserves uid/gid, setuid/setgid/sticky, symlinks, hardlinks,
 device nodes, FIFOs, sockets, xattrs, POSIX ACLs, sparse extents and timestamps.
@@ -352,7 +352,7 @@ not read any of this as "the sandbox is hardened".
 **Scope of the demo's measurements.** The demo runs one VM at a time with a
 trivial exec, not a real workload. On 2026-12-17 `make conformance-guest`
 created two sandboxes in one daemon run, both booted and answered commands, and
-reported different `boot_id`s — so the constant `guest_cid = 3` is not a
+reported different `boot_id`s, so the constant `guest_cid = 3` is not a
 one-sandbox ceiling. It is a coexistence observation, not a density
 measurement.
 
@@ -378,8 +378,8 @@ answers ICMP from the guest by design. What must stay unreachable is the host
 filesystem, host process table and metadata service.
 
 **Network path.** The guest holds `10.0.0.2/30` on `tap0` with `default via
-10.0.0.1`. `aiboxd` implements the host rule set — per-sandbox veth + `/30` +
-`proxy_arp` + `MASQUERADE` + `FORWARD` ACCEPTs + host route — and delivers a
+10.0.0.1`. `aiboxd` implements the host rule set (per-sandbox veth + `/30` +
+`proxy_arp` + `MASQUERADE` + `FORWARD` ACCEPTs + host route) and delivers a
 guest resolver: `-dns`, else `AIBOXD_DNS`, else `/etc/resolv.conf` with
 `127.0.0.0/8` skipped; when `/etc/resolv.conf` yields only loopback nameservers
 it falls back to `/run/systemd/resolve/resolv.conf`, and an absent, unreadable
@@ -388,7 +388,7 @@ or loopback-only fallback keeps the startup error while explicit loopback from
 
 The demo's own measurement (no host forwarding rules) is a host configuration,
 not a sandbox property: ICMP was not forwarded, there was no guest resolver at
-the time, and TCP to `1.1.1.1` failed with `ENETUNREACH` — no route past the
+the time, and TCP to `1.1.1.1` failed with `ENETUNREACH`: no route past the
 TAP. Adding a route or NAT changes the result. The microVM boundary does not
 cover what the host listens on: a guest that can reach `10.0.0.1` can reach
 host services there, subject to host firewall rules.
@@ -397,7 +397,7 @@ host services there, subject to host firewall rules.
 
 ## 9. No orphan VMs
 
-Firecracker does not die with its parent — mainline has no `PR_SET_PDEATHSIG`,
+Firecracker does not die with its parent: mainline has no `PR_SET_PDEATHSIG`,
 and the jailer does not add one. Leases protect content, not running VMs, so a
 crashed control plane leaks VMs until the host runs out. `Pdeathsig` is not the
 fix: `PR_SET_PDEATHSIG` is cleared across `execve`, and the jailer `execv`s into
@@ -407,10 +407,11 @@ What handles the startup case is a **startup sweep**, taken under an exclusive
 lock on the chroot base before `net.Listen`. Per jail directory under
 `<ChrootBase>/<exec-base>/` it decides:
 
-- **remove** — no pid file, unparsable pid, dead pid or zombie; no signal;
-- **`SIGKILL` then remove** — live pid with ownership proven by `/proc/<pid>/root/fc.json`,
-  `/proc/<pid>/exe` and `/proc/<pid>/root/serial.log`;
-- **keep** — live pid whose ownership cannot be proven; the directory is kept
+- **remove**: no pid file, unparsable pid, dead pid or zombie; no signal;
+- **`SIGKILL` then remove**: live pid with ownership proven by
+  `/proc/<pid>/root/fc.json`, `/proc/<pid>/exe` and
+  `/proc/<pid>/root/serial.log`;
+- **keep**: live pid whose ownership cannot be proven; the directory is kept
   and one line logged, no signal sent.
 
 That last rule is what makes the sweep safe to run as root. A sweep error is
@@ -442,10 +443,10 @@ kata-containers.target` → vsock `Check` SERVING, `Version` agent 4.4.0 →
 
 | Measurement | Value |
 |---|---|
-| `alpine:3.20` flatten, end to end | 1,431 ms — pull 1,320 · apply 28 · `mkfs.ext4 -d` 83 |
+| `alpine:3.20` flatten, end to end | 1,431 ms: pull 1,320 · apply 28 · `mkfs.ext4 -d` 83 |
 | 50 reflink clones of a 64 MiB artifact | 68 ms total, ~1 ms each, 0 cross-contamination |
 | Guest boot to `kata-containers.target` | ~1.4 s of kernel/systemd time in the serial log |
-| Guest boot to `kata-containers.target`, wall clock | 2–3 s across runs, polling every 0.5 s (upper bound) |
+| Guest boot to `kata-containers.target`, wall clock | 2 to 3 s across runs, polling every 0.5 s (upper bound) |
 | Guest memory floor | 256 MiB booted and served; nothing smaller was tried |
 | Guest → host ICMP across the TAP | 2/2 received, rtt 0.207 / 0.267 / 0.328 ms |
 | Guest → host TCP | `nc -w 2 10.0.0.1 18080` exit 0 |
@@ -485,16 +486,16 @@ while one entry is still admitted to 64 MiB. What bounds one message is
 `MAX_ARG_STRLEN`, the kernel's per-argument limit of 32 pages = 131,072 bytes
 including the NUL. Three bands:
 
-1. **Up to one payload chunk** — `guestfs.PayloadMax` = 98,031 bytes, computed
+1. **Up to one payload chunk**: `guestfs.PayloadMax` = 98,031 bytes, computed
    from the kernel limit less the NUL and the non-payload part of the append
    statement, divided down at base64's 4/3 expansion. Delivered in a single
    `printf … | base64 -d` exec.
-2. **Larger than one chunk, up to 64 MiB** — delivered by
+2. **Larger than one chunk, up to 64 MiB**: delivered by
    `guestfs.ChunkCount(size)` appends (685 appends at the 64 MiB maximum),
    preceded by `mkdir -p` plus a truncating staging file and followed by
    `chmod` + `mv -f`. All chunks land in a staging file under `/tmp`; the
    target is created only by the final rename, so it never exists partially.
-3. **Over 64 MiB** — `guestfs.MaxEntry`, refused as a typed `400`. The 256 MiB
+3. **Over 64 MiB**: `guestfs.MaxEntry`, refused as a typed `400`. The 256 MiB
    total bound is enforced while decompressing.
 
 The safety of band 2 rests on the final step being a rename within one mount.
@@ -512,7 +513,7 @@ guest: `ping -c1 -W2 10.0.0.1` exited 0; `ping -c1 -W2 1.1.1.1` exited 1 with
 100% loss and ICMP was not forwarded; there was no `/etc/resolv.conf`;
 `wget -T 8 -O /tmp/out http://1.1.1.1/` printed
 `wget: can't connect to remote host (1.1.1.1): Network unreachable` with
-`WGET=1`. That is `ENETUNREACH` — the kernel returned no route immediately, so
+`WGET=1`. That is `ENETUNREACH`: the kernel returned no route immediately, so
 the timeout was never reached. It is a routing condition, not a policy block or
 a sandbox property.
 
@@ -521,7 +522,7 @@ records `driver:"mmioblk"`, `source:"/dev/vdb"`, `storage-type:"mmioblk"`,
 `mount-destination:"/run/kata-containers/rootfs"`, the baremount and the bind
 into the bundle, and `readonly: Some(false)`. The demo's exec commands are
 reads; `ALL CHECKS PASSED` proves the mount and rootfs selection, not
-persistence. The contract-level half — a write readable by the next exec — is
+persistence. The contract-level half (a write readable by the next exec) is
 measured by `make conformance-guest` and `make conformance-fs`.
 
 ---
@@ -540,7 +541,7 @@ Snapshot resume and stop/resume **are** verified on a real guest by
 `make conformance-guest` (32/32) and `aiboxd/cmd/resume-spike` (PASS): the
 preserved writable rootfs re-boots as a fresh VM (`boot_id` changes), the
 marker survives, and a snapshot copy behaves the same. See
-[conformance/FINDINGS.md](../conformance/FINDINGS.md) §8.3–§8.4.
+[conformance/FINDINGS.md](../conformance/FINDINGS.md) §8.3 to §8.4.
 
 ---
 
@@ -549,19 +550,19 @@ marker survives, and a snapshot copy behaves the same. See
 The `-backend=real` asset defaults are checked with `os.Stat` before anything
 is constructed. Four are downloadable files, in two upstream releases:
 
-- **Firecracker v1.17.0** —
-  <https://github.com/firecracker-microvm/firecracker/releases/tag/v1.17.0> —
+- **Firecracker v1.17.0**
+  (<https://github.com/firecracker-microvm/firecracker/releases/tag/v1.17.0>)
   supplies `firecracker-v1.17.0-<arch>` and `jailer-v1.17.0-<arch>`, where
   `<arch>` is `x86_64` on amd64 or `aarch64` on arm64.
-- **kata-containers 4.4.0** —
-  <https://github.com/kata-containers/kata-containers/releases/tag/4.4.0> —
+- **kata-containers 4.4.0**
+  (<https://github.com/kata-containers/kata-containers/releases/tag/4.4.0>)
   supplies the guest kernel `vmlinux.container` (a symlink to
   `vmlinux-6.18.62-211`) in `kata-static-4.4.0-amd64.tar.zst` or
   `kata-static-4.4.0-arm64.tar.zst`.
 
 `p1.erofs` is the shared read-only `vda` and is download-only: it is a prebuilt
 Kata guest OS that needs Kata's osbuilder toolchain to build, and it is copied
-into every jail rather than cloned. The writable `vdb` is not an asset — it is
+into every jail rather than cloned. The writable `vdb` is not an asset: it is
 built at runtime from the OCI image and reflink-cloned per sandbox (falling back
 to a full copy when reflink is unsupported). The two required directories
 `-chroot-base` and `-cache-dir` are created by `aiboxd install` under its state
@@ -572,7 +573,7 @@ and direct kernel boot, so there is no firmware stage.
 
 `assets/` is gitignored and reproduced by `aiboxd assets fetch` (which
 `make assets` wraps), not committed. The command is a verb of the one `aiboxd`
-binary (`fetch` / `verify` / `status` / `clean`), not a shell recipe — the
+binary (`fetch` / `verify` / `status` / `clean`), not a shell recipe: the
 erofs cannot be fetched from a URL. It pins `firecracker 1.17.0` and
 `kata 4.4.0` and verifies every asset against a per-architecture hash compiled
 into the program, so checksum and enforcer cannot drift. The host architecture
@@ -602,8 +603,8 @@ support or weaken the engineering verdict. Every retrieval date is 2026-12-17.
 > Vercel cannot occupy the self-hosted sandbox segment, so a self-hosted
 > sandbox is not a market the incumbent will take from underneath this project.
 
-The claim is false if either branch fires: **A** — Vercel exits metered sandbox
-compute; **B** — Vercel licenses a self-hosted sandbox below this project's
+The claim is false if either branch fires: **A**, Vercel exits metered sandbox
+compute; **B**, Vercel licenses a self-hosted sandbox below this project's
 operating cost. Both were tested against primary sources; **neither fired**.
 
 - **Branch A did not fire.** Vercel's sandbox pricing page carries eight metered
@@ -612,7 +613,7 @@ operating cost. Both were tested against primary sources; **neither fired**.
   data transfer `$0.15/GB`, snapshot storage `$0.08/GB-month`, drive storage
   `$0.05/GB-month`). The regions page lists 19 regions, `arm64` in public beta
   in `iad1`, and failover regions. The changelog over the preceding six months
-  is expansion only. No sunset notice, EOL or migration deadline was found —
+  is expansion only. No sunset notice, EOL or migration deadline was found:
   a null result from a targeted search, not proof of absence.
 - **Branch B did not fire.** Vercel's own comparison page says Sandbox runs on
   Vercel's managed infrastructure, and its comparison table marks "sandboxes in
@@ -637,7 +638,7 @@ kata-agent is the product, so shipping it would be self-substitution. No Vercel
 document states this.
 
 **Cost ceiling.** Provisioned memory at `$0.0212/GB-hour` held continuously for
-30 days (720 hours) is a floor, not a bill — it excludes active CPU above idle,
+30 days (720 hours) is a floor, not a bill; it excludes active CPU above idle,
 creations, egress, storage, regional variation and enterprise pricing:
 
 | provisioned memory | GB-hours | cost |
@@ -671,7 +672,7 @@ its cheapest available response to a second implementation of the same wire
 contract is to acquire it. The asset at risk is the contract, not the segment's
 revenue: today `@vercel/sandbox` speaks only to Vercel, but once a second
 implementation exists the SDK is an interface, and an interface is not a moat.
-The premium peaks in the middle — enough adoption to create fear, not enough
+The premium peaks in the middle: enough adoption to create fear, not enough
 for the code to outlive the acquisition. Acquisition buys time on adoption and
 nothing on the cap: once working code is public, a buyer's alternative to a
 licensed self-host is to take the free implementation and maintain it. The
@@ -682,8 +683,8 @@ The cap lands on the multiple, not the price.
 
 **The licence is the acquisition instrument (strategy, not evidence).**
 Permissive licences maximise adoption and pre-pay for acquisition (anyone may
-fork, so acquiring removes nothing defensively). Open-core — a permissive
-wire-compatibility layer plus a proprietary enterprise surface — keeps the
+fork, so acquiring removes nothing defensively). Open-core (a permissive
+wire-compatibility layer plus a proprietary enterprise surface) keeps the
 standardisation threat alive while leaving something that can be bought and
 cannot be forked away. AGPL does not help: its network clause is not triggered
 by internal deployment, so it deters neither the self-hoster nor the acquirer.
@@ -696,7 +697,7 @@ substitute's regression suite: `aiboxd dev conformance` drives the unmodified SD
 uses its zod validators as the oracle, so every release the incumbent ships is a
 compatibility test the substitute did not write. Documentation outlives code: a
 published page saying "set `baseUrl`" advertises any implementation of the
-contract. The exposure is real — a contract change breaks the substitute — but
+contract. The exposure is real (a contract change breaks the substitute), but
 detection is one command and the fix lands on the substitute's maintainers, not
 on the user who changed a URL. Maintaining the code is estimated at under two
 hours per month; that estimate holds only while nobody is using it.
@@ -705,7 +706,7 @@ hours per month; that estimate holds only while nobody is using it.
 
 ## 14. Sources
 
-- containerd `docs/runtime-v2.md` —
+- containerd `docs/runtime-v2.md`:
   <https://github.com/containerd/containerd/blob/main/docs/runtime-v2.md>
 - containerd `api/runtime/bootstrap/v1/bootstrap.proto`
 - containerd `containerd-config.toml.5.md`

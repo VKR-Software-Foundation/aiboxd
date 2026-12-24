@@ -1,4 +1,4 @@
-# aiboxd/internal — hexagon layout
+# aiboxd/internal: hexagon layout
 
 `internal/` follows a ports-and-adapters (hexagon) layout: dependencies point inward.
 Inbound adapters (`adapters/inbound`) call the domain; the domain defines the ports

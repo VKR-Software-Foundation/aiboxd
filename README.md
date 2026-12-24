@@ -5,17 +5,17 @@
 `aiboxd` is a daemon that gives an **AI SDK agent** its execution backend. Your
 `generateText` / `streamText` tool loop keeps calling tools; the tools call
 `@vercel/sandbox`; and that SDK points at your daemon instead of Vercel's API.
-Every agent command then runs inside a **Firecracker microVM with its own kernel**
-— not a container sharing yours.
+Every agent command then runs inside a **Firecracker microVM with its own
+kernel**, not a container sharing yours.
 
 The AI SDK is unchanged, the model is unchanged, the tools are unchanged. Only
 `baseUrl` moves. That is the whole idea: **keep your agent, keep your model, own
 the machine it runs on.** A sandbox here is a microVM behind a jailer with its own
 network namespace, TAP and veth egress.
 
-`AGPL-3.0-only` · `Go 1.27.5` · `@vercel/sandbox 5.4.1` · `ai 7.1.12` · `amd64/x86_64` · `arm64/aarch64` —
-Licensed **AGPL-3.0-only**. Copyright (C) 2026 VKR Foundation LLC. Author:
-Valentin Kostuykovskiy Ramanovich.
+`AGPL-3.0-only` · `Go 1.27.5` · `@vercel/sandbox 5.4.1` · `ai 7.1.12` ·
+`amd64/x86_64` · `arm64/aarch64`. Licensed **AGPL-3.0-only**. Copyright (C)
+2026 VKR Foundation LLC. Author: Valentin Kostuykovskiy Ramanovich.
 
 ## The claim
 
@@ -24,7 +24,7 @@ Valentin Kostuykovskiy Ramanovich.
 - **Measured, not asserted.** The conformance suite runs the real SDK's own zod
   validators as the oracle, over nine steps.
 - **Guest exit status passes through.** `runCommand` returns the guest's real
-  exit code. An agent tool that fails is a failing exit code — not an error
+  exit code. An agent tool that fails is a failing exit code, not an error
   swallowed into a log.
 
 ## 60-second path (no privileges)
@@ -50,7 +50,7 @@ aiboxd exec "$id" -- echo hello
 aiboxd stop "$id"
 ```
 
-`$id` is the whole handle — every verb takes it. On a fresh daemon:
+`$id` is the whole handle: every verb takes it. On a fresh daemon:
 
 ```console
 $ aiboxd create -image alpine:3.20
@@ -76,8 +76,8 @@ the transcripts are in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Live demo: a full lifecycle on a real guest
 
-This is the same lifecycle against `-backend=real` — root, KVM and the VM assets
-installed. Run it once installed, not on a first checkout.
+This is the same lifecycle against `-backend=real`: root, KVM and the VM
+assets installed. Run it once installed, not on a first checkout.
 
 ```
 $ aiboxd create -image alpine:3.20
@@ -95,7 +95,7 @@ $ aiboxd stop sb-OYEOIFEW55B7ARRM
 stopped sb-OYEOIFEW55B7ARRM: session=sess_sb-OYEOIFEW55B7ARRM status=stopped
 ```
 
-The `uname -a` line is the guest's own kernel — `6.18.62` is the `-kernel`
+The `uname -a` line is the guest's own kernel: `6.18.62` is the `-kernel`
 image, and the sandbox id is sent as the guest's hostname. The `exit 7`
 line is the exit-code passthrough above, from a real command that really failed.
 
@@ -110,13 +110,13 @@ real run, is in [docs/END_TO_END_RUN.md](docs/END_TO_END_RUN.md).
 ## Your AI SDK agent, on a real microVM
 
 An agent is a model loop plus tools. The model decides, and the tool executes.
-`aiboxd` is what the tool executes on — and it is a **microVM with its own
+`aiboxd` is what the tool executes on, and it is a **microVM with its own
 kernel**, not a shared-kernel container.
 
 The three packages are related, and the relation is the whole story:
 
-- **`ai`** is the loop — `generateText`, `streamText`, tools, `stopWhen`.
-- **`@vercel/sandbox`** is the execution client a tool's `execute` body calls —
+- **`ai`** is the loop: `generateText`, `streamText`, tools, `stopWhen`.
+- **`@vercel/sandbox`** is the execution client a tool's `execute` body calls:
   `Sandbox.create`, `runCommand`, `fs`.
 - **`@ai-sdk/sandbox-vercel`** is the AI SDK's sandbox integration. It *depends
   on* `@vercel/sandbox` (`^3.9.0 || ^4.0.0 || ^5.0.0`, so this repo's `5.4.1` is
@@ -160,8 +160,8 @@ const { text } = await generateText({
 });
 ```
 
-Every `run` call executes inside the guest, and its exit status reaches your tool
-unchanged — a failing agent command is a failing exit code, never an error
+Every `run` call executes inside the guest, and its exit status reaches your
+tool unchanged; a failing agent command is a failing exit code, never an error
 swallowed into a log.
 
 **This is measured, not illustrated.** `demo/agent-loop` drives that exact loop
@@ -183,11 +183,11 @@ like success. Transcripts: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Why aiboxd
 
-An agent can plan, but it has to *run* somewhere. In the AI SDK that somewhere is
-a tool, and the tool's body is a sandbox call — `Sandbox.create`, `runCommand`,
-`fs.writeFile`, `fs.readFile`, stdin, stop. Those calls are good, and the only
-thing you cannot do with them is choose the machine. `aiboxd` keeps the calls and
-replaces the machine.
+An agent can plan, but it has to *run* somewhere. In the AI SDK that somewhere
+is a tool, and the tool's body is a sandbox call: `Sandbox.create`,
+`runCommand`, `fs.writeFile`, `fs.readFile`, stdin, stop. Those calls are good,
+and the only thing you cannot do with them is choose the machine. `aiboxd`
+keeps the calls and replaces the machine.
 
 - The isolation is a real kernel boundary, not a shared one: the guest runs the
   Kata Containers agent inside a microVM behind a jailer.
@@ -221,16 +221,16 @@ Who it is for:
 client), not the Vercel REST API. The conformance suite proves this against the
 unmodified SDK.
 
-The route table covers what that SDK calls — create, get, list, delete, update,
+The route table covers what that SDK calls: create, get, list, delete, update,
 fork, run command (streaming and detached), stdin with offset resume, command
 kill, the command finish and log-recovery endpoints, `fs/write`, `fs/read`,
 `fs/mkdir`, stop, session list, and the snapshot lifecycle. Two routes are
-registered but **refuse by name**: `extend-timeout` and `network-policy` answer a
-typed `400 unsupported_parameter`, because `aiboxd` has neither a session timeout
-to extend nor a per-session network policy to set. They refuse rather than
-`404`, so the reason is visible. `interactive` returns a real, dialable WebSocket
-URL, but the PTY behind it is not implemented and the socket closes with a
-truthful not-implemented message.
+registered but **refuse by name**: `extend-timeout` and `network-policy` answer
+a typed `400 unsupported_parameter`, because `aiboxd` has neither a session
+timeout to extend nor a per-session network policy to set. They refuse rather
+than `404`, so the reason is visible. `interactive` returns a real, dialable
+WebSocket URL, but the PTY behind it is not implemented and the socket closes
+with a truthful not-implemented message.
 
 ### A route is an address, not a served endpoint
 
@@ -241,16 +241,17 @@ port would be reachable, and that is all it does.
 
 No traffic is proxied, forwarded or tunnelled to the guest port. Nothing
 listens behind that URL, so `curl` against it fails rather than reaching a
-process inside the sandbox. Serving those ports is outside what `aiboxd` does —
-this is a deliberate boundary of the project, not a gap waiting to be filled.
+process inside the sandbox. Serving those ports is outside what `aiboxd` does.
+This is a deliberate boundary of the project, not a gap waiting to be filled.
 It is stated here because the SDK's preview-URL idiom otherwise reads as a
 promise.
 
-**Technical clarification.** [`@vercel/sandbox`](https://www.npmjs.com/package/@vercel/sandbox)
-is Vercel's execution client — the Sandbox SDK in JS/TS, with a Python twin
-`vercel-sandbox` — and it is what `aiboxd` implements. `@vercel/sdk` is a
-generated REST client for the Vercel platform whose only dependency is `zod`: no
-runtime, no execution engine. `vercel/ai` (the AI SDK) is model calling,
+**Technical clarification.**
+[`@vercel/sandbox`](https://www.npmjs.com/package/@vercel/sandbox) is Vercel's
+execution client (the Sandbox SDK in JS/TS, with a Python twin
+`vercel-sandbox`), and it is what `aiboxd` implements. `@vercel/sdk` is a
+generated REST client for the Vercel platform whose only dependency is `zod`:
+no runtime, no execution engine. `vercel/ai` (the AI SDK) is model calling,
 streaming and tool loops; its `@ai-sdk/sandbox-vercel` integration depends on
 `@vercel/sandbox`, so there is no separate sandbox engine behind that package.
 
@@ -339,9 +340,9 @@ API.
 **You need** root, `/dev/kvm`, `/dev/net/tun`, netns support, Firecracker and
 the jailer; host tools `ip`, `nft` and/or `iptables`, `sysctl`,
 `cp --reflink=always`, `mkfs.ext4` (>= 1.43.3) and `systemd`. Two directories
-have **no default** — `-chroot-base` and `-cache-dir` — and `-cache-dir` wants a
-reflink-capable filesystem (Btrfs, or XFS with `reflink=1`); ext4, overlayfs and
-tmpfs cannot reflink, and startup warns then falls back to full copies.
+have **no default** (`-chroot-base` and `-cache-dir`), and `-cache-dir` wants
+a reflink-capable filesystem (Btrfs, or XFS with `reflink=1`); ext4, overlayfs
+and tmpfs cannot reflink, and startup warns then falls back to full copies.
 
 Three commands take you from a checkout to a running service:
 
@@ -355,24 +356,24 @@ sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 The `-assets-dir` operand is absolute on purpose: `sudo` runs from root's own
 directory, so a relative default would look in the wrong tree and refuse. `$PWD`
 is expanded by your shell *before* `sudo` runs. The `-ldflags` stamps the
-release — without it `aiboxd version` reports the development default.
+release. Without it `aiboxd version` reports the development default.
 
 `install` is idempotent, refuses invalid paths before writing anything, and ends
 by enabling and restarting the unit. An existing `config.toml` is preserved
 except for `assets-dir` (updated when it still holds a value an earlier install
-recorded) and `backend` (written when you pass `-backend` explicitly) — every
+recorded) and `backend` (written when you pass `-backend` explicitly). Every
 other line and comment survives byte for byte. It creates the `aiboxd` group,
 whose members can read the daemon's token and therefore hold a
-**root-equivalent** credential — the same trust model as `docker`.
+**root-equivalent** credential, the same trust model as `docker`.
 
 Then prove it on a real guest, end to end:
 
-- **[docs/END_TO_END_RUN.md](docs/END_TO_END_RUN.md)** — thirteen steps on a live
+- **[docs/END_TO_END_RUN.md](docs/END_TO_END_RUN.md)**: thirteen steps on a live
   host: status, boot, list and get, exec, file transfer, egress, stop, resume,
   delete, and the two delete refusals.
-- **[docs/OPERATIONS.md](docs/OPERATIONS.md)** — every flag, the install layout,
+- **[docs/OPERATIONS.md](docs/OPERATIONS.md)**: every flag, the install layout,
   hardening and capabilities, cgroups, startup and the chroot-base lock.
-- **[packaging/README.md](packaging/README.md)** — Debian and Arch templates.
+- **[packaging/README.md](packaging/README.md)**: Debian and Arch templates.
 - Assets support **amd64/x86_64 and arm64/aarch64**, each with its own pinned
   hashes; `aiboxd assets` refuses any other, naming what it observed.
 
@@ -401,18 +402,18 @@ mode `0640` (or fixes an existing token's owner and mode), so members of the
 `aiboxd` group can run the client verbs without `sudo` or `AIBOXD_AUTH_TOKEN`;
 the clients auto-discover `/etc/aiboxd/config.toml` and read the token file.
 That convenience is privileged access: `aiboxd` group members can read the
-token and therefore hold the daemon's full bearer credential — root-equivalent
+token and therefore hold the daemon's full bearer credential, root-equivalent
 API access, since the API creates and drives root-privileged sandboxes; treat
 the group like `docker` and add only trusted users.
 `sudo aiboxd ...` still works. `aiboxd status` is a read-only health check that
 reports daemon state and exits 0 when it can confirm the daemon is healthy. It
 probes the runtime lock file, and a lock left behind by a daemon that died
 without releasing it makes it exit 1 rather than report a false OK, naming the
-stale lock. A lock it can see but not open — the usual case for a non-root caller
-outside the `aiboxd` group, where the lock is root-owned `0644` — is reported as
-`held` with an unknown holder and still counts as healthy, because an unreadable
-lock is not evidence that no daemon is running. Run it under `sudo` or as a group
-member for an authoritative answer.
+stale lock. A lock it can see but not open (the usual case for a non-root
+caller outside the `aiboxd` group, where the lock is root-owned `0644`) is
+reported as `held` with an unknown holder and still counts as healthy, because
+an unreadable lock is not evidence that no daemon is running. Run it under
+`sudo` or as a group member for an authoritative answer.
 
 The SDK's `token` must therefore match exactly. The bundled CLI is laxer on its
 own side only: it trims trailing whitespace off the token file it reads, so a
@@ -430,7 +431,7 @@ export AIBOXD_URL=http://127.0.0.1:8081
 # Use the value passed to -auth-token / AIBOXD_AUTH_TOKEN (e.g. `dev-token`
 # above). If the installer or `run` generated the token instead, read the file
 # (root:aiboxd 0640 from a live install; `sudo cat` if you are not in the
-# group — group membership is privileged, see Authentication).
+# group. Group membership is privileged, see Authentication).
 # `$(...)` strips the file's trailing newline.
 export AIBOXD_AUTH_TOKEN="$(cat /var/lib/aiboxd/token)"
 ```
@@ -462,10 +463,10 @@ await sandbox.stop();
 
 This matches `@vercel/sandbox` 5.4.1 as exercised by `conformance/fs-write.mjs`
 and `conformance/guest.mjs`: `Sandbox.create` takes `baseUrl`, `token`,
-`teamId`, `projectId`, `image` and `timeout`; `runCommand` takes `{ cmd, args }`;
-`fs.writeFile(path, data)` resolves to `undefined`; `fs.readFile(path, "utf8")`
-returns a string. The credential the SDK sends must match the daemon's token
-byte-for-byte — the server trims nothing. The seam is
+`teamId`, `projectId`, `image` and `timeout`; `runCommand` takes
+`{ cmd, args }`; `fs.writeFile(path, data)` resolves to `undefined`;
+`fs.readFile(path, "utf8")` returns a string. The credential the SDK sends must
+match the daemon's token byte-for-byte; the server trims nothing. The seam is
 the SDK's `baseUrl` option; `VERCEL_SANDBOX_API_URL` also works as an env-var
 seam without passing `baseUrl`, and without either the SDK really hits Vercel.
 `teamId` and `projectId` are mandatory even with a custom `baseUrl` (the repo
@@ -519,17 +520,19 @@ The address is `-http`, then `AIBOXD_HTTP`, then the config file, then
 `127.0.0.1:8081`. The credential comes from `-auth-token`, then
 `AIBOXD_AUTH_TOKEN`, then the config, then the token file. `list -q` prints bare
 ids; `list -json` and `config set -json` print the daemon's own response. The
-`-json` flag is per-verb, not global — `aiboxd <verb> -h` says whether a verb
+`-json` flag is per-verb, not global; `aiboxd <verb> -h` says whether a verb
 accepts it. On failure the CLI prints the daemon's own code and message
 (`FAILED: not_implemented: …`, `FAILED: sandbox_not_found: no sandbox named sb-9`)
-rather than an HTTP status. The one thing it hides is router plumbing: a request
-for a path that does not exist, or a method a path does not serve, is reported as
-`daemon rejected the request`, so `no route for GET /v2/…` never reaches you.
+rather than an HTTP status. The one thing it hides is router plumbing: a
+request for a path that does not exist, or a method a path does not serve, is
+reported as `daemon rejected the request`, so `no route for GET /v2/…` never
+reaches you.
 
-**The full verb reference** — detached commands with `-stdin`/`logs`, every `fs`
-flag, exit codes, the `sandbox` group and its aliases, and shell completion for
-bash/zsh/fish — is in **[aiboxd/README.md](aiboxd/README.md#driving-a-running-daemon)**.
-The binary documents itself too: `aiboxd help`, `aiboxd <command> -h`.
+**[aiboxd/README.md](aiboxd/README.md#driving-a-running-daemon)** is the full
+verb reference: detached commands with `-stdin`/`logs`, every `fs` flag, exit
+codes, the `sandbox` group and its aliases, and shell completion for
+bash/zsh/fish. The binary documents itself too: `aiboxd help`,
+`aiboxd <command> -h`.
 
 ## Verification
 
@@ -567,16 +570,16 @@ worse than one that documents exactly where its proof stops.
 
 ### Maturity
 
-The wire contract is proven against `@vercel/sandbox` `5.4.1` — the exact version
-pinned in `conformance/package.json` (not a caret range), the version the lockfile
-installs, and the one every capture in `conformance/` records. Later SDK releases
-may drift and have not been validated. `aiboxd sdk latest` reports the pin, the
-lockfile version and the registry's latest side by side, so the drift is visible
-rather than discovered.
+The wire contract is proven against `@vercel/sandbox` `5.4.1`: the exact
+version pinned in `conformance/package.json` (not a caret range), the version
+the lockfile installs, and the one every capture in `conformance/` records.
+Later SDK releases may drift and have not been validated. `aiboxd sdk latest`
+reports the pin, the lockfile version and the registry's latest side by side,
+so the drift is visible rather than discovered.
 
 ### Contributions
 
-Issues and bug reports are welcome — they are read, and they are the reason the
+Issues and bug reports are welcome. They are read, and they are the reason the
 limitations above are written down rather than discovered.
 
 **Pull requests are not accepted**, and that is a licensing decision, not a
@@ -585,7 +588,7 @@ CLA, which means every contribution would dilute the one thing that makes the
 licence grant coherent: the Foundation able to state, without qualification,
 what it owns and therefore what anyone else may do with it. The source is
 complete and the operating terms are in the licence. Fork it, run it, modify it,
-build on it — you need no permission for any of that.
+build on it. You need no permission for any of that.
 
 ## Licence
 

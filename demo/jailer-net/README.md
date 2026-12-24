@@ -1,11 +1,11 @@
-# demo/jailer-net — jailer + netns + virtio-net in one boot
+# demo/jailer-net: jailer + netns + virtio-net in one boot
 
 One `sudo` script that boots a *single* Firecracker microVM and proves three
 independent things about it at the same time:
 
-1. **Jailer** — Firecracker runs `chroot`ed and dropped to uid 1000.
-2. **Per-VM network namespace** — a TAP owned by a namespace only this VM uses.
-3. **virtio-net over TAP** — the guest gets a real IP on that TAP and answers
+1. **Jailer**: Firecracker runs `chroot`ed and dropped to uid 1000.
+2. **Per-VM network namespace**: a TAP owned by a namespace only this VM uses.
+3. **virtio-net over TAP**: the guest gets a real IP on that TAP and answers
    the host over it.
 
 If any of the three is missing the script reports `FAIL` for that step and for
@@ -21,10 +21,10 @@ sudo bash demo/jailer-net/run.sh
 ```
 
 Build the probe in its own step because `sudo` strips the linuxbrew path, so
-`go` is not on root's `PATH` — the script then reuses the pre-built binary at
+`go` is not on root's `PATH`: the script then reuses the pre-built binary at
 `/tmp/jailer-net-agent-probe` instead of trying to compile it.
 
-Takes about 60–90 s (90 s of that is the guest boot timeout). It is safe to
+Takes about 60 to 90 s (90 s of that is the guest boot timeout). It is safe to
 re-run: the top of the script tears down anything a previous run left behind,
 and a `trap` on `INT`/`TERM` plus a `cleanup` on every failure path removes the
 netns, TAP, processes and chroot tree.
@@ -39,8 +39,8 @@ Guest memory defaults to 2048 MiB and can be set with `--mem <MiB>`:
 sudo bash demo/jailer-net/run.sh --mem 256
 ```
 
-This matters because the memory floor is unknown — 512 MiB failed once and 2048
-MiB is what has actually been exercised — and committed density is `host RAM ÷
+This matters because the memory floor is unknown (512 MiB failed once and 2048
+MiB is what has actually been exercised), and committed density is `host RAM ÷
 per-VM RAM`, so the floor is what determines the density ceiling.
 
 ## What it actually does, and why each part is shaped that way
@@ -58,7 +58,7 @@ jailer --id <sb> --exec-file <firecracker> --uid 1000 --gid 1000 \
 unpacks into `<base>/<exec-file-basename>/<id>/root/` and **hardlinks only the
 firecracker binary**
 there. It creates the device nodes it needs (`/dev/kvm`, `/dev/net/tun`,
-`/dev/urandom`, `/dev/userfaultfd`) itself — there is no bind-mount step to
+`/dev/urandom`, `/dev/userfaultfd`) itself: there is no bind-mount step to
 prepare. Everything else Firecracker opens must be placed in the chroot by us:
 
 | host source | path inside the chroot |
@@ -82,7 +82,7 @@ socket the host can actually dial is
 The script prints this path explicitly so it never has to be guessed.
 
 The kernel source is a **symlink** into the Kata tree; `cp` follows it, which is
-required — a dangling symlink inside the chroot would leave Firecracker unable
+required: a dangling symlink inside the chroot would leave Firecracker unable
 to find its kernel.
 The guest serial console is written with an explicit `"serial":
 {"serial_out_path": "/serial.log"}` rather than inherited stdout, so the boot
@@ -96,20 +96,20 @@ even though the jailer runs under `setsid nohup`.
 | 1 | netns has `tap0 UP 10.0.0.1/30` | `ip netns exec <ns> ip -br addr` |
 | 2 | Firecracker runs *under the jailer*, chrooted | `pgrep -f "--config-file /fc.json"`, `/proc/<pid>/root`, `/proc/<pid>/status` uid |
 | 3 | `Check` returns `SERVING` | probe dials the chroot-relative vsock socket |
-| 4 | guest `eth0` is `10.0.0.2/30` — **informational** | `ExecProcess` runs a labelled `ip`/sysfs dump in the guest |
-| 5 | host → guest reachable — **authoritative** | `ip netns exec <ns> ping -c 2 10.0.0.2` |
-| 6 | guest → host TAP reachable over ICMP — **authoritative** | `ExecProcess` runs `ping -c 2 10.0.0.1` in the guest |
-| 6b | guest → host TAP reachable over TCP — **authoritative** | guest runs `nc -w 2 10.0.0.1 18080` against a listener `run.sh` started in the netns |
+| 4 | guest `eth0` is `10.0.0.2/30`, **informational** | `ExecProcess` runs a labelled `ip`/sysfs dump in the guest |
+| 5 | host → guest reachable, **authoritative** | `ip netns exec <ns> ping -c 2 10.0.0.2` |
+| 6 | guest → host TAP reachable over ICMP, **authoritative** | `ExecProcess` runs `ping -c 2 10.0.0.1` in the guest |
+| 6b | guest → host TAP reachable over TCP, **authoritative** | guest runs `nc -w 2 10.0.0.1 18080` against a listener `run.sh` started in the netns |
 
 **STEP 4 is informational; STEP 5 and STEP 6 are the real checks.** An ICMP echo
 reply cannot come from an interface that has no address and no route, so the two
-pings — not the parsed text of `ip` — are what proves the guest NIC works. The
+pings (not the parsed text of `ip`) are what proves the guest NIC works. The
 address dump is there for diagnosis when a ping fails.
 
 **STEP 6 and STEP 6b are reported independently, and neither can mask the
 other.** ICMP needs `CAP_NET_RAW` in the container; TCP needs only an ordinary
 socket. A guest whose container lacks `CAP_NET_RAW` cannot open a raw socket, so
-`ping` produces nothing while the network is perfectly healthy — that is a
+`ping` produces nothing while the network is perfectly healthy: that is a
 capability fact, not a reachability one. The probe prints both verdicts on their
 own lines and `run.sh` PASSes each on its own grep:
 
@@ -130,12 +130,12 @@ the guest dump. When the dump cannot confirm it, the probe prints
 M5 NOTE: guest address not observable from ip output (see dump above); the reachability checks below are authoritative
 ```
 
-and `run.sh` turns that into a `note:` line — **not** a `FAIL`. STEP 4 `FAIL`s
+and `run.sh` turns that into a `note:` line, **not** a `FAIL`. STEP 4 `FAIL`s
 only if the address is absent *and* no NOTE was printed, i.e. the probe saw text
 that contradicts the expected address.
 
 STEP 5 is issued **from inside the netns**. The `10.0.0.1/30` address exists
-only in that namespace — a ping from the root namespace has no route to it and
+only in that namespace: a ping from the root namespace has no route to it and
 would fail for the wrong reason.
 
 STEP 6 falls back through a command chain, because the guest is alpine/busybox:
@@ -164,7 +164,7 @@ nothing.
 
 `run.sh` starts a TCP listener inside the netns **before** the probe runs and
 confirms it with the kernel's socket table (`ss -lntH "sport = :18080"`), not
-with the pid — every candidate listener stays alive after a failed bind, so a
+with the pid: every candidate listener stays alive after a failed bind, so a
 live pid proves nothing. The binary is discovered, not assumed: this host has
 `socat` and no `nc` at all, so `socat -u TCP-LISTEN:18080,bind=10.0.0.1,reuseaddr,fork /dev/null`
 is the one that runs, with `nc -l` / `ncat -l` retaining that literal form for
@@ -174,7 +174,7 @@ probe's first attempt and make the fallback candidate look like a refusal.
 The listener is **backgrounded**: `tcplisten_start` starts it with a trailing `&`
 and captures its pid into `TCP_LISTENER_PID` inside the function, immediately
 after the `&`. Both parts matter. Started in the foreground the listener never
-returns and the script blocks at the start call — the probe is never executed
+returns and the script blocks at the start call; the probe is never executed
 and the run looks like a probe or guest failure; the caller's `$!` after the
 call is empty or stale, so the pid must be taken where it is the listener. The
 listener inherits the caller's `>tcp-listener.log 2>&1` redirect, so its output
@@ -187,7 +187,7 @@ attributed to the guest rather than to the missing listener. The check remains
 the kernel's socket table, because a live pid is not proof of a bind.
 
 The listener is stopped immediately after the probe returns, and `cleanup()` also
-owns it — so every `die` path, `SIGINT`/`SIGTERM`, and a run that never reaches
+owns it, so every `die` path, `SIGINT`/`SIGTERM`, and a run that never reaches
 the probe all leave no bound port behind.
 
 ### The STEP 4 dump, and why it is a sequence
@@ -202,7 +202,7 @@ FATAL: M5 guest network verification: guest has no 10.0.0.2/30 address; eth0 did
 
 while the guest→host ping had just succeeded and the host could ping the guest
 at 0.27 ms. The single `ip -br addr` call had produced nothing, and only stdout
-was captured, so stderr — the one place the reason could be — was thrown away.
+was captured, so stderr (the one place the reason could be) was thrown away.
 
 The dump is now a labelled sequence. Each command merges stdout and stderr and
 prints its own exit code immediately; an empty answer prints `<no output>`. No
@@ -223,7 +223,7 @@ Multiple `ip` variants are requested on purpose: `ip` on alpine is BusyBox, whos
 *visible* by the dump, not a claim it makes. Which of these printed nothing, and
 why, is now readable in the log via the exit codes and merged stderr.
 
-## Guest addressing — the part that is easy to get wrong
+## Guest addressing: the part that is easy to get wrong
 
 Firecracker has **no DHCP**. `kata-agent` configures `eth0` only when told to,
 and the addressing is **not** carried by `CreateSandbox`.
@@ -260,7 +260,7 @@ type Interface struct {           // types.pb.go
     Device      string            // "eth0"
     Name        string            // "eth0"
     IPAddresses []*IPAddress      // one entry, below
-    HwAddr      string            // "aa:fc:00:00:00:01" — the guest MAC from fc.json
+    HwAddr      string            // "aa:fc:00:00:00:01", the guest MAC from fc.json
     ...
 }
 
@@ -282,7 +282,7 @@ Two traps:
 
 - **`Family` is not `AF_INET`.** The proto only defines `IPFamily_v4 = 0` and
   `IPFamily_v6 = 1` (`types.pb.go`). There is no `AF_INET`. Because v4 is
-  the zero value, omitting the field happens to work — which is exactly why
+  the zero value, omitting the field happens to work, which is exactly why
   getting the constant name wrong is easy to miss.
 - **`HwAddr` must be the guest MAC, not the host TAP name.** `kata-agent` locates
   the link with `find_link(LinkFilter::Address(&iface.hwAddr))`, which parses the
@@ -303,11 +303,11 @@ so the probe cross-checks it and fails loudly on a mismatch.
 | file | purpose |
 |---|---|
 | `guestnet.go` | the `Interface`/`Route`/`IPAddress` mapping above |
-| `configure.go` | `configureNetwork()` — the ordering rule, behind a small `networker` interface so it is testable |
-| `guestprobe.go` | `pingCandidates()` / `probeSucceeded()` — the fallback chain and its verdict |
+| `configure.go` | `configureNetwork()`: the ordering rule, behind a small `networker` interface so it is testable |
+| `guestprobe.go` | `pingCandidates()` / `probeSucceeded()`: the fallback chain and its verdict |
 | `guestexec.go` | the single guest exec path: `execScript`, `runInGuest`, `runGuestCommand`, `formatGuestExec` |
-| `guesttcp.go` | `tcpConnectCandidates()` / `tcpSucceeded()` — the capability-free STEP 6b check |
-| `guestdump.go` | `guestInterfaceDumpScript()` / `formatGuestDump()` — the labelled STEP 4 dump, and `guestAddrObservable()` for its address text |
+| `guesttcp.go` | `tcpConnectCandidates()` / `tcpSucceeded()`: the capability-free STEP 6b check |
+| `guestdump.go` | `guestInterfaceDumpScript()` / `formatGuestDump()`: the labelled STEP 4 dump, and `guestAddrObservable()` for its address text |
 | `*_test.go` | unit tests for all of the above, plus a pin on the exact stdout lines `run.sh` greps for |
 
 `main.go` gained `-net` and `-guest-mac`. **Without `-net` the behaviour is
@@ -395,7 +395,7 @@ eth0	00000000	0100000A	0003	0	0	0	00000000	0	0	0
 ```
 
 > The `exit 127` / `ip: not found` rows above are an **illustration of the dump's
-> format**, not the reason the live `ip -br addr` returned nothing — that run
+> format**, not the reason the live `ip -br addr` returned nothing; that run
 > captured stdout only and can no longer be attributed. The point of the new
 > dump is that the next run *shows* which command was missing or silent instead
 > of printing an empty section.
@@ -435,7 +435,7 @@ automatically for every guest command, wherever it is issued.
 
 When the dump *does* confirm the address, that branch prints
 `M5 OK: guest eth0 carries 10.0.0.2/30` and the script prints
-`PASS: STEP4: guest eth0 has 10.0.0.2/30` — same lines as before, still driven by
+`PASS: STEP4: guest eth0 has 10.0.0.2/30`, same lines as before, still driven by
 the dump text, but no longer the thing that decides whether the run fails.
 
 `M5 SKIP: guest dump did not expose a stable hwAddr field` now fires only when
@@ -453,7 +453,7 @@ false negative cannot recur silently.
 - **Reflink across subvolumes is unverified.** `/var/lib` and `/var/home` are the
   same btrfs device but different subvolumes, and proving CoW there needs root.
   If reflink is refused the script says `full copy: ... ~N MiB written` and
-  copies normally — ~195 MiB per run. It never claims CoW it did not get.
+  copies normally, ~195 MiB per run. It never claims CoW it did not get.
 - **The jailer's exact `mknod` behaviour is inferred, not observed.** The
   symbol `jailer::env::Env::mknod_and_own_dev` and the literals `/dev/kvm`,
   `/dev/net/tun`, `/dev/urandom`, `/dev/userfaultfd` are present in the

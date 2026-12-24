@@ -34,7 +34,7 @@ setup, so a package that wants group access must create the `aiboxd` group
 itself as a follow-up and set the token `root:aiboxd` mode `0640` (and stage
 the active config paths accordingly). `aiboxd` group membership is privileged:
 members can read `/var/lib/aiboxd/token` and so hold the daemon's full bearer
-credential — root-equivalent API access, since the API creates and drives
+credential: root-equivalent API access, since the API creates and drives
 root-privileged sandboxes; treat it like the `docker` group and add only
 trusted users. No files
 are left in `debian/tmp`, so `dh_install` has nothing to copy and `dh_missing`
@@ -74,11 +74,11 @@ The daemon invokes these host tools at runtime:
 
 | Tool / package | Why |
 |---|---|
-| `ip` — `iproute2` | netns, veth, TAP and default-route lookup |
-| `nft` and/or `iptables` — `nftables`, `iptables` | egress NAT; the daemon prefers nft and falls back to iptables |
-| `sysctl` — `procps` (Debian) / `procps-ng` (Arch) | forwarding and proxy-ARP host knobs |
-| `cp --reflink=always` — `coreutils` | per-sandbox disk reflinks; falls back to `cp --reflink=never` full copies when reflink is unsupported |
-| `mkfs.ext4` — `e2fsprogs >= 1.43.3` | packing OCI layer trees into ext4 artifacts |
+| `ip` (`iproute2`) | netns, veth, TAP and default-route lookup |
+| `nft` and/or `iptables` (`nftables`, `iptables`) | egress NAT; the daemon prefers nft and falls back to iptables |
+| `sysctl` (`procps` on Debian / `procps-ng` on Arch) | forwarding and proxy-ARP host knobs |
+| `cp --reflink=always` (`coreutils`) | per-sandbox disk reflinks; falls back to `cp --reflink=never` full copies when reflink is unsupported |
+| `mkfs.ext4` (`e2fsprogs >= 1.43.3`) | packing OCI layer trees into ext4 artifacts |
 | `systemd` | `aiboxd.service` unit |
 
 ## Build-time asset staging (no post-install network)
@@ -89,14 +89,14 @@ fetched/extracted during the package build, then installed with the built
 binary's own installer:
 
 1. build `aiboxd`;
-2. `aiboxd assets fetch -dir <staging-assets>` — verifies the pinned archive
+2. `aiboxd assets fetch -dir <staging-assets>`: verifies the pinned archive
    checksums, extracts the five outputs and carves `p1.erofs`;
 3. `aiboxd install -prefix /usr -destdir <pkgdir> -assets-dir <staging-assets> ...`.
 
 `aiboxd assets fetch` needs network only when the two input archives are
-absent. If the archives are pre-seeded at the layout fetch looks for —
-`<staging-assets>/firecracker-1.17/firecracker-v1.17.0-x86_64.tgz` and
-`<staging-assets>/kata/kata-static-4.4.0-amd64.tar.zst` — fetch verifies them
+absent. If the archives are pre-seeded at the layout fetch looks for
+(`<staging-assets>/firecracker-1.17/firecracker-v1.17.0-x86_64.tgz` and
+`<staging-assets>/kata/kata-static-4.4.0-amd64.tar.zst`), fetch verifies them
 against its own pins and extracts offline.
 
 ## Debian source package
@@ -133,7 +133,7 @@ makepkg -si
 
 `source` contains the git tag `git+https://example.invalid/aiboxd.git#tag=v$pkgver`
 and the two upstream VM asset archives. The host is the IANA-reserved
-`example.invalid` — a placeholder standing in for the published repository, which
+`example.invalid`: a placeholder standing in for the published repository, which
 does not exist publicly yet; replace it when it does. The git entry uses
 `sha256sums` `SKIP` (makepkg's rule for VCS sources); the Firecracker and Kata
 archives carry the real hashes pinned in `fetch/model.go` and
@@ -189,7 +189,7 @@ section).
    `source` expects `#tag=v$pkgver`.
 6. **Publish** the signed packages and tag together.
 
-None of these steps is automated here, and steps 3–4 remain unverified until
+None of these steps is automated here, and steps 3 and 4 remain unverified until
 run against the target distributions.
 
 ## What was verified in this environment

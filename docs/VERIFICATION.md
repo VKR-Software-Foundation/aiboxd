@@ -49,7 +49,7 @@ The three live gates never start or build a server, and they forward
 wire layer, not that a guest booted. It builds the daemon, starts it on a
 temporary config, and drives the real, unmodified `@vercel/sandbox@5.4.1`
 against it. The SDK's own zod validators are the oracle, so a pass means the
-vendor's client accepted the responses — not that a transcribed schema matched.
+vendor's client accepted the responses, not that a transcribed schema matched.
 
 The wire gate is now a subcommand of the binary rather than a `make` target; the
 other gates named in this document are still individual `make` targets. That
@@ -91,7 +91,7 @@ exit), stop, the stop/resume round-trip (`410 sandbox_stopped` → SDK
 ports route (`create` with `ports:[3000]` answers a route for 3000, the SDK's
 `domain(3000)` resolves it, and an undeclared port throws), and the
 explicit-snapshot lifecycle (capture, get, list, create-from, delete with `410
-snapshot_not_found` and a scoped delete). The port route is an address only —
+snapshot_not_found` and a scoped delete). The port route is an address only:
 the URL names the declared port on the daemon's host and nothing listens or
 forwards traffic there; that is a scope boundary, not a defect. It proves the
 HTTP surface and the use cases behind it against the scripted `fake` adapters.
@@ -105,10 +105,10 @@ and the session id advances an epoch (`sess_<id>_2`). A stale id answered `410`
 is the same signal, not a terminal failure.
 
 The snapshot step is read the same way: capture, read-back, create-from and
-delete are all parsed by the SDK's own zod schema. The delete is **scoped** — the
-deleted snapshot's id then throws `410 snapshot_not_found` on `Snapshot.get` and
-on create-from-it, while both the captured sandbox (from its own preserved disk)
-and the sandbox already made from it keep running.
+delete are all parsed by the SDK's own zod schema. The delete is **scoped**:
+the deleted snapshot's id then throws `410 snapshot_not_found` on
+`Snapshot.get` and on create-from-it, while both the captured sandbox (from its
+own preserved disk) and the sandbox already made from it keep running.
 
 ### Ordering rules the SDK enforces
 
@@ -121,10 +121,10 @@ finished line first, or a log line first, and the SDK rejects the stream.
 
 | violation | what the SDK does |
 |---|---|
-| finished line first | `REJECTED` — `path=[command,exitCode] expected number, received null` |
-| log line first | `REJECTED` — `path=[command] expected object, received undefined` |
-| final `exitCode` as string `"0"` | `REJECTED` — `expected number, received string` |
-| content-type `application/json` | `REJECTED` — `Expected a stream of command data` |
+| finished line first | `REJECTED`: `path=[command,exitCode] expected number, received null` |
+| log line first | `REJECTED`: `path=[command] expected object, received undefined` |
+| final `exitCode` as string `"0"` | `REJECTED`: `expected number, received string` |
+| content-type `application/json` | `REJECTED`: `Expected a stream of command data` |
 
 ### Provenance
 
@@ -202,9 +202,9 @@ OK   snapshot round-trip: marker persists on the copy, boot_id changes, delete i
 
 The two `boot_id`s differ, so the daemon boots a separate microVM per sandbox
 rather than reusing one. The token written to `/aiboxd-writable-probe` in one
-exec is read back byte-identical in a second, separate exec — visibility across
-execs, not a claim about where on disk the bytes live. The stop/resume step stops
-a sandbox and asserts, after the SDK's auto-resume, that the marker is
+exec is read back byte-identical in a second, separate exec: visibility across
+execs, not a claim about where on disk the bytes live. The stop/resume step
+stops a sandbox and asserts, after the SDK's auto-resume, that the marker is
 byte-identical, `boot_id` changed, and `/etc/resolv.conf` is still present. The
 snapshot round-trip captures a fresh sandbox, creates a new sandbox from the
 snapshot, asserts the marker is byte-identical on the copy with a different
@@ -231,7 +231,7 @@ The persistence assertion is deliberately no stronger than cross-exec visibility
 mounts `vdb` as is Kata's storage layout, not an aiboxd property, and a gate on
 it would fire for a reason that is not an aiboxd defect. Nothing here claims the
 writable disk, the device, the filesystem type, or that a write reached disk
-rather than a cache — a reader who expects a disk-attribution check will not find
+rather than a cache. A reader who expects a disk-attribution check will not find
 one, and its absence is the decision.
 
 ### make conformance-fs (13/13)
@@ -292,8 +292,8 @@ same `-backend=real` daemon, the `lorem` scenario drove a real model
 (`DeepSeek-V4.1-Flash-1214`) through an OpenAI-compatible endpoint with
 `generateText` and three tools: `run_in_sandbox` (`Sandbox.runCommand`),
 `write_file` (`Sandbox.fs.writeFile`) and `read_file` (`Sandbox.fs.readFile`,
-offered but not used). The prompt stated one outcome — create
-`/vercel/sandbox/notes/README.md` holding lorem ipsum — never the steps.
+offered but not used). The prompt stated one outcome: create
+`/vercel/sandbox/notes/README.md` holding lorem ipsum, never the steps.
 
 Both captures below predate the move to random sandbox ids, so their `sb-6` and
 `sb-2` are sequential names from that build; a real-backend id today is `sb-` plus
@@ -308,9 +308,10 @@ The run took 4 steps (`finishReason: stop`) in sandbox `sb-6` and the model:
 
 - called `write_file` first, for `/vercel/sandbox/notes/README.md`, which landed
   and created the missing parent `/vercel/sandbox/notes` itself;
-- ran `ls -l /vercel/sandbox/notes/README.md` — `-rw-r--r-- 1 root root 441`;
-- ran `cat /vercel/sandbox/notes/README.md` — the 7 lines matched what was written;
-- ran `wc -l -w -c /vercel/sandbox/notes/README.md` — `7 67 441`.
+- ran `ls -l /vercel/sandbox/notes/README.md`: `-rw-r--r-- 1 root root 441`;
+- ran `cat /vercel/sandbox/notes/README.md`: the 7 lines matched what was
+  written;
+- ran `wc -l -w -c /vercel/sandbox/notes/README.md`: `7 67 441`.
 
 After the loop the harness issued its own `cat /vercel/sandbox/notes/README.md`
 through `sandbox.runCommand`, printed the guest's output and `exitCode: 0`, and
@@ -382,17 +383,17 @@ The full verbatim run is in [`conformance/FINDINGS.md`](../conformance/FINDINGS.
 `-backend=real` has completed a create. A run on 2026-12-17 of the conformance
 suite's seven steps against `aiboxd -backend=real` as root (`-jailer`,
 `-firecracker`, `-kernel`, `-rootfs`, `-chroot-base=/var/lib/aiboxd-jail`,
-`-cache-dir=/var/lib/aiboxd-cache`) returned OK at every step — create, get,
-list, both command forms, stop — with create at 4,661 ms against 24 ms for the
+`-cache-dir=/var/lib/aiboxd-cache`) returned OK at every step (create, get,
+list, both command forms, stop), with create at 4,661 ms against 24 ms for the
 same suite on the doubles (measured). The suite now has nine steps (the explicit
 snapshot step and the declared-ports route step); `aiboxd dev conformance` passes 9/9.
 The real-guest suite (`make conformance-guest`) passed 32/32 including the
 stop/resume and snapshot round-trips, and `aiboxd/cmd/resume-spike` printed its
 PASS line. The run before it failed inside a booted guest (`vsock handshake
 failed … guest port 1024`), so the real path was live. Create also got past the
-carrier wait, which is where a `vdb` the VMM could not open would have surfaced
-— so constraint 7's chown is no longer untested, though the failure mode it
-prevents stays derived rather than observed: a VMM that cannot open `vdb` is
+carrier wait, which is where a `vdb` the VMM could not open would have
+surfaced, so constraint 7's chown is no longer untested, though the failure mode
+it prevents stays derived rather than observed: a VMM that cannot open `vdb` is
 expected to die before it attaches the NIC, and the symptom is a carrier
 timeout, not a permission error.
 
@@ -412,11 +413,12 @@ primary evidence.**
 `conformance/guest.mjs` runs via `make conformance-guest`: it requires
 `AIBOXD_URL`, never starts or builds a server, and so can only be pointed at a
 `-backend=real` daemon. It needs no model and no provider key, which makes it
-deterministic and re-runnable — a gate, not an anecdote.
+deterministic and re-runnable, a gate, not an anecdote.
 
-The selection itself is covered by tests — `TestStreamSelectionFollowsTheBackend`,
+The selection itself is covered by tests
+(`TestStreamSelectionFollowsTheBackend`,
 `TestFileSystemIsWiredForTheRealBackend`, `TestVMIDsFeedBothAdapters`,
-`TestBackendRealRequiresAssets` — but those assert configuration and call order,
+`TestBackendRealRequiresAssets`), but those assert configuration and call order,
 not a boot. The adapters' own suites still run without root: the Firecracker
 tests write a stub jailer script into `t.TempDir()` and the network tests
 substitute `network.Config.Runner`. The conformance suite still cannot tell the
@@ -424,7 +426,7 @@ two backends apart.
 
 ### kata.Agent and the filesystem routes
 
-`kata.Agent` has talked to a real kata-agent — for create, for commands and for
+`kata.Agent` has talked to a real kata-agent: for create, for commands and for
 the filesystem routes. The adapter is wired under `-backend=real`, and
 `WaitReady` and `Provision` reached a booted guest (create does not return
 without both). `Exec` is the part with re-runnable evidence: `make
@@ -437,21 +439,21 @@ live. The agent-loop's `uname -a` is a further `Exec`, and the only one a model
 chose. The doubles cannot mimic any of these: they ignore the command and answer
 `hello\n`/exit 0. Its own tests still use a stub `AgentService` behind a real
 `CONNECT`/`OK` handshake and real ttrpc, which exercises framing, protobuf
-encoding and status encoding — not a guest. `fs/write`, `fs/read` and `fs/mkdir`
+encoding and status encoding, not a guest. `fs/write`, `fs/read` and `fs/mkdir`
 all reach the guest through this same `Exec` path and were exercised on a live
 guest by `make conformance-fs` (13/13); `stdin` is implemented and wired for
-`-backend=real`, but has not been exercised against a live guest — its tests stop
+`-backend=real`, but has not been exercised against a live guest; its tests stop
 at a stub agent.
 
 ### fs/write history and scope
 
-`fs/write` is guest-verified by `make conformance-fs` (13/13) — the bytes land at
+`fs/write` is guest-verified by `make conformance-fs` (13/13): the bytes land at
 the requested path inside the container. The handler is implemented and its
-payload is pinned end to end — a real HTTP request through the real `kata.Agent`
-over real ttrpc to a stub agent — and `serveHTTP` calls `SetFileSystem` only when
-`fileSystem` returns non-nil, which is `-backend=real` only: the fake has no
-guest, so the route answers a typed `501` rather than report a write that went
-nowhere.
+payload is pinned end to end (a real HTTP request through the real `kata.Agent`
+over real ttrpc to a stub agent), and `serveHTTP` calls `SetFileSystem` only
+when `fileSystem` returns non-nil, which is `-backend=real` only: the fake has
+no guest, so the route answers a typed `501` rather than report a write that
+went nowhere.
 
 The route was **100% dead** before the first fix: it composed
 `/run/kata-containers/rootfs/…`, while the agent strips only
@@ -459,10 +461,11 @@ The route was **100% dead** before the first fix: it composed
 every write with "prefix not found". The path was then `kataSharedDir + path`,
 which reached the guest's shared dir but not the container: the container mounts
 only `/proc`, `/sys`, `/dev`, `/dev/pts`, `/dev/shm` and `/dev/mqueue`, and
-`CreateContainerRequest.SharedMounts` — the field that would carry the shared dir
-in — is never assigned. So that mechanism could only ever return success while
-putting the file where the sandbox could not read it. **That mechanism is now
-deleted: `fs/write` delivers by `Exec` inside the container.** `deliverFiles` runs
+`CreateContainerRequest.SharedMounts`, the field that would carry the shared
+dir in, is never assigned. So that mechanism could only ever return success
+while putting the file where the sandbox could not read it. **That mechanism is
+now deleted: `fs/write` delivers by `Exec` inside the container.**
+`deliverFiles` runs
 every install through `command.ExecAgent.Exec`, the same mechanism `fs/mkdir`
 and `fs/read` use; `ports.FileWriter`, its `WriteFiles` builder and the kata
 `CopyFile` adapter method are gone, and the route is wired through
@@ -505,9 +508,9 @@ grow with the entry name.
 live guest, and should not be read as proven.** Its tests stop at a stub agent
 behind real ttrpc, which pins framing and payload fields, not guest behaviour.
 Two guest-side facts remain unverified: (1) whether kata-agent accepts a
-`WriteStdin` for an exec started on an earlier, now-closed connection — the
-adapter dials fresh per call, and the assumption that the agent keys processes by
-`(container, exec id)` in its own state is documented as a hypothesis;
+`WriteStdin` for an exec started on an earlier, now-closed connection; the
+adapter dials fresh per call, and the assumption that the agent keys processes
+by `(container, exec id)` in its own state is documented as a hypothesis;
 (2) that the guest is not idempotent on close, so the "already closed" behaviour
 lives in the route rather than in the adapter.
 
@@ -536,7 +539,7 @@ sandbox_running` unless the query carries `force=true` (the literal string).
 That gate is **live-proven**: a direct `curl` `DELETE` of a running sandbox
 returned `409`, and the same call with `?force=true` returned `200`. Orphan
 snapshot cleanup runs **before** the sandbox is removed, so a cleanup failure
-returns an error and changes nothing — the sandbox and its snapshot are still
+returns an error and changes nothing: the sandbox and its snapshot are still
 there and the call can be retried; the cleanup is triggered only by the literal
 `deleteOrphanSnapshots=true`. A successful delete answers `200` with the sandbox
 object reporting `stopped` (the wire enum has no `deleted`), and a second delete
@@ -567,7 +570,7 @@ and on capture is best-effort, so a crash between the last guest write and the
 bounded `sync` can lose that write. A legacy stopped entry (stopped without a
 preserved disk, or before resume existed) answers `409 sandbox_not_resumable`;
 `persistent:true` is `400 unsupported_parameter`; there is no CLI snapshot
-subcommand — no verb captures, lists, gets or deletes a snapshot by id, and the
+subcommand: no verb captures, lists, gets or deletes a snapshot by id, and the
 CLI reaches snapshots only through `create -source-snapshot` and
 `delete -orphan-snapshots`; and the internal `meta.json` beside a snapshot's
 disk carries `sizeBytes:0` (the API record carries the true size).
@@ -581,7 +584,7 @@ into `artifacts.Config.UserGroupPolicy` so the artifact's default working
 directory is owned by the same user. It decides **only the gid for an image whose
 `User` names a bare uid**: an explicit `uid:gid` is taken verbatim, and an image
 with no `USER` is `0:0` under either policy. It is not a security control and
-mitigates nothing — in particular not `setuid`. The hop is pinned by
+mitigates nothing, in particular not `setuid`. The hop is pinned by
 `create_image_config_policy_test.go` and `spec_user_gid_test.go`; under
 `-backend=fake` the spec reaches `fake.Agent.Provision`, which records it and
 does nothing with it.
@@ -598,8 +601,8 @@ The session `region` and `cwd` are defaults, not observations.
 `defaultRegion = "iad1"` and `defaultCwd = kernel.DefaultWorkingDir`
 (`/vercel/sandbox`) are constants in the handlers. Neither is read from Vercel or
 from the guest, and they rest on different grounds. `region` is the SDK's own
-documented default — `DEFAULT_SANDBOX_REGION = "iad1"`, described on the create
-parameter as "The region to create the sandbox in. Defaults to `iad1`" — chosen
+documented default (`DEFAULT_SANDBOX_REGION = "iad1"`, described on the create
+parameter as "The region to create the sandbox in. Defaults to `iad1`"), chosen
 because a client that omits `region` expects `iad1` and this backend answers it.
 `cwd` is this backend's choice: `/vercel/sandbox` is the SDK's documented *write*
 default ("Defaults to writing to /vercel/sandbox unless an absolute path is
@@ -626,7 +629,7 @@ function `sanitiseEntry` directly with the mode `Lstat` reports for a char and a
 block device, and `TestIngestRefusesCharDeviceThroughTheBuild` injects the
 refusal through the `store.strip` seam to pin build's failure path. Both the
 unlink before the error and "a real node is refused in a real image" are
-**code-path-verified only** — reported as a coverage gap rather than claimed as
+**code-path-verified only**, reported as a coverage gap rather than claimed as
 tested.
 
 The user-namespace requirement is real, and `go test ./...` alone does not cover
@@ -657,7 +660,7 @@ and arm64 CI are not exercised here and remain follow-ups.
 The hand-rolled alternative was **considered and not taken**, and the reason is
 a trade, not a proven outcome: no prototype exists and none was measured, so
 nothing is claimed about how it would have performed. What is claimed is the
-failure mode avoided — roughly 500 lines of framing and codec whose bug is a
+failure mode avoided: roughly 500 lines of framing and codec whose bug is a
 wrong field number silently mis-encoding guest configuration. That decision is
 recorded in the sandbox dependency tests.
 
@@ -680,14 +683,14 @@ exec after stop: refused (sandbox is stopped: sandbox "sb-1")
 ```
 
 The `boot order` line is the recorder's call list printed after the create
-returns, so it is the order that executed, not a comment — which is why it gained
+returns, so it is the order that executed, not a comment, which is why it gained
 `artifact.Writable` when the clone became its own step.
 
 The daemon's own help is the manual page: `aiboxd help`, `aiboxd <command> -h`.
 Each is rendered from the same flag registrations the binary parses, so an option
 cannot be documented without existing.
 
-The wire contract is proven against `@vercel/sandbox` `5.4.1` — the version the
+The wire contract is proven against `@vercel/sandbox` `5.4.1`, the version the
 lockfile installs and the one every capture in `conformance/` records.
 `conformance/package.json` pins the exact `"5.4.1"` (not a caret range); later
 releases may drift and have not been validated. `aiboxd sdk latest` reports the

@@ -1,4 +1,4 @@
-# Observed wire contract — `@vercel/sandbox@5.4.1`
+# Observed wire contract for `@vercel/sandbox@5.4.1`
 
 Derived **only** from running the real SDK against the local recorder in this
 directory. Every claim is backed by a fixture in this directory or by a quoted
@@ -9,7 +9,7 @@ error.
 | `recorder.mjs` | plain Node `http` server; logs every request+response to JSONL, replies from `stubs/responses.json` |
 | `driver.mjs` | exercises 11 SDK steps against the recorder; each step isolated |
 | `stubs/responses.json` | shaped responses; every leaf traceable to a zod error |
-| `capture.jsonl` | full successful run — 13 request / 13 response pairs |
+| `capture.jsonl` | full successful run: 13 request / 13 response pairs |
 | `negatives.mjs` / `negatives.jsonl` | deliberate violations; proves which orderings/content-types are required |
 | `zod-demands.mjs` / `zod-demands.jsonl` | staged minimal bodies; proves which response fields are genuinely required |
 | `steps.jsonl` / `run.log` | per-step outcome of the driver run (`run.log` is a generated local log, gitignored via `*.log`) |
@@ -19,7 +19,7 @@ Pinned to `@vercel/sandbox@5.4.1` (`package.json`, `package-lock.json`).
 
 ---
 
-## 1. Does the `baseUrl` seam work? — YES (verified)
+## 1. Does the `baseUrl` seam work? YES (verified)
 
 The first request the SDK ever made in the run:
 
@@ -48,7 +48,7 @@ Two corrections to the initial reading:
    `negatives.jsonl` case `no-baseurl-uses-env-default` →
    `REJECTED: Status code 403 is not ok: Not authorized`.
 
-A dummy non-JWT token is inert — `api-client.js` returns from
+A dummy non-JWT token is inert: `api-client.js` returns from
 `ensureValidToken()` before consulting `@vercel/oidc` when `isJwtToken` is false.
 No token file is read.
 
@@ -62,12 +62,12 @@ From `capture.jsonl` (one request/response pair per step).
 |---|--------|------|------------------------|
 | 1 | POST | `/v3/sandboxes` | `projectId,ports,timeout,image,env`; q=`teamId` |
 | 2 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command,args,env:{},sudo:false,wait:true,logs:true}` (waiting form) |
-| 3 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command,args,env:{},sudo:false}` (detached form — **no** `wait`/`logs`) |
-| 4 | POST | `/v2/sandboxes/sessions/{sid}/fs/write` | `content-type: application/gzip`, gzip(tar) body, 114–115 B |
+| 3 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command,args,env:{},sudo:false}` (detached form, **no** `wait`/`logs`) |
+| 4 | POST | `/v2/sandboxes/sessions/{sid}/fs/write` | `content-type: application/gzip`, gzip(tar) body, 114 to 115 B |
 | 5 | POST | `/v2/sandboxes/sessions/{sid}/fs/read` | `{path}` |
 | 6 | POST | `/v2/sandboxes/sessions/{sid}/fs/mkdir` | `{path}` |
 | 7 | POST | `/v2/sandboxes/sessions/{sid}/cmd` | `{command:"cat",args:[],env:{},sudo:false,attachStdin:true}` |
-| 8 | POST | `/v2/sandboxes/sessions/{sid}/cmd/{cmdid}/stdin` | `{}` — offset probe |
+| 8 | POST | `/v2/sandboxes/sessions/{sid}/cmd/{cmdid}/stdin` | `{}` (offset probe) |
 | 9 | POST | `…/cmd/{cmdid}/stdin` | `{"data":"cGluZy1mcm9tLWNvbmZvcm1hbmNlCg==","offset":0}` |
 | 10 | POST | `…/cmd/{cmdid}/stdin` | `{"offset":0,"close":true}` |
 | 11 | POST | `/v2/sandboxes/sessions/{sid}/stop` | **empty body, 0 bytes** |
@@ -78,7 +78,7 @@ The reported `/v3` vs `/v2` split is **confirmed, with a sharper boundary**:
 only *create* is `/v3`; every session/fs/stop/list call is `/v2`.
 
 All requests carry `authorization: Bearer <token>`. All carry
-`content-type` — including bodyless `GET`s and the empty-body `stop`.
+`content-type`, including bodyless `GET`s and the empty-body `stop`.
 
 ---
 
@@ -95,7 +95,8 @@ Stage `create/empty-body` (served `{}`):
 - `path=[session] Invalid input: expected object, received undefined`
 - `path=[routes] Invalid input: expected array, received undefined`
 
-Stage `create/top-level-only` (served `{sandbox:{},session:{},routes:[]}`) — **`sandbox`**:
+Stage `create/top-level-only` (served `{sandbox:{},session:{},routes:[]}`)
+isolates **`sandbox`**:
 
 | path | message |
 |---|---|
@@ -124,7 +125,7 @@ Stage `create/top-level-only` (served `{sandbox:{},session:{},routes:[]}`) — *
 `create/full` → **OK**. So the set above is both *necessary* and *sufficient*.
 `startedAt`, `sourceSnapshotId` etc. are **optional** (never demanded).
 
-### `routes` and `Sandbox.domain(port)` — `{url, subdomain, port}`, NOT `{port, domain}`
+### `routes` and `Sandbox.domain(port)`: `{url, subdomain, port}`, NOT `{port, domain}`
 
 The wire shape is pinned by `validators.js:113-117`:
 
@@ -145,7 +146,7 @@ and `driver.mjs` / `live.mjs` assert both `routes` and `domain(3000)` resolves
 while an undeclared port still throws. aiboxd derives `url` from the request's
 own scheme+host and `subdomain` as `<sandboxID>-<port>`; `domain(3000)` therefore
 returns `https://<sandboxID>-3000.vercel.run`, which is **not dialable** through
-the daemon — host-side forwarding is out of scope, and `url` is the honest
+the daemon: host-side forwarding is out of scope, and `url` is the honest
 address.
 
 ### Create-time `env` reaches the guest
@@ -168,10 +169,11 @@ create-time value is visible to the guest via `/bin/sh -c 'printf %s
 
 ### Command stream (waiting form)
 
-- Metadata line: `path=[command,name] expected string` — the command's field is
-  **`name`**, not `command`. (First surfaced by running with `"command":"echo"`.)
+- Metadata line: `path=[command,name] expected string`: the command's field
+  is **`name`**, not `command`. (First surfaced by running with
+  `"command":"echo"`.)
 - Final line: `path=[command,exitCode] expected number, received null` /
-  `received string` — `exitCode` must be a JSON number with no quotes.
+  `received string`: `exitCode` must be a JSON number with no quotes.
 - Bytes validity is checked: `application/x-ndjson` with a `command` line fed to
   the offset-probe endpoint yields
   `invalid_union … discriminator "stream" … Expected 'stdout' | 'stderr' | 'error'`,
@@ -209,11 +211,11 @@ Content type must be **exactly** `application/x-ndjson`.
 
 | violation | observed result (`negatives.jsonl`) |
 |---|---|
-| finished line **first** | `REJECTED` — `path=[command,exitCode] expected number, received null` (it reads line 1 as metadata and rejects the null exit code) |
-| **log line first** | `REJECTED` — `path=[command] expected object, received undefined` |
-| metadata missing entirely (logs then finished) | `REJECTED` — same `path=[command]` error |
+| finished line **first** | `REJECTED`: `path=[command,exitCode] expected number, received null` (it reads line 1 as metadata and rejects the null exit code) |
+| **log line first** | `REJECTED`: `path=[command] expected object, received undefined` |
+| metadata missing entirely (logs then finished) | `REJECTED`: same `path=[command]` error |
 | final line missing | does **not** fail at once → falls back to recovery (§5) |
-| final `exitCode` as string `"0"` | `REJECTED` — `expected number, received string` |
+| final `exitCode` as string `"0"` | `REJECTED`: `expected number, received string` |
 
 Ordering is therefore **structurally enforced**, not merely conventional.
 
@@ -230,7 +232,7 @@ Detached returns plain JSON `{"command":{…}}` (the detached capture in
 magic `1f8b`, gunzips to a 2048-byte POSIX tar, header `name="tmp/hello.txt"`,
 `mode="000644"`, `size=12`, typeflag `0`, payload `"hello world\n"`.
 
-> **Fixture-stability warning.** The tar `mtime` field (bytes 136–147, octal
+> **Fixture-stability warning.** The tar `mtime` field (bytes 136 to 147, octal
 > epoch seconds) is the **live clock**, and it changes the header checksum
 > (byte ~153). Two consecutive driver runs produced byte-identical
 > `capture.jsonl` on every line **except** the write body: `body_bytes` 114 vs
@@ -238,11 +240,12 @@ magic `1f8b`, gunzips to a 2048-byte POSIX tar, header `name="tmp/hello.txt"`,
 > (verified by offset diff). A golden comparison must normalize tar
 > `mtime`+`checksum`, or compare the decompressed tar with those fields zeroed.
 
-**Stdin protocol** (the three stdin captures) — three requests, in order:
+**Stdin protocol** (the three stdin captures): three requests, in order:
 
-1. `{}` — an offset **probe**; server must reply `bytesWritten`.
-2. `{data:"<base64>", offset:0}` — base64 of `ping-from-conformance\n` (23 B).
-3. `{offset:0, close:true}` — EOF.
+1. `{}`: an offset **probe**; server must reply `bytesWritten`.
+2. `{data:"<base64>", offset:0}` carries base64 of `ping-from-conformance\n`
+   (23 B).
+3. `{offset:0, close:true}` is EOF.
 
 The reported "base64 + offset" is **confirmed**, with the nuance that the very
 first stdin POST is empty and exists only to learn the current offset
@@ -251,7 +254,7 @@ answering `5` silently swallowed the data write.
 
 **Stream recovery is a real fallback path** (not described in the report):
 when the `POST …/cmd` NDJSON ends before the final line, the SDK does *not*
-fail — it polls
+fail; it polls
 
 - `GET /v2/sandboxes/sessions/{sid}/cmd/{cmdid}/logs` (NDJSON of pure
   `{stream,data}` lines, retried up to 3 attempts), and
@@ -260,11 +263,11 @@ fail — it polls
 With both served, the call **succeeds** (`stream-ends-early-logs-recovery-endpoint`
 → `ACCEPTED`, `stderr:"oops\n"` recovered). With neither, the SDK surfaces the
 raw 501. The common reading that the SDK is lenient about truncation is
-therefore half-right: it recovers, but only via these two extra endpoints —
-**a self-hosted backend must implement them or the SDK hangs/retries**.
+therefore half-right: it recovers, but only via these two extra endpoints.
+**A self-hosted backend must implement them or the SDK hangs/retries**.
 
 **Stop is bodyless**: the stop capture carries `content-length: 0` and an empty
-body — the backend must accept a POST with no body.
+body. The backend must accept a POST with no body.
 
 ---
 
@@ -272,16 +275,16 @@ body — the backend must accept a POST with no body.
 
 All 10 driver steps succeeded (`steps.jsonl`); **none were `unreached`**.
 
-1. `Sandbox.create` — OK
-2. `runCommand` (waiting) — OK
-3. `runCommand` (detached:true) — OK
-4. `writeFiles` — OK (tar.gz path)
-5. `readFile` — OK (`application/octet-stream` → stream)
-6. `mkDir` — OK
-7. `writeStdin`/`closeStdin` — OK (added; proves the stdin contract)
-8. `stop` — OK
-9. `Sandbox.get` — OK
-10. `Sandbox.list` — OK (`paginator.pages()`; there is **no** `paginator.next()`)
+1. `Sandbox.create`: OK
+2. `runCommand` (waiting): OK
+3. `runCommand` (detached:true): OK
+4. `writeFiles`: OK (tar.gz path)
+5. `readFile`: OK (`application/octet-stream` → stream)
+6. `mkDir`: OK
+7. `writeStdin`/`closeStdin`: OK (added; proves the stdin contract)
+8. `stop`: OK
+9. `Sandbox.get`: OK
+10. `Sandbox.list`: OK (`paginator.pages()`; there is **no** `paginator.next()`)
 
 Encountered-and-fixed while building this (each cost a debugging cycle, and
 each is recorded so nobody pays for it twice): `teamId`+`projectId` required;
@@ -305,22 +308,22 @@ params overload).
 
 ---
 
-## 8. Stop / resume — the wire contract after snapshots
+## 8. Stop / resume: the wire contract after snapshots
 
 Before stop/resume and snapshots were implemented, `stop` was terminal and a
 session route on a stopped sandbox answered `409 sandbox_stopped`, which is
 **not** a resume signal. That is no longer true. `stop` now preserves the sandbox's
 writable rootfs and a stopped-with-preserved sandbox is resumable in-process, so
-the session routes answer **410 `sandbox_stopped`** — the SDK's
-`isSandboxStoppedError` (`sandbox.js`) — and `withResume` (`sandbox.js`)
-resumes and retries once. `live.mjs` step 7 is rewritten to prove exactly this
+the session routes answer **410 `sandbox_stopped`** (the SDK's
+`isSandboxStoppedError`, `sandbox.js`) and `withResume` (`sandbox.js`) resumes
+and retries once. `live.mjs` step 7 is rewritten to prove exactly this
 against the real SDK and the scripted fake backend; run `aiboxd dev conformance`.
 
 ### 8.1 The status/code matrix (as implemented)
 
 | situation | route | status + code |
 |---|---|---|
-| session route (cmd, stdin, logs, fs write/read/mkdir) on a **stopped-with-preserved** sandbox | any session route | **410 `sandbox_stopped`** — the resume signal |
+| session route (cmd, stdin, logs, fs write/read/mkdir) on a **stopped-with-preserved** sandbox | any session route | **410 `sandbox_stopped`**, the resume signal |
 | session route carrying a **stale epoch** (a session id from a boot that ended) | any session route | **410 `sandbox_stopped`** (the sandbox now serves a newer `sess_<id>_<n>`) |
 | session route on a stopped-**without-preserved** or `failed` sandbox | any session route | **409 `sandbox_not_resumable`** |
 | session route while a stop is in flight | any session route | **422 `sandbox_stopping`** |
@@ -329,7 +332,7 @@ against the real SDK and the scripted fake backend; run `aiboxd dev conformance`
 | `POST …/sessions/{id}/stop` | stop | **200** idempotent (already stopped ⇒ 200, same body); stale epoch ⇒ **410 `sandbox_stopped`**; stopping/snapshotting ⇒ **422** |
 | create naming a sandbox that already exists | `POST /v3/sandboxes` | **409 `sandbox_exists`** |
 | `GET /v2/sandboxes/{name}?resume=true` | get | **never 410.** Ready ⇒ 200 `resumed:false` (no-op); stopped-with-preserved ⇒ 200 `resumed:true` + new `sess_<id>_<n>`; stopped-without-preserved/failed ⇒ **409 `sandbox_not_resumable`**; stopping/snapshotting ⇒ **422**; not-ready ⇒ **409 `sandbox_not_ready`** |
-| `GET /v2/sandboxes/{name}` (plain) | get | **200**, reports the sandbox's status — a stopped sandbox stays readable as `stopped`, carrying its pre-stop session id |
+| `GET /v2/sandboxes/{name}` (plain) | get | **200**, reports the sandbox's status: a stopped sandbox stays readable as `stopped`, carrying its pre-stop session id |
 
 `GET ?resume=true` never answers 410 because the request **is** the resume: a 410
 there would make `withResume` retry its own answer forever
@@ -345,24 +348,24 @@ code (`sandbox.js`), which is why the scoping rule matters: a `410` on a
 The explicit-snapshot surface is four routes (`api-client.js`) plus the
 create-from-snapshot form. The 410 on a snapshot-scoped route is
 `snapshot_not_found`, and it is **scoped to those routes and to the
-create-from-snapshot form** — never to a `withResume`-wrapped sandbox route,
+create-from-snapshot form**, not to a `withResume`-wrapped sandbox route,
 where 410 means `sandbox_stopped` (the resume signal).
 
 | situation | route | status + code |
 |---|---|---|
-| capture a **running** session | `POST …/sessions/{id}/snapshot` | **200** `{snapshot, session}` — `session` is the one the capture ended: `status:"stopped"`, `stopReason:"snapshot"`, `stoppedAt`, `snapshottedAt`; snapshot `status:"created"` |
-| capture on a **stopped-with-preserved** sandbox | `POST …/snapshot` | **410 `sandbox_stopped`** — this route **is** `withResume`-wrapped (`sandbox.js`), so it resumes and retries once; the 410 is the signal, not `snapshot_not_found` |
+| capture a **running** session | `POST …/sessions/{id}/snapshot` | **200** `{snapshot, session}`; `session` is the one the capture ended: `status:"stopped"`, `stopReason:"snapshot"`, `stoppedAt`, `snapshottedAt`; snapshot `status:"created"` |
+| capture on a **stopped-with-preserved** sandbox | `POST …/snapshot` | **410 `sandbox_stopped`**: this route **is** `withResume`-wrapped (`sandbox.js`), so it resumes and retries once; the 410 is the signal, not `snapshot_not_found` |
 | capture while `stopping` / `snapshotting` | `POST …/snapshot` | **422 `sandbox_stopping`** / **422 `sandbox_snapshotting`** (retried by `withResume`) |
 | capture on a `failed` sandbox | `POST …/snapshot` | **409 `sandbox_not_resumable`** |
 | capture on a pending/booting sandbox | `POST …/snapshot` | **409 `sandbox_not_ready`** |
 | capture with `expiration < 0` | `POST …/snapshot` | **400** (refused before any side effect) |
-| list snapshots | `GET /v2/sandboxes/snapshots` | **200** `{snapshots, pagination:{count,next:null}}` — created snapshots only; deleted ones are gone |
+| list snapshots | `GET /v2/sandboxes/snapshots` | **200** `{snapshots, pagination:{count,next:null}}`: created snapshots only; deleted ones are gone |
 | read a live snapshot | `GET /v2/sandboxes/snapshots/{id}` | **200** `{snapshot}` |
 | read a deleted/unknown snapshot | `GET …/snapshots/{id}` | **410 `snapshot_not_found`** |
-| delete a live snapshot | `DELETE …/snapshots/{id}` | **200** `{snapshot}` with `status:"deleted"` — clears `currentSnapshotId` on sandboxes that named it |
+| delete a live snapshot | `DELETE …/snapshots/{id}` | **200** `{snapshot}` with `status:"deleted"`: clears `currentSnapshotId` on sandboxes that named it |
 | delete a deleted/unknown snapshot | `DELETE …/snapshots/{id}` | **410 `snapshot_not_found`** |
 | create from a live snapshot | `POST /v3/sandboxes` `source:{type:"snapshot",snapshotId}` | **200** (no `image`; the snapshot's own image is used; `currentSnapshotId` set, `sourceSnapshotId` on the session) |
-| create from a deleted/unknown snapshot | `POST /v3/sandboxes` `source:{…}` | **410 `snapshot_not_found`** — the ONE sandbox-level route that emits it (it is what `getOrCreate` deletes-and-recreates on, `sandbox.js`) |
+| create from a deleted/unknown snapshot | `POST /v3/sandboxes` `source:{…}` | **410 `snapshot_not_found`**: the ONE sandbox-level route that emits it (it is what `getOrCreate` deletes-and-recreates on, `sandbox.js`) |
 | create naming both `image` and `source` | `POST /v3/sandboxes` | **400** |
 | create naming a snapshot whose sandbox name collides | `POST /v3/sandboxes` | **409 `sandbox_exists`** |
 
@@ -370,7 +373,7 @@ where 410 means `sandbox_stopped` (the resume signal).
 Measured on this tree against the `fake` backend: after `DELETE
 /v2/sandboxes/snapshots/{id}`, `GET /v2/sandboxes/{name}` returns `200` with the
 sandbox `stopped`, `currentSnapshotId` **absent** (the delete cleared it), and
-`GET …?resume=true` returns `200 resumed` on a new epoch — the sandbox resumes
+`GET …?resume=true` returns `200 resumed` on a new epoch: the sandbox resumes
 from its **own** preserved disk, because the delete removed the snapshot's copy
 and not the sandbox's. So `snapshot_not_found` does **not** reach the
 `GET /v2/sandboxes/{name}` route at all; `Sandbox.get` after the delete returns
@@ -387,16 +390,17 @@ get ?resume=true runs`) asserts, through the SDK's own parser:
 
 1. After `stop`, a plain `Sandbox.get` reports `stopped` and still names the
    pre-stop session id.
-2. `runCommand` on the **same handle** succeeds — the SDK catches the 410,
+2. `runCommand` on the **same handle** succeeds: the SDK catches the 410,
    calls `GET ?resume=true`, installs the new session and retries once. The
    `onResume` spy fires **exactly once** (the hook fires only on a truthy
    `response.json.resumed`, `sandbox.js`), and the session id changed from
-   `sess_<id>` to `sess_<id>_2` (epoch 2 — `aiboxd/internal/domain/sandbox/model/session.go`).
+   `sess_<id>` to `sess_<id>_2` (epoch 2,
+   `aiboxd/internal/domain/sandbox/model/session.go`).
 3. `Sandbox.get({ resume: true })` on a stopped sandbox returns a **running**
    session, `resumed:true`, at epoch 3 (`sess_<id>_3`), without a command.
 4. A command on the handle's now-stale epoch-2 session gets a 410, resumes onto
    the already-running epoch-3 sandbox (`resumed:false`, so `onResume` stays
-   silent), and retries — the stale-epoch 410 is a signal.
+   silent), and retries; the stale-epoch 410 is a signal.
 
 The scripted fake never reads argv, so step 7 asserts the resume evidence
 (return-with-exit-code, `onResume` count, session-id change) rather than the
@@ -426,7 +430,7 @@ snapshot_not_found, source stays resumable)`) asserts, through the SDK's parser:
 
 **Two SDK quirks this step encodes (verified by running it):**
 
-- `Snapshot` has **no** `region` accessor — only `regions` (`snapshot.d.ts`,
+- `Snapshot` has **no** `region` accessor, only `regions` (`snapshot.d.ts`,
   `snapshot.js`). The required wire `region` is seen through `regions`.
 - `Snapshot.list().toArray()` yields the **raw** snapshot records (plain objects
   with `id`), not `Snapshot` instances; the id is matched as `.id` there while
@@ -440,7 +444,7 @@ snapshot_not_found, source stays resumable)`) asserts, through the SDK's parser:
 The fake cannot prove a real VM. `guest.mjs` step 5 creates a sandbox, writes a
 per-run token to `/aiboxd-writable-probe` on the container rootfs (the writable
 layer on `/dev/vdb`), reads `boot_id` and `/etc/resolv.conf`, **stops** the
-sandbox, then calls `runCommand` on the SAME handle — which auto-resumes — and
+sandbox, then calls `runCommand` on the SAME handle (which auto-resumes) and
 asserts the marker is byte-identical, `boot_id` changed, and `/etc/resolv.conf`
 is still present. **Step 6** is the explicit-snapshot
 counterpart: a fresh sandbox writes the same marker and records `boot_id`,
@@ -449,18 +453,18 @@ snapshotId}})` boots a new sandbox from the restored disk, the marker reads back
 byte-identical and `boot_id` differs, then the snapshot is deleted and both the
 captured sandbox and the copy still run.
 
-**Real-guest run — PASS (32/32 steps OK).** The earlier **20/28** run was against
-the daemon still running the **pre-change binary**: steps 5 (stop/resume) and 6
-(snapshot round-trip) failed with the old contract's answers (`409
-sandbox_stopped` on session routes; `404 no route` on `POST
-/v2/sandboxes/sessions/{id}/snapshot`) — the stale binary, **not** a defect in
+**Real-guest run: PASS (32/32 steps OK).** The earlier **20/28** run was
+against the daemon still running the **pre-change binary**: steps 5
+(stop/resume) and 6 (snapshot round-trip) failed with the old contract's
+answers (`409 sandbox_stopped` on session routes; `404 no route` on `POST
+/v2/sandboxes/sessions/{id}/snapshot`), the stale binary, **not** a defect in
 the suite. After the daemon was rebuilt and restarted (new binary, startup log
 `startup sweep: 1 transient artifact dir(s) removed`, serving
 `127.0.0.1:8081`), the suite was rerun with
 `cd conformance && AIBOXD_AUTH_TOKEN="$AIBOXD_AUTH_TOKEN" node guest.mjs` →
 **32/32 steps OK**:
 
-- **Step 5 — stop/resume (sandbox `guest-proof-c-…`):** `Sandbox.stop (writable
+- **Step 5: stop/resume (sandbox `guest-proof-c-…`):** `Sandbox.stop (writable
   preserved)`; `Sandbox.get after stop reports stopped`; `cat
   /aiboxd-writable-probe after the stop (this call resumes)` returned
   `aiboxd-resume-1797709565431-1l335by9` (auto-resume via `withResume`);
@@ -468,7 +472,7 @@ the suite. After the daemon was rebuilt and restarted (new binary, startup log
   `f9336dca-ff19-4f44-86de-7fc43ef9c170`; `/etc/resolv.conf` `nameserver
   <resolver>` before and after. Summary: `OK stop/resume: marker persists,
   boot_id changes, DNS survives`.
-- **Step 6 — snapshot round-trip (sandbox `guest-proof-d-…`):**
+- **Step 6: snapshot round-trip (sandbox `guest-proof-d-…`):**
   `sandbox.snapshot (status created)` → `id=snap-1 sourceSession=sess_guest-proof-d-…
   regions=["iad1"]`; `Sandbox.get after snapshot reports stopped` →
   `status=stopped stopReason="snapshot" currentSnapshotId="snap-1"`;
@@ -489,7 +493,7 @@ AIBOXD_URL=http://127.0.0.1:<port> AIBOXD_AUTH_TOKEN=<token> \
   node conformance/guest.mjs          # or: make conformance-guest
 ```
 
-### 8.4 The resume spike evidence — the final PASS
+### 8.4 The resume spike evidence: the final PASS
 
 The proof harness `aiboxd/cmd/resume-spike` (`-backend=real`; built with
 `make resume-spike` or `go build ./cmd/resume-spike` in `aiboxd/`) boots a sandbox,
@@ -500,14 +504,14 @@ preserved disk, re-runs the Provision RPC sequence, and reports.
 **Observed on the real backend (verified):**
 
 - A fresh VM booting the preserved writable rootfs **re-runs the Provision RPC
-  sequence successfully** against the second guest — no `AlreadyExists`, the
+  sequence successfully** against the second guest: no `AlreadyExists`, the
   container is recreated over the existing rootfs.
 - The marker written before the stop **survives only after a bounded guest
   `sync` before the VMM `SIGKILL`**: unflushed writes die in page cache (the
   first real run lost its marker exactly this way).
 - `boot_id` **changes** across the stop/resume (a new VM, not a resumed one).
 
-**Final run — PASS (`aiboxd/cmd/resume-spike -backend=real`).** Verbatim lines:
+**Final run: PASS (`aiboxd/cmd/resume-spike -backend=real`).** Verbatim lines:
 
 ```
 observed backend=real assets-dir=<assets-dir> test-id=resume-spike-1797693114
@@ -522,7 +526,7 @@ PASS marker-persisted boot-id-changed exec-ok
 
 - The marker is **byte-identical** before/after (`fb1bf2220bae11a4`).
 - `boot_id` **changed** (`026d8f56-…` → `552a3239-…`).
-- `sync=ok`; `exec="ok"` with `container-rootfs="alpine-release"` — the
+- `sync=ok`; `exec="ok"` with `container-rootfs="alpine-release"`: the
   container rootfs listing after the second boot is non-empty.
 - `/etc/resolv.conf` is **identical** before/after
   (`nameserver <resolver>`).
@@ -530,26 +534,27 @@ PASS marker-persisted boot-id-changed exec-ok
 
 ---
 
-## 9. Golden fixtures and the resume/snapshot work — untouched
+## 9. Golden fixtures and the resume/snapshot work: untouched
 
 Stop/resume adds an optional `resumed` boolean to the `GET /v2/sandboxes/{name}`
 response body. It is declared `omitempty`, so a plain get (and every existing
-golden body) is **byte-identical** to before — the field appears only on a
+golden body) is **byte-identical** to before: the field appears only on a
 `?resume=true` response whose resume did work.
 
 Snapshots add the optional snapshot fields (all `omitempty`): on the **sandbox**
 `currentSnapshotId` (`validators.js`); on the **session** `stopReason`,
 `stoppedAt`, `sourceSnapshotId`, `snapshottedAt` (`validators.js`). A plain
 running session still renders exactly its ten required keys, so every pre-snapshot
-body — and every golden — is byte-identical. The `Snapshot` DTO's seven required
+body (and every golden) is byte-identical. The `Snapshot` DTO's seven required
 fields (`id, sourceSessionId, region, status, sizeBytes, createdAt, updatedAt`)
 appear only on the snapshot routes, which no golden records.
 
 Nothing hand-edited any golden:
 
-- `aiboxd/internal/adapters/inbound/daemon/testdata/*.json` — unchanged.
+- `aiboxd/internal/adapters/inbound/daemon/testdata/*.json`: unchanged.
 - `conformance/capture.jsonl`, `conformance/negatives.jsonl`,
-  `conformance/zod-demands.jsonl`, `conformance/stubs/responses.json` — unchanged.
+  `conformance/zod-demands.jsonl`, `conformance/stubs/responses.json`:
+  unchanged.
 
 Verified by `go test ./internal/adapters/inbound/daemon/tests -run
 'Test(GoldenResponses|SessionCarriesEveryZodField|RenderingIsStable)'` (passes),
@@ -568,12 +573,12 @@ trees named by live records are kept). Non-settled sandboxes are reconciled to
 `Failed` on restart with `machineRef` 0 and live network handles cleared
 (address metadata kept); `Stopped`/`Failed` keep their state. A corrupt manifest
 fails startup before the sweep. `-backend=fake` remains ephemeral, and command
-logs/ledger stay ephemeral. Sync on stop — plain stop *and* an explicit capture —
+logs/ledger stay ephemeral. Sync on stop (plain stop *and* an explicit capture)
 is best-effort, so a crash between the last guest write and the bounded `sync`
 can lose that write (the failure the resume spike observed on its first run).
 The backing store is reflink-capable on XFS/btrfs; on a filesystem without
 reflink the cloner removes the partial destination and retries with a full copy
-— correct, but not cheap — and the startup preflight emits an advisory naming
+(correct, but not cheap), and the startup preflight emits an advisory naming
 the directory. Real probe I/O errors still fail startup.
 
 **Internal `meta.json` sizeBytes is 0.** The manifest the store writes beside a
@@ -587,7 +592,7 @@ store returned. A reader of `meta.json` on disk should not treat its
 **Lifecycle and the implicit disk.** Resume of a *stop* uses that sandbox's own
 preserved disk. An explicit *snapshot* additionally copies that disk under
 `snapshots/<snapID>/rootfs.ext4` + `meta.json`. A `DELETE` removes the snapshot's
-tree and clears `currentSnapshotId` on sandboxes that named it — it does **not**
+tree and clears `currentSnapshotId` on sandboxes that named it; it does **not**
 touch a sandbox's own preserved disk, so the captured sandbox still resumes, and
 a sandbox already **created from** the snapshot keeps its restored copy. That is
 what `live.mjs` step 8 and `guest.mjs` step 6 assert.
@@ -598,5 +603,5 @@ A sandbox stopped **before resume existed**, or stopped **without** preserving i
 disk (a stop from `Booting`, or a failed stop), is a **legacy stopped entry**:
 its session routes answer `409 sandbox_not_resumable` and
 `GET ?resume=true` answers `409 sandbox_not_resumable`. aiboxd never invents a
-fresh disk for it — a legacy stopped sandbox is refused, never silently replaced
+fresh disk for it: a legacy stopped sandbox is refused, never silently replaced
 by an empty one.

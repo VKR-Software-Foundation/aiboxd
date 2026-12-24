@@ -20,7 +20,7 @@ choose the sequence.
 
 | Scenario | How to select | What it proves |
 |---|---|---|
-| `lorem` (default) | `--scenario=lorem`, `AGENT_SCENARIO=lorem`, or nothing | The model's `write_file` (`Sandbox.fs.writeFile`) landed at the requested path in a real guest — on 2026-12-18 the first `write_file` created the missing parent itself — and the guest held the 441-byte file the harness's own `cat` read back. See "What a passing `lorem` run proves". |
+| `lorem` (default) | `--scenario=lorem`, `AGENT_SCENARIO=lorem`, or nothing | The model's `write_file` (`Sandbox.fs.writeFile`) landed at the requested path in a real guest (on 2026-12-18 the first `write_file` created the missing parent itself), and the guest held the 441-byte file the harness's own `cat` read back. See "What a passing `lorem` run proves". |
 | `uname` | `--scenario=uname` or `AGENT_SCENARIO=uname` | One tool call reaches the guest (the original demo). |
 
 The flag wins over the environment variable; the environment variable wins over
@@ -60,8 +60,8 @@ used. The model is not told how many steps to take.
 - A `aiboxd` built from this repo, started **with `-backend=real`**, under
   root, with the demo assets in place. That backend boots real microVMs; the
   fake backend cannot serve a file write at all (see below).
-- `AIBOXD_URL` — the base URL that `aiboxd` is serving on.
-- `AIBOXD_AUTH_TOKEN` — the token `aiboxd` was started with (`-auth-token`
+- `AIBOXD_URL`: the base URL that `aiboxd` is serving on.
+- `AIBOXD_AUTH_TOKEN`: the token `aiboxd` was started with (`-auth-token`
   or the environment variable of the same name). Required: every tool call goes
   through the daemon's Bearer gate, which runs before every route. The demo
   exits `2` naming the variable if it is unset.
@@ -90,23 +90,23 @@ AIBOXD_AUTH_TOKEN=<token> AIBOXD_URL=http://127.0.0.1:<port> make agent-demo SCE
 
 On 2026-12-18, against a `-backend=real` daemon, one run did this: 4 steps
 (`finishReason: stop`) in sandbox `sb-6`, model `DeepSeek-V4.1-Flash-1214`. That
-run predates the move to random sandbox ids — a real-backend id today is `sb-`
-plus sixteen random characters — so `sb-6` is a historical name, not one you
+run predates the move to random sandbox ids (a real-backend id today is `sb-`
+plus sixteen random characters), so `sb-6` is a historical name, not one you
 will see. The model called `write_file` for `/vercel/sandbox/notes/README.md`
-first — it
-landed and created the missing parent `/vercel/sandbox/notes` itself — then ran
-`ls -l /vercel/sandbox/notes/README.md` (`-rw-r--r-- 1 root root 441`), `cat`
-(the 7 lines matched what was written) and `wc -l -w -c` (`7 67 441`), all from
-the guest. `read_file` was offered and not used.
+first (it landed and created the missing parent `/vercel/sandbox/notes`
+itself), then ran `ls -l /vercel/sandbox/notes/README.md`, which reported
+`-rw-r--r-- 1 root root 441`, then `cat` (the 7 lines matched what was written)
+and `wc -l -w -c` (`7 67 441`), all from the guest. `read_file` was offered and
+not used.
 
-The proof of the file is not the model's account of it — the harness issued its
+The proof of the file is not the model's account of it: the harness issued its
 own `cat` after the loop (step 5 below), printed `exitCode: 0`, and matched the
 bytes against what the tool was handed. A model that claimed success and wrote
 nothing fails there.
 
 **What it proves about `fs.writeFile`.** `fs/write` delivers by `Exec` inside the
 container (the same path `fs/mkdir` and `fs/read` use), and `make conformance-fs`
-guest-verifies `fs.writeFile`, `fs.readFile` and `fs.mkdir` directly — 13/13 on
+guest-verifies `fs.writeFile`, `fs.readFile` and `fs.mkdir` directly: 13/13 on
 2026-12-18, including a 1040-byte write and a 200,000-byte 3-chunk write whose
 guest `md5sum`/`wc -c` matched. This `lorem` run is consistent with that: the
 first `write_file` landed with no separate `mkdir`, and `fs/write` runs
@@ -120,8 +120,8 @@ It cannot pass against the doubles: `fs/write` answers `501` unless
 ## How the exit status is derived
 
 The exit status never depends on what the model says. A throw inside a tool's
-`execute()` does **not** fail `generateText` — the `ai` SDK records it as an
-error tool result and returns normally — so the model can read a refusal, agree
+`execute()` does **not** fail `generateText` (the `ai` SDK records it as an
+error tool result and returns normally), so the model can read a refusal, agree
 with it in prose, and still finish. Everything below runs after the loop and
 decides the outcome:
 
@@ -153,14 +153,14 @@ the output.
 1. **The model never uses a tool.** If it answers with prose and no tool call,
    the demo fails. A description of a sandbox is not a result from one.
 2. **The backend is the fake.** `aiboxd`'s fake backend never reads the
-   command; it pops a two-step queue — `hello\n`/exit 0, then empty/exit 7
+   command; it pops a two-step queue: `hello\n`/exit 0, then empty/exit 7
    (`wiring.go`). When a result is exactly that script and the command could not
    plausibly have produced it, the demo fails. A real guest that legitimately
    prints `hello\n` or exits 7 is not rejected.
 3. **The fake backend cannot serve the filesystem routes.** All three are wired
    only for `-backend=real`, through one `SetFileSystem` call (`serve.go`;
    `wiring.go` returns nil for any other backend), so under the doubles each
-   one's registered handler answers a typed `501` — not a nil route, and not a
+   one's registered handler answers a typed `501`, not a nil route, and not a
    backend-independent refusal. All three are implemented and guest-verified by
    `make conformance-fs` (13/13). The `lorem` scenario can therefore never
    succeed against the doubles, and the demo says so by name.
@@ -179,7 +179,7 @@ the output.
 
 ## The key
 
-The key is never written to a file. Every line the program emits — including
-errors and anything the underlying SDK throws — passes through a redactor that
+The key is never written to a file. Every line the program emits (including
+errors and anything the underlying SDK throws) passes through a redactor that
 replaces the key with `***`, and the program asserts that the key does not
 appear in its accumulated output before exiting.

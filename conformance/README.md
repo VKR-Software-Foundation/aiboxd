@@ -8,15 +8,15 @@ The recorder, driver and fixture proofs are Node-only: no Go, no VM, no
 netns/TAP, no sudo. `aiboxd dev conformance` additionally needs Go because it
 builds the `aiboxd` binary itself (still no VM, root or netns/TAP). The two
 real-guest gates (`guest.mjs`, `fs-write.mjs`) are also Node-only but need a live
-`aiboxd -backend=real` daemon and its token — they do not start or build a
+`aiboxd -backend=real` daemon and its token; they do not start or build a
 server.
 
 ## Requirements
 
-- Node `>=22.19.0` — the `engines.node` floor of `@vercel/sandbox@5.4.1`
+- Node `>=22.19.0`: the `engines.node` floor of `@vercel/sandbox@5.4.1`
   (verified on v26.5.0). The conformance Make targets check this and fail with
   a clear message below the minimum.
-- npm (verified: 11.17.0) with public-registry access — needed **only** when
+- npm (verified: 11.17.0) with public-registry access, needed **only** when
   `conformance/node_modules` is missing (first run) or `@vercel/sandbox` does
   not resolve. With `node_modules` installed, the conformance targets run
   offline and npm is never invoked.
@@ -77,7 +77,7 @@ auth token, waits for `GET /v2/sandboxes`, then runs the unit suite
 (`node --test *.test.mjs`, i.e. `npm test`) and `live.mjs` against it. It needs
 no VM, root, netns/TAP or pre-running daemon; once `node_modules` is installed
 it runs offline. It proves the real SDK and the HTTP surface agree,
-**including the stop/resume round-trip** — after `stop` a plain `Sandbox.get`
+**including the stop/resume round-trip**: after `stop` a plain `Sandbox.get`
 reports `stopped`, `runCommand` on the same handle resumes via the SDK's
 `withResume` (410 `sandbox_stopped` → `GET ?resume=true` → retry once), the
 `onResume` spy fires exactly once, the session id changes from `sess_<id>` to
@@ -98,10 +98,10 @@ status/code matrix is in `FINDINGS.md` §8.1.1.
 The two real-guest gates are run from the repo root and need a live
 `aiboxd -backend=real` daemon (neither target starts or builds one) plus:
 
-- `AIBOXD_URL` — base URL of the running daemon, e.g. `http://127.0.0.1:<port>`
-- `AIBOXD_AUTH_TOKEN` — the token that daemon was started with; forwarded
+- `AIBOXD_URL`: base URL of the running daemon, e.g. `http://127.0.0.1:<port>`
+- `AIBOXD_AUTH_TOKEN`: the token that daemon was started with; forwarded
   verbatim, never defaulted
-- optional `AIBOXD_COMMAND_TIMEOUT_MS` — per-command wait budget (default
+- optional `AIBOXD_COMMAND_TIMEOUT_MS`: per-command wait budget (default
   `60000` in `guest.mjs` and `fs-write.mjs`)
 
 After the `AIBOXD_URL` and `AIBOXD_AUTH_TOKEN` checks pass, both targets run
@@ -177,4 +177,5 @@ checksum differ after gunzip). Golden comparisons must normalize tar
   status/code matrix and the evidence.
 - Snapshots: four routes (capture on a session, list, get, delete) plus
   create-from-snapshot, and a `410 snapshot_not_found` that is scoped to those
-  routes and the create form — never to a resume-wrapped sandbox route. See §8.1.1.
+  routes and the create form, never to a resume-wrapped sandbox route. See
+  §8.1.1.

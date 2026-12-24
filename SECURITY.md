@@ -14,11 +14,11 @@ release. If you depend on a specific commit, say which one when you report.
 
 Use either of these channels:
 
-1. **Private security advisory** — on the repository's host, open a *private*
+1. **Private security advisory**. On the repository's host, open a *private*
    security advisory: repository → **Security** → **Advisories** → **New
    Advisory**. This creates a private thread visible only to you and the
    maintainers.
-2. **Private contact with a maintainer** — if advisories are unavailable on the
+2. **Private contact with a maintainer**: if advisories are unavailable on the
    instance you are using, contact a maintainer through the contact details on
    their repository profile (the owner or maintainer of this repository, as
    listed there). Do not guess an email address; use what the profile states.
