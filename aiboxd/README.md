@@ -36,7 +36,7 @@ use cases are real; a flag selects which adapters they run on.
 
 - **`-backend=fake` is the default, deliberately.** It wires the in-memory
   doubles, so the binary runs on any host with no root, no Firecracker and no
-  network — which is what makes the conformance run reproducible.
+  network, which is what makes the conformance run reproducible.
   `aiboxd dev conformance` starts the binary with no `-backend` flag, and what
   that gate proves is the **wire layer**: the real `@vercel/sandbox` SDK's
   validators against responses the scripted doubles produce.
@@ -51,22 +51,22 @@ use cases are real; a flag selects which adapters they run on.
   has completed a create.** A run on 2026-12-17 of the conformance suite's seven
   steps against `aiboxd -backend=real` as root (`-jailer`, `-firecracker`,
   `-kernel`, `-rootfs`, `-chroot-base=/var/lib/aiboxd-jail`,
-  `-cache-dir=/var/lib/aiboxd-cache`); all seven returned OK — create, get,
-  list, both command forms, stop — with create at 4,661 ms against 24 ms for the
-  same suite on the doubles (measured). The suite now has nine steps (the
+  `-cache-dir=/var/lib/aiboxd-cache`); all seven returned OK (create, get,
+  list, both command forms, stop), with create at 4,661 ms against 24 ms for
+  the same suite on the doubles (measured). The suite now has nine steps (the
   explicit snapshot step and the declared-ports route step);
   `aiboxd dev conformance` passes 9/9. The real-guest suite (`make
   conformance-guest`) passed 32/32 including the stop/resume and snapshot
   round-trips, and `aiboxd/cmd/resume-spike` printed its PASS line. The run
   before it failed inside a booted guest (`vsock handshake failed … guest port
   1024`), so the real path was live. Create also got past the carrier wait,
-  which is where a `vdb` the VMM could not open would have surfaced — so
+  which is where a `vdb` the VMM could not open would have surfaced, so
   constraint 7's chown is no longer untested, though the failure mode it
   prevents stays derived rather than observed: a VMM that cannot open `vdb` is
   expected to die before it attaches the NIC, and the symptom is a carrier
   timeout, not a permission error. **That suite cannot prove a guest on its
   own**, because its two command assertions are the fake's own script. Guest
-  identity is proved by a second suite instead — `make conformance-guest`, which
+  identity is proved by a second suite instead: `make conformance-guest`, which
   requires `AIBOXD_URL` and never starts a server. "What is still fake or
   unwired" says what each proves, and what remains unproven. Full transcripts are
   in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
@@ -77,15 +77,15 @@ Five adapters are real code rather than fakes:
   `Resume`, `Sync`) and `command.ExecAgent` (`Exec`) over ttrpc, speaking the
   kata-agent protocol, and `payload` builds the OCI spec and the
   `UpdateInterface`/`UpdateRoutes` messages. Beneath it, `kata/transport` is the
-  ttrpc client — including `NewVsock`, which performs Firecracker's
-  `CONNECT <port>` / `OK <hostport>` handshake before wrapping the connection —
+  ttrpc client (including `NewVsock`, which performs Firecracker's
+  `CONNECT <port>` / `OK <hostport>` handshake before wrapping the connection)
   and `kata/protocols` holds the generated bindings (kata-containers 4.4.0;
   provenance in `protocols/doc.go`).
 - **`runtime/firecracker`** implements `ports.Runtime`: it stages the jail
   (chowning the writable drive to the VMM's uid, which is constraint 7), writes
   `fc.json`, execs the jailer in the argument order `demo/jailer-net/run.sh`
   proved, takes the VMM's pid from the jailer's pid file rather than from the
-  process table, and removes the jail tree on `Stop` — but only after confirming
+  process table, and removes the jail tree on `Stop`, but only after confirming
   the pid is gone, because the tree is the evidence. It also owns both console
   log paths and the bounded log tails a failed boot quotes back.
 - **`network`** implements `ports.Network`: a per-sandbox network namespace, a
@@ -100,7 +100,7 @@ Five adapters are real code rather than fakes:
   Re-egress is idempotent: both rules are `-C`-probed before insertion so a
   duplicate cannot stack; a pre-existing host route on this same veth is
   tolerated while one on another device is a typed `ErrSubnetCollision`; and
-  teardown **converges** — it deletes until `-C` reports the rule gone, bounded
+  teardown **converges**: it deletes until `-C` reports the rule gone, bounded
   by `masqueradeDeleteCap`, so a host carrying historical duplicates loses all
   of them.
 - **`artifacts`** implements `ports.ArtifactStore`. `Materialize` pulls the OCI
@@ -123,19 +123,19 @@ Five adapters are real code rather than fakes:
   get, list, command, the two command recovery endpoints, `stdin`, `fs/write`,
   `fs/read`, `fs/mkdir` and `stop` are each served by an implementation. What the
   two backends disagree about is the **wiring**, not the table: the five
-  guest-touching routes — `stdin`, `fs/write`, `fs/read`, `fs/mkdir` and
-  `cmd/{cmdID}/kill` — are wired only under `-backend=real`, and under the
+  guest-touching routes (`stdin`, `fs/write`, `fs/read`, `fs/mkdir` and
+  `cmd/{cmdID}/kill`) are wired only under `-backend=real`, and under the
   default backend each answers a typed `501 not_implemented` from its handler's
   unset dependency. So a `501` from this
   daemon means "that route needs a guest and this backend has none", never "the
-  daemon has no handler for it". "Implemented" means the route's own work —
-  decoding, path resolution, bounds, payload — is built; `fs/write`, `fs/read`
+  daemon has no handler for it". "Implemented" means the route's own work
+  (decoding, path resolution, bounds, payload) is built; `fs/write`, `fs/read`
   and `fs/mkdir` are guest-verified by `make conformance-fs` (13/13), and for
   `stdin` it does not mean a live guest has accepted a write. The route-by-route
   table is in "Backends and route status".
 
 The point of this module is to fix the *shape* of the service and to encode the
-seven constraints the demo paid for — in the port contracts that carry them, and
+seven constraints the demo paid for: in the port contracts that carry them, and
 in tests that pin the call order rather than only the outcome.
 
 ```
@@ -168,9 +168,9 @@ aiboxd/
 Sources: `internal/composition/wiring/open.go` for the switch,
 `internal/composition/wiring/wiring.go` for `Deps` construction and `fileSystem`
 (fs/write, fs/read and fs/mkdir all go through the agent's `Exec`) and the
-`ExecStreamer` selections. The fake's streamer is a two-step **script** —
-`hello\n`/exit 0, then exit 7 — that never reads the command, so under `fake` a
-command reports the script rather than a shell's output.
+`ExecStreamer` selections. The fake's streamer is a two-step **script**
+(`hello\n`/exit 0, then exit 7) that never reads the command, so under `fake`
+a command reports the script rather than a shell's output.
 
 Route status, from the table in
 `internal/adapters/inbound/daemon/router_routes.go` and each handler's unset
@@ -184,8 +184,8 @@ guard:
 | `GET /v2/sandboxes/snapshots` | implemented | list created snapshots; `{snapshots, pagination}` |
 | `GET /v2/sandboxes/snapshots/{snapshotID}` | implemented | one snapshot; `410 snapshot_not_found` if deleted or unknown |
 | `DELETE /v2/sandboxes/snapshots/{snapshotID}` | implemented | delete it; `200` with `status:"deleted"`; second delete `410 snapshot_not_found` |
-| `GET /v2/sandboxes/{name}` | implemented | get; query key `projectId`; plain GET reports `stopped`; `?resume=true` never answers `410` — `200` with `resumed:true/false`, `409 sandbox_not_resumable`/`sandbox_not_ready`, `422` stopping/snapshotting, `404` unknown |
-| `PATCH /v2/sandboxes/{name}` | implemented | update; no field changes a running sandbox — unsupported fields are refused by name, an empty body returns the current sandbox |
+| `GET /v2/sandboxes/{name}` | implemented | get; query key `projectId`; plain GET reports `stopped`; `?resume=true` never answers `410`: `200` with `resumed:true/false`, `409 sandbox_not_resumable`/`sandbox_not_ready`, `422` stopping/snapshotting, `404` unknown |
+| `PATCH /v2/sandboxes/{name}` | implemented | update; no field changes a running sandbox: unsupported fields are refused by name, an empty body returns the current sandbox |
 | `DELETE /v2/sandboxes/{name}` | implemented | delete; optional `?deleteOrphanSnapshots=true`; refuses a running sandbox unless `force`, then purges artifacts |
 | `POST /v2/sandboxes/{name}/fork` | implemented | fork; source is the path segment, body is the create body minus source/architecture/credentials |
 | `GET /v2/sandboxes/sessions` | implemented | session history list |
@@ -197,9 +197,9 @@ guard:
 | `POST .../fs/write` | implemented; **501 under `fake`**; **guest-verified by `make conformance-fs` (13/13)** | gzip'd tar + `x-cwd` → `mkdir -p` + chunked staging under `/tmp` + `mv -f` over `command.ExecAgent.Exec` |
 | `POST .../fs/read` | implemented; **501 under `fake`** | `test -f` then `cat --` over `command.ExecAgent.Exec`, raw bytes as `application/octet-stream`, `404` for a missing file |
 | `POST .../fs/mkdir` | implemented; **501 under `fake`** | `mkdir -p <resolved>` over `command.ExecAgent.Exec`, success body `{}` |
-| `POST .../stop` | implemented | stop the session; `200`, idempotent; stale epoch `410 sandbox_stopped`; stopping/snapshotting `422`; a `Failed` sandbox is a cleanup retry — `200` when the idempotent teardown finishes, `409 sandbox_not_ready` while a step still fails, and the sandbox stays `Failed` |
-| `POST .../extend-timeout` | registered, **refused** | `400 unsupported_parameter` — there is no session timeout to extend |
-| `POST .../network-policy` | registered, **refused** | `400 unsupported_parameter` — there is no per-session network policy |
+| `POST .../stop` | implemented | stop the session; `200`, idempotent; stale epoch `410 sandbox_stopped`; stopping/snapshotting `422`; a `Failed` sandbox is a cleanup retry: `200` when the idempotent teardown finishes, `409 sandbox_not_ready` while a step still fails, and the sandbox stays `Failed` |
+| `POST .../extend-timeout` | registered, **refused** | `400 unsupported_parameter` (there is no session timeout to extend) |
+| `POST .../network-policy` | registered, **refused** | `400 unsupported_parameter` (there is no per-session network policy) |
 | `POST .../interactive` | implemented | body `{}` → `{url, token}` naming a real, dialable WebSocket on this daemon |
 | `GET .../interactive/ws` | real upgrade, **no PTY** | RFC 6455 upgrade then a truthful not-implemented close |
 
@@ -210,7 +210,7 @@ unreachable by GET. A stopped-with-preserved sandbox's session routes answer
 `GET ?resume=true` and retries once); stopped-without-preserved or failed answer
 `409 sandbox_not_resumable`. `POST .../stop` is the exception for a `Failed`
 sandbox: it re-runs the idempotent cleanup (stop a resident VM, detach a
-remaining netns/TAP, preserve — never discard — the writable), answers `200`
+remaining netns/TAP, preserve, never discard, the writable), answers `200`
 once the teardown finishes and `409 sandbox_not_ready` while a step still
 fails; the sandbox stays `Failed` and resume stays a terminal `409`. The full
 matrix is `conformance/FINDINGS.md` §8.1.1.
@@ -226,14 +226,14 @@ stream at `guestfs.MaxTotal` 256 MiB and `guestfs.MaxEntry` 64 MiB; `fs/read`
 and `fs/mkdir` cap their small JSON bodies at 64 KiB (`fsRequestMaxBytes`).
 
 `501` has exactly two causes: a nil handler in the table, or a nil dependency
-at the handler. **No route is in the first state today** — every row binds a
-handler — so every `501` this binary emits comes from the second cause, i.e. an
+at the handler. **No route is in the first state today**: every row binds a
+handler, so every `501` this binary emits comes from the second cause, i.e. an
 unwired guest-facing dependency under `-backend=fake`. It is never a `404`, so
 "we know this route and refuse it" cannot be read as "this URL is wrong".
 
 **The surface mixes `/v3` and `/v2`** because the vendor's does: only create is
 `/v3`, every other call is `/v2`. The list and get routes also disagree on
-their query key — `project` versus `projectId` — and that inconsistency is
+their query key (`project` versus `projectId`), and that inconsistency is
 reproduced rather than tidied.
 
 ## Layers and the dependency rule
@@ -283,8 +283,8 @@ slice's own layers, each in one downward direction. It fails on `os/exec`, `net`
 `VsockPath` and `GuestNetwork`. The vsock channel once lived on a separate
 `ChannelMachine` that embedded `Machine`; that was deleted, because `Agent.Exec`
 receives a `Machine` and the channel is exactly what it cannot do without.
-`sandbox.GuestAgent` has four methods — `WaitReady`, `Provision`, `Resume`,
-`Sync` — with `Provision` kept separate from `WaitReady` because it is not
+`sandbox.GuestAgent` has four methods: `WaitReady`, `Provision`, `Resume`,
+`Sync`, with `Provision` kept separate from `WaitReady` because it is not
 idempotent; `command.ExecAgent` adds `Exec`.
 
 ## Domain
@@ -317,7 +317,7 @@ untouched**. There is no setter for `State`.
 
 Value objects:
 
-- `MemoryMiB` — `sandbox.MinMemoryMiB = 256`. Measured, not estimated, and the
+- `MemoryMiB`: `sandbox.MinMemoryMiB = 256`. Measured, not estimated, and the
   measurement is the citation: `demo/jailer-net/run.sh --mem 256` was run twice
   on this host; both runs' guest consoles contained
   `Reached target kata-containers.target`, and the second reported
@@ -325,20 +325,20 @@ Value objects:
   working value, and 512 MiB failed once in an earlier session. Rejection names
   the minimum. This is a floor on ONE guest, not a density ceiling: density is
   decided by whichever of four host bounds runs out first, and `-max-sandboxes`
-  is the only bound the daemon enforces — see "Density and capacity". An
+  is the only bound the daemon enforces; see "Density and capacity". An
   unconfigured daemon holds no sandboxes at all, so this floor cannot be what
   caps it; it may only move on a new measurement.
-- `VCPUs` — `>= 1`.
-- `ImageRef` — parsed by `ParseImageRef` from the right: the digest, then the
+- `VCPUs`: `>= 1`.
+- `ImageRef` is parsed by `ParseImageRef` from the right: the digest, then the
   last `:` after the last `/` as the tag, then a first component that looks like
   a host as the registry. A tag and a digest together are refused with
   `ErrImageRefTagAndDigest`, and a bare `host:port` is a port rather than a tag.
   A URL scheme (`http://…`, `https://…`, `oci://…`) is rejected with an error
   that names the scheme, because that is the mistake callers actually make.
-- `UserGroupPolicy` — `GIDRoot` (the default) or `GIDFromUID`, deciding the gid
+- `UserGroupPolicy`: `GIDRoot` (the default) or `GIDFromUID`, deciding the gid
   for an image whose `User` names only a uid. Selected by `-gid-policy` or
   `AIBOXD_GID_POLICY`, validated at startup, and carried through to the
-  container spec and to the artifact's working-directory owner — see "What is
+  container spec and to the artifact's working-directory owner; see "What is
   still fake or unwired" for how far that reaches.
 
 ## The three drives
@@ -350,14 +350,14 @@ a reader gets wrong first, because "rootfs" names two different files here.
 | device | `ports.Artifact` field | supplied by | what it is |
 |---|---|---|---|
 | kernel | `KernelPath` | `-kernel` | the guest kernel, written to `boot-source.kernel_image_path`. An OCI image carries no kernel blob, so it cannot be derived from the ref |
-| `vda` | `RootFSPath` | `-rootfs` | the **kata guest rootfs** (the erofs image), booted read-only as the root device — the boot args are `root=/dev/vda ro rootfstype=erofs` |
-| `vdb` | `WritablePath` | no flag — minted per sandbox | the ext4 **packed from the OCI image**, reflink-cloned per sandbox by `ArtifactStore.Writable`; opened read-write |
+| `vda` | `RootFSPath` | `-rootfs` | the **kata guest rootfs** (the erofs image), booted read-only as the root device; the boot args are `root=/dev/vda ro rootfstype=erofs` |
+| `vdb` | `WritablePath` | no flag, minted per sandbox | the ext4 **packed from the OCI image**, reflink-cloned per sandbox by `ArtifactStore.Writable`; opened read-write |
 
 `ImagePath` is the ext4 `Materialize` packed from the OCI image. It is the clone
 **source**, never a boot device: it is shared by every sandbox from that ref, so
 booting it read-write would let one sandbox write into another's filesystem
 (`boot/config` rejects a writable equal to the rootfs for that reason). `-rootfs`
-is therefore not "the image" — it is the guest OS, and the image is what lands on
+is therefore not "the image"; it is the guest OS, and the image is what lands on
 `vdb`.
 
 The wiring is `-kernel`/`-rootfs` → `artifacts.Config.KernelPath` /
@@ -406,7 +406,7 @@ steps before it **in reverse order**, then marks the aggregate `Failed`:
 | `Provision`  | `Stop` + drop the handle, `Detach`, `Release`, `Discard`     |
 
 `Discard` is last in the unwind, and it runs even when `Stop` failed: the clone
-is per sandbox, so `Release` — which is per ref — cannot remove it, and a
+is per sandbox, so `Release` (which is per ref) cannot remove it, and a
 `Failed` sandbox is terminal, so no later stop will come for it.
 
 `internal/domain/sandbox/tests/create_test.go::TestCreateSandboxCompensation`
@@ -423,7 +423,7 @@ resolvable through `Deps.Machines`, so failed creates do not accumulate resident
 handles. `StopSandbox` does the same on the success path
 (`TestStopSandboxDropsTheMachineHandle`).
 
-`ExecProcess` requires `Ready` — anything else is `domain.ErrNotReady` and the
+`ExecProcess` requires `Ready`: anything else is `domain.ErrNotReady` and the
 agent is never called. A non-zero guest exit is a *result*, not an error.
 
 ### A command runs as the image's `User`, not as root
@@ -432,9 +432,9 @@ The identity is resolved once, during provisioning, by the same
 `image.ImageConfig.UserIDs` call that builds the container's init process, and
 is carried on `ports.Command.UID`/`.GID`; every later exec is stamped with it by
 `Machines.withUser`. Both exec paths build their request through the shared
-`ExecProcess`, which sets `Process.User` from them — the unary call site and the
+`ExecProcess`, which sets `Process.User` from them: the unary call site and the
 streaming one. Historically `ExecProcess` hardcoded `User{UID: 0, GID: 0}`, so
-the container honoured `USER` while every command ran as root — an unprivileged
+the container honoured `USER` while every command ran as root; an unprivileged
 image could have its files rewritten and its commands escalated through `fs/*`
 and `cmd/*`. The zero value is still `0:0`, which is what an image declaring no
 `USER` actually asks for. `internal/domain/command/tests/exec_user_test.go` and
@@ -449,8 +449,8 @@ set including Ambient).
 stopping a `Stopped` sandbox returns nil and touches nothing
 (`TestStopSandboxIsIdempotent` asserts the absence of side effects on the second
 and third call). From `Ready` it syncs the guest, calls `Runtime.Stop`, drops
-the handle, then `Network.Detach`, then **`Artifacts.Preserve`** — the writable
-is renamed to the resumable snapshot, not discarded — and settles the aggregate
+the handle, then `Network.Detach`, then **`Artifacts.Preserve`** (the writable
+is renamed to the resumable snapshot, not discarded) and settles the aggregate
 with `SettleStop` (`TestStopPreservesWritableAndDoesNotDiscard` pins the order).
 From `Booting` there is no consistent filesystem to keep, so the writable is
 **`Discard`ed** and the sandbox settles `Stopped` with `WritablePreserved` false
@@ -487,12 +487,12 @@ console, so console scanning and ANSI stripping are exercised by no code here.
 The jailer writes the jailed child's pid to
 `<chroot-root>/<exec-file-basename>.pid`. The jailer **parent's** own argv
 contains every post-`--` argument, so `pgrep -f -- "--config-file /fc.json"`
-matches the parent too, and can return multiple pids — a single-value
+matches the parent too, and can return multiple pids: a single-value
 assignment captures a list. Pid discovery must prefer the pid file (validated
 with `kill -0`); any pattern-matching fallback may only accept a candidate for
 which `/proc/<pid>/root/fc.json` exists.
 
-*Encoded in:* `ports.Machine.Ref` — the domain stores an opaque `MachineRef`
+*Encoded in:* `ports.Machine.Ref`: the domain stores an opaque `MachineRef`
 and documents that a real adapter must take that pid from the pid file.
 
 ### 2. Confinement is asserted functionally, never by a readlink string
@@ -536,7 +536,7 @@ unexplained; the config was deliberately not changed. Consequence: readiness
 detection must scan **both** files, not assume the configured one.
 
 *Encoded in:* `ports.BootSpec.ConsoleLogPaths` carries **jail-relative file
-names only** — `fc-stderr.log` and `serial.log` — and the adapter is what maps
+names only** (`fc-stderr.log` and `serial.log`), and the adapter is what maps
 each name to a base. The two do not share one: `serial.log` is `serial_out_path`
 and lives inside the jail root, while `fc-stderr.log` is the jailer's own stderr
 and lives beside `root/` in the sandbox directory. The name is validated as a
@@ -581,7 +581,7 @@ That last clause is the load-bearing part, and the reason this is written down:
 first post-boot gate, and `LOWER_UP` is set only while a process holds the tun
 fd, so a VMM that died on the drive reports as "the VMM did not attach to the
 NIC". The permission error survives only in `fc-stderr.log`, and create's
-compensation deletes the sandbox directory that holds it — which is what
+compensation deletes the sandbox directory that holds it, which is what
 `boot/diagnose.go` exists to explain. A staged `vdb` that is not chowned
 therefore fails as a network timeout that points at the guest, not as a
 permission error you can read.
@@ -601,14 +601,14 @@ run out, and the daemon enforces exactly one of them.
 
 | bound | where it lives | enforced? | how to raise it |
 |---|---|---|---|
-| available RAM | `/proc/meminfo` `MemAvailable` / `-mem` | no — reported | more memory, or a smaller `-mem` |
+| available RAM | `/proc/meminfo` `MemAvailable` / `-mem` | no, reported | more memory, or a smaller `-mem` |
 | file descriptors | `RLIMIT_NOFILE` hard limit / descriptors per sandbox | **yes, at startup** | `LimitNOFILE=` in the systemd unit, or `ulimit -Hn` |
-| neighbour table | `/proc/sys/net/ipv4/neigh/default/gc_thresh1..3` | no — reported only | `sysctl -w net.ipv4.neigh.default.gc_threshN=…` |
+| neighbour table | `/proc/sys/net/ipv4/neigh/default/gc_thresh1..3` | no, reported only | `sysctl -w net.ipv4.neigh.default.gc_threshN=…` |
 | `-max-sandboxes` | the flag or the config file | **yes, per create** | the flag |
 
 `aiboxd status` prints the `sandboxes` and `capacity` rows for the configuration it
 resolved, and adds the derived `nofile`, `memory` and `binding` rows only when a
-capacity is configured or `-verbose` asks for the long form — an unconfigured
+capacity is configured or `-verbose` asks for the long form: an unconfigured
 daemon states the absence once rather than printing three zeros. `binding` names
 whichever of the first three allows the fewest sandboxes at the current values,
 and says `unknown` when a factor could not be read. Nothing about this block moves
@@ -617,7 +617,7 @@ fault in the daemon, and the startup preflight is where a real refusal happens.
 
 ### `-max-sandboxes`
 
-An admission number, never derived. `0` — the default — is uncapped, and it is
+An admission number, never derived. `0` (the default) is uncapped, and it is
 the default so the limit is inert until an operator states one; a daemon that
 invented a cap from a snapshot it read once would refuse creates for a reason
 nobody configured. The check runs at the top of `CreateSandbox`, before anything
@@ -627,7 +627,7 @@ is provisioned, and at the limit the HTTP API answers **503**
 **The client sees up to three POSTs, not one.** `@vercel/sandbox` retries every
 5xx through `with-retry.js` (defaults `retries: 2, factor: 2`), and a refused
 create is a 5xx. A 4xx would not be retried, and a 503 is what the retry logic
-treats as transient — so one refused `Sandbox.create` can arrive three times.
+treats as transient, so one refused `Sandbox.create` can arrive three times.
 Nothing here is idempotent across those attempts: each is refused at admission,
 so a retry cannot create a sandbox, but an operator watching request logs must
 expect the repeat.
@@ -650,7 +650,7 @@ one process is not a thing it does. When the table looks too small the startup
 preflight prints the exact `sysctl -w …` line and starts anyway.
 
 The per-sandbox entry count behind that comparison is **3, and it is an estimate,
-not a measurement** — a veth peer plus the default gateway a TAP-only guest
+not a measurement**: a veth peer plus the default gateway a TAP-only guest
 resolves through. What a guest actually talks to decides the real number. Every
 message built from it says "estimate", and `binding` inherits that label.
 
@@ -674,12 +674,12 @@ unprivileged user namespaces).
 
 | Module | Used for |
 |---|---|
-| `github.com/containerd/ttrpc` | message framing, stream ids, `Client.Call` — the kata-agent transport |
+| `github.com/containerd/ttrpc` | message framing, stream ids, `Client.Call`: the kata-agent transport |
 | `google.golang.org/protobuf` | the generated agent message types |
-| `github.com/containerd/containerd/v2` | **`pkg/archive` only** — applying an OCI diff tar (whiteouts, hardlinks, xattrs, ownership). It also *can* create device nodes, which is why ingest has to refuse them; see "Ingest strips privileged metadata" |
-| `github.com/google/go-containerregistry` | **OCI pull only** — registry token exchange, manifest-list selection, per-blob digest verification |
-| `github.com/klauspost/compress` | **`zstd` only, and `internal/adapters/outbound/host/assets` ONLY** — decompressing the kata release archive (`kata-static-<v>-<arch>.tar.zst`, amd64 or arm64), which has no gzip fallback. No package in the daemon imports it; it was already an indirect dependency of `containerd/v2` before being promoted, so promoting it changes no build graph. The alternative is shelling out to a `zstd` binary, which makes asset provisioning depend on a tool the operator may not have and cannot pin |
-| `github.com/moby/sys/userns` | the user-namespace predicate — used by the ingest artifact tests, whose arbitrary-uid `chown` needs that privilege. It is **not** a control on device nodes: ingest refuses those itself, on every host |
+| `github.com/containerd/containerd/v2` | **`pkg/archive` only**: applying an OCI diff tar (whiteouts, hardlinks, xattrs, ownership). It also *can* create device nodes, which is why ingest has to refuse them; see "Ingest strips privileged metadata" |
+| `github.com/google/go-containerregistry` | **OCI pull only**: registry token exchange, manifest-list selection, per-blob digest verification |
+| `github.com/klauspost/compress` | **`zstd` only, and `internal/adapters/outbound/host/assets` ONLY**: decompressing the kata release archive (`kata-static-<v>-<arch>.tar.zst`, amd64 or arm64), which has no gzip fallback. No package in the daemon imports it; it was already an indirect dependency of `containerd/v2` before being promoted, so promoting it changes no build graph. The alternative is shelling out to a `zstd` binary, which makes asset provisioning depend on a tool the operator may not have and cannot pin |
+| `github.com/moby/sys/userns` | the user-namespace predicate, used by the ingest artifact tests, whose arbitrary-uid `chown` needs that privilege. It is **not** a control on device nodes: ingest refuses those itself, on every host |
 
 Three different counts get quoted for this module, and they measure three
 different things. All three here are measured on this tree with `go 1.27.5`:
@@ -690,15 +690,15 @@ different things. All three here are measured on this tree with `go 1.27.5`:
 | Modules actually compiled into the binary | **18** | `go list -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' ./...`, deduped; unchanged under `-test` |
 | Modules in the build list | **232** | `go list -m all`; 232 unique paths, no duplicates |
 
-**214 of the 232 are never imported.** They are not choices made here — they are
+**214 of the 232 are never imported.** They are not choices made here: they are
 the requirement set of `containerd/v2` and `go-containerregistry`, which declare
 `cgroups/v3`, `go-cni`, `cri-api`, `k8s.io/*`, `otel`, `opa`, `bbolt`, `runc` and
 the rest whether or not a single package is used. No unimported module is a
 separate direct choice, and the build list carries no `replace`, no retraction
 and no duplicate version.
 
-The count that matters — for what ships in the binary, for CVE triage of linked
-code, and for what `go version -m` reports — is **18**, not 232. The build list
+The count that matters (for what ships in the binary, for CVE triage of linked
+code, and for what `go version -m` reports) is **18**, not 232. The build list
 is already module-graph-pruned: the `go 1.27.5` directive is ≥ 1.17, so only the
 transitive closure of the 6 direct requires is listed, and `go.sum` (185 lines)
 holds only the modules that were needed.
@@ -706,19 +706,19 @@ holds only the modules that were needed.
 Eighteen linked modules is the cost of not hand-writing a tar extractor and a
 registry client: `containerd/v2` contributes `pkg/archive`'s dependency chain,
 and `go-containerregistry` its auth, transport and OTel ones. Neither is
-hand-written because both operate on untrusted input — a whiteout-aware
+hand-written because both operate on untrusted input: a whiteout-aware
 extractor and a digest-verifying registry client are exactly where a
 reimplementation fails silently.
 
-**containerd appears only as `pkg/archive`** — no `/v2/client`, no daemon, no
+**containerd appears only as `pkg/archive`**: no `/v2/client`, no daemon, no
 CRI, no containerd socket. The position is unchanged: containerd is an ingestion
 **library** here and never a manager; the extraction is a function call, not an
 RPC.
 
 Most tests are table-driven with `t.Run` subtests. Some suites drive real
 infrastructure instead. The transport and kata-adapter tests start a genuine
-`ttrpc.Server` on a unix socket inside `t.TempDir()` — for the adapter, behind a
-listener that speaks the real `CONNECT`/`OK` handshake — so framing, protobuf
+`ttrpc.Server` on a unix socket inside `t.TempDir()` (for the adapter, behind a
+listener that speaks the real `CONNECT`/`OK` handshake), so framing, protobuf
 encoding and status encoding are exercised rather than mocked. The HTTP tests
 wire a real `app.CreateSandbox` against the fakes and compare the bodies with
 the golden fixtures in `internal/adapters/inbound/daemon/testdata/`. Finally,
@@ -744,14 +744,14 @@ stripped:
 3. **Character and block device entries are refused** with the typed
    `ErrDeviceNodeInImage`. The refusal is raised at the **layer header**, inside
    `applyLayers`' `archive.WithFilter` callback, before containerd can `mknod`
-   anything — so it does not depend on whether this host permits `mknod`, nor on
+   anything, so it does not depend on whether this host permits `mknod`, nor on
    whether the host is in a user namespace (where containerd instead drops
    device entries silently and without error). The post-apply walk keeps an
    inode-level backstop that unlinks the node before returning the error, so no
    failure path can leave a device node on the host.
 
 The order is fixed: strip runs on the finished tree and `pack` runs after it, so
-the ext4 that is cached — and every reflink clone of it — never carried the
+the ext4 that is cached (and every reflink clone of it) never carried the
 metadata. And the reason matters as much as the mechanism: **a hostile image
 must not be able to place privilege-gaining metadata on a rootfs shared by many
 sandboxes.** With no user namespace at the container level, inode uid 0 is the
@@ -759,8 +759,8 @@ guest kernel's real root, so a `setuid`-root binary in an image would be a
 genuine escalation for the unprivileged user that image declares.
 
 This closes the `setuid` vector only. **Two gaps are unchanged and are not
-mitigated by any of the above:** the container spec uses **no user namespace** —
-its namespaces are `mount`, `ipc` and `uts` only — and the **full capability
+mitigated by any of the above:** the container spec uses **no user namespace**
+(its namespaces are `mount`, `ipc` and `uts` only), and the **full capability
 set, Ambient included, is still applied** to the container process and to every
 exec. Nothing here should be read as "the sandbox is hardened".
 
@@ -771,7 +771,7 @@ function `sanitiseEntry` directly with the mode `Lstat` reports for a char and a
 block device, and `TestIngestRefusesCharDeviceThroughTheBuild` injects the
 refusal through the `store.strip` seam to pin build's failure path. Both the
 unlink before the error and "a real node is refused in a real image" are
-**code-path-verified only** — reported as a coverage gap rather than claimed as
+**code-path-verified only**: reported as a coverage gap rather than claimed as
 tested.
 
 The user-namespace requirement is real, and `go test ./...` alone does not
@@ -791,7 +791,7 @@ The snapshot cleanup test injects its cleanup failure through
 The hand-rolled alternative was **considered and not taken**, and the reason is
 a trade, not a proven outcome: no prototype exists and none was measured, so
 nothing is claimed about how it would have performed. What is claimed is the
-failure mode avoided — roughly 500 lines of framing and codec whose bug is a
+failure mode avoided: roughly 500 lines of framing and codec whose bug is a
 wrong field number silently mis-encoding guest configuration.
 
 The six-module set is stated in `go.mod` and nowhere else: no test reads it and
@@ -815,10 +815,10 @@ the built-in defaults. `run` and `config` have no default config path, and
 auto-discover `/etc/aiboxd/config.toml` when it exists and no explicit `-config`
 is given (an explicit flag wins).
 
-`aiboxd config -config PATH [-json]` validates a config file **offline** — no
-daemon, no environment, no run flags and no host reads: it does not stat the
+`aiboxd config -config PATH [-json]` validates a config file **offline** (no
+daemon, no environment, no run flags and no host reads): it does not stat the
 assets, open the log file or touch the token file. `-config` is required and has
-no default path — `config` does not auto-discover `/etc/aiboxd/config.toml` —
+no default path (`config` does not auto-discover `/etc/aiboxd/config.toml`),
 and `AIBOXD_CONFIG` is never read. It parses the same strict TOML subset as
 `run` and prints the values the file actually set, sorted, with `auth-token`
 always `(redacted)`. `-json` emits `{"config":…,"values":{…},"log":{…}}` and
@@ -831,27 +831,27 @@ Every flag that exists under either backend, the `-backend=real`-only flags,
 `-dns` resolution and the `-vmm-uid`/`-vmm-gid` pairing are tabulated in
 [docs/OPERATIONS.md](../docs/OPERATIONS.md#flags). The essentials:
 
-- `-backend` — `fake` (default) or `real`; an unknown value fails startup.
+- `-backend`: `fake` (default) or `real`; an unknown value fails startup.
 - `-image` (`alpine:3.20`), `-mem` (`sandbox.MinMemoryMiB`, 256), `-vcpus` (1),
   `-exec` (`/bin/sh -c true`).
-- `-http` — API listen address (e.g. `127.0.0.1:8081`); empty runs the in-process
+- `-http`: API listen address (e.g. `127.0.0.1:8081`); empty runs the in-process
   demo. `AIBOXD_HTTP` is consulted when unset. The daemon-client verbs read the
   same chain (with `/etc/aiboxd/config.toml` auto-discovered when present and no
   explicit `-config` is given) and dial `127.0.0.1:8081` when none supplies an
   address.
-- `-auth-token` — the shared bearer token. `AIBOXD_AUTH_TOKEN` is consulted when
+- `-auth-token`: the shared bearer token. `AIBOXD_AUTH_TOKEN` is consulted when
   unset; if none of flag, env or config supplies one, `run` generates 32 random
   bytes and persists them `0600` at the token file, printing only the path. A
   live `aiboxd install` pre-creates that file as `root:aiboxd` `0640`, so
   members of the `aiboxd` group can run client verbs without `sudo` or
   `AIBOXD_AUTH_TOKEN`. Group membership is privileged: `aiboxd` members can
-  read the token and therefore hold the daemon's full bearer credential —
+  read the token and therefore hold the daemon's full bearer credential,
   root-equivalent API access, since the API creates and drives root-privileged
   sandboxes; treat it like the `docker` group and add only trusted users.
   An existing file is reused byte-for-byte. There is no
   unauthenticated mode and no default token; an explicitly empty value is an
   error. The value is never logged.
-- `-token-file` — resolution order `-token-file`, `AIBOXD_TOKEN_FILE`, the config
+- `-token-file`: resolution order `-token-file`, `AIBOXD_TOKEN_FILE`, the config
   file's `token-file` key, then `/var/lib/aiboxd/token`. Moving it off
   `/var/lib/aiboxd` means its directory must exist and be root-owned.
 - `-gid-policy` (`root` or `from-uid`), `-image-map`, `-dns` (repeatable,
@@ -892,16 +892,16 @@ list, and `-backend=real` is refused with a clear error because a real VM must b
 owned by the running daemon. The daemon clients are the opposite: they are
 **clients** of a running daemon, over its HTTP API
 (`internal/adapters/outbound/client`), so they see the sandboxes the daemon
-holds. They are the top-level verbs — `create`, `list`, `get`, `exec`, `stop`,
-`start`, `stdin`, `logs` — the `fs` group (`fs write`, `fs read`, `fs mkdir`)
+holds. They are the top-level verbs (`create`, `list`, `get`, `exec`, `stop`,
+`start`, `stdin`, `logs`), the `fs` group (`fs write`, `fs read`, `fs mkdir`)
 and the `sandbox` group:
 `aiboxd sandbox create|ls|inspect|exec|logs|start|stop|delete|stdin|help` (aliases
 `list`/`ps` → `ls`, `get` → `inspect`; `delete` takes `-force` for a running
 sandbox and `-orphan-snapshots` to remove its snapshots with it). The top-level verbs remain shortcuts to
 the same daemon verbs; `ps` (→ `list`) and `inspect` (→ `get`) are hidden
 top-level aliases. The address comes from `-http`, then `AIBOXD_HTTP`, then the
-config file's `http`, then the default `127.0.0.1:8081` — the address the example
-config and the unit use — so a plain `aiboxd list` reaches a daemon started
+config file's `http`, then the default `127.0.0.1:8081` (the address the example
+config and the unit use), so a plain `aiboxd list` reaches a daemon started
 there. The config file is `/etc/aiboxd/config.toml` when it exists and no
 explicit `-config` is given; an explicit `-config` (before or after the command)
 wins, and `AIBOXD_CONFIG` is never read. The credential comes from `-auth-token`,
@@ -940,13 +940,13 @@ aiboxd fs mkdir sb-1 /vercel/sandbox/sub
 `NAME` is the sandbox name; `CMDID` is the command id printed by `exec -detach`
 (not the sandbox name). `aiboxd fs -h` shows the group page. `list -q` prints
 one id per line and nothing else, `-json` prints the daemon's own response, and
-a refusal prints the daemon's code — `sandbox_not_found: …`,
-`sandbox_capacity_exhausted: …` — rather than an HTTP status. `stdin`, `logs`,
+a refusal prints the daemon's code (`sandbox_not_found: …`,
+`sandbox_capacity_exhausted: …`) rather than an HTTP status. `stdin`, `logs`,
 `fs write`, `fs read` and `fs mkdir` exit 0 on success, 1 on a daemon/IO failure
 and 2 on a usage or config failure; `exec -detach` exits 0 started, 1 failure,
 2 usage; a waiting `exec` keeps the guest exit-status pass-through. Under
 `-backend=fake`, `stdin` and `fs write`/`read`/`mkdir` answer
-`501 not_implemented` and exit 1 — they need `-backend=real`; `create`, `list`,
+`501 not_implemented` and exit 1: they need `-backend=real`. `create`, `list`,
 `get`, `exec`, `stop`, `start`, `logs` and `exec -detach` work against `fake`.
 
 `aiboxd completion bash|zsh|fish` prints a dynamic shell completion script for
@@ -975,7 +975,7 @@ packaging do not install completion files.
 `aiboxd dev conformance` exercises: it starts the daemon with a `-config` file
 and no `-backend`, so the default must be the one that needs no assets, no root
 and no jailer. A default of `real` would make the conformance run a
-host-dependent test — it would pass only where the assets happen to be installed,
+host-dependent test: it would pass only where the assets happen to be installed,
 and fail with a missing-asset message that says nothing about the wire layer
 being tested.
 
@@ -1021,7 +1021,7 @@ bring-up remain separate follow-ups.
 `aiboxd assets` is a group of the one binary, not a second program and not a
 shell recipe: `aiboxd assets fetch` (which `make assets` wraps), `aiboxd assets
 status`, `aiboxd assets verify`, `aiboxd assets clean`. The erofs cannot be
-fetched from a URL — it has to be **carved out of partition 1** of
+fetched from a URL: it has to be **carved out of partition 1** of
 `kata-containers.img`, which is what the provisioner does; the carve is verified
 byte-identical to a known-good file.
 
@@ -1039,7 +1039,7 @@ parses the MBR, streams the partition out, and checks for the erofs magic
 to a known-good `p1.erofs` (verified 2026-12-18).
 
 The erofs itself is the kata guest OS (systemd + kata-agent + rustjail) and is
-shared by every sandbox — it is copied into each jail, never cloned or written.
+shared by every sandbox; it is copied into each jail, never cloned or written.
 It cannot be built here: that needs kata's osbuilder toolchain.
 
 The writable `vdb` is **not** an asset. It is generated at runtime from the OCI
@@ -1074,7 +1074,7 @@ aiboxd install -backend real                     # write backend = "real" into c
 It writes the binary (0755), the systemd unit generated from the embedded
 `contrib/aiboxd.service` (`<BINARY>`, `<CONFIG_PATH>`, `<ASSETS_DIR>`
 substituted), `config.toml.example`, `config.toml` on first install only, the
-**five** assets (~138 MB) — not the 1.3 GB of `assets/` — and the state
+**five** assets (~138 MB, not the 1.3 GB of `assets/`) and the state
 directory with `jail/` and `cache/` subdirectories (0755). `-state-dir`
 (default `/var/lib/aiboxd`) and `-log-file` (default `/var/log/aiboxd.log`) set
 the paths written into the generated config example and first-install
@@ -1104,11 +1104,11 @@ enables and restarts the service: `systemctl enable <unit
 path>`, `systemctl daemon-reload`, then `systemctl restart aiboxd.service`. A
 missing `groupadd` or `systemctl` warns and continues; any other failure fails
 the install. **`aiboxd` group membership is privileged:** members can read
-`/var/lib/aiboxd/token` and so hold the daemon's full bearer credential —
+`/var/lib/aiboxd/token` and so hold the daemon's full bearer credential,
 root-equivalent API access, since the API creates and drives root-privileged
 sandboxes. Treat it like the `docker` group and add only trusted users.
-`-destdir` skips all of these live steps — no systemd, group or
-token work, and no root required — so packaging stages files only; a package
+`-destdir` skips all of these live steps (no systemd, group or token work, and
+no root required), so packaging stages files only; a package
 that wants group access must create the `aiboxd` group itself and set the token
 `root:aiboxd` mode `0640`.
 
@@ -1157,7 +1157,7 @@ AIBOXD_URL=http://127.0.0.1:<port> AIBOXD_AUTH_TOKEN=<token> make conformance-gu
 Both halves are mandatory. The daemon will not start with `-http` and no token,
 and `conformance/guest.mjs` refuses to run without `AIBOXD_AUTH_TOKEN`, naming
 the variable: it sends the value as the SDK's `token` option, which reaches the
-wire as `Authorization: Bearer <token>` — the daemon accepts no other header,
+wire as `Authorization: Bearer <token>`; the daemon accepts no other header,
 query parameter or scheme. The token is read verbatim, never trimmed, so the
 daemon's value and this variable must match byte for byte; it is never printed.
 It requires `AIBOXD_URL` and never starts or builds a server, so there is no
@@ -1207,7 +1207,7 @@ On `-backend=real` sandbox and snapshot records are persisted and reloaded at
 startup (see below), but a persisted record is bookkeeping, not a running
 process; under `-backend=fake` `Repo` stays ephemeral. A restarted daemon
 therefore starts on top of whatever the previous life left behind. `Pdeathsig`
-was considered and **rejected as insufficient** — `PR_SET_PDEATHSIG` is cleared
+was considered and **rejected as insufficient**: `PR_SET_PDEATHSIG` is cleared
 across `execve` and the jailer `execv`s into the VMM. Instead, before
 `net.Listen`, the real backend restores persisted state and runs the startup
 artifact sweep with the restored live sets, then takes the lock and performs the
@@ -1215,7 +1215,7 @@ jail sweep and netns reconcile in order:
 
 1. **The lock.** `-backend=real` takes `LOCK_EX|LOCK_NB` on
    `<ChrootBase>/.aiboxd.lock` and holds it for the process lifetime; a second
-   daemon pointed at the same base fails to start — it does not warn and does
+   daemon pointed at the same base fails to start: it does not warn and does
    not wait. When the holder is a systemd service the error is
    `aiboxd is already running as a systemd service (pid N); use systemctl status aiboxd or systemctl restart aiboxd (lock: <path>)`
    (or the equivalent naming another unit); otherwise it is
@@ -1245,8 +1245,8 @@ per step (`startup sweep: %d jail(s) removed, %d orphan(s) killed, %d kept` and
 
 Whether a `SIGKILL`ed daemon's `Setsid` VMM genuinely survives at the kernel
 level is **not established here**; the sweep is correct either way. The full
-detail — the verdict table, the probes, the netns inode-matching rule and the
-`Attach` `EEXIST` rule — is in
+detail (the verdict table, the probes, the netns inode-matching rule and the
+`Attach` `EEXIST` rule) is in
 [docs/OPERATIONS.md](../docs/OPERATIONS.md#startup-the-chroot-base-lock-and-the-orphan-sweep).
 
 ## What is still fake or unwired
@@ -1259,14 +1259,14 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   served by `internal/adapters/outbound/fake`: no Firecracker process is started,
   no jailer is invoked, no netns or TAP is created and no ext4 artifact is built.
   The fake artifact store invents its paths under `/fake/artifacts/` and models
-  the split the real store has — `Materialize` reports no writable, `Writable`
-  mints one per sandbox — so a per-ref call cannot be mistaken for a per-sandbox
+  the split the real store has (`Materialize` reports no writable, `Writable`
+  mints one per sandbox), so a per-ref call cannot be mistaken for a per-sandbox
   disk; the fake machine derives a vsock path that binds nothing. The command
   route is served here too, but from a two-step script rather than from a shell.
 - **`-backend=real` is wired, and it has completed a create against a real
-  microVM.** The selection itself is covered by tests —
+  microVM.** The selection itself is covered by tests:
   `TestStreamSelectionFollowsTheBackend`, `TestFileSystemIsWiredForTheRealBackend`,
-  `TestVMIDsFeedBothAdapters`, `TestBackendRealRequiresAssets` — but those assert
+  `TestVMIDsFeedBothAdapters`, `TestBackendRealRequiresAssets`, but those assert
   configuration and call order, not a boot. A privileged run of the conformance
   suite's steps all returned OK against `-backend=real`, with
   `Sandbox.create` at 4,661 ms against 24 ms on the doubles; the suite now has
@@ -1283,7 +1283,7 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   differing `boot_id`s (`b57c5975-…` against `6422f28f-…`) are in
   [docs/VERIFICATION.md](../docs/VERIFICATION.md#make-conformance-guest-3232).
   The persistence assertion is deliberately no stronger than cross-exec
-  visibility: **do not assert an attribution we do not manage** — the step does
+  visibility: **do not assert an attribution we do not manage**: the step does
   not run `df -P /`, because what the guest mounts `vdb` as is Kata's storage
   layout, not an aiboxd property. Nothing here claims the writable disk, the
   device, the filesystem type, or that a write reached disk rather than a cache.
@@ -1296,7 +1296,7 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   conformance suite still cannot tell the two backends apart. The adapters' own
   suites still run without root: the Firecracker tests write a stub jailer script
   into `t.TempDir()` and the network tests substitute `network.Config.Runner`.
-- **`kata.Agent` has talked to a real kata-agent — for create, for commands and
+- **`kata.Agent` has talked to a real kata-agent: for create, for commands and
   for the filesystem routes.** `WaitReady` and `Provision` reached a booted guest
   (create does not return without both). `Exec` is the part with re-runnable
   evidence: `make conformance-guest` issues `uname -sr`, `uname -a`,
@@ -1307,12 +1307,12 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   about where the bytes live. The doubles cannot mimic any of these: they ignore
   the command and answer `hello\n`/exit 0. Its own tests still use a stub
   `AgentService` behind a real `CONNECT`/`OK` handshake and real ttrpc, which
-  exercises framing, protobuf encoding and status encoding — not a guest.
+  exercises framing, protobuf encoding and status encoding, not a guest.
   `fs/write`, `fs/read` and `fs/mkdir` all reach the guest through this same
   `Exec` path and were exercised on a live guest by `make conformance-fs`
   (13/13); `stdin` is implemented and wired for `-backend=real`, but has not
-  been exercised against a live guest — its tests stop at a stub agent.
-- **`fs/write` is guest-verified by `make conformance-fs` (13/13) — the bytes
+  been exercised against a live guest; its tests stop at a stub agent.
+- **`fs/write` is guest-verified by `make conformance-fs` (13/13): the bytes
   land at the requested path inside the container.** `deliverFiles` runs every
   install through `command.ExecAgent.Exec`, the same mechanism `fs/mkdir` and
   `fs/read` use; `ports.FileWriter`, its `WriteFiles` builder and the kata
@@ -1347,7 +1347,7 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   441 bytes and `7 67 441`. Full history and transcripts:
   [docs/VERIFICATION.md](../docs/VERIFICATION.md#fswrite-history-and-scope).
 - **`stdin`, `fs/read` and `fs/mkdir` are implemented but belong to the guest
-  backend — every `501` they answer is a fake-backend symptom.** All three are
+  backend: every `501` they answer is a fake-backend symptom.** All three are
   registered AND bound, each with a handler: `stdin` over `ports.StdinWriter`,
   `fs/read` and `fs/mkdir` over `command.ExecAgent.Exec`. `serveHTTP` calls
   `SetStdinWriter` and `SetFileSystem` only when `stdinWriter`/`fileSystem`
@@ -1360,7 +1360,7 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   guest, and should not be read as proven.** Its tests stop at a stub agent
   behind real ttrpc, which pins framing and payload fields, not guest behaviour.
   Two guest-side facts remain unverified: (1) whether kata-agent accepts a
-  `WriteStdin` for an exec started on an earlier, now-closed connection — the
+  `WriteStdin` for an exec started on an earlier, now-closed connection: the
   adapter dials fresh per call, and the assumption that the agent keys processes
   by `(container, exec id)` in its own state is documented as a hypothesis; (2)
   that the guest is not idempotent on close, so the "already closed" behaviour
@@ -1402,7 +1402,7 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   so the artifact's default working directory is owned by the same user. It
   decides **only the gid for an image whose `User` names a bare uid**: an
   explicit `uid:gid` is taken verbatim, and an image with no `USER` is `0:0`
-  under either policy. It is not a security control and mitigates nothing — in
+  under either policy. It is not a security control and mitigates nothing, in
   particular not `setuid`. Under `-backend=fake` the spec reaches
   `fake.Agent.Provision`, which records it and does nothing with it. Details:
   [docs/VERIFICATION.md](../docs/VERIFICATION.md#gid-policy-image-map-region-and-cwd).
@@ -1451,7 +1451,7 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
 - **No scheduler and no per-tenant authorization.** Neither is needed to pin the
   domain rules, the compensation order or the wire contract. The transport IS
   authenticated: the daemon requires a shared bearer token and refuses to start
-  without one — `-auth-token`, else `AIBOXD_AUTH_TOKEN`, with no default —
+  without one (`-auth-token`, else `AIBOXD_AUTH_TOKEN`, with no default),
   resolved before anything is constructed and checked again in `serveHTTP` before
   `net.Listen`. There is no unauthenticated mode; an empty token fails closed
   rather than disabling the check. What is absent is *authorization*: every
