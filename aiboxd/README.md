@@ -1085,8 +1085,11 @@ the paths written into the generated config example and first-install
 quotes, backslashes and control characters, and must resolve inside `-destdir`
 when set; invalid values are refused before any write. `install` creates the
 state, jail and cache directories (0755) through its filesystem seam, refusing
-a symlinked component under `-destdir`. An existing `config.toml` is never
-overwritten. It is idempotent, durable (temp file, `fsync`, rename, directory
+a symlinked component under `-destdir`. An existing `config.toml` is edited in
+place, not replaced: `install` updates `assets-dir` (when it still holds a value
+an earlier install recorded) and `backend` (when you passed `-backend`), and
+preserves every other line, comment and key byte for byte. It is idempotent,
+durable (temp file, `fsync`, rename, directory
 `fsync`), and fails before writing anything if any of the five is absent, but
 it only `Lstat`-checks presence and does not hash-verify: run
 `aiboxd assets verify` first.
@@ -1385,9 +1388,11 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   never answers `410`: `200` with `resumed:true/false`,
   `409 sandbox_not_resumable`/`sandbox_not_ready`, `422` while stopping or
   snapshotting, `404` unknown); the four snapshot routes and create-from-snapshot
-  serve `conformance/FINDINGS.md` §8.1.1. `fork` and `cmd/{id}/kill` are not
-  routes (`404`); mounts, regions and network policy have no implementation
-  (unknown create fields are `400` because unknown fields are rejected).
+  serve `conformance/FINDINGS.md` §8.1.1. `fork` and `cmd/{id}/kill` are
+  registered routes that answer `501 not_implemented` when their use case is not
+  wired (the `fake` backend leaves both unset); mounts, regions and network policy
+  have no implementation (unknown create fields are `400` because unknown fields
+  are rejected).
 - **`-gid-policy` reaches the payload builders; no guest has consumed it.** It
   travels on `sandbox.CreateCommand.GIDPolicy` → `ports.GuestSpec.GIDPolicy` →
   `kata.CreateContainerFromImage`, and into `artifacts.Config.UserGroupPolicy`

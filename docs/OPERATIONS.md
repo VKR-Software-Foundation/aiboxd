@@ -461,8 +461,11 @@ first. Each file is written to a temp file in the
 destination directory, `fsync`'d, renamed into place, and the destination
 directory is `fsync`'d; a symlink is replaced atomically the same way, so an
 interrupted install cannot leave a half-written binary, unit or link (the
-directory `fsync` ignores `EINVAL`/`ENOTSUP`). The config file is the one write
-guarded by an existence check: an existing `config.toml` is never overwritten.
+directory `fsync` ignores `EINVAL`/`ENOTSUP`). The config file is the exception:
+an existing `config.toml` is edited in place rather than replaced, so `install`
+updates `assets-dir` (when it still holds a value an earlier install recorded) and
+`backend` (when `-backend` was passed) and preserves every other line, comment and
+key byte for byte.
 
 `make uninstall` on a live system first stops and disables `aiboxd.service`
 (`systemctl stop aiboxd.service`, `systemctl disable aiboxd.service`), removes
