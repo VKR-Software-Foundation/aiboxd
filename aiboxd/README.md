@@ -215,8 +215,8 @@ once the teardown finishes and `409 sandbox_not_ready` while a step still
 fails; the sandbox stays `Failed` and resume stays a terminal `409`. The full
 matrix is `conformance/FINDINGS.md` §8.1.1.
 
-Every JSON request body is bounded at 1 MiB by `http.MaxBytesReader` in
-`ServeHTTP` (`requestBodyMaxBytes`), applied after authorization and route
+Every JSON request body is bounded at 1 MiB by `http.MaxBytesReader` in the
+router (`RequestBodyMaxBytes`), applied after authorization and route
 resolution so an unauthenticated or unroutable request keeps its `401`/`404`; an
 over-cap body is refused `400 bad_request` (`request body exceeds 1048576
 bytes`) as it is read, not buffered first. The three `/fs/` routes are exempt
@@ -606,11 +606,13 @@ run out, and the daemon enforces exactly one of them.
 | neighbour table | `/proc/sys/net/ipv4/neigh/default/gc_thresh1..3` | no — reported only | `sysctl -w net.ipv4.neigh.default.gc_threshN=…` |
 | `-max-sandboxes` | the flag or the config file | **yes, per create** | the flag |
 
-`aiboxd status` prints all five rows (`sandboxes`, `capacity`, `nofile`,
-`memory`, `binding`) for the configuration it resolved. `binding` names whichever
-of the first three allows the fewest sandboxes at the current values, and says
-`unknown` when a factor could not be read. Nothing about this block moves the
-exit code: a capacity the host cannot hold is a fact for the operator, not a
+`aiboxd status` prints the `sandboxes` and `capacity` rows for the configuration it
+resolved, and adds the derived `nofile`, `memory` and `binding` rows only when a
+capacity is configured or `-verbose` asks for the long form — an unconfigured
+daemon states the absence once rather than printing three zeros. `binding` names
+whichever of the first three allows the fewest sandboxes at the current values,
+and says `unknown` when a factor could not be read. Nothing about this block moves
+the exit code: a capacity the host cannot hold is a fact for the operator, not a
 fault in the daemon, and the startup preflight is where a real refusal happens.
 
 ### `-max-sandboxes`
@@ -684,7 +686,7 @@ different things. All three here are measured on this tree with `go 1.27.5`:
 
 | Count | Value | How |
 |---|---|---|
-| Direct requires | **6** | `go.mod`, enforced by `internal/domain/sandbox/tests/deps_test.go` |
+| Direct requires | **6** | `go.mod`'s first `require` block; the second block is marked `// indirect` throughout |
 | Modules actually compiled into the binary | **18** | `go list -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' ./...`, deduped; unchanged under `-test` |
 | Modules in the build list | **232** | `go list -m all`; 232 unique paths, no duplicates |
 
@@ -790,14 +792,13 @@ The hand-rolled alternative was **considered and not taken**, and the reason is
 a trade, not a proven outcome: no prototype exists and none was measured, so
 nothing is claimed about how it would have performed. What is claimed is the
 failure mode avoided — roughly 500 lines of framing and codec whose bug is a
-wrong field number silently mis-encoding guest configuration. That decision is
-recorded in `internal/domain/sandbox/tests/deps_test.go`.
+wrong field number silently mis-encoding guest configuration.
 
-`internal/domain/sandbox/tests/deps_test.go::TestDirectDependenciesAreOnTheApprovedList`
-reads `go.mod` and fails on any direct require outside that six-module list, each
-entry carrying its own reason, so the set can only grow by an explicit edit.
-Indirect requires are deliberately not asserted on, because they follow from the
-direct graph.
+The six-module set is stated in `go.mod` and nowhere else: no test reads it and
+fails on a new direct require, so it can grow by an ordinary `go get`. Read the
+first `require` block when the count matters rather than trusting it to a guard.
+Indirect requires are not counted here, because they follow from the direct
+graph.
 
 ## Running
 
@@ -1414,8 +1415,9 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   image; the `400 unsupported_image_arch` error names the real host
   architecture (`runtime.GOARCH`).
 - **The session `region` and `cwd` are defaults, not observations.**
-  `defaultRegion = "iad1"` and `defaultCwd = kernel.DefaultWorkingDir`
-  (`/vercel/sandbox`) are constants in the handlers. Neither is read from Vercel
+  `shared.DefaultRegion = "iad1"` and `shared.DefaultCwd` (an alias of
+  `kernel.DefaultWorkingDir`, `/vercel/sandbox`) are constants in the handlers.
+  Neither is read from Vercel
   or from the guest. `region` is the SDK's own documented default
   (`const DEFAULT_SANDBOX_REGION = "iad1"`); `cwd` is this backend's choice, the
   SDK's documented *write* default and the value on its `cwd` accessor, but
