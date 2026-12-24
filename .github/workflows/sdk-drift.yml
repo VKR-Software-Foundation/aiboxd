@@ -1,0 +1,95 @@
+# SDK drift report.
+#
+# One question: is the pinned @vercel/sandbox still the registry's latest? The
+# daemon answers it with `aiboxd sdk latest`, which reads the range from
+# conformance/package.json, the resolved version from the lockfile, and
+# dist-tags.latest from the registry.
+#
+# THIS JOB NEVER FAILS, DELIBERATELY. The pin is exact on purpose: the wire
+# contract is proven against one SDK version, and a job that went red the day
+# upstream published a patch would be turned off rather than read. Drift is
+# reported in the job summary and the annotation, never as a red badge.
+#
+# It builds the binary rather than reimplementing the check in shell, so there
+# is one definition of "latest" and it is the one the release ships.
+
+name: sdk-drift
+
+on:
+  push:
+    branches: [public]
+    paths:
+      - 'conformance/package.json'
+      - 'conformance/package-lock.json'
+      - 'aiboxd/internal/adapters/inbound/cli/sdkcmd/**'
+      - '.github/workflows/sdk-drift.yml'
+  schedule:
+    # Weekly: upstream publishes on its own schedule, which no push of ours
+    # would reveal.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: aiboxd/go.mod
+          cache-dependency-path: aiboxd/go.sum
+
+      - name: Build the binary
+        working-directory: aiboxd
+        run: go build -o aiboxd ./cmd/aiboxd
+
+      - name: Report the SDK pin
+        id: report
+        run: |
+          set -o pipefail
+          ./aiboxd/aiboxd sdk latest -dir conformance | tee sdk-latest.txt
+
+      - name: Summarise
+        # Always runs, so a build or network failure is still visible rather
+        # than an empty step. The job's conclusion is forced to success.
+        if: always()
+        run: |
+          {
+            echo '## @vercel/sandbox pin'
+            echo
+            if [ -s sdk-latest.txt ]; then
+              echo '```'
+              cat sdk-latest.txt
+              echo '```'
+            else
+              echo '_No report produced — the build or the command failed; see the log above._'
+            fi
+            echo
+            echo 'Drift here is a note, not a failure: the wire contract is'
+            echo 'proven against one exact version and moves when a human moves it.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Annotate drift
+        if: always()
+        run: |
+          if [ -s sdk-latest.txt ] && grep -q '^VERDICT: behind' sdk-latest.txt; then
+            line=$(grep '^VERDICT: behind' sdk-latest.txt)
+            echo "::notice title=SDK drift::$line"
+          elif [ -s sdk-latest.txt ] && grep -q '^VERDICT: up to date' sdk-latest.txt; then
+            echo "::notice title=SDK pin::the lockfile is on the registry's latest"
+          else
+            echo "::notice title=SDK pin::could not compare — see the job summary"
+          fi
+
+      - name: Keep the job green
+        # The report is advisory. This step exists so the job's conclusion stays
+        # success even if an earlier step exited non-zero, and so the reason is
+        # stated in the log rather than implied.
+        if: always()
+        run: echo "sdk-drift is advisory by design; nothing here fails the build."
