@@ -295,6 +295,10 @@ same `-backend=real` daemon, the `lorem` scenario drove a real model
 offered but not used). The prompt stated one outcome — create
 `/vercel/sandbox/notes/README.md` holding lorem ipsum — never the steps.
 
+Both captures below predate the move to random sandbox ids, so their `sb-6` and
+`sb-2` are sequential names from that build; a real-backend id today is `sb-` plus
+sixteen random characters.
+
 ```sh
 AIBOXD_URL=http://127.0.0.1:8081 AIBOXD_AUTH_TOKEN=<token> \
 OPENAI_API_KEY=<key> OPENAI_MODEL=<model> make agent-demo

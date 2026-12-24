@@ -991,7 +991,7 @@ a jailer, a kernel and a Kata rootfs, and is a separate, host-specific run.
 
 ### VM assets
 
-Four of the seven entries `realAssets()` checks are downloadable files; the
+Four of the six paths `RealAssetProblems` checks are downloadable files; the
 paths above are the defaults the code expects, and `aiboxd assets fetch` fetches
 them there. `assets/` **is gitignored**, so these are reproduced by the
 provisioner, never committed.
@@ -1045,11 +1045,11 @@ The writable `vdb` is **not** an asset. It is generated at runtime from the OCI
 image by `internal/adapters/outbound/artifacts/ingest/build.go` (layers →
 `mkfs.ext4 -d`) and reflink-cloned per sandbox.
 
-The three other entries `realAssets()` checks are **not** fetched: `-chroot-base`
-and `-cache-dir` are required directories with no default that `aiboxd install`
-creates under `-state-dir` (put `-cache-dir` on a reflink-capable filesystem for
-cheap clones, otherwise full copies are used), and `-netns-dir` is created by
-`run` if absent and it can.
+The two other paths `RealAssetProblems` checks are **not** fetched:
+`-chroot-base` and `-cache-dir` are required directories with no default that
+`aiboxd install` creates under `-state-dir` (put `-cache-dir` on a
+reflink-capable filesystem for cheap clones, otherwise full copies are used).
+`-netns-dir` is not an asset: it is created by `run` if absent and it can.
 
 Nothing else from the kata tarball is installed: OVMF/edk2 `.fd`, `System.map-*`,
 `vmlinuz-*`, the initrds and `kata-containers*.img` have no code reference.
@@ -1288,7 +1288,9 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   device, the filesystem type, or that a write reached disk rather than a cache.
   `make agent-demo` is the model-chosen counterpart: on 2026-12-18 a model wrote
   a 441-byte file (`7 67 441`) into a real guest in 4 steps, and its `uname -a`
-  run returned the guest identity `Linux sb-2 6.18.62 #1 SMP Tue Nov 17 12:01:13 UTC 2026 x86_64 Linux` with exit 0. The demo fails the run if the model skips the tool or if a
+  run returned the guest identity `Linux sb-2 6.18.62 #1 SMP Tue Nov 17 12:01:13 UTC 2026 x86_64 Linux` with exit 0. That run predates the move to random
+  sandbox ids, so it shows a sequential `sb-2`; a real-backend id today is
+  `sb-` plus sixteen random characters. The demo fails the run if the model skips the tool or if a
   result matches the script for a command that could not produce it. The
   conformance suite still cannot tell the two backends apart. The adapters' own
   suites still run without root: the Firecracker tests write a stub jailer script
@@ -1389,10 +1391,10 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   `409 sandbox_not_resumable`/`sandbox_not_ready`, `422` while stopping or
   snapshotting, `404` unknown); the four snapshot routes and create-from-snapshot
   serve `conformance/FINDINGS.md` §8.1.1. `fork` and `cmd/{id}/kill` are
-  registered routes that answer `501 not_implemented` when their use case is not
-  wired (the `fake` backend leaves both unset); mounts, regions and network policy
-  have no implementation (unknown create fields are `400` because unknown fields
-  are rejected).
+  registered routes; `fork` is served on both backends, while `cmd/{id}/kill`
+  answers `501 not_implemented` under `fake`, which leaves its use case unset;
+  mounts, regions and network policy have no implementation (unknown create
+  fields are `400` because unknown fields are rejected).
 - **`-gid-policy` reaches the payload builders; no guest has consumed it.** It
   travels on `sandbox.CreateCommand.GIDPolicy` → `ports.GuestSpec.GIDPolicy` →
   `kata.CreateContainerFromImage`, and into `artifacts.Config.UserGroupPolicy`

@@ -11,26 +11,27 @@ tools.
 ```
 aiboxd/internal/
   domain/                 # bounded contexts: aggregate, ports, use cases
-    command/ guestfs/ sandbox/ snapshot/
+    command/ guestfs/ sandbox/ session/ snapshot/
   adapters/
     inbound/              # driving side: humans and HTTP
       cli/ daemon/
     outbound/             # driven side: host, VM, guest, disk, network
       artifacts/ client/ fake/ host/ network/ runtime/{firecracker,kata}/
+      state/              # the persisted sandbox and session records
       artifacts/testkit/ network/testkit/  # test-only fixtures
   shared/                 # leaf value objects, no project dependencies
     config/ image/ kernel/
   composition/            # the composition root
     wiring/
   tools/                  # developer tools
-    layout/ resumespike/
+    covercheck/ devgate/ layout/ resumespike/
 ```
 
 ## Hexagon map
 
 | Layer | Directory | Role | May import |
 |---|---|---|---|
-| Domain | `domain/{command,guestfs,sandbox,snapshot}` | Rules, aggregates, ports and use cases | stdlib, `shared/{kernel,image}`, and `domain/sandbox` (command/snapshot only), per-slice allow-lists |
+| Domain | `domain/{command,guestfs,sandbox,session,snapshot}` | Rules, aggregates, ports and use cases | stdlib, `shared/{kernel,image}`, and `domain/sandbox` (command/session/snapshot only), per-slice allow-lists |
 | Inbound adapter | `adapters/inbound/{cli,daemon}` | Drive the domain from the command line or HTTP | `cli`: own subpackages (closed per-directory allow-lists), outbound facades, `shared/{config,kernel}`, domain slices, `composition/wiring`, inbound `daemon`. `daemon`: domain slices, `shared/{image,kernel}` as needed, own subpackages (`dto`, `httpx`, `views`, `handlers`, and `handlers/{shared,sandbox,command,snapshot,fs}`); never wiring, outbound, fake, or testkit |
 | Outbound adapter | `adapters/outbound/{artifacts,client,fake,host,network,runtime/*}` | Implement domain ports against the host, VM, guest, disk and network; `fake` is the in-memory backend | domain model/ports, `shared/*`, its own subpackages; `client` is stdlib-only |
 | Shared value | `shared/{config,image,kernel}` | Leaf value objects every slice needs | stdlib; `image` may also import `shared/kernel` |

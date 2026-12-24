@@ -367,8 +367,9 @@ whose members can read the daemon's token and therefore hold a
 
 Then prove it on a real guest, end to end:
 
-- **[docs/END_TO_END_RUN.md](docs/END_TO_END_RUN.md)** — twelve steps on a live
-  host: boot, exec, file transfer, egress, stop, resume, delete.
+- **[docs/END_TO_END_RUN.md](docs/END_TO_END_RUN.md)** — thirteen steps on a live
+  host: status, boot, list and get, exec, file transfer, egress, stop, resume,
+  delete, and the two delete refusals.
 - **[docs/OPERATIONS.md](docs/OPERATIONS.md)** — every flag, the install layout,
   hardening and capabilities, cgroups, startup and the chroot-base lock.
 - **[packaging/README.md](packaging/README.md)** — Debian and Arch templates.
@@ -404,12 +405,14 @@ token and therefore hold the daemon's full bearer credential — root-equivalent
 API access, since the API creates and drives root-privileged sandboxes; treat
 the group like `docker` and add only trusted users.
 `sudo aiboxd ...` still works. `aiboxd status` is a read-only health check that
-reports daemon state and exits 0 when it can confirm the daemon is healthy. Two
-conditions make it exit 1 rather than a false OK: it probes the runtime lock
-file, so a non-root caller outside the `aiboxd` group can see a healthy daemon
-reported as `stale` when the lock is not readable — the message says so — and a
-lock left behind by a daemon that died without releasing it is reported as stale
-too. Run it under `sudo` or as a group member for an authoritative answer.
+reports daemon state and exits 0 when it can confirm the daemon is healthy. It
+probes the runtime lock file, and a lock left behind by a daemon that died
+without releasing it makes it exit 1 rather than report a false OK, naming the
+stale lock. A lock it can see but not open — the usual case for a non-root caller
+outside the `aiboxd` group, where the lock is root-owned `0644` — is reported as
+`held` with an unknown holder and still counts as healthy, because an unreadable
+lock is not evidence that no daemon is running. Run it under `sudo` or as a group
+member for an authoritative answer.
 
 The SDK's `token` must therefore match exactly. The bundled CLI is laxer on its
 own side only: it trims trailing whitespace off the token file it reads, so a

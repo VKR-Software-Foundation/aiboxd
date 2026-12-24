@@ -89,8 +89,11 @@ AIBOXD_AUTH_TOKEN=<token> AIBOXD_URL=http://127.0.0.1:<port> make agent-demo SCE
 ## What a passing `lorem` run proves
 
 On 2026-12-18, against a `-backend=real` daemon, one run did this: 4 steps
-(`finishReason: stop`) in sandbox `sb-6`, model `DeepSeek-V4.1-Flash-1214`. The
-model called `write_file` for `/vercel/sandbox/notes/README.md` first — it
+(`finishReason: stop`) in sandbox `sb-6`, model `DeepSeek-V4.1-Flash-1214`. That
+run predates the move to random sandbox ids — a real-backend id today is `sb-`
+plus sixteen random characters — so `sb-6` is a historical name, not one you
+will see. The model called `write_file` for `/vercel/sandbox/notes/README.md`
+first — it
 landed and created the missing parent `/vercel/sandbox/notes` itself — then ran
 `ls -l /vercel/sandbox/notes/README.md` (`-rw-r--r-- 1 root root 441`), `cat`
 (the 7 lines matched what was written) and `wc -l -w -c` (`7 67 441`), all from
