@@ -267,24 +267,24 @@ func fieldsContain(fields, want []string) bool {
 	return true
 }
 
-// AddForwardAccept mirrors AddMasquerade exactly, because the two are the same
-// NAT/filter pair and splitting them across differently shaped structures would
-// leave the rule in a chain whose hook was never declared:
+// AddForwardAccept mirrors AddMasquerade: one NAT/filter pair, so one shape. The
+// chain is a typed hook chain (`type filter hook forward`), the filter counterpart
+// of the masquerade chain's postrouting hook, and the rule is the same match:
+// `ip saddr` outbound and `ip daddr` for the reply.
 //
-//	table  — the same `ip aiboxd` table, created once and shared
-//	chain  — a typed hook chain, `type filter hook forward`, the filter
-//	         counterpart of the masquerade chain's postrouting hook
-//	rule   — the same match, `ip saddr` outbound and `ip daddr` for the reply
+// The forward chain carries an explicit negative priority so its order against
+// another base chain at the same hook is DEFINED: nft leaves equal-priority base
+// chains unordered, so a priority-0 declaration could run after a host firewall's.
 //
-// The forward chain carries an explicit negative priority so it is evaluated
-// BEFORE competing filter base chains at priority 0 (a host firewall or container
-// engine's DROP chain): equal-priority chains have no guaranteed relative order, so
-// omitting it could let a DROP chain drop the traffic before this ACCEPT.
+// That does NOT make the accept win. An `accept` terminates only its own chain;
+// evaluation continues in the next base chain at the hook, where a drop still
+// discards the packet (nft(8), VERDICT STATEMENTS). On a FORWARD policy of DROP
+// this chain alone passes nothing; `-I FORWARD 1` has no such gap, which is why
+// firewall.Detect prefers iptables when both frontends exist.
 //
-// Idempotency uses nft's own semantics: a rule added twice is two rules, so the
-// chain is listed first and a rule already present is skipped. `nft list chain`
-// exits non-zero for a chain that does not exist yet, which is the first-run
-// case and means "not present", not a failure.
+// Idempotency: nft treats a re-added rule as a second rule, so the chain is listed
+// and a present rule skipped. `nft list chain` exits non-zero when the chain does
+// not exist yet, which means "not present".
 func (nft) AddForwardAccept(ctx context.Context, run ports.RunFunc, subnet string) error {
 	if _, err := run(ctx, []string{"nft", "add", "table", "ip", "aiboxd"}); err != nil &&
 		!strings.Contains(strings.ToLower(err.Error()), "exists") {

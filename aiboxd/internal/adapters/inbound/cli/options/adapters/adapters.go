@@ -30,12 +30,16 @@ func FirecrackerConfig(o *model.Options, uid, gid uint32, hostHard uint64) firec
 
 // NetworkConfig returns the network adapter's configuration bound to the SAME
 // VMIDs the runtime adapter is given.
+//
+// FirewallBackend is passed through, never resolved here: the egress slice owns the
+// probe and the preference, so one package decides which frontend a host uses.
 func NetworkConfig(o *model.Options, uid, gid uint32) network.Config {
 	return network.Config{
-		VMMUID:   uid,
-		VMMGID:   gid,
-		NetNSDir: o.NetNSDir,
-		Runner:   network.ExecRunner{},
+		VMMUID:          uid,
+		VMMGID:          gid,
+		NetNSDir:        o.NetNSDir,
+		FirewallBackend: o.FirewallBackend,
+		Runner:          network.ExecRunner{},
 	}
 }
 
@@ -67,6 +71,7 @@ func Summarize(o *model.Options, uid, gid uint32, dns []string, auth string) str
 		"chroot-base=" + o.ChrootBase,
 		"cache-dir=" + o.CacheDir,
 		"netns-dir=" + o.NetNSDir,
+		"firewall-backend=" + o.FirewallBackend,
 		fmt.Sprintf("vmm=%d:%d", uid, gid),
 		"dns=" + strings.Join(dns, ","),
 		auth,

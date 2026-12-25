@@ -61,14 +61,15 @@ var reloadable = map[string]bool{
 // restartRequired is the key set baked into a listener, a jail root, an asset
 // tree or a process identity at startup, so a change needs the process down.
 var restartRequired = map[string]bool{
-	"backend":     true,
-	"chroot-base": true,
-	"cache-dir":   true,
-	"assets-dir":  true,
-	"http":        true,
-	"netns-dir":   true,
-	"vmm-uid":     true,
-	"vmm-gid":     true,
+	"backend":          true,
+	"chroot-base":      true,
+	"cache-dir":        true,
+	"assets-dir":       true,
+	"http":             true,
+	"netns-dir":        true,
+	"firewall-backend": true,
+	"vmm-uid":          true,
+	"vmm-gid":          true,
 }
 
 // ClassOf classifies one key. A key in neither table is read at startup and is

@@ -221,7 +221,17 @@ func TestEgressForwardAcceptsPrecedeTheMasqueradeRule(t *testing.T) {
 //
 // It is a separate test because the two backends emit different binaries and a
 // change that only fixes iptables would otherwise pass every test above while an
-// nft-only host dropped exactly the same packets.
+// nft-only host emitted nothing at all.
+//
+// WHAT IT PROVES, AND WHAT IT DOES NOT. This asserts RULE EMISSION: the chain is
+// declared with the forward hook and both matches are added. It does NOT prove
+// the packet is forwarded. An nft base-chain accept terminates only its own chain,
+// so on a host whose FORWARD policy is DROP a later base chain still drops the
+// sandbox's traffic while these rules read as installed (nft(8), VERDICT
+// STATEMENTS; recorded as memory #3064). The iptables backend does not share that
+// hole — it inserts into the one chain the DROP policy lives in (`-I FORWARD 1`),
+// which is why firewall.Detect prefers iptables when both frontends are present and
+// why this test can no longer stand in for the iptables case.
 //
 // Mutation checks that redden this:
 //   - implementing the filter rule only for iptables (the nft host is then
@@ -264,8 +274,9 @@ func TestEgressNftAlsoAcceptsForwardedTraffic(t *testing.T) {
 		want := []string{"add", "rule", "ip", "aiboxd", "forward",
 			"ip", dir, subnet, "accept"}
 		if findExact(calls, "nft", want) < 0 {
-			t.Errorf("the nft backend emitted no `nft %s`; an nft-only host drops the sandbox's "+
-				"forwarded packet exactly as an iptables host does. Emitted:\n  %s",
+			t.Errorf("the nft backend emitted no `nft %s`; without the rule an nft-only host "+
+				"has nothing to consult in the forward hook at all. This asserts emission, not "+
+				"packet outcome: see TestNftForwardChainDeclaresNegativePriority. Emitted:\n  %s",
 				strings.Join(want, " "), strings.Join(lines, "\n  "))
 		}
 	}

@@ -73,6 +73,8 @@ var forbiddenInstallMethods = map[string]string{
 
 var expectedInstallProd = []string{
 	"config/config.go",
+	"config/example.go",
+	"config/firewall.go",
 	"identity/identity.go",
 	"install.go",
 	"jailer_nofile.go",
@@ -111,6 +113,7 @@ var expectedInstallTests = map[string][]string{
 		"install_assets_record_test.go",
 		"install_cmd_test.go",
 		"install_durability_test.go",
+		"install_firewall_detect_test.go",
 		"install_group_test.go",
 		"install_hardening_test.go",
 		"install_progress_test.go",

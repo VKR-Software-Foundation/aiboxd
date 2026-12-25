@@ -65,14 +65,24 @@ func TestNftChainHasRuleMatchesQuotedListing(t *testing.T) {
 	}
 }
 
-// TestNftForwardChainDeclaresEarlyPriority pins the forward hook's priority.
+// TestNftForwardChainDeclaresNegativePriority orders this chain against the
+// OTHER base chains on the same hook.
 //
-// A base chain at the filter base priority (0) competes with every other
-// priority-0 base chain (a host firewall or container engine's DROP chain among
-// them), and evaluation order between equal-priority base chains is not
-// guaranteed. The sandbox's ACCEPT chain must be evaluated before priority 0,
-// so the declaration must carry an explicit negative priority.
-func TestNftForwardChainDeclaresEarlyPriority(t *testing.T) {
+// WHAT THIS PROVES, AND WHAT IT DOES NOT. nft(8) leaves the relative order of
+// equal-priority base chains undefined, so declaring an explicit negative
+// priority removes that half of the ambiguity: this chain is evaluated before any
+// host firewall or container engine chain at the default filter priority (0).
+//
+// It does NOT make the accept win. An `accept` verdict terminates the chain it
+// appears in and evaluation continues in the next base chain at the hook, so a
+// later chain's policy or drop still discards the packet. That is why the daemon's
+// DEFAULT backend is iptables when both frontends exist (firewall.Detect): its
+// `-I FORWARD 1` inserts into the single chain the DROP lives in. This test pins
+// the ordering declaration only — it makes no claim about packet outcome.
+//
+// MUTATION: drop the `priority -10` declaration (or make it non-negative) → red,
+// because the chain then competes at priority 0 with an undefined order.
+func TestNftForwardChainDeclaresNegativePriority(t *testing.T) {
 	rec := &testkit.Runner{}
 	f := &nftFixture{}
 	nftBackend(rec, f)
@@ -88,12 +98,12 @@ func TestNftForwardChainDeclaresEarlyPriority(t *testing.T) {
 		}
 		p, ok := nftChainPriority(c.Args)
 		if !ok {
-			t.Fatalf("nft forward chain declaration %q carries no explicit priority; a competing "+
-				"priority-0 filter base chain (for example a DROP policy chain) may run first", c.Line())
+			t.Fatalf("nft forward chain declaration %q carries no explicit priority, so its order "+
+				"relative to another base chain at the hook is undefined (nft(8))", c.Line())
 		}
 		if p >= 0 {
-			t.Errorf("nft forward chain priority = %d, want negative so it is evaluated before a "+
-				"competing filter base chain at priority 0", p)
+			t.Errorf("nft forward chain priority = %d, want an explicit negative value so the order "+
+				"against a priority-0 base chain at the same hook is defined rather than undefined", p)
 		}
 		return
 	}

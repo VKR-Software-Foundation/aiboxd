@@ -90,9 +90,10 @@ new terminal) so the session sees the group; do not reach for `sudo`.
 This walkthrough assumes the daemon is installed and running as a systemd unit
 in `-backend=real` mode. If an existing install is on the other backend,
 switching it is `aiboxd install -backend real`, run as root: it rewrites the
-existing `config.toml`'s backend line in place and leaves every other setting
-alone. The sequence is written for a single x86_64 host with KVM, systemd,
-cgroup v2 unified, nftables, a read-only `/usr` (rpm-ostree) and SELinux
+existing `config.toml`'s backend line in place (and inserts `firewall-backend`
+if that key is absent) and leaves every other setting alone. The sequence is
+written for a single x86_64 host with KVM, systemd,
+cgroup v2 unified, `iptables`, a read-only `/usr` (rpm-ostree) and SELinux
 enforcing; none of those details are special to the sequence, but they are the
 environment it is written for.
 
@@ -281,19 +282,20 @@ aiboxd stop <sandbox-id>
 ```
 
 `stop` halts the VM and removes the pieces the daemon built for it: the network
-namespace, the nft rules, and the jail directory. It exits 0 and confirms on
-stderr.
+namespace, the egress firewall rules, and the jail directory. It exits 0 and
+confirms on stderr.
 
 **What you should see.** Exit status 0 and a confirmation reporting
 `status=stopped`; in the example run:
 `stopped sb-OYEOIFEW55B7ARRM: session=sess_sb-OYEOIFEW55B7ARRM status=stopped`.
 Verify the host is clean: there is no network namespace left
-for the sandbox, nftables holds only the empty base chains, and the jail
+for the sandbox, the firewall holds no rule for it, and the jail
 directory is empty. If any of those linger, the teardown did not complete and
 you should investigate before trusting the next sandbox's isolation. Teardown
-removes the masquerade rule by the handle nft reports, so on a build older than
-the one this document describes a rule that stays behind may be the known
-behaviour of that build rather than a regression here.
+removes an `nft` rule by the handle `nft` reports (the `iptables` path removes
+its rules by specification), so on a build older than the one this document
+describes a rule that stays behind may be the known behaviour of that build
+rather than a regression here.
 
 ### 7. Resume: aiboxd start
 
@@ -336,7 +338,7 @@ Stop it once more to leave the host as you found it.
 **What you should see.** Exit status 0 and `status=stopped`; the example run
 confirms with
 `stopped sb-OYEOIFEW55B7ARRM: session=sess_sb-OYEOIFEW55B7ARRM_2 status=stopped`
-and the host is clean: no network namespace, and no leftover nft rules.
+and the host is clean: no network namespace, and no leftover firewall rules.
 
 ### 9. Remove the record: delete
 
@@ -467,7 +469,7 @@ caller cannot delete a running sandbox without opting in.
 | Guest exec | `uname`/`id`/`cat`/`md5sum`/`wget` all exit 0 inside the VM |
 | File channel | byte-identical round-trip via `fs` equals the bytes `exec cat` sees inside the guest |
 | Networking | guest egress reaches the host's public IP; private `/30` on `eth0` |
-| Clean teardown | handle-based nft delete works; no netns/jail/rule leaks |
+| Clean teardown | handle-based nft delete works where nft is the backend; no netns/jail/rule leaks |
 | Clean removal | delete returns the record as `stopped`, purges artifacts, and drops it from `list` |
 | Environment at create | `-env FOO=bar -env BAZ=qux -env WITH_EQ=a=b,c` reaches the guest intact (`FOO=bar BAZ=qux WITH_EQ=a=b,c`) |
 | Running-delete refusal | `delete` without `-force` names the running sandbox and refuses; `-force` deletes it and reports `status=stopped` |

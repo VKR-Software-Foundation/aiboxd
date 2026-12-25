@@ -55,6 +55,10 @@ type Egress struct {
 	// production does; a test uses it to hand over a tool whose return values
 	// no real host can produce.
 	Firewall ports.FirewallTool
+	// FirewallBackend is the operator's `firewall-backend` setting: "iptables",
+	// "nft", or "" / "auto" to probe the host. Zero is the probed behaviour, so a
+	// caller that never set it gets detection rather than no firewall at all.
+	FirewallBackend string
 
 	mu      sync.Mutex
 	uplinks map[string]string

@@ -1078,9 +1078,12 @@ substituted), `config.toml.example`, `config.toml` on first install only, the
 directory with `jail/` and `cache/` subdirectories (0755). `-state-dir`
 (default `/var/lib/aiboxd`) and `-log-file` (default `/var/log/aiboxd.log`) set
 the paths written into the generated config example and first-install
-`config.toml`: `[log] file`, `token-file`, `chroot-base`, `cache-dir` and
-`assets-dir` are always active, and `backend` is `"fake"` or `"real"` from
-`-backend` (default `fake`; any other value is refused). All layout paths
+`config.toml`: `[log] file`, `token-file`, `chroot-base`, `cache-dir`,
+`assets-dir` and `firewall-backend` are always active, and `backend` is `"fake"`
+or `"real"` from `-backend` (default `fake`; any other value is refused).
+`firewall-backend` is the detected host frontend: `"iptables"` when `iptables`
+is installed, else `"nft"` when `nft` is, else `"auto"` with a warning on
+stderr, and that case never fails the install. All layout paths
 (`-prefix`, `-unitdir`, `-configdir`, `-assets-prefix`, `-state-dir`,
 `-log-file`) must be absolute, clean, non-root paths without `..` segments or
 quotes, backslashes and control characters, and must resolve inside `-destdir`
@@ -1088,8 +1091,10 @@ when set; invalid values are refused before any write. `install` creates the
 state, jail and cache directories (0755) through its filesystem seam, refusing
 a symlinked component under `-destdir`. An existing `config.toml` is edited in
 place, not replaced: `install` updates `assets-dir` (when it still holds a value
-an earlier install recorded) and `backend` (when you passed `-backend`), and
-preserves every other line, comment and key byte for byte. It is idempotent,
+an earlier install recorded) and `backend` (when you passed `-backend`), inserts
+`firewall-backend` when the file has no such key (an operator's value is never
+overwritten), and preserves every other line, comment and key byte for byte. It
+is idempotent,
 durable (temp file, `fsync`, rename, directory
 `fsync`), and fails before writing anything if any of the five is absent, but
 it only `Lstat`-checks presence and does not hash-verify: run
@@ -1132,7 +1137,8 @@ The `aiboxd` group is left in place even with `--purge`.
 `-assets-dir` is the daemon's root; `-assets-prefix` (default
 `/usr/share/aiboxd/assets`) is where the five land.
 
-Host runtime tools for `-backend=real` (`ip`, `iptables`/`nft`, `sysctl`,
+Host runtime tools for `-backend=real` (`ip`, `iptables` (or `nft` when
+`iptables` is absent), `sysctl`,
 `cp --reflink=always` with `cp --reflink=never` fallback, `mkfs.ext4` from
 e2fsprogs >= 1.43.3, `systemd`),
 the full install table, what is deliberately not copied, and the checksum/TOFU

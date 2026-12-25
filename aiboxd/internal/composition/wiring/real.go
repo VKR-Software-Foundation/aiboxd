@@ -49,6 +49,11 @@ type RealConfig struct {
 	ChrootBase string
 	NetNSDir   string
 
+	// FirewallBackend is the `firewall-backend` setting: "iptables", "nft", or
+	// "" / "auto" to probe the host. It is carried through unchanged — the
+	// network adapter's egress slice owns the probe and the preference.
+	FirewallBackend string
+
 	// RunUID and RunGID are ONE value used for the jailer's --uid/--gid, the
 	// Firecracker run uid/gid and the TAP's owner.
 	RunUID uint32
@@ -99,6 +104,8 @@ func RealAdapters(c RealConfig) (Adapters, error) {
 		VMMUID:   c.RunUID,
 		VMMGID:   c.RunGID,
 		NetNSDir: c.NetNSDir,
+		// The frontend the operator configured, or the probe when it is auto.
+		FirewallBackend: c.FirewallBackend,
 		// ExecRunner is the production process seam; a test substitutes it by
 		// constructing the adapter itself.
 		Runner: network.ExecRunner{},

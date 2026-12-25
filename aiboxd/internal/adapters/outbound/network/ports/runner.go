@@ -112,7 +112,10 @@ var (
 	// the tun fd (run.sh's LOWER_UP note), which is exactly "the VMM opened the NIC".
 	ErrCarrierTimeout = errors.New("network: TAP carrier never came up")
 	// ErrNoFirewallTool is returned by Egress when the host has neither
-	// iptables nor nft.
+	// iptables nor nft, and also when `firewall-backend` names one of the two
+	// and THAT binary is not installed here: detection never overrides an
+	// operator's explicit choice, so the mismatch is reported rather than
+	// silently served by the other frontend.
 	//
 	// It is a named error rather than a skipped step because a sandbox with no
 	// NAT has no egress while looking perfectly healthy from the outside: the

@@ -1,10 +1,14 @@
 package install
 
 import (
+	"fmt"
+	"io"
+
 	"aiboxd/internal/adapters/outbound/host/install/config"
 	"aiboxd/internal/adapters/outbound/host/install/options"
 	"aiboxd/internal/adapters/outbound/host/install/preflight"
 	"aiboxd/internal/adapters/outbound/host/install/write"
+	"aiboxd/internal/adapters/outbound/network/firewall"
 )
 
 // The exit codes, matching the rest of the CLI so a caller can tell success
@@ -78,9 +82,59 @@ func resolvedAssetsPrefix(opts *Opts) string {
 	return preflight.ResolvedAssetsPrefix(opts)
 }
 
-// ConfigExample is the generated /etc/aiboxd/config.toml.example.
+// resolvedFirewallBackend probes the host for the firewall frontend and returns
+// the value written into config.toml.
+//
+// IT NEVER FAILS THE INSTALL, and that is the whole point of this wrapper. A
+// `-backend=fake` install needs no firewall at all (fake runs no network), and a
+// host that will get iptables later must still be installable now — the same
+// bargain a missing systemctl strikes one step later. Detection failure is a
+// warning on stderr naming both tools, and the value written is "auto" so the
+// daemon probes again at start instead of being pinned to a frontend that is not
+// installed.
+//
+// The warning deliberately says nothing about WRITING. Whether the value reaches
+// a file depends on later steps (a config that already names the key keeps it),
+// so what was written is reported at the write site by reportFirewallBackend,
+// where it is known to be true.
+//
+// The preference and the reason for it live in firewall.Detect; this function
+// only decides what to do with a failure.
+func resolvedFirewallBackend(opts *Opts, stderr io.Writer) string {
+	backend, _ := detectFirewallBackend(opts, stderr)
+	return backend
+}
+
+// detectFirewallBackend is resolvedFirewallBackend plus the fact of whether the
+// value was FALLBACK rather than detected, which is what lets the write site
+// describe the write accurately.
+func detectFirewallBackend(opts *Opts, stderr io.Writer) (backend string, fallback bool) {
+	detected, err := firewall.Detect(options.LookPath(opts))
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: aiboxd install: %v\n", err)
+		return config.FirewallBackendAuto, true
+	}
+	return detected, false
+}
+
+// reportFirewallBackend says what was written into path, and says WHY when the
+// value is the fallback. It is called only from a branch that wrote the file, so
+// the line cannot claim a write that did not happen.
+func reportFirewallBackend(stderr io.Writer, path, backend string, fallback bool) {
+	if fallback {
+		fmt.Fprintf(stderr, "warning: wrote firewall-backend = %q to %s; the daemon probes the host at start\n",
+			backend, path)
+		return
+	}
+	fmt.Fprintf(stderr, "wrote firewall-backend = %q to %s from this host's frontends\n", backend, path)
+}
+
+// ConfigExample is the generated /etc/aiboxd/config.toml.example: the fake
+// backend and the probed-or-auto firewall setting. It shapes the file without
+// touching the host; install itself probes and writes what it found.
 func ConfigExample(assetsPrefix string) string {
-	return config.ExampleWithPaths(assetsPrefix, options.DefaultStateDir, options.DefaultLogFile, options.BackendFake)
+	return config.ExampleWithPaths(assetsPrefix, options.DefaultStateDir, options.DefaultLogFile,
+		options.BackendFake, config.FirewallBackendAuto)
 }
 
 // Symlink writes linkPath as a symlink to target, replacing whatever was there.

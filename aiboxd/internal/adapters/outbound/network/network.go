@@ -125,6 +125,10 @@ type Config struct {
 	// LookPath finds a firewall executable. Zero means exec.LookPath; it is a
 	// seam so a test can pin which tools a host has without installing any.
 	LookPath func(name string) (string, error)
+	// FirewallBackend is the `firewall-backend` setting: "iptables", "nft", or
+	// "" / "auto" to probe the host. It is passed through to the egress slice,
+	// which owns the selection.
+	FirewallBackend string
 	// Namespaces reads namespace identities for ReconcileNetNS. Zero means
 	// reconcile.NewProcInspector(), which stats the real <NetNSDir> and /proc; a
 	// test supplies a fake so the reconcile never depends on the host's namespaces.
@@ -170,8 +174,9 @@ func New(cfg Config) (*Network, error) {
 	return &Network{
 		cfg: cfg,
 		egress: &egress.Egress{
-			Runner:   cfg.Runner,
-			LookPath: cfg.LookPath,
+			Runner:          cfg.Runner,
+			LookPath:        cfg.LookPath,
+			FirewallBackend: cfg.FirewallBackend,
 		},
 	}, nil
 }

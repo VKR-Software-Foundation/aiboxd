@@ -544,6 +544,13 @@ func TestInstallRunWritesBackendFlagIntoConfig(t *testing.T) {
 // reaches an existing config.toml only when the operator passed it; an
 // unflagged reinstall leaves the operator's backend alone.
 func TestInstallRunRewritesExistingConfigBackendOnlyWhenFlagIsPassed(t *testing.T) {
+	// This drives the real command surface, which has no LookPath seam, so an
+	// empty PATH is what makes detection deterministic: exec.LookPath then finds
+	// neither frontend, install warns and writes "auto", and the bytes below are
+	// the same on every machine. Without this the expected body would depend on
+	// whichever firewall the developer happens to have installed.
+	t.Setenv("PATH", t.TempDir())
+
 	assets := seedStagedAssets(t)
 	dest := t.TempDir()
 	cfg := filepath.Join(dest, "etc/aiboxd/config.toml")
@@ -561,7 +568,9 @@ func TestInstallRunRewritesExistingConfigBackendOnlyWhenFlagIsPassed(t *testing.
 	}, &out, &errb); code != 0 {
 		t.Fatalf("install -backend real exited %d\n%s%s", code, out.String(), errb.String())
 	}
-	const want = "# operator comment\nbackend = \"real\"\nhttp = \"127.0.0.1:9999\"\n"
+	// The operator's three lines survive in order; the one addition is the
+	// firewall-backend this host has no frontend for, inserted at the top.
+	const want = "firewall-backend = \"auto\"\n# operator comment\nbackend = \"real\"\nhttp = \"127.0.0.1:9999\"\n"
 	if got := string(mustReadFile(t, cfg)); got != want {
 		t.Errorf("existing config.toml = %q, want %q", got, want)
 	}
@@ -573,6 +582,8 @@ func TestInstallRunRewritesExistingConfigBackendOnlyWhenFlagIsPassed(t *testing.
 	}, &out, &errb); code != 0 {
 		t.Fatalf("install without -backend exited %d\n%s%s", code, out.String(), errb.String())
 	}
+	// The second run changes nothing: -backend was not passed, and the key is
+	// already present so it is not inserted again.
 	if got := string(mustReadFile(t, cfg)); got != want {
 		t.Errorf("unflagged install changed existing config.toml: %q, want %q", got, want)
 	}

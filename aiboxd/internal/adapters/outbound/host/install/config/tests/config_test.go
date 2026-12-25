@@ -73,7 +73,7 @@ func TestRewriteKeyQuotesEmptyStringValueAndLeavesIntUnquoted(t *testing.T) {
 // without being duplicated.
 func TestRewriteKeyRewritesQuotedKeyInPlace(t *testing.T) {
 	body := "\"backend\" = \"fake\"\n"
-	got, changed := config.RewriteExistingConfig(body, "/old/assets", "/new/assets", "real", true)
+	got, changed := config.RewriteExistingConfig(body, "/old/assets", "/new/assets", "real", true, "")
 	if !changed {
 		t.Fatal("RewriteExistingConfig reported no change for a quoted key")
 	}
@@ -129,7 +129,7 @@ func TestRewriteKeyHandlesEscapedQuoteInValue(t *testing.T) {
 func TestRewriteExistingConfigPreservesCRLF(t *testing.T) {
 	t.Run("rewrite", func(t *testing.T) {
 		body := "backend = \"fake\"\r\nassets-dir = /old/assets\r\n# keep\r\n"
-		got, changed := config.RewriteExistingConfig(body, "/old/assets", "/new/assets", "real", true)
+		got, changed := config.RewriteExistingConfig(body, "/old/assets", "/new/assets", "real", true, "")
 		if !changed {
 			t.Fatal("RewriteExistingConfig reported no change in a CRLF file")
 		}
@@ -140,7 +140,7 @@ func TestRewriteExistingConfigPreservesCRLF(t *testing.T) {
 	})
 	t.Run("insert", func(t *testing.T) {
 		body := "http = \"127.0.0.1:8081\"\r\n"
-		got, changed := config.RewriteExistingConfig(body, "/old/assets", "/new/assets", "real", true)
+		got, changed := config.RewriteExistingConfig(body, "/old/assets", "/new/assets", "real", true, "")
 		if !changed {
 			t.Fatal("RewriteExistingConfig reported no change when inserting into a CRLF file")
 		}
@@ -156,7 +156,7 @@ func TestRewriteExistingConfigPreservesCRLF(t *testing.T) {
 func TestRewriteExistingConfigMatchesExtraOldAssetsDir(t *testing.T) {
 	body := "assets-dir = \"/old/relocated/assets\"\n"
 	got, changed := config.RewriteExistingConfig(
-		body, "/usr/share/aiboxd/assets", "/new/relocated/assets", "fake", false, "/old/relocated/assets",
+		body, "/usr/share/aiboxd/assets", "/new/relocated/assets", "fake", false, "", "/old/relocated/assets",
 	)
 	if !changed {
 		t.Fatal("RewriteExistingConfig did not match the extra old assets-dir")
@@ -168,7 +168,7 @@ func TestRewriteExistingConfigMatchesExtraOldAssetsDir(t *testing.T) {
 
 func TestRewriteExistingConfigRewritesAssetsAndOptionalBackend(t *testing.T) {
 	body := "backend = \"fake\"\nassets-dir = \"/usr/share/aiboxd/assets\"\n# keep\nother = \"1\"\n"
-	got, changed := config.RewriteExistingConfig(body, "/usr/share/aiboxd/assets", "/state/assets", "real", true)
+	got, changed := config.RewriteExistingConfig(body, "/usr/share/aiboxd/assets", "/state/assets", "real", true, "")
 	if !changed {
 		t.Fatal("RewriteExistingConfig reported no change")
 	}
@@ -183,7 +183,7 @@ func TestRewriteExistingConfigRewritesAssetsAndOptionalBackend(t *testing.T) {
 		}
 	}
 
-	got2, changed2 := config.RewriteExistingConfig(body, "/usr/share/aiboxd/assets", "/state/assets", "real", false)
+	got2, changed2 := config.RewriteExistingConfig(body, "/usr/share/aiboxd/assets", "/state/assets", "real", false, "")
 	if !changed2 {
 		t.Fatal("RewriteExistingConfig reported no change without backend rewrite")
 	}
@@ -196,9 +196,10 @@ func TestRewriteExistingConfigRewritesAssetsAndOptionalBackend(t *testing.T) {
 }
 
 func TestExampleWithPathsNamesActiveKeys(t *testing.T) {
-	body := config.ExampleWithPaths("/assets", "/state", "/var/log/aiboxd.log", "real")
+	body := config.ExampleWithPaths("/assets", "/state", "/var/log/aiboxd.log", "real", "nft")
 	for _, want := range []string{
 		`backend = "real"`,
+		`firewall-backend = "nft"`,
 		`assets-dir = "/assets"`,
 		`token-file = "/state/token"`,
 		`file = "/var/log/aiboxd.log"`,
@@ -206,5 +207,47 @@ func TestExampleWithPathsNamesActiveKeys(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("ExampleWithPaths body missing %q", want)
 		}
+	}
+}
+
+// TestRewriteExistingConfigCommentedFirewallBackendStaysOneLine pins the
+// DECISION on a commented key, which is not obvious and must not drift.
+//
+// `# firewall-backend = "nft"` does not COUNT as present: the scanner skips '#'
+// lines, so the key is absent in the only sense TOML has one, and the detected
+// value is inserted above the commented-out template. That yields two lines
+// mentioning the key but exactly ONE active setting — the file the operator reads
+// and the value the daemon loads stay in agreement, and the comment they wrote is
+// preserved rather than silently uncommented.
+//
+// The alternative (treat a comment as present) would leave the file with no
+// active key at all, so the daemon would fall back to probing while the file
+// appeared to document a value: a worse mismatch than a stale comment.
+func TestRewriteExistingConfigCommentedFirewallBackendStaysOneLine(t *testing.T) {
+	body := "# firewall-backend = \"nft\"\nhttp = \"127.0.0.1:9999\"\n"
+	got, changed := config.RewriteExistingConfig(body, "", "", "fake", false, "iptables")
+	if !changed {
+		t.Fatal("RewriteExistingConfig did not insert the key past a commented one")
+	}
+	const want = "firewall-backend = \"iptables\"\n# firewall-backend = \"nft\"\nhttp = \"127.0.0.1:9999\"\n"
+	if got != want {
+		t.Errorf("RewriteExistingConfig = %q, want %q", got, want)
+	}
+	if n := strings.Count(got, "firewall-backend"); n != 2 {
+		t.Errorf("body mentions firewall-backend %d times, want 2 (one comment, one active):\n%s", n, got)
+	}
+}
+
+// TestRewriteExistingConfigFirewallBackendDecidesByIdentity: the insert's change
+// verdict is the rewriter's OWN, not a prediction. A body that already equals what
+// the edit would produce reports no change, so install does not rewrite (and
+// fsync, and re-mode) a file it would leave identical.
+func TestRewriteExistingConfigFirewallBackendDecidesByIdentity(t *testing.T) {
+	body := "firewall-backend = \"auto\"\n"
+	if got, changed := config.RewriteExistingConfig(body, "", "", "fake", false, "nft"); changed {
+		t.Errorf("RewriteExistingConfig reported a change for a body it left alone: %q", got)
+	}
+	if got, changed := config.RewriteExistingConfig("http = \"x\"\n", "", "", "fake", false, ""); changed {
+		t.Errorf("RewriteExistingConfig inserted with an empty detected value: %q", got)
 	}
 }

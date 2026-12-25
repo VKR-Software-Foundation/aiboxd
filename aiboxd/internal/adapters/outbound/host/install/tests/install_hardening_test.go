@@ -365,8 +365,10 @@ func TestInstallPreservesConfigSymlinkAndWritesTarget(t *testing.T) {
 	if got, err := os.Readlink(cfg); err != nil || got != link {
 		t.Errorf("config.toml symlink target = %q, %v; want %q", got, err, link)
 	}
-	if got := string(readFile(t, target)); got != "backend = \"real\"\n" {
-		t.Errorf("symlink target body = %q, want rewritten backend", got)
+	// The backend is rewritten in place; the detected firewall line is inserted
+	// because this file predates the key. Nothing else changes.
+	if got, want := string(readFile(t, target)), "firewall-backend = \"auto\"\nbackend = \"real\"\n"; got != want {
+		t.Errorf("symlink target body = %q, want %q", got, want)
 	}
 }
 
@@ -448,8 +450,10 @@ func TestInstallReportsPreservedConfigTomlTruthfully(t *testing.T) {
 	if !strings.Contains(out.String(), cfg) {
 		t.Errorf("summary does not name the preserved config.toml:\n%s", out.String())
 	}
-	if got := string(readFile(t, cfg)); got != operator {
-		t.Errorf("install overwrote the operator config: %q", got)
+	// The operator's own line survives verbatim; the one addition is the detected
+	// firewall backend, which this predates-the-key file cannot supply itself.
+	if got, want := string(readFile(t, cfg)), "firewall-backend = \"auto\"\n"+operator; got != want {
+		t.Errorf("install overwrote the operator config:\ngot:\n%s\nwant:\n%s", got, want)
 	}
 }
 

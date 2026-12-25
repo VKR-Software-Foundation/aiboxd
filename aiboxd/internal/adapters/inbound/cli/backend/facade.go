@@ -32,6 +32,7 @@ func RealConfigFrom(opts *options.Options, policy kernel.UserGroupPolicy, dns []
 		ExecPath:        opts.FirecrackerPath(),
 		ChrootBase:      opts.ChrootBase(),
 		NetNSDir:        opts.NetNSDir(),
+		FirewallBackend: opts.FirewallBackend(),
 		RunUID:          uint32(opts.VMMUID()),
 		RunGID:          uint32(opts.VMMGID()),
 		NoFileLimit: wiring.NoFileLimitString(

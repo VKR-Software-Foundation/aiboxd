@@ -57,6 +57,7 @@ var configKeys = map[string]bool{
 	"chroot-base":         true,
 	"dns":                 true,
 	"exec":                true,
+	"firewall-backend":    true,
 	"firecracker":         true,
 	"gid-policy":          true,
 	"http":                true,

@@ -95,19 +95,24 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		return code
 	}
 	// 3. The config example, and the real config when absent.
-	configBody := config.ExampleWithPaths(assetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts), resolvedBackend(opts))
+	// The firewall backend is DETECTED, not assumed: one probe serves both the
+	// generated example and an existing file that does not name one, so the two
+	// cannot disagree about this host. probeFailed remembers that the value came
+	// from the fallback rather than the host, which is what reportFirewallBackend
+	// reports.
+	firewallBackend, probeFailed := detectFirewallBackend(opts, stderr)
+	configBody := config.ExampleWithPaths(assetsPrefix, resolvedStateDir(opts), resolvedLogFile(opts), resolvedBackend(opts), firewallBackend)
 	if code := write.Content(opts, filepath.Join(opts.ConfigDir, "config.toml.example"), configBody, 0o644, stderr); code != 0 {
 		return code
 	}
 	configPath := filepath.Join(opts.ConfigDir, "config.toml")
-	configWritten := false
 	if !configExists {
 		if code := write.Content(opts, configPath, configBody, 0o644, stderr); code != 0 {
 			return code
 		}
-		configWritten = true
+		reportFirewallBackend(stderr, configPath, firewallBackend, probeFailed)
 	} else if updated, changed := config.RewriteExistingConfig(
-		string(existingConfig), opts.AssetsPrefix, assetsPrefix, resolvedBackend(opts), opts.BackendSet, recordedAssetsPrefix,
+		string(existingConfig), opts.AssetsPrefix, assetsPrefix, resolvedBackend(opts), opts.BackendSet, firewallBackend, recordedAssetsPrefix,
 	); changed {
 		fullConfig := opts.Under(configPath)
 		if configTarget != "" {
@@ -115,6 +120,12 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 		}
 		if code := write.ContentAt(opts, fullConfig, updated, configMode, stderr); code != 0 {
 			return code
+		}
+		// Only when the write really happened AND the key is new to this file:
+		// RewriteExistingConfig drops the edit for a file that already names it,
+		// so reaching here with the key absent is exactly the insertion case.
+		if _, presentBefore := config.TopLevelValue(string(existingConfig), "firewall-backend"); !presentBefore {
+			reportFirewallBackend(stderr, fullConfig, firewallBackend, probeFailed)
 		}
 	}
 	// 4. The five assets, the kernel link last and as a LINK.
@@ -162,9 +173,9 @@ func Run(opts *Opts, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.Prefix, "bin", "aiboxd")))
 	fmt.Fprintf(stdout, "  %s  (ExecStart=%s)\n", opts.Under(filepath.Join(unitDir, "aiboxd.service")), execStart)
 	fmt.Fprintf(stdout, "  %s\n", opts.Under(filepath.Join(opts.ConfigDir, "config.toml.example")))
-	if configWritten || configExists {
-		fmt.Fprintf(stdout, "  %s\n", opts.Under(configPath))
-	}
+	// config.toml is listed either because install wrote it or because it was
+	// already there and is being preserved; both cases leave a file to name.
+	fmt.Fprintf(stdout, "  %s\n", opts.Under(configPath))
 	fmt.Fprintf(stdout, "  %s/  (%d files)\n\n", opts.Under(assetsPrefix), len(planAssetsFor(opts)))
 	if opts.DestDir == "" && groupReady {
 		identity.PrintGroupInstruction(stdout)

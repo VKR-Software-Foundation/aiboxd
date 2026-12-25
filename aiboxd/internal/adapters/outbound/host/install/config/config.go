@@ -1,9 +1,11 @@
 package config
 
 import (
-	"path/filepath"
 	"strings"
 )
+
+// This file owns the existing-config REWRITES. The generated example is in
+// example.go, and the firewall key that an existing file gains is in firewall.go.
 
 // RewriteKey replaces the value of the top-level key in body in place,
 // preserving every other line, the quote style and the file's line endings. It
@@ -26,12 +28,19 @@ type configEdit struct {
 }
 
 // RewriteExistingConfig applies the in-place edits an install makes to an
-// existing config.toml: the assets-dir fallback and, when the operator named
-// -backend explicitly, the backend value. Every other line, comment and key is
+// existing config.toml: the assets-dir fallback, when the operator named
+// -backend explicitly the backend value, and the detected firewall-backend when
+// the file does not already name one. Every other line, comment and key is
 // preserved byte for byte, including the trailing newline state and CRLF
 // endings. extraOldAssetsDirs name prefixes an earlier install recorded, so a
 // relocated value is updated rather than left stale.
-func RewriteExistingConfig(body, oldAssetsDir, assetsDir, backend string, rewriteBackend bool, extraOldAssetsDirs ...string) (string, bool) {
+//
+// firewallBackend is INSERTED ONLY, never rewritten: a value already in the file
+// is a deliberate decision about policy, and an upgrade must not re-point a
+// sandbox's firewall because detection answers differently today. Detection has
+// no match predicate here (a zero-value edit rewrites every occurrence), so a
+// present key is protected by TopLevelValue instead.
+func RewriteExistingConfig(body, oldAssetsDir, assetsDir, backend string, rewriteBackend bool, firewallBackend string, extraOldAssetsDirs ...string) (string, bool) {
 	olds := append([]string{oldAssetsDir}, extraOldAssetsDirs...)
 	edits := []configEdit{{
 		key:   "assets-dir",
@@ -47,6 +56,9 @@ func RewriteExistingConfig(body, oldAssetsDir, assetsDir, backend string, rewrit
 	}}
 	if rewriteBackend {
 		edits = append(edits, configEdit{key: "backend", value: backend, insert: true})
+	}
+	if edit, ok := insertFirewallBackend(body, firewallBackend); ok {
+		edits = append(edits, edit)
 	}
 	return rewriteConfigKeys(body, edits...)
 }
@@ -289,57 +301,4 @@ func rewriteConfigKeys(body string, edits ...configEdit) (string, bool) {
 		return body, false
 	}
 	return strings.Join(lines, "\n"), true
-}
-
-// configExampleWithPaths generates the example naming the given state, log and
-// backend settings. The state paths, asset root, backend and log file are
-// always ACTIVE: install created the runtime directories, so the daemon should
-// run from exactly what install wrote.
-func ExampleWithPaths(assetsPrefix, stateDir, logFile, backend string) string {
-	stateDir = filepath.Clean(stateDir)
-	logFile = filepath.Clean(logFile)
-	stateKeys := `# State paths and the asset root are active: install created the state, jail
-# and cache directories (mode 0755) and the daemon uses them as written.
-token-file = "` + stateDir + `/token"
-chroot-base = "` + stateDir + `/jail"
-cache-dir = "` + stateDir + `/cache"
-assets-dir = "` + assetsPrefix + `"`
-	return `# aiboxd configuration. Installed by ` + "`aiboxd install`" + `; see ` + "`aiboxd help`" + ` and
-# ` + "`aiboxd run -h`" + ` for every key. Precedence: flag > environment > this file >
-# default.
-#
-# "fake" runs with no Firecracker, no root and no network — the way to prove
-# this unit and this file before switching to "real".
-backend = "` + backend + `"
-
-# The Vercel-compatible API. Empty runs the built-in demo instead of serving.
-http = "127.0.0.1:8081"
-
-# How many sandboxes this daemon will hold at once. 0 (the default) is uncapped.
-# At the limit a create is refused with HTTP 503 sandbox_capacity_exhausted BEFORE
-# anything is provisioned. Note the client retries 5xx, so a refused create is
-# seen as up to three POSTs.
-# max-sandboxes = 8
-
-# The jailer's no-file limit. 0 derives min(the daemon's hard RLIMIT_NOFILE, the
-# ceiling below); raise the ceiling only if the VMM needs more descriptors than
-# that, and prefer raising the daemon's hard limit (LimitNOFILE= in the unit).
-# vmm-no-file = 0
-# vmm-no-file-ceiling = 1048576
-
-# The guest's resolver list. Left unset, it is derived from /etc/resolv.conf
-# with every 127.0.0.0/8 entry skipped.
-# dns = ["192.0.2.53"]
-
-# auth-token is NOT set here on purpose: run generates 32 random bytes on first
-# start and persists them 0600 at the token file, printing only the path.
-# ` + "`aiboxd install`" + ` widens an existing token to 0640 root:aiboxd when the
-# aiboxd group exists; setting it in this file puts the secret in /etc, so
-# prefer the generated file at ` + stateDir + `/token (moved with token-file).
-
-` + stateKeys + `
-
-[log]
-file = "` + logFile + `"
-`
 }

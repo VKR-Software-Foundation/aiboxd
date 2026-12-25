@@ -161,6 +161,13 @@ var reloadKeys = []reloadEntry{
 		startup: func(o *options.Options) string { return o.NetNSDir() },
 	},
 	{
+		// The egress runner picks its iptables/nft frontend when it is built, so a
+		// changed value is refused with a restart notice instead of being silently
+		// dropped (an unknown key is never logged at all).
+		key:     "firewall-backend",
+		startup: func(o *options.Options) string { return o.FirewallBackend() },
+	},
+	{
 		key:     "vmm-uid",
 		startup: func(o *options.Options) string { return strconv.FormatUint(uint64(o.VMMUID()), 10) },
 	},

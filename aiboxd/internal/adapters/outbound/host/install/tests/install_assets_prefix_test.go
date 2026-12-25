@@ -204,7 +204,7 @@ func TestInstallExistingConfigMatchesPreviouslyRecordedAssetsPrefix(t *testing.T
 	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
 		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
 	}
-	want := "assets-dir = \"" + install.InstalledAssetsDir + "\"\n"
+	want := "firewall-backend = \"auto\"\nassets-dir = \"" + install.InstalledAssetsDir + "\"\n"
 	if got := string(readFile(t, cfg)); got != want {
 		t.Errorf("config.toml = %q, want %q", got, want)
 	}
@@ -235,12 +235,19 @@ func TestInstallExistingConfigRewritesAssetsDirAndBackendTogether(t *testing.T) 
 			code, install.ExitOK, out.String(), errb.String())
 	}
 	const fallback = "/var/lib/aiboxd/assets"
-	const want = "# operator comment\nbackend = \"real\"\nassets-dir=\"" + fallback + "\"\nhttp = \"127.0.0.1:9999\"\n"
+	const want = "firewall-backend = \"auto\"\n# operator comment\nbackend = \"real\"\nassets-dir=\"" + fallback + "\"\nhttp = \"127.0.0.1:9999\"\n"
 	if got := string(readFile(t, cfg)); got != want {
 		t.Errorf("config.toml = %q, want %q", got, want)
 	}
 }
 
+// What install must not do is rewrite a value it did not put there: assets-dir is
+// untouched because the custom value matches neither the old default nor the
+// fallback, and http is untouched because install never writes it. The
+// firewall-backend LINE IS ADDED, and that is correct rather than a rewrite — the
+// file predates the key, detection is the only source for it, and a fresh install
+// writes the same line. The exact (empty-string) value is pinned by
+// TestInstallWritesTheDetectedFirewallBackend.
 func TestInstallExistingCustomConfigIsPreserved(t *testing.T) {
 	assets := seedInstallAssets(t)
 	bin := writeStandInBinary(t)
@@ -263,8 +270,11 @@ func TestInstallExistingCustomConfigIsPreserved(t *testing.T) {
 		t.Fatalf("install exited %d, want %d\nstdout:\n%s\nstderr:\n%s",
 			code, install.ExitOK, out.String(), errb.String())
 	}
-	if got := string(readFile(t, cfg)); got != existing {
-		t.Errorf("install rewrote a custom config:\ngot:\n%s\nwant:\n%s", got, existing)
+	const inserted = `firewall-backend = "auto"`
+	got := string(readFile(t, cfg))
+	if want := inserted + "\n" + existing; got != want {
+		t.Errorf("install rewrote a custom config:\ngot:\n%s\nwant:\n%s\nThe only added line is the "+
+			"firewall-backend detection; every operator line must survive verbatim", got, want)
 	}
 }
 

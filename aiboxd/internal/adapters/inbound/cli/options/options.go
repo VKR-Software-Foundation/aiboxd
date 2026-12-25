@@ -101,12 +101,13 @@ func DefaultResolvConfPath() string { return dns.DefaultResolvConfPath() }
 // primary file names only loopback nameservers.
 func SystemdResolvedUpstreamPath() string { return dns.SystemdResolvedUpstreamPath() }
 
-// The 22 read-only accessors.
+// The 23 read-only accessors.
 
 func (o *Options) Backend() string                { return o.Options.Backend }
 func (o *Options) Image() string                  { return o.Options.Image }
 func (o *Options) ChrootBase() string             { return o.Options.ChrootBase }
 func (o *Options) NetNSDir() string               { return o.Options.NetNSDir }
+func (o *Options) FirewallBackend() string        { return o.Options.FirewallBackend }
 func (o *Options) CacheDir() string               { return o.Options.CacheDir }
 func (o *Options) AssetsRoot() string             { return o.Options.AssetsRoot }
 func (o *Options) MaxSandboxes() int              { return o.Options.MaxSandboxes }

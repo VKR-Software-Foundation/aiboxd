@@ -127,8 +127,8 @@ func TestEgressWritesForwardingToProcSys(t *testing.T) {
 // and it must fail BEFORE touching the host, otherwise the caller gets a
 // half-built attachment plus an error.
 //
-// The mutation that reddens this: `if tool == nil { return nil }`, or
-// returning a bare fmt.Errorf that does not unwrap to ErrNoFirewallTool.
+// MUTATION: `if tool == nil { return nil }`, or returning a bare fmt.Errorf that
+// does not unwrap to ErrNoFirewallTool.
 func TestEgressWithNoFirewallToolIsATypedError(t *testing.T) {
 	rec := &testkit.Runner{}
 	att := egressAttachOK(t)
@@ -148,7 +148,9 @@ func TestEgressWithNoFirewallToolIsATypedError(t *testing.T) {
 	}
 }
 
-// TestEgressPrefersNftWhenIptablesIsAbsent pins the tool detection.
+// TestEgressPrefersNftWhenIptablesIsAbsent — named for the TOOL SET it builds, not
+// for a preference rule: the rule is iptables-first (firewall.Detect), and this
+// case exists because nft must still be selected when iptables is absent.
 //
 // The mutation that reddens this: ignoring LookPath and always emitting
 // iptables rules on a host that has only nft.

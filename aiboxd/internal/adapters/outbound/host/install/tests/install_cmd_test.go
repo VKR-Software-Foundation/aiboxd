@@ -31,6 +31,12 @@ import (
 
 // installOptions returns the options an install uses for a staging DESTDIR,
 // pointed at a seeded asset tree.
+//
+// LookPath is PINNED to "neither frontend installed" so the write is
+// deterministic on every machine and every assertion below can spell the exact
+// config.toml bytes: with the real exec.LookPath, a developer box and a CI box
+// would write different firewall-backend values. A test that cares about
+// detection sets its own seam.
 func installOptions(assetsDir, destdir string) *install.Opts {
 	return &install.Opts{
 		Prefix:       "/usr/local",
@@ -39,6 +45,7 @@ func installOptions(assetsDir, destdir string) *install.Opts {
 		AssetsDir:    assetsDir,
 		UnitDir:      "/usr/local/lib/systemd/system",
 		ConfigDir:    "/etc/aiboxd",
+		LookPath:     noFirewallFrontend,
 	}
 }
 
@@ -572,8 +579,12 @@ func TestInstallPreservesExistingConfigToml(t *testing.T) {
 	if code := install.Run(opts, &out, &errb); code != 0 {
 		t.Fatalf("install exited %d\n%s%s", code, out.String(), errb.String())
 	}
-	if got := string(readFile(t, cfg)); got != operator {
-		t.Errorf("install overwrote an existing config.toml: %q", got)
+	// The ONLY permitted addition is the detected firewall backend, on a file
+	// that predates the key; the operator's own lines stay verbatim and a second
+	// install does not duplicate the key.
+	want := "firewall-backend = \"auto\"\n" + operator
+	if got := string(readFile(t, cfg)); got != want {
+		t.Errorf("install overwrote an existing config.toml:\ngot:\n%s\nwant:\n%s", got, want)
 	}
 	if fi, err := os.Stat(cfg); err != nil || fi.Mode().Perm() != 0o640 {
 		t.Errorf("install changed the existing config.toml mode: %v, %v", fi, err)
@@ -1333,7 +1344,11 @@ func TestInstallExplicitBackendRewritesExistingConfig(t *testing.T) {
 	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
 		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
 	}
-	const want = "# operator comment\nbackend = \"real\"\n\n# keep me\nhttp = \"127.0.0.1:9999\"\n"
+	// The backend is rewritten in place and NOTHING else is: the operator file
+	// predates firewall-backend, so that one line is inserted and detection is its
+	// only possible source (a value already present is never touched — see
+	// TestInstallNeverOverwritesAnOperatorsFirewallBackend).
+	const want = "firewall-backend = \"auto\"\n# operator comment\nbackend = \"real\"\n\n# keep me\nhttp = \"127.0.0.1:9999\"\n"
 	if got := string(readFile(t, cfg)); got != want {
 		t.Errorf("config.toml = %q, want %q", got, want)
 	}
@@ -1366,7 +1381,9 @@ func TestInstallExplicitBackendPreservesTrailingNewlineState(t *testing.T) {
 	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
 		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
 	}
-	const want = "backend = 'real'\nhttp = \"127.0.0.1:9999\""
+	// The backend keeps its quote style and the file keeps having no trailing
+	// newline; the inserted firewall-backend line is the only addition.
+	const want = "firewall-backend = \"auto\"\nbackend = 'real'\nhttp = \"127.0.0.1:9999\""
 	if got := string(readFile(t, cfg)); got != want {
 		t.Errorf("config.toml = %q, want %q", got, want)
 	}
@@ -1395,8 +1412,11 @@ func TestInstallWithoutExplicitBackendLeavesExistingBackend(t *testing.T) {
 	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
 		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
 	}
-	if got := string(readFile(t, cfg)); got != existing {
-		t.Errorf("install without -backend rewrote config.toml:\ngot:\n%s\nwant:\n%s", got, existing)
+	// Only the detected key is added; the existing backend value is left exactly as
+	// the operator wrote it.
+	if want := "firewall-backend = \"auto\"\n" + existing; string(readFile(t, cfg)) != want {
+		t.Errorf("install without -backend rewrote config.toml:\ngot:\n%s\nwant:\n%s",
+			string(readFile(t, cfg)), want)
 	}
 }
 
@@ -1424,7 +1444,7 @@ func TestInstallExplicitBackendInsertsMissingKeyAtTopLevel(t *testing.T) {
 	if code := install.Run(opts, &out, &errb); code != install.ExitOK {
 		t.Fatalf("install exited %d, want %d\n%s%s", code, install.ExitOK, out.String(), errb.String())
 	}
-	const want = "backend = \"real\"\n" + existing
+	const want = "firewall-backend = \"auto\"\nbackend = \"real\"\n" + existing
 	if got := string(readFile(t, cfg)); got != want {
 		t.Errorf("config.toml = %q, want %q", got, want)
 	}

@@ -46,7 +46,9 @@ type Network interface {
 	//
 	// A host with neither iptables nor nft is a hard error (ErrNoFirewallTool
 	// in the network adapter), never a silent success: a sandbox with no
-	// egress must not report itself healthy.
+	// egress must not report itself healthy. The same sentinel covers a
+	// `firewall-backend` naming a frontend this host does not have, which is
+	// reported instead of being retried through the other one.
 	Egress(ctx context.Context, att model.Attachment) (model.Attachment, error)
 	// Detach removes the TAP and netns. It must be safe to call for an
 	// attachment that is already gone.

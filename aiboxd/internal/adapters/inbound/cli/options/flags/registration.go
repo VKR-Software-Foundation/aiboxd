@@ -80,6 +80,8 @@ func RegisterDaemonFlags(fs *flag.FlagSet, o *model.Options) {
 		"OCI cache on a reflink filesystem")
 	fs.StringVar(&o.NetNSDir, "netns-dir", model.DemoNetNSDir,
 		"ip netns handle directory")
+	fs.StringVar(&o.FirewallBackend, "firewall-backend", model.FirewallBackendDefault,
+		"firewall frontend: iptables, nft or auto")
 	fs.UintVar(&o.VMMUID, "vmm-uid", model.DemoRunUID,
 		"uid the jailed VMM and the TAP owner run as")
 	fs.UintVar(&o.VMMGID, "vmm-gid", model.DemoRunGID,

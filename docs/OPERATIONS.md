@@ -98,6 +98,7 @@ constructed:
 | `-netns-dir` | where `ip netns` keeps namespace handles (default `/var/run/netns`); created by `run` if absent and it can |
 | `-assets-dir` | the root the four asset paths derive from (default `/usr/share/aiboxd/assets`). Absolute; a relative value is made absolute once against the CWD. A supplied `-jailer`/`-kernel`/etc. wins over the derived path |
 | `-vmm-uid`, `-vmm-gid` | one pair, passed to the jailer **and** to the TAP owner, so they cannot drift |
+| `-firewall-backend` | the host firewall frontend egress NAT is programmed through: `auto` (default), `iptables` or `nft`. `auto` probes the host: `iptables` when it is installed, else `nft` when it is, else Egress fails with `ErrNoFirewallTool` naming both. iptables wins when both exist; see [Firewall choice](#firewall-choice-and-legacy-iptables). An unknown value fails startup, and naming a frontend the host lacks also fails Egress with `ErrNoFirewallTool`. `aiboxd install` writes the detected value into `config.toml` |
 
 ### `-cache-dir` and reflink
 
@@ -219,7 +220,7 @@ paths and it needs nothing but the finished binary and the asset tree.
 | the binary | `<destdir>/<prefix>/bin/aiboxd` | the build you pass with `-binary` (or the running executable), copied with mode 0755 |
 | the unit | `<destdir>/<prefix>/lib/systemd/system/aiboxd.service` | generated from the embedded `contrib/aiboxd.service` with `<BINARY>`, `<CONFIG_PATH>` and `<ASSETS_DIR>` replaced by the install options, so a relocated install cannot produce a unit pointing elsewhere |
 | a config example | `<destdir>/<configdir>/config.toml.example` (default `/etc/aiboxd`) | mode 0644, always written |
-| the config | `<destdir>/<configdir>/config.toml` | mode 0644, created on first install when absent. On a later install it is preserved except for two keys: `assets-dir` (when the file still holds a value an earlier install recorded) and `backend` (only when `-backend` is passed). The installed unit reads this path |
+| the config | `<destdir>/<configdir>/config.toml` | mode 0644, created on first install when absent. On a later install it is preserved except for three keys: `assets-dir` (when the file still holds a value an earlier install recorded), `backend` (only when `-backend` is passed) and `firewall-backend` (only when the key is absent, never over an operator value). The installed unit reads this path |
 | the assets | `<destdir><assets-prefix>/` | **five files only**, ~138 MB |
 | the state directory | `<destdir><state-dir>/` | mode 0755, with `jail/` and `cache/` subdirectories; `<state-dir>` defaults to `/var/lib/aiboxd` |
 
@@ -233,8 +234,9 @@ it only together with `assets-dir` in the config.
 `/var/log/aiboxd.log`) are written into the generated config example and, on
 first install, `config.toml`. `[log] file` is always active; the generated
 config also always emits active `token-file`, `chroot-base`, `cache-dir` and
-`assets-dir` keys, plus `backend = "fake"` or `"real"` from `-backend`, so the
-daemon uses the same paths `install` created and `uninstall -purge` removes.
+`assets-dir` keys, plus `backend = "fake"` or `"real"` from `-backend` and
+`firewall-backend` from the host probe (see below), so the daemon uses the
+same paths `install` created and `uninstall -purge` removes.
 All layout paths (`-prefix`, `-unitdir`, `-configdir`, `-assets-prefix`,
 `-state-dir`, `-log-file`) must be absolute, clean, non-root paths with no `..`
 segment and no quotes, backslashes or control characters, and must resolve
@@ -243,9 +245,20 @@ inside `-destdir` when set; invalid values are refused before any write.
 filesystem seam and refuses a symlinked component under `-destdir`. An existing
 `config.toml` is rewritten in place only where it must be: `assets-dir` is
 updated when the file still carries a value an earlier install recorded, so a
-relocated assets tree is not left stale, and `backend` is written when `-backend`
-was passed explicitly. Every other line, comment and key is preserved byte for
-byte, including the line endings.
+relocated assets tree is not left stale, `backend` is written when `-backend`
+was passed explicitly, and `firewall-backend` is inserted when the file has no
+such key (an operator's value is never overwritten). Every other line, comment
+and key is preserved byte for byte, including the line endings.
+
+**`install` detects the host firewall backend.** The generated `config.toml` and
+`config.toml.example` carry `firewall-backend` set to what the host offers:
+`"iptables"` when `iptables` is installed, else `"nft"` when `nft` is, and
+`"auto"` when neither is, so the daemon probes again at start rather than being
+pinned to a frontend that is not there. The last case also prints a warning on
+stderr (naming both tools) and never fails the install: `-backend=fake` needs no
+firewall, and a host that will get `iptables` later must still be installable
+now. The probe is the same one Egress runs for `auto`, so `install` and the
+daemon cannot disagree about a host.
 
 A live install (no `-destdir`) also creates the `aiboxd` group idempotently
 (`groupadd --force`), pre-creates `<state-dir>/token` as `root:aiboxd` mode
@@ -266,8 +279,9 @@ that wants group access must create the `aiboxd` group itself and set the token
 
 **Host runtime dependencies and packaging.** At runtime `-backend=real` invokes
 these host tools: `ip` (`iproute2`) for netns, veth, TAP and route lookup;
-`nft` (`nftables`) for egress NAT, with `iptables` (`iptables`) as the fallback
-when `nft` is not installed; `sysctl` (`procps-ng` on Arch, `procps` on
+`iptables` (`iptables`) for egress NAT, with `nft` (`nftables`) used only when
+`iptables` is not installed (`-firewall-backend` overrides the probe);
+`sysctl` (`procps-ng` on Arch, `procps` on
 Debian) for forwarding and proxy-ARP; `cp --reflink=always` (`coreutils`) for
 per-sandbox disk reflinks (falling back to `cp --reflink=never` full copies when
 reflink is unsupported); `mkfs.ext4` (`e2fsprogs >= 1.43.3`) for packing OCI
@@ -353,9 +367,15 @@ below), `CAP_SYS_RESOURCE`, `CAP_SYS_CHROOT` (the jailer uses `pivot_root(2)`),
 
 ### Firewall choice and legacy iptables
 
-Egress NAT prefers `nft` and falls back to `iptables` only when `nft` is not
-installed. A host with neither fails Egress with `ErrNoFirewallTool` naming
-both. The preferred path needs only `CAP_NET_ADMIN`.
+Egress NAT is programmed through `iptables` when it is installed and through
+`nft` only when `iptables` is absent; `-firewall-backend` names one explicitly
+and skips the probe. A host with neither fails Egress with `ErrNoFirewallTool`
+naming both. Both frontends present is the ordinary host, because
+`iptables-nft` ships beside `nft`, and there `iptables` is the correct choice:
+its `-I FORWARD 1` inserts at position 1 of `ip filter FORWARD`, ahead of that
+chain's DROP policy and a container engine's jumps into it, while an `nft`
+accept in a base chain cannot override a drop in another base chain at the
+same hook (nft(8)). The `nft` path needs only `CAP_NET_ADMIN`.
 
 Legacy iptables additionally needs `CAP_NET_RAW` and a writable
 `/run/xtables.lock`. The unit does not grant `CAP_NET_RAW`; a host that must use
@@ -625,7 +645,7 @@ What a reload picks up, and what it cannot:
 | class | keys | why |
 |---|---|---|
 | reload applies | `auth-token`, `dns`, `max-sandboxes`, `vmm-no-file`, `vmm-no-file-ceiling` | each is read per request or per new sandbox, so replacing it is a store update |
-| restart required | `assets-dir`, `backend`, `cache-dir`, `chroot-base`, `http`, `netns-dir`, `vmm-gid`, `vmm-uid` | baked into the listener, the jail root, the cache or asset tree, or the VMM process identity at startup |
+| restart required | `assets-dir`, `backend`, `cache-dir`, `chroot-base`, `firewall-backend`, `http`, `netns-dir`, `vmm-gid`, `vmm-uid` | baked into the listener, the jail root, the cache or asset tree, the egress frontend, or the VMM process identity at startup |
 
 For a restart-required key the daemon logs `reload refused: <key> (restart
 required)` and keeps serving. A `dns` reload affects sandboxes created after it,

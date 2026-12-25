@@ -21,6 +21,12 @@ const (
 	DefaultVMMNoFileCeiling = 1048576
 )
 
+// FirewallBackendDefault is the -firewall-backend default: probe the host. It is
+// spelled here rather than imported from the firewall slice because the options
+// layer names no outbound adapter, and the value is part of the file format
+// (firewall.BackendAuto is the same string; TestFirewallBackendNamesAgree pins it).
+const FirewallBackendDefault = "auto"
+
 // Exit codes, identical to host/assets'.
 const (
 	ExitOK    = 0
@@ -90,11 +96,14 @@ type Options struct {
 	ExecPath   InputValue
 	ChrootBase string
 	NetNSDir   string
-	CacheDir   string
-	KernelPath InputValue
-	RootFSPath InputValue
-	AssetsDir  InputValue
-	AssetsRoot string
+	// FirewallBackend is the firewall frontend to drive: "iptables", "nft", or
+	// "auto" to probe the host. Empty resolves to "auto".
+	FirewallBackend string
+	CacheDir        string
+	KernelPath      InputValue
+	RootFSPath      InputValue
+	AssetsDir       InputValue
+	AssetsRoot      string
 
 	VMMUID uint
 	VMMGID uint

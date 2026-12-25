@@ -155,6 +155,10 @@ func TestReloadSIGHUPAppliesReloadableKeysAndKeepsServing(t *testing.T) {
 		`http = "127.0.0.1:1"`,
 		`vmm-uid = 1234`,
 		`vmm-gid = 1234`,
+		// Startup state like netns-dir: the egress runner took its firewall
+		// frontend at startup, so a reload must SAY it needs a restart instead
+		// of silently applying nothing.
+		`firewall-backend = "nft"`,
 	}, "\n")+"\n")
 	sendSIGHUP(t)
 
@@ -168,6 +172,7 @@ func TestReloadSIGHUPAppliesReloadableKeysAndKeepsServing(t *testing.T) {
 		"reload refused: http (restart required)",
 		"reload refused: vmm-uid (restart required)",
 		"reload refused: vmm-gid (restart required)",
+		"reload refused: firewall-backend (restart required)",
 	)
 	logged := d.logs.String()
 	for _, forbidden := range []string{"new-token", "old-token", "reload refused: backend"} {

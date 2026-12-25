@@ -29,6 +29,9 @@ func liveInstallOptions(t *testing.T, assets, bin string) *install.Opts {
 		Systemd:      func(args ...string) error { return nil },
 		LookupGroup:  func(string) (int, error) { return 4242, nil },
 		GroupAdd:     func(string) error { return nil },
+		// Pinned so the config.toml bytes are the same on every machine; see
+		// installOptions.
+		LookPath: noFirewallFrontend,
 		FS: &install.FSOps{
 			Fchown: func(*os.File, int, int) error { return nil },
 			Owner:  func(os.FileInfo) (int, bool) { return 0, true },

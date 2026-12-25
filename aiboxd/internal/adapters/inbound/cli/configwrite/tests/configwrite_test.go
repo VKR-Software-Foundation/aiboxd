@@ -423,6 +423,10 @@ func TestClassOf(t *testing.T) {
 		"max-sandboxes": "reload will apply",
 		"vmm-uid":       "restart required",
 		"mem":           "restart required",
+		// The firewall frontend is read when the egress runner is built, like
+		// netns-dir: a reload cannot re-point it, so `config set` must say a
+		// restart is needed rather than promising a reload.
+		"firewall-backend": "restart required",
 	} {
 		if got := configwrite.ClassOf(key).String(); got != want {
 			t.Errorf("ClassOf(%q) = %q, want %q", key, got, want)

@@ -9,33 +9,68 @@ import (
 	"aiboxd/internal/adapters/outbound/network/ports"
 )
 
-// The lookup Egress needs from the host: which NAT implementation exists.
+// The lookup Egress needs from the host: which NAT implementation exists, and
+// which frontend the configured `firewall-backend` resolves to.
 
 // firewallTool is the interface egress uses, aliased so the call sites read
 // without repeating the ports prefix.
 type firewallTool = ports.FirewallTool
 
-// firewallTool picks the NAT implementation, preferring nft and falling back
-// to iptables only when nft is unavailable. Neither being present is
-// ErrNoFirewallTool naming both in preference order.
+// firewallTool picks the NAT implementation from the configured backend.
 //
-// A pinned Firewall wins: that is the test seam, and it is deliberately the same
-// field the zero value leaves nil so production keeps asking the host.
+// The default is `auto`, which PROBES the host and prefers iptables when both
+// frontends exist: iptables' `-I FORWARD 1` inserts ahead of a DROP policy in the
+// one chain that policy sits in, while an nft base-chain accept cannot override a
+// later base chain's drop (nft(8)). See firewall.Detect for the whole argument.
+//
+// An explicit "iptables" or "nft" is honoured but must be installed: silently
+// switching to the other frontend would change what the operator configured.
+// Anything else is refused by name, with the accepted values listed.
+//
+// A pinned Firewall wins over all of it: that is the test seam, and it is
+// deliberately the same field the zero value leaves nil so production keeps asking
+// the host.
 func (e *Egress) firewallTool() (ports.FirewallTool, error) {
 	if e.Firewall != nil {
 		return e.Firewall, nil
 	}
-	look := e.LookPath
-	var saw []string
-	for _, t := range []ports.FirewallTool{firewall.NFT(), firewall.IPTables()} {
-		if _, err := look(t.Name()); err == nil {
-			return t, nil
+	switch e.FirewallBackend {
+	case firewall.BackendIPTables:
+		if err := e.requireTool(firewall.BackendIPTables); err != nil {
+			return nil, err
 		}
-		saw = append(saw, t.Name())
+		return firewall.IPTables(), nil
+	case firewall.BackendNFT:
+		if err := e.requireTool(firewall.BackendNFT); err != nil {
+			return nil, err
+		}
+		return firewall.NFT(), nil
+	case "", firewall.BackendAuto:
+		detected, err := firewall.Detect(e.LookPath)
+		if err != nil {
+			return nil, err
+		}
+		if detected == firewall.BackendNFT {
+			return firewall.NFT(), nil
+		}
+		return firewall.IPTables(), nil
+	default:
+		return nil, fmt.Errorf("%w: firewall-backend %q is not a backend (want %q, %q or %q)",
+			ports.ErrInvalidConfig, e.FirewallBackend,
+			firewall.BackendAuto, firewall.BackendIPTables, firewall.BackendNFT)
 	}
-	return nil, fmt.Errorf("%w: neither %s nor %s is installed; the sandbox cannot reach "+
-		"the internet without NAT, so this is a host configuration error rather than a "+
-		"sandbox one", ports.ErrNoFirewallTool, saw[0], saw[1])
+}
+
+// requireTool fails when an explicitly configured backend is not installed. The
+// error wraps ErrNoFirewallTool because that is the failure a caller branches on
+// ("the host cannot NAT"), and it names the one tool the operator asked for rather
+// than both.
+func (e *Egress) requireTool(name string) error {
+	if _, err := e.LookPath(name); err != nil {
+		return fmt.Errorf("%w: firewall-backend is set to %q but %s is not installed",
+			ports.ErrNoFirewallTool, name, name)
+	}
+	return nil
 }
 
 // hostRouteDevice returns the device the host route to prefix currently leaves

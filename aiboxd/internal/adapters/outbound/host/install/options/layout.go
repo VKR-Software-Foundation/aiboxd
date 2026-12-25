@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -92,6 +93,11 @@ type Opts struct {
 	// GroupAdd creates a group. Nil means `groupadd --force <name>` via
 	// exec.LookPath and exec.Command, with no shell.
 	GroupAdd func(name string) error
+	// LookPath resolves a binary on PATH for the host probes install runs (the
+	// firewall frontends today). Nil means exec.LookPath. Detecting the firewall
+	// through this seam is what lets a test install on a host with neither frontend
+	// without touching the real PATH.
+	LookPath func(string) (string, error)
 	// Progress configures copy progress rendering; the zero value detects from
 	// stderr (inert for a non-file writer).
 	Progress fetch.ProgressConfig
@@ -163,6 +169,16 @@ func ValidateBackend(opts *Opts) error {
 	default:
 		return fmt.Errorf("backend %q is not a backend (want %q or %q)", b, BackendFake, BackendReal)
 	}
+}
+
+// LookPath is the binary probe install uses for the host checks it runs, with
+// the seam honoured: a nil LookPath is the real exec.LookPath, exactly as the
+// systemctl and groupadd seams fall back to their real implementations.
+func LookPath(opts *Opts) func(string) (string, error) {
+	if opts.LookPath != nil {
+		return opts.LookPath
+	}
+	return exec.LookPath
 }
 
 func PlanAssets(opts *Opts) []string {
