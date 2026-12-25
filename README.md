@@ -21,6 +21,18 @@ network namespace, TAP and veth egress.
 release is whatever the badge above names; see
 [the releases page](https://github.com/VKR-Software-Foundation/aiboxd/releases).
 
+## Table of Contents
+
+* [The claim](#the-claim)
+* [60-second path (no privileges)](#60-second-path-no-privileges)
+* [Live demo (real guest)](#live-demo-a-full-lifecycle-on-a-real-guest)
+* [Your AI SDK agent, on a real microVM](#your-ai-sdk-agent-on-a-real-microvm)
+* [Installation](#installation)
+* [Authentication](#authentication)
+* [Verification](#verification)
+* [Scope and Limitations](#scope-and-limitations)
+* [Licence](#licence)
+
 ## The claim
 
 - **Wire-compatible.** The unmodified `@vercel/sandbox` `5.4.1` SDK points at
@@ -172,18 +184,6 @@ swallowed into a log.
 with a real model and has a real agent write a 441-byte file into a real guest.
 It **refuses** `-backend=fake` by name, because against the stub a run only looks
 like success. Transcripts: [docs/VERIFICATION.md](docs/VERIFICATION.md).
-
-## Table of Contents
-
-* [The claim](#the-claim)
-* [60-second path (no privileges)](#60-second-path-no-privileges)
-* [Live demo (real guest)](#live-demo-a-full-lifecycle-on-a-real-guest)
-* [Your AI SDK agent, on a real microVM](#your-ai-sdk-agent-on-a-real-microvm)
-* [Installation](#installation)
-* [Authentication](#authentication)
-* [Verification](#verification)
-* [Scope and Limitations](#scope-and-limitations)
-* [Licence](#licence)
 
 ## Why aiboxd
 
