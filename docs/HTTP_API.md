@@ -22,7 +22,7 @@ than reaching a process inside the sandbox. Serving those ports is outside what
 | `GET` | `/v2/sandboxes/{name}` | get; query key **`projectId`**; `?resume=true` resumes a stopped sandbox (never `410`; `200` with `resumed:true/false`, `409`/`422` refusals, `404` unknown) |
 | `PATCH` | `/v2/sandboxes/{name}` | update; no field changes a running sandbox: unsupported fields are refused by name, an empty body returns the current sandbox |
 | `DELETE` | `/v2/sandboxes/{name}` | delete; optional `?deleteOrphanSnapshots=true` |
-| `POST` | `/v2/sandboxes/{name}/fork` | fork; the source is the path segment, **`projectId` is a required query key** (`teamId` optional), and the body is the create body without source/architecture/credentials; a `projectId` in the body is an unknown field and is refused |
+| `POST` | `/v2/sandboxes/{name}/fork` | fork; the source is the path segment, **`projectId` is a required query key** (`teamId` optional), and the body is the create body without source/architecture/credentials; a `projectId` in the body is an unknown field and is refused; served on both backends |
 | `GET` | `/v2/sandboxes/sessions` | session history list |
 | `POST` | `/v2/sandboxes/sessions/{sessionID}/cmd` | run a command; waiting form streams NDJSON, detached returns JSON |
 | `POST` | `…/sessions/{sessionID}/cmd/{cmdID}/stdin` | stdin: offset probe / data write / close |
@@ -69,6 +69,14 @@ discards the disk.
 `404 command_not_found`, and a command whose guest process is not bound yet
 refuses rather than signalling an empty exec id.
 
+Both have run against a live guest on `-backend=real`. A fork of a running
+sandbox answered `200` with the new sandbox reporting `running`, and a command
+exec'd in the fork returned the guest's `uname -r` and `id -u` `0`. A kill
+naming signal 15, and a kill with an empty body (the `SIGTERM` default), each
+answered `200`; the killed command's log output stopped at its first line and the
+marker a later command would have written was absent. What those runs do and do
+not establish is in [docs/VERIFICATION.md](VERIFICATION.md#fork-and-cmdidkill).
+
 The full snapshot status/code matrix (including which routes are resume-wrapped,
 so that `410` means `sandbox_stopped` there rather than `snapshot_not_found`) is
 in [conformance/FINDINGS.md](../conformance/FINDINGS.md) §8.1.1.
@@ -96,7 +104,10 @@ in [conformance/FINDINGS.md](../conformance/FINDINGS.md) §8.1.1.
 
 Under `-backend=fake` five routes answer `501` because each needs a real guest:
 `fs/write`, `fs/read`, `fs/mkdir`, `stdin` and `cmd/{cmdID}/kill`. Against
-`-backend=real` all five are served.
+`-backend=real` all five are served, and `stdin` and `cmd/{cmdID}/kill` have
+each been driven against a live guest through that backend. That is a statement
+about which backend wires the route, not a claim that every case under
+`-backend=real` is covered.
 
 Every route is bound to a handler; the `501` comes from that handler finding its
 guest dependency unwired, so it means "this route needs a guest and this backend
@@ -136,19 +147,31 @@ served and what is not, so a reader does not mistake a `200` for a guarantee.
   regions and network policy have no implementation; a create body carrying a
   field the schema does not model is `400` because unknown fields are rejected.
 - **`POST …/sessions/{sessionID}/stdin`**: implemented and wired for
-  `-backend=real`, but **not exercised against a live guest, and not to be read
-  as proven.** Its tests stop at a stub agent behind real ttrpc, which pins
-  framing and payload fields, not guest behaviour. Two guest-side facts remain
-  unverified: (1) whether kata-agent accepts a `WriteStdin` for an exec started
-  on an earlier, now-closed connection; the adapter dials fresh per call, and
-  the assumption that the agent keys processes by `(container, exec id)` in its
-  own state is documented as a hypothesis; (2) that the guest is not idempotent
-  on close, so the "already closed" behaviour lives in the route rather than in
-  the adapter.
-- **`POST …/cmd/{cmdID}/kill`**: implemented; unverified against a live guest
-  (its tests stop at a stub agent behind real ttrpc).
-- **`POST /v2/sandboxes/{name}/fork`**: unit/integration-tested only: no
-  conformance step and no live-guest run cover it.
+  `-backend=real`, and **served on a live guest**: a detached `read line; echo
+  GOT:$line` received a 17-byte write from a separate client process on its own
+  connection — the command belonged to an earlier invocation — and the command's
+  logs carried the line back, which is how the per-call dial is shown to reach a
+  command it did not start. Closing stdin delivered a real EOF to a detached
+  `cat > FILE; echo …`, and a second write to that now-closed command was
+  refused route-side as `command_stdin_unavailable`, a refusal about the closed
+  command rather than about the connection. The per-call dial is thus confirmed
+  only for commands started through this same daemon: the agent-side
+  process-keying rule is still the documented hypothesis, not something the run
+  measured.
+- **`POST …/cmd/{cmdID}/kill`**: implemented and **served on a live guest**: an
+  explicit `{"signal":15}` and an empty body (the `SIGTERM` default) each
+  answered `200` with the command object, the target's log output never advanced
+  past its first line, and a marker a later command would have written was
+  absent. What remains unverified is a signal other than `SIGTERM`: no run has
+  named one.
+- **`POST /v2/sandboxes/{name}/fork`**: implemented and **served on a live
+  guest** for a fork of a *running* source with no preserved disk: `200`, the
+  new sandbox `running` with its own session, and a command in it executing on
+  the guest. Expect the fork to boot from the base image in that case, not to
+  inherit the source's filesystem: the copy comes from the source's preserved
+  disk, and a running source has none. A fork of a stopped source (with and
+  without a preserved disk) has no recorded run and is **not covered**. No
+  conformance step covers the route.
 - **`POST …/sessions/{sessionID}/fs/write`**: guest-verified by
   `make conformance-fs` (13/13), scoped to a measured image. Delivery runs the
   install as in-guest commands, chunked under the kernel argument limit,

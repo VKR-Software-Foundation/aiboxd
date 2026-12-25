@@ -1,7 +1,9 @@
 package tests
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -131,22 +133,29 @@ func TestInstallTargetPathsAgreeWithTheUnit(t *testing.T) {
 	}
 }
 
-// TestMakefileInjectsVersionThroughLdflags: `aiboxd version` reads
-// versioncmd.Version, which is a var precisely so the build can set it with -X. Every
-// build of cmd/aiboxd in the Makefile must pass the shared LDFLAGS, or one
-// binary reports the fallback version while another reports VERSION.
-func TestMakefileInjectsVersionThroughLdflags(t *testing.T) {
+// TestMakefileDerivesVersionFromTheVersionFile: the release version has ONE
+// home, versioncmd/VERSION, which the Go binary embeds. The Makefile must read
+// that file rather than carry a copy, and no cmd/aiboxd build line may inject
+// the version with -X again: a build stamped twice is a build that can report
+// two different versions from the same tree.
+func TestMakefileDerivesVersionFromTheVersionFile(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
 	mk := string(readFileTest(t, filepath.Join(root, "Makefile")))
 
+	const versionFile = "internal/adapters/inbound/cli/versioncmd/VERSION"
+	if !strings.Contains(makeVariable(mk, "VERSION_FILE"), versionFile) {
+		t.Errorf("VERSION_FILE = %q, want it to name %s", makeVariable(mk, "VERSION_FILE"), versionFile)
+	}
 	version := makeVariable(mk, "VERSION")
-	if version == "" {
-		t.Fatal("the Makefile does not define VERSION")
+	if !strings.Contains(version, "file <$(VERSION_FILE)") {
+		t.Errorf("VERSION = %q, want it read from $(VERSION_FILE) with `$(file <...)`", version)
 	}
-	ldflags := makeVariable(mk, "LDFLAGS")
-	if !strings.Contains(ldflags, "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)") {
-		t.Errorf("LDFLAGS = %q, want it to inject aiboxd/internal/adapters/inbound/cli/versioncmd.Version from $(VERSION)", ldflags)
+	for _, name := range []string{"VERSION", "LDFLAGS"} {
+		if got := makeVariable(mk, name); strings.Contains(got, "versioncmd.Version") {
+			t.Errorf("%s = %q still injects the version; the embedded file is the source", name, got)
+		}
 	}
+
 	builds := 0
 	for _, line := range strings.Split(mk, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -157,12 +166,33 @@ func TestMakefileInjectsVersionThroughLdflags(t *testing.T) {
 			continue
 		}
 		builds++
-		if !strings.Contains(line, `-ldflags "$(LDFLAGS)"`) {
-			t.Errorf("cmd/aiboxd build line does not pass -ldflags \"$(LDFLAGS)\":\n%s", line)
+		if strings.Contains(line, "versioncmd.Version") {
+			t.Errorf("cmd/aiboxd build line still injects the version:\n%s", line)
 		}
 	}
 	if builds == 0 {
 		t.Fatal("found no cmd/aiboxd build line in the Makefile; the guard would pass vacuously")
+	}
+
+	// The bump target is the way the one source is written. It must refuse a
+	// run that was not given VERSION on the command line — $(VERSION) is
+	// already populated by the $(file <...) read, so an emptiness check would
+	// pass and rewrite the same value — and write it into $(VERSION_FILE).
+	bump := makeTargetBlock(mk, "bump")
+	if bump == "" {
+		t.Fatal("the Makefile defines no bump target; there is then no supported way to move the version")
+	}
+	for _, want := range []string{"$(origin VERSION)", "$(VERSION_FILE)"} {
+		if !strings.Contains(bump, want) {
+			t.Errorf("bump recipe does not contain %q:\n%s", want, bump)
+		}
+	}
+	phony := makeRuleLine(mk, ".PHONY")
+	if !containsToken(phony, "bump") {
+		t.Errorf(".PHONY does not list \"bump\"; a stale file named bump would satisfy make")
+	}
+	if help := makeTargetBlock(mk, "help"); !strings.Contains(help, "'bump'") {
+		t.Errorf("help does not list the bump target:\n%s", help)
 	}
 }
 
@@ -274,6 +304,17 @@ func makeVariable(mk, name string) string {
 	return ""
 }
 
+// makeRuleLine returns the right-hand side of a `NAME: prerequisites` rule line
+// (as `.PHONY` is written), or "" when absent. It is separate from makeVariable
+// because a rule's colon is not a variable assignment.
+func makeRuleLine(mk, name string) string {
+	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(name) + `\s*:\s*(.*)$`)
+	if m := re.FindStringSubmatch(mk); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 // installRecipeLines returns the tab-indented lines of the install rule.
 func installRecipeLines(mk string) []string {
 	var (
@@ -309,4 +350,171 @@ func readFileTest(t *testing.T, p string) string {
 		t.Fatalf("read %s: %v", p, err)
 	}
 	return string(b)
+}
+
+// The bump target is the only writer of the release version, so it is the one
+// place a malformed value could reach the file. These tests RUN the recipe on a
+// copy of the tree rather than reading it: a shell guard that looks right and
+// accepts 1.2.3.4 is exactly the defect they exist to catch, and only an
+// execution can tell the difference.
+//
+// The copy is what keeps the repository's own VERSION file untouched. The
+// Makefile's $(AIBOXD_DIR) is a plain variable (no ?=, so an environment value
+// does not override it), which is why the copy mirrors the repo layout instead
+// of pointing AIBOXD_DIR somewhere else.
+const (
+	versionFileRel = "internal/adapters/inbound/cli/versioncmd/VERSION"
+	aiboxdDirRel   = "aiboxd"
+)
+
+// bumpTree copies the Makefile and the VERSION file into a temp tree laid out
+// like the repo's, and returns the temp root. version is written verbatim;
+// absent leaves the file out entirely so the "missing VERSION" case can be run.
+// The module directory is always created: `make build` cds into it, so a missing
+// tree would fail for the wrong reason and hide whether the guard fired.
+func bumpTree(t *testing.T, version string, absent bool) string {
+	t.Helper()
+	root := filepath.Join("..", "..", "..", "..", "..", "..", "..")
+	tmp := t.TempDir()
+	mk := readFileTest(t, filepath.Join(root, "Makefile"))
+	if err := os.WriteFile(filepath.Join(tmp, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatalf("write temp Makefile: %v", err)
+	}
+	vf := filepath.Join(tmp, aiboxdDirRel, versionFileRel)
+	if err := os.MkdirAll(filepath.Dir(vf), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(vf), err)
+	}
+	if absent {
+		return tmp
+	}
+	if err := os.WriteFile(vf, []byte(version), 0o644); err != nil {
+		t.Fatalf("write %s: %v", vf, err)
+	}
+	return tmp
+}
+
+// runMake runs `make -s ARGS...` in dir and returns combined output and the exit
+// code.
+func runMake(t *testing.T, dir string, args ...string) (string, int) {
+	t.Helper()
+	makeBin, err := exec.LookPath("make")
+	if err != nil {
+		t.Skip("make is not installed; the bump recipe cannot be executed")
+	}
+	cmd := exec.Command(makeBin, append([]string{"-s"}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return string(out), 0
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return string(out), exit.ExitCode()
+	}
+	t.Fatalf("run make %v in %s: %v", args, dir, err)
+	return "", 0
+}
+
+// TestBumpRejectsMalformedVersions is the red case for the shipped defect: the
+// old validator was a `case` GLOB, `[0-9]*.[0-9]*.[0-9]*`, where the `*` after a
+// character class matches ANYTHING, so 1.2.3.4, 1.2.3abc and 1.2.3-rc1 all
+// passed and were written into the version file.
+//
+// The command-line VERSION is echoed, so each subtest asserts on the EXIT CODE,
+// not on the absence of the value from the output.
+func TestBumpRejectsMalformedVersions(t *testing.T) {
+	const sentinel = "0.1.3"
+	for _, bad := range []string{
+		"1.2.3.4", "1.2.3abc", "1.2.3-rc1", "1.2", "1..3", ".1.2", "1.2.",
+		"v1.2.3", "", "-1.2.3", "1 .2.3", "1.2.3 ", "a.b.c", "1.2.*",
+	} {
+		t.Run("reject_"+strings.ReplaceAll(bad, " ", "_"), func(t *testing.T) {
+			tmp := bumpTree(t, sentinel+"\n", false)
+			out, code := runMake(t, tmp, "bump", "VERSION="+bad)
+			if code == 0 {
+				t.Fatalf("bump VERSION=%q exited 0, want non-zero\n%s", bad, out)
+			}
+			if got := readFileTest(t, filepath.Join(tmp, aiboxdDirRel, versionFileRel)); got != sentinel+"\n" {
+				t.Errorf("a rejected bump rewrote the version file: %q, want %q", got, sentinel+"\n")
+			}
+			if !strings.Contains(out, "not x.y.z") {
+				t.Errorf("the refusal does not name the shape it wants:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestBumpAcceptsWellFormedVersions is the green half: the guard must not be a
+// blanket refusal. Multi-digit groups are the case a naive one-digit-per-group
+// pattern would reject.
+func TestBumpAcceptsWellFormedVersions(t *testing.T) {
+	for _, good := range []string{"0.1.4", "1.2.3", "12.34.56", "999.0.0"} {
+		t.Run(good, func(t *testing.T) {
+			tmp := bumpTree(t, "0.1.3\n", false)
+			out, code := runMake(t, tmp, "bump", "VERSION="+good)
+			if code != 0 {
+				t.Fatalf("bump VERSION=%q exited %d, want 0\n%s", good, code, out)
+			}
+			if got := readFileTest(t, filepath.Join(tmp, aiboxdDirRel, versionFileRel)); got != good+"\n" {
+				t.Errorf("version file = %q, want %q", got, good+"\n")
+			}
+		})
+	}
+}
+
+// TestBumpWithoutArgumentIsAUsageError keeps the $(origin VERSION) guard honest:
+// $(VERSION) is already populated by the $(file <...) read, so an emptiness check
+// on the VALUE would "bump" to the value it just read and exit 0.
+func TestBumpWithoutArgumentIsAUsageError(t *testing.T) {
+	tmp := bumpTree(t, "0.1.3\n", false)
+	out, code := runMake(t, tmp, "bump")
+	if code == 0 {
+		t.Fatalf("bump with no argument exited 0; it must be a usage error\n%s", out)
+	}
+	if !strings.Contains(out, "VERSION=") {
+		t.Errorf("the usage error does not ask for VERSION=x.y.z:\n%s", out)
+	}
+	if got := readFileTest(t, filepath.Join(tmp, aiboxdDirRel, versionFileRel)); got != "0.1.3\n" {
+		t.Errorf("bump with no argument rewrote the version file: %q", got)
+	}
+}
+
+// TestMakeRefusesAnEmptyVersionFile is the parse-time guard: a missing or empty
+// VERSION file used to build silently with an empty version, so `aiboxd version`
+// printed "aiboxd ". The build must refuse instead.
+//
+// The command-line case is the reason the guard is conditional: `make bump
+// VERSION=x.y.z` exists to CREATE the file, so it must still parse when the file
+// is missing.
+func TestMakeRefusesAnEmptyVersionFile(t *testing.T) {
+	t.Run("empty_file", func(t *testing.T) {
+		tmp := bumpTree(t, "", false)
+		out, code := runMake(t, tmp, "build")
+		if code == 0 {
+			t.Fatalf("make build with an empty VERSION file exited 0, want non-zero\n%s", out)
+		}
+		if !strings.Contains(out, "missing or empty") {
+			t.Errorf("the refusal does not explain the empty VERSION file:\n%s", out)
+		}
+	})
+	t.Run("missing_file", func(t *testing.T) {
+		tmp := bumpTree(t, "", true)
+		out, code := runMake(t, tmp, "build")
+		if code == 0 {
+			t.Fatalf("make build with no VERSION file exited 0, want non-zero\n%s", out)
+		}
+		if !strings.Contains(out, "missing or empty") {
+			t.Errorf("the refusal does not explain the missing VERSION file:\n%s", out)
+		}
+	})
+	t.Run("command_line_overrides_missing_file", func(t *testing.T) {
+		tmp := bumpTree(t, "", true)
+		out, code := runMake(t, tmp, "bump", "VERSION=1.2.3")
+		if code != 0 {
+			t.Fatalf("bump VERSION=1.2.3 with no VERSION file exited %d, want 0\n%s", code, out)
+		}
+		if got := readFileTest(t, filepath.Join(tmp, aiboxdDirRel, versionFileRel)); got != "1.2.3\n" {
+			t.Errorf("version file = %q, want %q", got, "1.2.3\n")
+		}
+	})
 }

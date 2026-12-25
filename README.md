@@ -1,5 +1,7 @@
 # aiboxd
 
+[![Latest release](https://img.shields.io/github/v/tag/VKR-Software-Foundation/aiboxd?sort=semver)](https://github.com/VKR-Software-Foundation/aiboxd/releases)
+
 **The AI SDK's agent sandbox, running a microVM you own.**
 
 `aiboxd` is a daemon that gives an **AI SDK agent** its execution backend. Your
@@ -15,7 +17,9 @@ network namespace, TAP and veth egress.
 
 `AGPL-3.0-only` · `Go 1.27.5` · `@vercel/sandbox 5.4.1` · `ai 7.1.12` ·
 `amd64/x86_64` · `arm64/aarch64`. Licensed **AGPL-3.0-only**. Copyright (C)
-2026 VKR Foundation LLC. Author: Valentin Kostuykovskiy Ramanovich.
+2026 VKR Foundation LLC. Author: Valentin Kostuykovskiy Ramanovich. The current
+release is whatever the badge above names; see
+[the releases page](https://github.com/VKR-Software-Foundation/aiboxd/releases).
 
 ## The claim
 
@@ -349,14 +353,15 @@ Three commands take you from a checkout to a running service:
 ```sh
 cd aiboxd
 aiboxd assets fetch                       # five assets, ~138 MB, hash-verified
-go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.2" -o aiboxd ./cmd/aiboxd
+go build -o aiboxd ./cmd/aiboxd
 sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 ```
 
 The `-assets-dir` operand is absolute on purpose: `sudo` runs from root's own
 directory, so a relative default would look in the wrong tree and refuse. `$PWD`
-is expanded by your shell *before* `sudo` runs. The `-ldflags` stamps the
-release. Without it `aiboxd version` reports the development default.
+is expanded by your shell *before* `sudo` runs. No build flags are needed: the
+release version lives in one file the binary embeds, so `aiboxd version` reports
+it from a plain `go build`.
 
 `install` is idempotent, refuses invalid paths before writing anything, and ends
 by enabling and restarting the unit. An existing `config.toml` is preserved

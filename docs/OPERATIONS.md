@@ -196,7 +196,7 @@ run the finished binary as root:
 
 ```sh
 cd aiboxd
-go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.2" -o aiboxd ./cmd/aiboxd
+go build -o aiboxd ./cmd/aiboxd
 sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 ```
 
@@ -204,8 +204,12 @@ sudo ./aiboxd install -assets-dir "$PWD/../assets" -binary "$PWD/aiboxd"
 directory**, and the privileged command does not keep your working directory
 (it starts in root's), so it must be passed explicitly. `$PWD` is expanded by
 your own shell before `sudo` runs, so the operand reaches the installer
-absolute. `-X ...versioncmd.Version` is what stamps the
-release version into the binary; every build of `cmd/aiboxd` should pass it.
+absolute. No version `-ldflags` are needed: the release version lives in one file
+the binary embeds (`internal/adapters/inbound/cli/versioncmd/VERSION`), so a plain
+`go build` embeds it and `aiboxd version` reports it. Linker flags are then
+unrelated to the version — a packaging build may still pass symbol-stripping ones
+(the Arch template uses `-ldflags "-s -w"`), and they change nothing about what
+`aiboxd version` prints.
 
 The Makefile's `install` target used to orchestrate these two steps and is
 being retired in favour of the binary installing itself. Nothing needs a build

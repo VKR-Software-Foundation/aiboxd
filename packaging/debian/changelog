@@ -1,3 +1,18 @@
+aiboxd (0.1.3-1) unstable; urgency=medium
+
+  * The firewall backend is now detected from the host at install time and
+    recorded in config.toml, with -firewall-backend choosing a frontend
+    explicitly. iptables is preferred when both frontends are installed.
+  * Documentation updated for the new key and the backend choice.
+  * A stopped sandbox now keeps the files written to its writable disk.
+    Stopping publishes the guest's disk instead of discarding it, starting
+    again resumes from that preserved disk, and only deleting a sandbox
+    removes it.
+  * The release version now comes from one embedded file instead of a value
+    stamped into the build, and the README badge reports the latest release.
+
+ -- VKR Foundation LLC <package@example.invalid>  Fri, 25 Dec 2026 02:48:07 +0100
+
 aiboxd (0.1.2-1) unstable; urgency=medium
 
   * aiboxd now names the daemon's own error code on failure instead of

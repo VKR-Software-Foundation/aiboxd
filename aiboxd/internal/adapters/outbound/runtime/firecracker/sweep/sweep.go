@@ -100,6 +100,16 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 		d := DecideSweep(entry, probes)
 		switch d.Verdict {
 		case SweepRemove:
+			// NO COPY-BACK, DELIBERATELY. Stop copies the jail's writable drive
+			// back before it removes the tree (process.copyJailWritable), because
+			// it confirmed the VMM is gone and that disk is the guest's writes;
+			// the sweep does not, and must not, do the same here. A jail it finds
+			// is one a daemon left behind when it died: the VMM was never stopped,
+			// so the jail copy was never fsync'd and the drive never closed in
+			// order, and nothing verified it. Publishing those bytes onto the host
+			// artifact would present an unverified disk as a durable one — worse
+			// than leaving the pre-boot artifact in place. Only a clean stop, which
+			// passed AwaitGone, is allowed to publish.
 			if rerr := proc.RemoveJailTree(entry.Dir); rerr != nil {
 				log("sweep: %s: %v", entry.Dir, rerr)
 				continue
@@ -127,6 +137,9 @@ func (s *Sweeper) SweepOrphans(ctx context.Context, log func(string, ...any)) (s
 				continue
 			}
 			killed++
+			// Still no copy-back: the VMM is dead now, but it died by SIGKILL
+			// from a daemon that had no record of the sandbox, not by the clean
+			// stop that seals the drive. See the SweepRemove case above.
 			if rerr := proc.RemoveJailTree(entry.Dir); rerr != nil {
 				log("sweep: killed pid %d but %v", d.Pid, rerr)
 				continue

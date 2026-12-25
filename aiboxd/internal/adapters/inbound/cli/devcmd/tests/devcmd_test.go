@@ -17,6 +17,20 @@ func run(t *testing.T, args ...string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
+// assertNoVersionInjection fails when a help page still teaches the linker-based
+// version stamping. The release version is embedded from versioncmd/VERSION
+// since the single-source change, so any -X ...versioncmd.Version on a page is a
+// second way to set a value that already has exactly one home.
+func assertNoVersionInjection(t *testing.T, where, page string) {
+	t.Helper()
+	for _, injection := range []string{"-X ", "-X=", "versioncmd.Version"} {
+		if strings.Contains(page, injection) {
+			t.Errorf("%s still shows version injection (%q); the version is embedded:\n%s",
+				where, injection, page)
+		}
+	}
+}
+
 // TestBareGroupPrintsThePage: `dev`, `-h`, `--help` and `help` all answer the
 // GROUP page on stdout with exit 0. Help that was asked for is not an error.
 func TestBareGroupPrintsThePage(t *testing.T) {
@@ -40,6 +54,14 @@ func TestBareGroupPrintsThePage(t *testing.T) {
 					t.Errorf("the group page does not list the %q verb:\n%s", verb, stdout)
 				}
 			}
+			// The -ldflags example is on the GROUP page (dev -h), and it shows
+			// the flags the build actually wants now: symbol stripping. It must
+			// not show the version stamping that the embedded VERSION file
+			// replaced.
+			if !strings.Contains(stdout, `-ldflags "-s -w"`) {
+				t.Errorf("dev %v does not show the -ldflags \"-s -w\" example:\n%s", args, stdout)
+			}
+			assertNoVersionInjection(t, "dev "+strings.Join(args, " "), stdout)
 		})
 	}
 }
@@ -96,6 +118,11 @@ func TestConformanceHelpAnswersForItself(t *testing.T) {
 	if !strings.Contains(stdout, "-ldflags") {
 		t.Errorf("the conformance page does not document -ldflags:\n%s", stdout)
 	}
+	// The version is no longer stamped through the linker: it is embedded from
+	// versioncmd/VERSION, so -ldflags is a pass-through for flags like -s -w and
+	// nothing more. A page that still shows -X ...versioncmd.Version would be
+	// teaching the build to stamp the version twice.
+	assertNoVersionInjection(t, "dev conformance -h", stdout)
 	if stderr != "" {
 		t.Errorf("dev conformance -h wrote to stderr: %q", stderr)
 	}

@@ -33,9 +33,10 @@ func TestVersionWritesNoTokenFile(t *testing.T) {
 	}
 }
 
-// TestVersionIsOverridableAtLinkTime: the version is a var so a release build
-// can set it with -ldflags -X. A const cannot be overridden and would report
-// the fallback forever.
+// TestVersionIsOverridableAtLinkTime: the version is a var so a build can still
+// -X it (that is how this test substitutes one), even though nothing in the
+// repository does any more: the release version comes from the embedded VERSION
+// file. A const could not be substituted and the assertion could not be made.
 func TestVersionIsOverridableAtLinkTime(t *testing.T) {
 	orig := versioncmd.Version
 	t.Cleanup(func() { versioncmd.Version = orig })

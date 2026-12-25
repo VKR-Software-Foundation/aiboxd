@@ -24,6 +24,11 @@ type Machine struct {
 	// or "" when cgroups were disabled for this boot. Stop removes only the
 	// leaf under it, never the shared parent.
 	cgroupRoot string
+	// hostWritable is the HOST artifact path the boot staged INTO the jail, or
+	// "" when the boot spec had no writable drive. Firecracker opens the jail
+	// COPY read-write, so this is the destination Stop must copy the jail copy
+	// back to before it removes the tree: it is where the guest's writes belong.
+	hostWritable string
 }
 
 // NewMachine is the handle Boot returns and the Stop tests construct: a
@@ -38,6 +43,14 @@ func NewMachine(ref model.MachineRef, consolePaths []string, vsock string, netwo
 func NewMachineWithCgroup(ref model.MachineRef, consolePaths []string, vsock string, network model.Attachment, jailDir, cgroupRoot string) *Machine {
 	m := NewMachine(ref, consolePaths, vsock, network, jailDir)
 	m.cgroupRoot = cgroupRoot
+	return m
+}
+
+// NewMachineWithWritable is NewMachine plus the HOST writable path the boot
+// staged into the jail, so Stop has a destination for the guest's writes.
+func NewMachineWithWritable(ref model.MachineRef, consolePaths []string, vsock string, network model.Attachment, jailDir, hostWritable string) *Machine {
+	m := NewMachine(ref, consolePaths, vsock, network, jailDir)
+	m.hostWritable = hostWritable
 	return m
 }
 
@@ -68,5 +81,16 @@ func (m *Machine) JailDir() string { return m.jailDir }
 // or "" when cgroups were disabled. Stop uses it to decide whether there is a
 // leaf cgroup to remove.
 func (m *Machine) CgroupRoot() string { return m.cgroupRoot }
+
+// HostWritable is the HOST path of the writable drive this boot staged into the
+// jail, or "" when the boot spec had no writable drive.
+//
+// It exists because the guest's writes are NOT at this path while the VM runs:
+// staging copies the drive into the jail (a full copy, deliberately) and the
+// VMM opens the jail copy read-write, so the jail copy is the live disk. Stop
+// reads this as the destination to copy that copy back to. Like JailDir it is
+// the adapter's own detail rather than a ports.Machine accessor: no other
+// runtime stages a second copy, so the field would be meaningless there.
+func (m *Machine) HostWritable() string { return m.hostWritable }
 
 var _ ports.Machine = (*Machine)(nil)

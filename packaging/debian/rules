@@ -4,10 +4,13 @@
 # have not been executed against debhelper in this repository's environment.
 # See packaging/README.md.
 
-# Must match versioncmd.Version's fallback in
-# aiboxd/internal/adapters/inbound/cli/versioncmd/version.go and PKGBUILD's
-# pkgver; bump all three together (packaging_test.go guards the drift).
-VERSION ?= 0.1.2
+# The release version is READ, never written down here. It lives in one file —
+# aiboxd/internal/adapters/inbound/cli/versioncmd/VERSION — which the Go binary
+# embeds, and this tree and the PKGBUILD read the same file. $(file <...) is a
+# GNU make builtin: no shell, no cat. The path is relative to the source tree
+# root, which is where both dpkg-buildpackage and a `make -n -f` invocation from
+# the repository start.
+VERSION := $(strip $(file <aiboxd/internal/adapters/inbound/cli/versioncmd/VERSION))
 
 # go.mod requires Go 1.27.5. Fail on an older distro toolchain instead of
 # letting Go download a newer one over the network during the package build.
@@ -24,7 +27,7 @@ override_dh_auto_clean:
 	rm -f aiboxd/aiboxd
 
 override_dh_auto_build:
-	cd aiboxd && go build -ldflags "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)" -o aiboxd ./cmd/aiboxd
+	cd aiboxd && go build -o aiboxd ./cmd/aiboxd
 	# Fetch at package-build time, never in a maintainer script. Needs network
 	# unless the archives are pre-seeded under $(CURDIR)/assets from the pins in
 	# packaging/assets.sha256; fetch verifies existing archives against its own

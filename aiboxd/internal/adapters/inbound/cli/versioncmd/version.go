@@ -1,10 +1,12 @@
 package versioncmd
 
 import (
+	_ "embed"
 	"fmt"
 	"io"
 	"runtime"
 	"runtime/debug"
+	"strings"
 
 	"aiboxd/internal/adapters/inbound/cli/options"
 	"aiboxd/internal/adapters/inbound/cli/ui"
@@ -20,11 +22,20 @@ import (
 // It takes no -config and reads no file. A broken config must not be able to stop a
 // bug being reported, and `version` must work on a host where nothing else does.
 
-// Version is the binary's own version. It is a var so a release build can set
-// it with `-ldflags -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=<version>`
-// (the Makefile's LDFLAGS does this); a plain `go build` or `go run` sees this
-// fallback.
-var Version = "0.1.2"
+//go:embed VERSION
+var versionFile string
+
+// Version is the binary's own version. It comes from the VERSION file in this
+// directory, embedded at build time: that file is the ONE place the release
+// version is written, and the Makefile, packaging/debian/rules and the
+// PKGBUILD all read the same file instead of carrying a copy. `make bump
+// VERSION=x.y.z` writes it. A plain `go build` therefore reports the release
+// version, with no -ldflags.
+//
+// It stays a var rather than a const so a build can still override it with
+// `-ldflags -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=<version>`
+// (a distro patch or a local experiment); nothing in this repository does.
+var Version = strings.TrimSpace(versionFile)
 
 // The pinned asset versions, duplicated from the assets package's constants.
 //

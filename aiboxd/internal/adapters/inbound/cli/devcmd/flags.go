@@ -15,12 +15,17 @@ import (
 // Defaults. They are the Makefile's values, so `aiboxd dev check` with no flags
 // is `make check` with no variables set.
 const (
-	// DefaultLdflags is what `make` passes to every build of cmd/aiboxd
-	// (Makefile:24-25 with VERSION=0.1.2).
-	DefaultLdflags = "-X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=0.1.2"
-	// DefaultFloor is COVER_FLOOR (Makefile:398) and the number CONSTRAINTS.md
-	// §8 prints. devgate/tests/floor_test.go pins the two together.
+	// DefaultFloor is COVER_FLOOR (the Makefile's COVER_FLOOR) and the number
+	// CONSTRAINTS.md §8 prints. devgate/tests/floor_test.go pins the two
+	// together.
 	DefaultFloor = 82.0
+
+	// DefaultLdflags is EMPTY on purpose: there is no version to inject any
+	// more. The release version lives in one embedded file
+	// (versioncmd/VERSION), so a plain `go build` already reports it. The
+	// -ldflags flag stays as a pass-through for extra linker flags a run wants
+	// (e.g. -s -w); it is not how the version is stamped.
+	DefaultLdflags = ""
 
 	defaultGo           = "go"
 	defaultGofmt        = "gofmt"
@@ -54,7 +59,7 @@ func addGroupFlags(fs *flag.FlagSet) *GroupFlags {
 	fs.StringVar(&g.Gofmt, "gofmt", "", "gofmt binary; AIBOXD_DEV_GOFMT, default gofmt")
 	fs.StringVar(&g.Node, "node", "", "node binary; AIBOXD_DEV_NODE, default node")
 	fs.StringVar(&g.Npm, "npm", "", "npm binary; AIBOXD_DEV_NPM, default npm")
-	fs.StringVar(&g.Ldflags, "ldflags", "", "linker flags for the conformance build; AIBOXD_DEV_LDFLAGS")
+	fs.StringVar(&g.Ldflags, "ldflags", "", "extra linker flags for the conformance build (optional; the version is embedded); AIBOXD_DEV_LDFLAGS")
 	fs.StringVar(&g.DirAiboxd, "dir-aiboxd", "", "the daemon module directory; default aiboxd")
 	fs.StringVar(&g.DirConformance, "dir-conformance", "", "the SDK driver directory; default conformance")
 	fs.String("dir-demo", "", "comma-separated demo module dirs; default demo,demo/agent-probe")

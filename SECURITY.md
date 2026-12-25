@@ -2,11 +2,11 @@
 
 ## Supported versions
 
-This project is still pre-1.0 (current version `0.1.2`). `v0.1.0` was the first
-tagged release, `v0.1.1` came after it, and `v0.1.2` is the current one. Only the
-newest tag is supported: releases before it are not patched, and no backports are
-promised. Security fixes land on the `public` branch and in the next tagged
-release. If you depend on a specific commit, say which one when you report.
+This project is still pre-1.0. `v0.1.0` was the first tagged release, and later
+`v0.1.x` tags followed it; the newest tag is the current one. Only the newest tag
+is supported: releases before it are not patched, and no backports are promised.
+Security fixes land on the `public` branch and in the next tagged release. If you
+depend on a specific commit, say which one when you report.
 
 ## Reporting a vulnerability
 

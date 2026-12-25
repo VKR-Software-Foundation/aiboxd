@@ -187,8 +187,12 @@ daemon holds it. `get` shows a single record in full.
 
 **What you should see.** In `list`, the sandbox appears with status `running`.
 In `get`, the record reports `running`, `PERSISTENT false`, and the session
-`sess_<sandbox-id>`. Note the `PERSISTENT false` now: it explains the
-behaviour in step 7, where `/work` is gone after a resume.
+`sess_<sandbox-id>`. Note the `PERSISTENT false`: that field answers a different
+question from durability across `stop` and `start`. A sandbox carries no
+per-sandbox persistence setting, so the daemon always reports `false` and
+refuses a create body that asks for `persistent: true` with
+`400 unsupported_parameter`. The writable disk is preserved across a stop and
+resumed by `start` regardless of that field, as step 7 shows.
 
 ### 3. Run inside the guest: aiboxd exec
 
@@ -283,7 +287,9 @@ aiboxd stop <sandbox-id>
 
 `stop` halts the VM and removes the pieces the daemon built for it: the network
 namespace, the egress firewall rules, and the jail directory. It exits 0 and
-confirms on stderr.
+confirms on stderr. It does **not** throw away what you wrote: before the jail
+goes, the guest's writable filesystem is preserved, so the sandbox is stopped
+but resumable.
 
 **What you should see.** Exit status 0 and a confirmation reporting
 `status=stopped`; in the example run:
@@ -318,14 +324,21 @@ aiboxd exec <sandbox-id> -- /bin/sh -c "echo alive"
 
 prints `alive`.
 
-**One thing will be missing, and it is expected.** The `/work` directory you
-created in step 4 is gone. This sandbox is ephemeral (its record says
-`PERSISTENT false`), so its writable disk is discarded on stop, and a resume
-boots a fresh disk. This build has no persistent mode: `persistent: true` is
-refused with `400 unsupported_parameter`. To keep files across a stop, capture a
-snapshot and create the next sandbox from it. Do not treat a missing file after
-resume as data loss or a bug; it is the documented semantics of an ephemeral
-sandbox.
+**Your files are still there.** The `/work/data/upload.txt` you wrote in step 4
+survives the stop: the daemon preserved the writable disk before removing the
+jail, and `start` reopened that disk for the new boot. Check it explicitly:
+
+```sh
+aiboxd exec <sandbox-id> -- /bin/sh -c "cat /work/data/upload.txt; md5sum /work/data/upload.txt"
+```
+
+**What you should see.** The same 34 bytes from step 4, and
+`887e50eb8243bf925812f6d8cfdbe2f9`, the digest the guest reported before the
+stop. Everything else you wrote is present too, at the paths you left it. A
+resume boots a fresh VM and a fresh session epoch, and nothing carries over from
+the previous boot except the disk: running processes and the boot's memory are
+gone. The only verb that destroys files is `delete` (step 9), which purges the
+sandbox's artifacts including the preserved disk.
 
 ### 8. Final stop
 
@@ -470,6 +483,7 @@ caller cannot delete a running sandbox without opting in.
 | File channel | byte-identical round-trip via `fs` equals the bytes `exec cat` sees inside the guest |
 | Networking | guest egress reaches the host's public IP; private `/30` on `eth0` |
 | Clean teardown | handle-based nft delete works where nft is the backend; no netns/jail/rule leaks |
+| Disk survives stop | `md5sum` of `/work/data/upload.txt` after `start` matches the digest the guest reported before `stop` |
 | Clean removal | delete returns the record as `stopped`, purges artifacts, and drops it from `list` |
 | Environment at create | `-env FOO=bar -env BAZ=qux -env WITH_EQ=a=b,c` reaches the guest intact (`FOO=bar BAZ=qux WITH_EQ=a=b,c`) |
 | Running-delete refusal | `delete` without `-force` names the running sandbox and refuses; `-force` deletes it and reports `status=stopped` |
@@ -487,13 +501,21 @@ daemon enforces the same gate, answering 409 to a direct DELETE without
 `?force=true`. If you only ever `stop`, old stopped records still accumulate in
 `list`; no resources are held by them, but the list gets noisy over time.
 
-**Ephemeral disks are the only mode, and they surprise people.** A sandbox
-(`PERSISTENT false`) discards its writable disk on stop, and this build refuses
-`persistent: true` with `400 unsupported_parameter`. If you need files to
-survive a stop, capture a snapshot and create the next sandbox from it;
-otherwise expect `/work` and anything else you wrote to be gone after `start`.
-This is the behaviour that step 7 demonstrates, and it is worth internalising
-before you rely on a sandbox for anything that needs to outlive a stop.
+**The writable disk lives until `delete`.** A sandbox keeps one writable
+filesystem, and `stop` preserves it rather than discarding it: `start` reopens
+that preserved disk, so files you wrote before a stop are there after the
+resume, at the same paths (step 7 checks this). `stop` frees the VM, the network
+and the jail; it keeps the disk and the record. Only `delete` destroys them: it
+purges the sandbox's artifacts, preserved disk included, and removes the record,
+which is why a deleted sandbox cannot be started again. The record's
+`PERSISTENT false` is not a statement about that disk: no per-sandbox
+persistence setting exists, and a create body asking for `persistent: true` is
+refused with `400 unsupported_parameter`.
+
+That preservation is filesystem-only. A resume boots a fresh VM on the
+preserved disk, so processes and memory from the previous boot are gone, which
+is also why `boot_id` changes on every resume. Snapshots are the other, explicit
+way to keep a disk: capture one and create a new sandbox from it.
 
 ## The same surface from an SDK
 

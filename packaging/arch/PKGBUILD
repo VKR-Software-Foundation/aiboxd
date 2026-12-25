@@ -5,10 +5,31 @@
 # runtime dependencies.
 
 pkgname=aiboxd
-# Must match versioncmd.Version's fallback in
-# aiboxd/internal/adapters/inbound/cli/versioncmd/version.go and debian/rules
-# VERSION; bump together (packaging_test.go guards the drift).
-pkgver=0.1.2
+# The release version is READ, never written down here: the one source is
+# aiboxd/internal/adapters/inbound/cli/versioncmd/VERSION, which the Go binary
+# embeds and which debian/rules and the Makefile read too. `$(<file)` is a bash
+# builtin, so this needs no cat.
+#
+# THE PATH IS RELATIVE TO THIS FILE'S OWN DIRECTORY, so the PKGBUILD must be run
+# from packaging/arch/ in the checkout that contains it (startdir is the
+# directory makepkg was invoked from, which is where this file is). A copy of
+# this file placed anywhere else points at the wrong tree, or at nothing: there
+# is no relocated variant, and none is supported.
+#
+# THE GUARD MUST ABORT THE PARSE. `error` is makepkg's helper, not a bash
+# builtin, so a plain `source` (or any bash) prints "command not found" and
+# carries on with an empty pkgver, which builds `#tag=v` and a package named
+# "aiboxd-". makepkg aborts a PKGBUILD whose source returns non-zero
+# (source_safe in makepkg: `if ! source "$@"; then error ...; exit 1; fi`), and
+# `exit 1` is the only form that stops a plain `source` as well as an executed
+# script: `return 1` inside a sourced file just returns from the source, leaving
+# the caller running.
+pkgver=$(<"${startdir}/../../aiboxd/internal/adapters/inbound/cli/versioncmd/VERSION")
+pkgver=${pkgver//[[:space:]]/}
+if [[ -z "$pkgver" ]]; then
+  printf '%s\n' "cannot read the release version from ${startdir}/../../aiboxd/internal/adapters/inbound/cli/versioncmd/VERSION" >&2
+  exit 1
+fi
 pkgrel=1
 pkgdesc="Self-hosted control plane for AI agent sandboxes on Firecracker/Kata"
 arch=('x86_64')
@@ -35,7 +56,10 @@ sha256sums=(
 
 build() {
   cd "$srcdir/$pkgname/aiboxd"
-  go build -ldflags "-s -w -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$pkgver" -o "$srcdir/aiboxd-bin" ./cmd/aiboxd
+  # No -X version injection: the binary embeds
+  # internal/adapters/inbound/cli/versioncmd/VERSION, which travels with the
+  # source. -s -w only strip symbols.
+  go build -ldflags "-s -w" -o "$srcdir/aiboxd-bin" ./cmd/aiboxd
 
   # Assets are fetched/extracted at BUILD time, never in a post-install hook.
   # Stage the makepkg-verified archives where `assets fetch` looks for them;

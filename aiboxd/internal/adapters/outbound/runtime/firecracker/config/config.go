@@ -81,6 +81,14 @@ type Config struct {
 	// Do not delete it as "unnecessary indirection": with it, a test asserts the
 	// exact path, uid and gid; without it, that assertion does not exist at all.
 	Chown func(path string, uid, gid int) error
+
+	// CopyBackOps is the filesystem seam Stop's copy-back of the jail writable
+	// commits through. The zero value means "the real one" (see Config.CopyBack).
+	//
+	// It exists for the same reason Chown does: Stop's promise is that a failed
+	// copy publishes nothing and keeps the jail as evidence, and a test cannot
+	// make a real rename or fsync fail.
+	CopyBackOps CopyBackOps
 }
 
 // defaults are the demo's values for every field whose demo value is a
@@ -146,30 +154,9 @@ func New(cfg Config) (Config, error) {
 // and the pid file (run.sh's `JAIL_PARENT` and `PIDFILE`).
 func (c Config) ExecBase() string { return filepath.Base(c.ExecPath) }
 
-// SandboxDir is <chroot-base>/<exec-basename>/<id>, the jail parent the jailer
-// creates and the level that holds the staged tree, the pid file and the
-// xattrs the jailer sets (run.sh's `JAIL_PARENT`/`JAIL_ROOT` layout).
-func (c Config) SandboxDir(sandboxID string) string {
-	return filepath.Join(c.ChrootBase, c.ExecBase(), sandboxID)
-}
-
-// JailRoot is the chroot root: everything Firecracker opens is relative to it
-// (run.sh's "WHY EVERY PATH LOOKS ODD" note).
-func (c Config) JailRoot(sandboxID string) string {
-	return filepath.Join(c.SandboxDir(sandboxID), "root")
-}
-
-// PidFilePath is <chroot-root>/<exec-file-basename>.pid (README constraint 1,
-// run.sh's `PIDFILE`).
-func (c Config) PidFilePath(sandboxID string) string {
-	return filepath.Join(c.JailRoot(sandboxID), c.ExecBase()+".pid")
-}
-
-// VsockPath is the HOST-side socket. The config's uds_path is chroot-relative,
-// so the dialable path is the jail root joined with it (run.sh's `UDS_HOST`).
-func (c Config) VsockPath(sandboxID string) string {
-	return filepath.Join(c.JailRoot(sandboxID), strings.TrimPrefix(DefaultVsockArg, "/"))
-}
+// The jail layout — SandboxDir, JailRootName, JailRoot, JailRootIn, PidFilePath
+// and VsockPath — lives in layout.go: one definition of the level the jailer
+// chroots into, shared by every path this package resolves and by the copy-back.
 
 // defaultVsockArg is the demo's uds_path, /fc.sock (run.sh's fc.json `uds_path`).
 const defaultVsockArg = "/fc.sock"

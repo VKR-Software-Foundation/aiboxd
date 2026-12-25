@@ -22,20 +22,57 @@ CONFORMANCE_DIR := conformance
 # (conformance/node_modules/@vercel/sandbox/package.json). Checked at runtime.
 NODE_MIN := 22.19.0
 
-# The release version reported by `aiboxd version`. It is injected into
-# versioncmd.Version at link time, so every build of cmd/aiboxd must pass LDFLAGS.
-VERSION ?= 0.1.2
-LDFLAGS ?= -X aiboxd/internal/adapters/inbound/cli/versioncmd.Version=$(VERSION)
+# The release version reported by `aiboxd version`. It lives in ONE file, which
+# the Go binary embeds (versioncmd/version.go), so a plain `go build` of
+# cmd/aiboxd already reports it: there is no -ldflags injection and nothing to
+# keep in sync. `make bump VERSION=x.y.z` writes the file; every consumer below
+# reads it back from the same path.
+VERSION_FILE := $(AIBOXD_DIR)/internal/adapters/inbound/cli/versioncmd/VERSION
+VERSION := $(strip $(file <$(VERSION_FILE)))
+
+# A MISSING OR EMPTY VERSION FILE IS A PARSE-TIME ERROR, not an empty version
+# that builds silently and makes `aiboxd version` print "aiboxd ". The test is on
+# the file's word count rather than on $(VERSION), because command-line VERSION=
+# wins over any assignment here: `make bump VERSION=x.y.z` must still parse when
+# the file is exactly what it is about to create.
+VERSION_FILE_WORDS := $(words $(file <$(VERSION_FILE)))
+ifeq ($(VERSION_FILE_WORDS),0)
+ifneq ($(origin VERSION),command line)
+$(error release version file $(VERSION_FILE) is missing or empty; run `make bump VERSION=x.y.z`)
+endif
+endif
+
+# SEMVER_CHECK is the shape of the release version: digits.digits.digits, nothing
+# else. It is a shell script, run by $(SHELL) and given the value as $1, that
+# exits 0 for a well-formed value and 1 for anything else.
+#
+# WHY PARAMETER EXPANSION AND NOT A `case` GLOB. The pattern this replaces was
+# `[0-9]*.[0-9]*.[0-9]*`, and in a shell glob the `*` after a character class
+# matches ANYTHING, not "the previous class, repeated": so 1.2.3.4 passed, 1.2.3abc
+# passed, and 1.2 instead of 1.2.3 passed. A glob cannot express "one or more
+# digits" for the same reason — `[0-9][0-9]*` happens to accept one digit and
+# then anything, so it reads as correct and is not. So the checks are structural:
+# exactly two dots, no empty group (`.`, `..`), then each of the three groups
+# must be non-empty and contain only digits. ${v%%.*} and ${rest#*.} split on the
+# FIRST dot, which is what makes the three groups addressable at all.
+#
+# The body is written with $$ so make leaves the shell's $ alone for the shell to
+# expand; '$(call SEMVER_CHECK)' is the intended call.
+define SEMVER_CHECK
+v=$${1-}; is_digits() { case $${1-} in ""|*[!0123456789]*) return 1;; esac; return 0; }; case $$v in *.*.*.*|.*|*.|*..*) exit 1;; esac; case $$v in *.*.*) ;; *) exit 1;; esac; a=$${v%%.*}; rest=$${v#*.}; b=$${rest%%.*}; c=$${rest#*.}; { is_digits "$$a" && is_digits "$$b" && is_digits "$$c"; } || exit 1
+endef
 
 # Free port picked by node binding :0 and reporting the assignment. The server
 # and the driver both read this one value, so a conflict cannot silently pass.
 pick-port = $(shell $(NODE) -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})')
 
-.PHONY: help conformance conformance-deps conformance-guest conformance-fs check test test-demo check-protos vet layout-guard cover check-full race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall uninstall-purge
+.PHONY: help bump build conformance conformance-deps conformance-guest conformance-fs check test test-demo check-protos vet layout-guard cover check-full race test-userns fmt resume-spike agent-demo multi-api stdin-probe assets assets-status assets-verify assets-clean assets-clean-all sdk-latest install uninstall uninstall-purge
 
 help: ## List the targets.
 	@printf '%-19s %s\n' \
 	  'help'          'List the targets.' \
+	  'bump'          'Write VERSION=x.y.z into $(VERSION_FILE), the one source of the release version.' \
+	  'build'         'Build aiboxd with a plain `go build`; the version is embedded, so no flags are needed.' \
 	  'conformance-deps' 'Check Node and install the @vercel/sandbox deps if they are missing (shared prerequisite).' \
 	  'conformance-guest' 'Prove a REAL guest answered (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real; auto-installs Node deps if missing).' \
 	  'conformance-fs' 'Prove fs/write, fs/read and fs/mkdir on a REAL guest (needs AIBOXD_URL, AIBOXD_AUTH_TOKEN, -backend=real; auto-installs Node deps if missing).' \
@@ -62,6 +99,37 @@ help: ## List the targets.
 	  'install'       'Install the binary, unit, config example and assets (PREFIX=/usr/local, DESTDIR=, ASSETS_PREFIX=/usr/share/aiboxd/assets).' \
 	  'uninstall'     'Remove exactly the files `install` wrote (same PREFIX/DESTDIR/ASSETS_PREFIX); keeps config.toml, state and log.' \
 	  'uninstall-purge' 'uninstall plus config.toml, the daemon state directory (/var/lib/aiboxd) and its log (/var/log/aiboxd.log).'
+
+# bump is the ONLY supported way to move the release version, and it moves it in
+# one place: $(VERSION_FILE). The Go binary embeds that file, the Makefile reads
+# it back into $(VERSION), debian/rules and the PKGBUILD read it from their own
+# trees, and the README badge reports whatever tag GitHub publishes — so a bump
+# command, not a checklist, is what keeps them from drifting.
+#
+# The value is validated before anything is written: a missing argument is a
+# usage error and a malformed one is a shape error, never a rewritten VERSION
+# file. The presence check is on $(origin VERSION), not on $(VERSION) being
+# non-empty: VERSION is already populated by the $(file <...) read, so `make
+# bump` with no argument would otherwise "bump" to the value it just read and
+# exit 0, reporting success while doing nothing. The SHAPE check is SEMVER_CHECK
+# (below): digits.digits.digits and nothing else.
+#
+# packaging/debian/changelog is deliberately NOT rewritten here. It is release
+# history: the entry records when a version existed, and
+# TestPackagingVersionsStayInSync fails until the new one has an entry, which is
+# the prompt for the maintainer to write one. A machine-generated changelog is
+# how release notes become a lie.
+bump: ## Write VERSION=x.y.z into the VERSION file (the one source of the release version).
+	$(if $(filter command line,$(origin VERSION)),,$(error usage: make bump VERSION=x.y.z))
+	@$(SHELL) -c '$(call SEMVER_CHECK)' sh "$(VERSION)" || { \
+	  echo "FAILED: VERSION=$(VERSION) is not x.y.z (digits, two dots, nothing else)" >&2; \
+	  exit 1; \
+	}
+	printf '%s\n' "$(VERSION)" > $(VERSION_FILE)
+	@echo "version $(VERSION) written to $(VERSION_FILE); add a packaging/debian/changelog entry before tagging"
+
+build: ## Build cmd/aiboxd with a plain `go build` (the version is embedded).
+	cd $(AIBOXD_DIR) && $(GO) build -o aiboxd ./cmd/aiboxd
 
 # The retired `conformance` target refuses instead of resolving to nothing. A
 # directory named conformance/ exists at the top level, so without this rule
@@ -729,7 +797,7 @@ INSTALL_ASSETS := \
 INSTALL_CMD = cd $(AIBOXD_DIR) && $(GO) run ./cmd/aiboxd
 
 install: ## Install the binary, unit, config and assets.
-	cd $(AIBOXD_DIR) && $(GO) build -ldflags "$(LDFLAGS)" -o aiboxd ./cmd/aiboxd
+	cd $(AIBOXD_DIR) && $(GO) build -o aiboxd ./cmd/aiboxd
 	$(INSTALL_CMD) install -prefix "$(PREFIX)" -destdir "$(DESTDIR)" \
 	  -assets-prefix "$(ASSETS_PREFIX)" -assets-dir "$(abspath $(ASSETS_DIR))" \
 	  -unitdir "$(UNITDIR)" -configdir "$(CONFIGDIR)" -binary "$(abspath $(AIBOXD_DIR)/aiboxd)"

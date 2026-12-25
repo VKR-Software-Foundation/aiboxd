@@ -93,13 +93,26 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 
 	// configAllowed is the leaf below everything: the boot spec's validation and
 	// the sentinels every other component wraps.
+	//
+	// io and syscall are here for the copy-back seam (copyback.go): Stop publishes
+	// the jail copy of the writable drive onto the host artifact, and that publish
+	// is "copy, fsync, rename, fsync the directory" — io.Copy plus the two fsync
+	// error codes syscall names — so those imports belong to whichever package
+	// owns the seam. That package is config, and the seam lives here because
+	// Config is the leaf permitted io and syscall while process is not: config
+	// carries CopyBackOps on Config, ResolveCopyBackOps fills the nil hooks, and
+	// process consumes the result through Config.CopyBack. That is what lets a
+	// test replace ONE step (a failing rename, a cancelled copy) and prove Stop's
+	// durability claims without process itself importing io/syscall helpers.
 	configAllowed := map[string]bool{
 		"errors":        true,
 		"fmt":           true,
+		"io":            true,
 		"os":            true,
 		"path/filepath": true,
 		"strconv":       true,
 		"strings":       true,
+		"syscall":       true,
 
 		"aiboxd/internal/domain/sandbox/model": true,
 		"aiboxd/internal/domain/sandbox/ports": true,
@@ -207,10 +220,18 @@ func TestFirecrackerImportsOnlyStdlibSandboxAndKernel(t *testing.T) {
 	// processAllowed: Stop and Diagnose, which act on a booted machine. It reads
 	// boot for the concrete handle's jail directory; that is the one component
 	// edge and it is named here so it cannot grow silently.
+	//
+	// io/fs and os are the copy-back (copyback.go): the mode the host artifact is
+	// republished with, and the "is the jail copy missing" test, which is a
+	// success rather than a failure. context is there for the same copy-back: a
+	// cancelled Stop must check ctx before it starts copying and again before it
+	// renames, so the copy honours the same context AwaitGone does.
 	processAllowed := map[string]bool{
 		"context":       true,
 		"errors":        true,
 		"fmt":           true,
+		"io/fs":         true,
+		"os":            true,
 		"path/filepath": true,
 		"strings":       true,
 

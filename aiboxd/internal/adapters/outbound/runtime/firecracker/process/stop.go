@@ -41,23 +41,45 @@ var ErrProcessSurvived = config.ErrProcessSurvived
 
 // Stop implements sandbox.Runtime.
 //
-// THE ORDER IS THE CONTRACT, in four steps:
+// THE ORDER IS THE CONTRACT, in five steps:
 //
 //  1. Refuse a handle this adapter did not boot.
 //  2. Signal the pid from the handle's Ref — from the jailer's pid file, never
 //     from a process-table match — and treat ESRCH as already gone.
-//  3. Confirm the pid is gone. Only then is the jail tree removed.
-//  4. Remove the jail tree.
+//  3. Confirm the pid is gone. Only then is anything copied or removed.
+//  4. Copy the jail's writable drive back to the host artifact.
+//  5. Remove the jail tree.
 //
-// Step 2 must not delete anything and step 3 must pass before step 4 runs: a
-// kill that fails leaves the jail tree in place, because the tree is the
+// Step 2 must not delete anything and step 3 must pass before steps 4 and 5 run:
+// a kill that fails leaves the jail tree in place, because the tree is the
 // evidence. Removing it after a failed kill would delete the staged fc.json and
 // the fc-stderr.log that explain the failure, and the running VMM's rootfs would
 // be unlinked out from under it.
 //
+// Step 4 is why step 3 must PASS and not merely be attempted: the guest's writes
+// live in the jail copy of the writable drive (see copyJailWritable), so copying
+// it back is the only thing that preserves them, and copying a disk a live VMM
+// may still be writing would publish a torn one. It is also why a failed copy
+// returns before step 5: the jail copy is then the ONLY copy of those writes, and
+// removing the tree would destroy them to report an error.
+//
+// ctx therefore reaches step 4 too, not just step 3: a stop the caller abandoned
+// while the disk was being copied must not be the one that publishes it. A
+// cancellation during the copy publishes nothing (the host artifact keeps its
+// previous content), returns the ctx error, and — like a failed copy — keeps the
+// jail tree, because it still holds the only copy of the guest's writes.
+//
+// CONTRAST WITH THE SWEEP: sweep.SweepOrphans removes litter and proven-orphan
+// jails WITHOUT copying anything back, and that asymmetry is deliberate. A jail
+// the sweep finds was left by a daemon that died, so it was never sealed by a
+// clean stop: the VMM's writes to the jail copy were never fsync'd, the drive was
+// never closed in order, and nothing verified it. Publishing that would present
+// unverified bytes as a durable disk — worse than the pre-boot artifact it
+// replaces. Only a stop that confirmed the VMM is gone (step 3) may publish.
+//
 // A VM that already exited is success: ESRCH at step 2 means gone, so step 3
-// passes trivially and step 4 still cleans up. That is the property that keeps
-// Stop idempotent — the second call finds ESRCH and an absent tree, and removes
+// passes trivially and steps 4 and 5 still run. That is the property that keeps
+// Stop idempotent — the second call finds ESRCH and an absent tree, and copies
 // nothing further.
 func (c *Controller) Stop(ctx context.Context, m ports.Machine) error {
 	if m == nil {
@@ -76,13 +98,21 @@ func (c *Controller) Stop(ctx context.Context, m ports.Machine) error {
 	}
 
 	if err := proc.Kill(pid, "stop"); err != nil {
-		// Nothing was removed and nothing will be: step 3 never ran.
+		// Nothing was copied or removed and nothing will be: step 3 never ran.
 		return err
 	}
 
 	if err := proc.AwaitGone(ctx, pid); err != nil {
 		// The process outlived the signal. Keep the tree: it is the evidence.
 		return fmt.Errorf("%w: pid %d (jail %s kept for diagnosis)", err, pid, fm.JailDir())
+	}
+
+	// Step 4: publish the guest's writes onto the host artifact. It runs only
+	// after the VMM is confirmed gone and before the tree is removed, and a
+	// failure or a cancellation keeps the tree so the writes are not lost along
+	// with the error.
+	if err := c.copyJailWritable(ctx, fm); err != nil {
+		return fmt.Errorf("%w (jail %s kept: it holds the only copy of the guest's writes and the tree)", err, fm.JailDir())
 	}
 
 	if err := proc.RemoveJailTree(fm.JailDir()); err != nil {

@@ -191,6 +191,10 @@ func (b *Booter) Boot(ctx context.Context, spec ports.BootSpec) (ports.Machine, 
 		// kernel and rootfs copies live above root/.
 		jailDir:    b.cfg.SandboxDir(spec.SandboxID),
 		cgroupRoot: b.cfg.CgroupRoot(),
+		// The HOST artifact the jail copy was staged from. The guest's writes
+		// land in the jail copy, so Stop needs this to put them back before it
+		// removes the tree; "" means the spec had no writable drive.
+		hostWritable: spec.WritablePath,
 	}, nil
 }
 

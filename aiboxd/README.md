@@ -130,8 +130,9 @@ Five adapters are real code rather than fakes:
   daemon means "that route needs a guest and this backend has none", never "the
   daemon has no handler for it". "Implemented" means the route's own work
   (decoding, path resolution, bounds, payload) is built; `fs/write`, `fs/read`
-  and `fs/mkdir` are guest-verified by `make conformance-fs` (13/13), and for
-  `stdin` it does not mean a live guest has accepted a write. The route-by-route
+  and `fs/mkdir` are guest-verified by `make conformance-fs` (13/13), and
+  `stdin`, `cmd/{id}/kill` and `fork` have each been driven against a live guest
+  on `-backend=real` once. The route-by-route
   table is in "Backends and route status".
 
 The point of this module is to fix the *shape* of the service and to encode the
@@ -187,11 +188,11 @@ guard:
 | `GET /v2/sandboxes/{name}` | implemented | get; query key `projectId`; plain GET reports `stopped`; `?resume=true` never answers `410`: `200` with `resumed:true/false`, `409 sandbox_not_resumable`/`sandbox_not_ready`, `422` stopping/snapshotting, `404` unknown |
 | `PATCH /v2/sandboxes/{name}` | implemented | update; no field changes a running sandbox: unsupported fields are refused by name, an empty body returns the current sandbox |
 | `DELETE /v2/sandboxes/{name}` | implemented | delete; optional `?deleteOrphanSnapshots=true`; refuses a running sandbox unless `force`, then purges artifacts |
-| `POST /v2/sandboxes/{name}/fork` | implemented | fork; source is the path segment, body is the create body minus source/architecture/credentials |
+| `POST /v2/sandboxes/{name}/fork` | implemented; served on both backends; **live-guest run covers a fork of a running source, stopped source not covered** | fork; source is the path segment, body is the create body minus source/architecture/credentials |
 | `GET /v2/sandboxes/sessions` | implemented | session history list |
 | `POST /v2/sandboxes/sessions/{sessionID}/cmd` | implemented | run a command: waiting form streams NDJSON, detached form returns JSON |
-| `POST .../cmd/{cmdID}/stdin` | implemented; **501 under `fake`**; **guest acceptance unverified** | offset probe / data write / close, over kata-agent `WriteStdin`/`CloseStdin`; needs a live guest |
-| `POST .../cmd/{cmdID}/kill` | implemented; **501 under `fake`** | explicit signal, body `{signal?}`, default `SIGTERM`; unknown command `404 command_not_found`; a command with no guest exec id bound refuses rather than signalling it |
+| `POST .../cmd/{cmdID}/stdin` | implemented; **501 under `fake`**; **live-guest verified** (17-byte write echoed back through `logs`, close delivers EOF) | offset probe / data write / close, over kata-agent `WriteStdin`/`CloseStdin`; needs a live guest |
+| `POST .../cmd/{cmdID}/kill` | implemented; **501 under `fake`**; **live-guest verified for `SIGTERM`, other signals unverified** | explicit signal, body `{signal?}`, default `SIGTERM`; unknown command `404 command_not_found`; a command with no guest exec id bound refuses rather than signalling it |
 | `GET .../cmd/{cmdID}` | implemented | finish marker; `?wait=true` on a running command is `409` |
 | `GET .../cmd/{cmdID}/logs` | implemented | NDJSON replay of `{stream,data}` after a truncated stream |
 | `POST .../fs/write` | implemented; **501 under `fake`**; **guest-verified by `make conformance-fs` (13/13)** | gzip'd tar + `x-cwd` → `mkdir -p` + chunked staging under `/tmp` + `mv -f` over `command.ExecAgent.Exec` |
@@ -1316,8 +1317,13 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   exercises framing, protobuf encoding and status encoding, not a guest.
   `fs/write`, `fs/read` and `fs/mkdir` all reach the guest through this same
   `Exec` path and were exercised on a live guest by `make conformance-fs`
-  (13/13); `stdin` is implemented and wired for `-backend=real`, but has not
-  been exercised against a live guest; its tests stop at a stub agent.
+  (13/13). `stdin` is the fourth guest path, and it has a live-guest run of its
+  own: a detached command received a 17-byte write from a separate client and its
+  log carried the line back, so the agent's `WriteStdin`/`CloseStdin` is no
+  longer a code-path-only claim. Frame and payload shapes are still pinned
+  separately by the stub-agent tests, which stop at the agent boundary and cannot
+  prove guest behaviour either way. Narrower gaps stay in
+  [docs/VERIFICATION.md](../docs/VERIFICATION.md#stdin-verified-against-a-live-guest).
 - **`fs/write` is guest-verified by `make conformance-fs` (13/13): the bytes
   land at the requested path inside the container.** `deliverFiles` runs every
   install through `command.ExecAgent.Exec`, the same mechanism `fs/mkdir` and
@@ -1362,15 +1368,18 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   `aiboxd fs write|read|mkdir` exit 1. `fs/read` and `fs/mkdir` are
   guest-verified by `make conformance-fs` (13/13): the guest saw the
   1040-character text and 200,000-byte Buffer read back, and the nested directory
-  created by `fs.mkdir` (`test -d` exit 0). **`stdin` has not run against a live
-  guest, and should not be read as proven.** Its tests stop at a stub agent
-  behind real ttrpc, which pins framing and payload fields, not guest behaviour.
-  Two guest-side facts remain unverified: (1) whether kata-agent accepts a
-  `WriteStdin` for an exec started on an earlier, now-closed connection: the
-  adapter dials fresh per call, and the assumption that the agent keys processes
-  by `(container, exec id)` in its own state is documented as a hypothesis; (2)
-  that the guest is not idempotent on close, so the "already closed" behaviour
-  lives in the route rather than in the adapter.
+  created by `fs.mkdir` (`test -d` exit 0). `stdin` has also run against a live
+  guest on `-backend=real`: a detached `sh -c 'read line; echo GOT:$line'`
+  received 17 bytes from a separate client process on a connection of its own —
+  the command came from an earlier invocation — and its logs carried
+  `GOT:hello-from-stdin` back, so a fresh connection is shown to reach a command
+  it did not start; a detached `cat > FILE; echo …` completed when the close
+  arrived, so the close reached the guest as EOF; and a second write to that
+  now-closed command was refused route-side with `command_stdin_unavailable`,
+  which is a statement about the closed command, not about the dial. The
+  stub-agent tests still pin framing and payload fields — they stop at the agent
+  boundary, not at a guest. What the live run does not observe is how kata-agent
+  keys those processes in its own state; that stays a documented hypothesis.
 - **Resume and snapshots are filesystem-only; records persist locally on the
   real backend.** A stopped sandbox resumes from its preserved writable rootfs,
   and an explicit snapshot captures that rootfs as an immutable copy other
@@ -1398,8 +1407,17 @@ histories are in [docs/VERIFICATION.md](../docs/VERIFICATION.md).
   `409 sandbox_not_resumable`/`sandbox_not_ready`, `422` while stopping or
   snapshotting, `404` unknown); the four snapshot routes and create-from-snapshot
   serve `conformance/FINDINGS.md` §8.1.1. `fork` and `cmd/{id}/kill` are
-  registered routes; `fork` is served on both backends, while `cmd/{id}/kill`
-  answers `501 not_implemented` under `fake`, which leaves its use case unset;
+  registered routes; `fork` is served on both backends, and `cmd/{id}/kill`
+  answers `501 not_implemented` under `fake`, which leaves its use case unset.
+  Both have run against a live guest: a fork of a running source with no
+  preserved disk answered `200`, the new sandbox reported `running` with its own
+  session, and a command in it ran on the guest — from the base image, since a
+  running source has no preserved disk to copy, which is the documented rule and
+  not a defect; a fork of a stopped source has no recorded run and is not
+  covered. On the kill side, `{"signal":15}` and an empty body (the `SIGTERM`
+  default) each answered `200` with the command object, and the target's log
+  output never advanced past its first line. A signal other than `SIGTERM` is
+  still unverified. Neither route has a conformance step;
   mounts, regions and network policy have no implementation (unknown create
   fields are `400` because unknown fields are rejected).
 - **`-gid-policy` reaches the payload builders; no guest has consumed it.** It

@@ -46,6 +46,11 @@ func newTestRuntime(t *testing.T) *process.Controller {
 //
 // This is the leak this change exists to fix: before Stop took the handle, the
 // jail directory — including the ~196 MiB kernel copy — survived every stop.
+//
+// It ALSO pins the copy-back: the staged writable is the file Firecracker opens
+// read-write, so it is where the guest's writes are. Removing the tree without
+// copying it back first is what made every clean stop lose every guest write, so
+// this test asserts both halves of the same step.
 func TestStopRemovesTheJailTree(t *testing.T) {
 	rt := newTestRuntime(t)
 	jailDir := t.TempDir()
@@ -59,14 +64,19 @@ func TestStopRemovesTheJailTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	host := filepath.Join(t.TempDir(), "artifact.ext4")
+	stageWritable(t, host, jailDir, "pre-boot", "guest-writes")
 	sleeper := startSleeper(t)
-	m := fakeMachine(model.MachineRef(sleeper.Process.Pid), jailDir)
+	m := copybackMachine(model.MachineRef(sleeper.Process.Pid), jailDir, host)
 
 	if err := rt.Stop(context.Background(), m); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	if _, err := os.Stat(jailDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("jail tree %s still exists after Stop (stat err = %v)", jailDir, err)
+	}
+	if got := readFileOrFail(t, host); got != "guest-writes" {
+		t.Fatalf("host writable = %q, want the jail copy's %q: the guest's writes were discarded with the tree", got, "guest-writes")
 	}
 	// The sleeper is this process's child, so it is a zombie until reaped and a
 	// zombie still answers kill -0. Reap it here: that is the test cleaning up

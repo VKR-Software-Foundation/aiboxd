@@ -49,6 +49,9 @@ type Runtime struct {
 	specs  []sandbox.BootSpec
 	refs   []sandbox.MachineRef
 	booted map[sandbox.MachineRef]*Machine
+	// published is the host writable path each Stop would have copied the jail
+	// copy back onto, in order. See Stop.
+	published []string
 }
 
 // NewRuntime returns a Runtime that hands out pids starting at 4000 and never
@@ -99,7 +102,30 @@ func (r *Runtime) Stop(_ context.Context, m sandbox.Machine) error {
 	if _, ok := r.booted[ref]; !ok {
 		return fmt.Errorf("fake runtime: no machine with ref %d", ref)
 	}
+	// The real adapter publishes the guest's writes from the jail copy back onto
+	// the host writable before it removes the tree (see the firecracker process
+	// package). The fake has no jail tree and no files, so it records the path it
+	// WOULD have published instead of pretending to write one: a fake that
+	// invented file content would let an app test assert a disk no real run
+	// produced.
+	//
+	// The port hands Stop a sandbox.Machine, which carries no spec, so the path is
+	// read from the fake's own handle. A machine this fake did not boot has no
+	// writable to publish, and the type assertion above already refused it.
+	published := ""
+	if fm, ok := m.(*Machine); ok {
+		published = fm.Spec().WritablePath
+	}
+	r.published = append(r.published, published)
 	return nil
+}
+
+// Published returns, in Stop order, the host writable paths a real Stop would
+// have published the guest's writes onto.
+func (r *Runtime) Published() []string {
+	out := make([]string, len(r.published))
+	copy(out, r.published)
+	return out
 }
 
 // Specs returns the BootSpecs seen, in order.

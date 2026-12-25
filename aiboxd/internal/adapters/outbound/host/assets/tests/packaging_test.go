@@ -2,7 +2,9 @@ package tests
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -350,13 +352,73 @@ func TestPackagingPinsUpstreamAssetArchives(t *testing.T) {
 	}
 }
 
-// TestPackagingVersionsStayInSync keeps the package version, the Go fallback
-// version and the source format coherent. A changelog version with a Debian
-// revision belongs to 3.0 (quilt); a bare version belongs to 3.0 (native).
+// hardcodedVersion reports whether want appears as a written-down literal in
+// code, optionally quoted, and returns the offending line or "". Comparing
+// against the version the file actually holds is what makes this precise: a
+// pattern for any x.y.z would also match a pinned toolchain (Go 1.27.5,
+// Node 22.19.0, Firecracker 1.17.0), and grading those as "a second copy of the
+// release version" is the test being wrong, not the file.
+func hardcodedVersion(code, want string) string {
+	re := regexp.MustCompile(`(?:\A|[^0-9.])` + regexp.QuoteMeta(want) + `(?:\z|[^0-9.])`)
+	for _, line := range strings.Split(code, "\n") {
+		if re.MatchString(line) {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
+
+// versionFileRel is the ONE place the release version is written. Every other
+// surface derives it from here, so this test's job is to prove each of them
+// still does rather than to compare a pile of literals.
+const versionFileRel = "aiboxd/internal/adapters/inbound/cli/versioncmd/VERSION"
+
+// versionFile returns the VERSION file's contents, trimmed. It fails the test
+// when the file is absent, padded oddly or not a bare version, because every
+// other check compares against what it returns.
+func versionFile(t *testing.T) string {
+	t.Helper()
+	raw := readRepoFile(t, versionFileRel)
+	got := strings.TrimSpace(raw)
+	if got == "" {
+		t.Fatalf("%s is empty; it is the single source of the release version", versionFileRel)
+	}
+	if got != raw[:len(raw)-1] || !strings.HasSuffix(raw, "\n") {
+		t.Errorf("%s = %q, want exactly the version and one newline", versionFileRel, raw)
+	}
+	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(got) {
+		t.Errorf("%s = %q, want a bare x.y.z with no prefix or suffix", versionFileRel, got)
+	}
+	return got
+}
+
+// nonCommentLines returns a file's lines with comments, labels and blanks
+// dropped, so a code-shaped assertion cannot pass on the paragraph that
+// explains it.
+func nonCommentLines(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// TestPackagingVersionsStayInSync proves the version has ONE source: the
+// versioncmd/VERSION file. The Go binary embeds it, the Makefile, debian/rules
+// and PKGBUILD derive it from the same file, and the changelog's upstream
+// version must name it. The Debian revision and 3.0 (quilt) stay coherent.
 //
-// Mutation that makes it red: bumping versioncmd.Version, rules VERSION or pkgver
-// alone, or switching source/format without fixing the changelog version.
+// Mutation that makes it red: editing VERSION without adding a changelog entry,
+// re-hardcoding the version in the Makefile, rules or PKGBUILD, writing a
+// literal fallback back into version.go, or switching source/format without
+// fixing the changelog version.
 func TestPackagingVersionsStayInSync(t *testing.T) {
+	want := versionFile(t)
+
 	changelog := readRepoFile(t, "packaging/debian/changelog")
 	first := strings.SplitN(changelog, "\n", 2)[0]
 	open := strings.Index(first, "(")
@@ -369,50 +431,43 @@ func TestPackagingVersionsStayInSync(t *testing.T) {
 	if dash := strings.LastIndex(debianVersion, "-"); dash > 0 {
 		upstream = debianVersion[:dash]
 	}
-
-	rulesVersion := ""
-	for _, line := range strings.Split(readRepoFile(t, "packaging/debian/rules"), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "VERSION ?=") {
-			rulesVersion = strings.TrimSpace(strings.TrimPrefix(line, "VERSION ?="))
-			break
-		}
-	}
-	if rulesVersion == "" {
-		t.Fatal("debian/rules does not define VERSION ?=")
+	if upstream != want {
+		t.Errorf("debian/changelog upstream version = %q, want %q from %s", upstream, want, versionFileRel)
 	}
 
-	pkgver := ""
-	for _, line := range strings.Split(readRepoFile(t, "packaging/arch/PKGBUILD"), "\n") {
-		if strings.HasPrefix(line, "pkgver=") {
-			pkgver = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "pkgver=")), `"'`)
-			break
-		}
-	}
-	if pkgver == "" {
-		t.Fatal("PKGBUILD does not define pkgver=")
-	}
-
-	cliVersion := ""
-	for _, line := range strings.Split(readRepoFile(t, "aiboxd/internal/adapters/inbound/cli/versioncmd/version.go"), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "var Version = ") {
-			cliVersion = strings.Trim(strings.TrimPrefix(trimmed, "var Version = "), `"`)
-			break
-		}
-	}
-	if cliVersion == "" {
-		t.Fatal("cli/versioncmd/version.go does not define var Version =")
-	}
-
-	for name, got := range map[string]string{
-		"debian/rules VERSION":        rulesVersion,
-		"PKGBUILD pkgver":             pkgver,
-		"versioncmd.Version fallback": cliVersion,
+	// Each packaging surface must NAME the VERSION file, not a version. A
+	// derived value reads the file; a copied one is a number in the text. Each
+	// writes the path from where it runs, so the check is on the suffix, not on
+	// one blessed prefix: the Makefile prefixes it with $(AIBOXD_DIR), a Debian
+	// tree spells it from its own root.
+	suffix := "internal/adapters/inbound/cli/versioncmd/VERSION"
+	for _, c := range []struct{ file, why string }{
+		{"Makefile", "the Makefile"},
+		{"packaging/debian/rules", "debian/rules"},
+		{"packaging/arch/PKGBUILD", "PKGBUILD"},
 	} {
-		if got != upstream {
-			t.Errorf("%s = %q, want upstream version %q from debian/changelog (%s)", name, got, upstream, debianVersion)
+		code := strings.Join(nonCommentLines(readRepoFile(t, c.file)), "\n")
+		if !strings.Contains(code, suffix) {
+			t.Errorf("%s does not read %q, so it carries a second copy of the version", c.why, suffix)
 		}
+		if line := hardcodedVersion(code, want); line != "" {
+			t.Errorf("%s writes the release version down instead of deriving it from the VERSION file:\n%s",
+				c.why, line)
+		}
+	}
+
+	// version.go must EMBED the file. A literal in its place is the drift this
+	// change removes; there is no fallback any more.
+	versionGo := readRepoFile(t, "aiboxd/internal/adapters/inbound/cli/versioncmd/version.go")
+	code := strings.Join(nonCommentLines(versionGo), "\n")
+	if !strings.Contains(code, "//go:embed VERSION") {
+		t.Error("version.go does not embed VERSION; a plain `go build` would then report nothing")
+	}
+	if !strings.Contains(code, "strings.TrimSpace(versionFile)") {
+		t.Error("version.go does not build Version from the embedded file")
+	}
+	if line := hardcodedVersion(code, want); line != "" {
+		t.Errorf("version.go still carries the literal version; the embedded file is the only source:\n%s", line)
 	}
 
 	format := strings.TrimSpace(readRepoFile(t, "packaging/debian/source/format"))
@@ -496,6 +551,113 @@ func TestPackagingRulesExecutableAndNoPostInstallHooks(t *testing.T) {
 	for _, forbidden := range []string{"postinst", "post-install", "curl ", "wget "} {
 		if strings.Contains(rulesCode, forbidden) {
 			t.Errorf("debian/rules code mentions %q; the package must not fetch in a maintainer script", forbidden)
+		}
+	}
+}
+
+// TestPKGBUILDFailsWhenTheVersionFileIsUnreadable is the behavioural half of the
+// pkgver guard. `error "..."` is makepkg's helper and NOT a bash builtin: sourced
+// by bash (which is what a reviewer or a test does to inspect the metadata), it
+// prints "command not found", the parse CONTINUES, and pkgver is empty — so the
+// package would be built from `#tag=v` and named "aiboxd-". The guard must abort
+// the parse with a non-zero status instead.
+//
+// The PKGBUILD is sourced, never run through makepkg: the test exercises the
+// parse-time half only, which is the part that can be checked without a build.
+func TestPKGBUILDFailsWhenTheVersionFileIsUnreadable(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed; the PKGBUILD cannot be sourced")
+	}
+	pkgbuild := readRepoFile(t, "packaging/arch/PKGBUILD")
+
+	for _, tc := range []struct {
+		name    string
+		version string
+		absent  bool
+	}{
+		{name: "empty", version: ""},
+		{name: "absent", absent: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The temp tree mirrors packaging/arch/ inside a checkout, so the
+			// PKGBUILD's own ${startdir}/../.. walk resolves unchanged.
+			//
+			// t.TempDir() on macOS and some runners hands back a path under
+			// /var that is a symlink to /private/var, and $PWD there is the
+			// LOGICAL path, so ../.. walks a directory that does not exist. The
+			// resolved path is what the shell must start from.
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatalf("resolve temp dir: %v", err)
+			}
+			archDir := filepath.Join(base, "packaging", "arch")
+			if err := os.MkdirAll(archDir, 0o755); err != nil {
+				t.Fatalf("mkdir %s: %v", archDir, err)
+			}
+			if err := os.WriteFile(filepath.Join(archDir, "PKGBUILD"), []byte(pkgbuild), 0o644); err != nil {
+				t.Fatalf("write temp PKGBUILD: %v", err)
+			}
+			// versionFileRel already starts with "aiboxd/", so it is joined to
+			// base directly; prefixing it with "aiboxd" again produced
+			// base/aiboxd/aiboxd/... and the PKGBUILD correctly failed to read it.
+			vf := filepath.Join(base, filepath.FromSlash(versionFileRel))
+			if err := os.MkdirAll(filepath.Dir(vf), 0o755); err != nil {
+				t.Fatalf("mkdir %s: %v", filepath.Dir(vf), err)
+			}
+			if !tc.absent {
+				if err := os.WriteFile(vf, []byte(tc.version), 0o644); err != nil {
+					t.Fatalf("write %s: %v", vf, err)
+				}
+			}
+
+			// startdir is PASSED IN, not read from $PWD: `bash -c` does not
+			// re-initialise PWD from the process's cwd, so $PWD would name the
+			// directory this test binary was started in.
+			cmd := exec.Command(bash, "-c", `startdir=$1; source "$startdir/PKGBUILD"`, "bash", archDir)
+			cmd.Dir = archDir
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("sourcing the PKGBUILD with an %s VERSION exited 0; "+
+					"the parse must abort\n%s", tc.name, out)
+			}
+			if strings.Contains(string(out), "command not found") {
+				t.Errorf("the guard calls a command that does not exist:\n%s", out)
+			}
+			if !strings.Contains(string(out), "release version") {
+				t.Errorf("the failure does not name the release version file:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestPKGBUILDRejectsRelocation is the documentation-truth guard: the pkgver
+// line walks ${startdir}/../.. into the checkout, so a copy of the PKGBUILD
+// placed anywhere else silently reads the wrong path. The old comment said both
+// "run makepkg from packaging/arch/" and "or copy this file beside the source
+// tree", which contradict each other; the file must say the one true thing and
+// must not claim the copy is supported.
+func TestPKGBUILDRejectsRelocation(t *testing.T) {
+	pkgver := firstLineWith(readRepoFile(t, "packaging/arch/PKGBUILD"), "pkgver=$(")
+	if pkgver == "" {
+		t.Fatal("PKGBUILD has no parse-time pkgver=$(...) line")
+	}
+	if !strings.Contains(pkgver, "${startdir}/../../"+versionFileRel) {
+		t.Errorf("pkgver line does not read the checkout through ${startdir}/../..:\n%s", pkgver)
+	}
+	code := strings.Join(nonCommentLines(readRepoFile(t, "packaging/arch/PKGBUILD")), "\n")
+	if strings.Contains(code, "error ") || strings.Contains(code, "\terror\t") {
+		t.Error("PKGBUILD still calls the makepkg-only `error` helper; bash has no such command")
+	}
+	// These two sentences contradicted each other: the path cannot both be
+	// relative to packaging/arch/ and work from a copy elsewhere.
+	for _, rel := range []string{"packaging/arch/PKGBUILD", "packaging/README.md"} {
+		text := strings.ToLower(readRepoFile(t, rel))
+		for _, claim := range []string{"copy this file beside", "copy the file beside"} {
+			if strings.Contains(text, claim) {
+				t.Errorf("%s still claims a relocated copy works (%q); "+
+					"the pkgver path is relative to packaging/arch/ and a copy breaks it", rel, claim)
+			}
 		}
 	}
 }

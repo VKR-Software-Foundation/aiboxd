@@ -22,7 +22,8 @@ prove. The evidence behind the claims in the [root README](../README.md) and the
   * [What the conformance suite cannot prove](#what-the-conformance-suite-cannot-prove)
   * [kata.Agent and the filesystem routes](#kataagent-and-the-filesystem-routes)
   * [fs/write history and scope](#fswrite-history-and-scope)
-  * [stdin: unverified against a live guest](#stdin-unverified-against-a-live-guest)
+  * [stdin: verified against a live guest](#stdin-verified-against-a-live-guest)
+  * [fork and cmd/{id}/kill](#fork-and-cmdidkill)
   * [gid-policy, image map, region and cwd](#gid-policy-image-map-region-and-cwd)
   * [The 500 ms exit drain](#the-500-ms-exit-drain)
 * [Testing environment caveats](#testing-environment-caveats)
@@ -442,8 +443,8 @@ chose. The doubles cannot mimic any of these: they ignore the command and answer
 encoding and status encoding, not a guest. `fs/write`, `fs/read` and `fs/mkdir`
 all reach the guest through this same `Exec` path and were exercised on a live
 guest by `make conformance-fs` (13/13); `stdin` is implemented and wired for
-`-backend=real`, but has not been exercised against a live guest; its tests stop
-at a stub agent.
+`-backend=real`, and has been driven against a live guest through that backend,
+so it is no longer a code-path-only claim (see below).
 
 ### fs/write history and scope
 
@@ -502,33 +503,64 @@ entry path. Entry paths are refused at `writePathMax` bytes or more, and the
 staging name is a fixed-length SHA-256 (`ChunkTmp`), so the staging path cannot
 grow with the entry name.
 
-### stdin: unverified against a live guest
+### stdin: verified against a live guest
 
-`stdin` is implemented and wired for `-backend=real`, but **has not run against a
-live guest, and should not be read as proven.** Its tests stop at a stub agent
-behind real ttrpc, which pins framing and payload fields, not guest behaviour.
-Two guest-side facts remain unverified: (1) whether kata-agent accepts a
-`WriteStdin` for an exec started on an earlier, now-closed connection; the
-adapter dials fresh per call, and the assumption that the agent keys processes
-by `(container, exec id)` in its own state is documented as a hypothesis;
-(2) that the guest is not idempotent on close, so the "already closed" behaviour
-lives in the route rather than in the adapter.
+`stdin` is implemented and wired for `-backend=real`, and it has been driven
+against a live guest: a sandbox on `-backend=real` (image `alpine:3.20`, guest
+kernel `6.18.62`) ran a detached `sh -c 'read line; echo GOT:$line'`, a separate
+client process wrote 17 bytes to it on a connection of its own, and the command's
+logs carried `GOT:hello-from-stdin` back. That write is what shows the per-call
+dial reaches a command it did not start: the command belonged to an earlier
+client invocation, and a new connection delivered bytes to it.
+
+Closing stdin reaches the guest too, and the refusal after it lives in the route,
+not in the adapter: a detached `cat > /tmp/stdin_done; echo stdin-eof-seen`
+finished after a write, so the close was a real EOF at the command's stdin, and a
+second write to that closed command exited 1 with `command_stdin_unavailable:
+stdin is no longer accepting input for this command`. That second write was
+refused by the route because the command was already closed, so it says nothing
+about what the adapter would have done with a fresh dial; the 17-byte write above
+is what settles the connection question. What the run establishes is the
+route-to-guest path for commands this daemon started; it does not observe how
+kata-agent keys those processes in its own state, which stays a documented
+hypothesis rather than a measured fact.
+
+The stub-agent tests still exist and still stop at the agent boundary: they pin
+framing and payload fields, and the live run above is what covers guest
+behaviour. `-backend=fake` remains distinct: the route answers a typed `501`
+there, because only the real backend wires a stdin writer.
 
 `fs/read` and `fs/mkdir` are guest-verified by `make conformance-fs` (13/13):
 the guest saw the 1040-character text and 200,000-byte Buffer read back, and the
 nested directory created by `fs/mkdir` (`test -d` exit 0).
 
-`fork` and `cmd/{id}/kill` are registered routes, not `404`s, and neither has
-been exercised against a live guest. `POST /v2/sandboxes/{name}/fork` creates a
-new sandbox from the source's preserved disk (or its base image when the source
-has none), copies the source's config, and refuses the SDK fork fields this
-daemon does not model by name. It is **unit/integration-tested only**: no
-conformance step and no live-guest run cover it. `POST …/cmd/{cmdID}/kill`
-sends an explicit signal to one command's guest process, defaulting to SIGTERM
-when the body names none or names zero, refuses a command with no guest process
-bound yet, and answers a typed `501` under `-backend=fake` because only the real
-backend wires a signaller. It is **unverified against a live guest**: its tests
-stop at a stub agent behind real ttrpc.
+### fork and cmd/{id}/kill
+
+`fork` and `cmd/{id}/kill` are registered routes, not `404`s, and both have been
+exercised against a live guest. `POST /v2/sandboxes/{name}/fork` creates a new
+sandbox from the source's preserved disk (or its base image when the source has
+none), copies the source's config, and refuses the SDK fork fields this daemon
+does not model by name. It is served on both backends. A fork of a **running**
+source with no preserved disk answered `200`, the new sandbox reported `running`
+with its own session, and a command exec'd in it ran on the guest. The fork
+booted from the base image rather than inheriting the source's filesystem: the
+copy comes from the source's preserved disk and a running source has none, which
+is the documented rule rather than a defect. A fork of a **stopped** source has
+no recorded run, so that path stays uncovered, and no conformance step covers the
+route.
+
+`POST …/cmd/{cmdID}/kill` sends an explicit signal to one command's guest
+process, defaulting to `SIGTERM` when the body names none or names zero, refuses
+a command with no guest process bound yet, and answers a typed `501` under
+`-backend=fake` because only the real backend wires a signaller. Live, a kill
+of a detached `sh -c 'echo kill-target-started; sleep 300; echo
+kill-target-survived'` carrying `{"signal":15}` answered `200` with the command
+object, and the command's log output never advanced past `kill-target-started`.
+A second kill sent `{}` (the `SIGTERM` default) to a `sleep 4; echo survived >
+/tmp/killmarker`, also answered `200`, and the marker was absent after the 5 s
+the command needed to reach that line. The signal value is the remaining gap: no
+run has named anything but `SIGTERM`, so delivery of an arbitrary signal is
+**not covered**.
 
 `DELETE /v2/sandboxes/{name}` is implemented, and the CLI has matching verbs:
 `aiboxd delete NAME` and `aiboxd sandbox delete NAME`. The CLI refuses a running
