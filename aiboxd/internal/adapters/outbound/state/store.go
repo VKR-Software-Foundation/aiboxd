@@ -158,7 +158,9 @@ func (s *Store) persist(name string, collect func() any) error {
 
 // writeManifestLocked writes one manifest atomically. Callers hold s.mu.
 func (s *Store) writeManifestLocked(name string, data []byte) error {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	// Records carry cwd and projectId, so keep the state dir and manifests
+	// private to the daemon user on a shared host.
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return fmt.Errorf("create state dir %s: %w", s.dir, err)
 	}
 	tmp, err := os.CreateTemp(s.dir, name+".*.tmp")
@@ -181,7 +183,7 @@ func (s *Store) writeManifestLocked(name string, data []byte) error {
 		os.Remove(tmpName)
 		return fmt.Errorf("close %s: %w", name, err)
 	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
+	if err := os.Chmod(tmpName, 0o600); err != nil {
 		os.Remove(tmpName)
 		return fmt.Errorf("chmod %s: %w", name, err)
 	}

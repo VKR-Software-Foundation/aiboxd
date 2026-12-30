@@ -130,6 +130,30 @@ func TestSaveLoadRoundTripPreservesRecords(t *testing.T) {
 	}
 }
 
+// TestManifestPermissionsArePrivate: state manifests carry cwd/projectId and
+// must not be readable by other users on a shared host.
+func TestManifestPermissionsArePrivate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	store := state.NewStore(dir)
+	if err := store.SaveSandboxes([]sandbox.Record{sampleSandboxRecord(t)}); err != nil {
+		t.Fatalf("SaveSandboxes: %v", err)
+	}
+	di, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat state dir: %v", err)
+	}
+	if got := di.Mode().Perm(); got != 0o700 {
+		t.Errorf("state dir mode = %04o, want 0700", got)
+	}
+	fi, err := os.Stat(filepath.Join(dir, "sandboxes.json"))
+	if err != nil {
+		t.Fatalf("stat manifest: %v", err)
+	}
+	if got := fi.Mode().Perm(); got != 0o600 {
+		t.Errorf("manifest mode = %04o, want 0600", got)
+	}
+}
+
 func TestManifestHasVersionAndRecords(t *testing.T) {
 	dir := t.TempDir()
 	store := state.NewStore(dir)
