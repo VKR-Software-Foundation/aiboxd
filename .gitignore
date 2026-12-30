@@ -40,3 +40,8 @@ node_modules/
 *.orig
 *~
 *.db
+
+# private tooling and bot identity trees — never in the public tree
+/.opencode/
+/.herdr-workflow/
+/bots/
