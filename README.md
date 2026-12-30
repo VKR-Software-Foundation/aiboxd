@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aiboxd-logo-light.svg">
+    <img src="docs/assets/aiboxd-logo.svg" alt="aiboxd" width="320">
+  </picture>
+</p>
+
 # aiboxd
 
 [![Latest release](https://img.shields.io/github/v/tag/VKR-Software-Foundation/aiboxd?sort=semver)](https://github.com/VKR-Software-Foundation/aiboxd/releases)
