@@ -191,6 +191,63 @@ func TestExtractMemberResolvesSymlinkAtNestedPath(t *testing.T) {
 	}
 }
 
+// TestExtractMemberResolvesSymlinkChain: a two-hop chain a -> b -> c still
+// resolves to the regular member's bytes.
+func TestExtractMemberResolvesSymlinkChain(t *testing.T) {
+	archive := writeGzipTar(t, t.TempDir(),
+		tarEntry{name: "dir/a", typeflag: tar.TypeSymlink, linkname: "b"},
+		tarEntry{name: "dir/b", typeflag: tar.TypeSymlink, linkname: "c"},
+		tarEntry{name: "dir/c", body: "CHAIN"},
+	)
+	tmp, err := extract.ExtractMember(archive, "dir/a", os.Stderr)
+	if err != nil {
+		t.Fatalf("extractMember through a 2-hop symlink chain: %v", err)
+	}
+	if got := readExtracted(t, tmp); got != "CHAIN" {
+		t.Errorf("extracted body = %q, want %q", got, "CHAIN")
+	}
+}
+
+// TestExtractMemberRejectsSymlinkCycle: a -> b -> a must be an error, not an
+// unbounded recursion.
+func TestExtractMemberRejectsSymlinkCycle(t *testing.T) {
+	archive := writeGzipTar(t, t.TempDir(),
+		tarEntry{name: "a", typeflag: tar.TypeSymlink, linkname: "b"},
+		tarEntry{name: "b", typeflag: tar.TypeSymlink, linkname: "a"},
+	)
+	if _, err := extract.ExtractMember(archive, "a", os.Stderr); err == nil {
+		t.Fatal("extractMember resolved a symlink cycle instead of failing")
+	} else if !strings.Contains(err.Error(), "cycle") {
+		t.Errorf("error does not report a cycle: %v", err)
+	}
+}
+
+// TestExtractMemberRejectsSelfSymlink: a -> a must fail rather than loop.
+func TestExtractMemberRejectsSelfSymlink(t *testing.T) {
+	archive := writeGzipTar(t, t.TempDir(),
+		tarEntry{name: "a", typeflag: tar.TypeSymlink, linkname: "a"},
+	)
+	if _, err := extract.ExtractMember(archive, "a", os.Stderr); err == nil {
+		t.Fatal("extractMember resolved a self-referential symlink instead of failing")
+	}
+}
+
+// TestExtractMemberResolvesHardlinkRelativeToArchiveRoot: a tar hardlink's
+// Linkname is archive-root-relative, not relative to the member's directory.
+func TestExtractMemberResolvesHardlinkRelativeToArchiveRoot(t *testing.T) {
+	archive := writeGzipTar(t, t.TempDir(),
+		tarEntry{name: "base.bin", body: "BASE"},
+		tarEntry{name: "sub/link.bin", typeflag: tar.TypeLink, linkname: "base.bin"},
+	)
+	tmp, err := extract.ExtractMember(archive, "sub/link.bin", os.Stderr)
+	if err != nil {
+		t.Fatalf("extractMember through a hardlink: %v", err)
+	}
+	if got := readExtracted(t, tmp); got != "BASE" {
+		t.Errorf("extracted body = %q, want %q", got, "BASE")
+	}
+}
+
 // TestExtractMemberPrefersExactPathAmongSameBaseNames: when two members share a
 // base name, an exact path argument wins over depth-based preference.
 //

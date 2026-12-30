@@ -51,21 +51,15 @@ func (m memberMatch) String() string {
 //     member order.
 //
 // A symlink or hardlink member is not a candidate: its bytes are its target's,
-// so the target is what has to be extracted. links records that redirection.
-func selectMember(members []tar.Header, member string, links map[string]string) (*tar.Header, memberMatch, error) {
+// so the target is what has to be extracted; the caller resolves links first.
+func selectMember(members []tar.Header, member string) (*tar.Header, memberMatch, error) {
 	want := normalizeMember(member)
 	wantBase := filepath.Base(want)
 
 	var byBase []*tar.Header
-	resolve := map[string]string{}
 	for i := range members {
 		h := &members[i]
 		name := normalizeMember(h.Name)
-		if h.Typeflag == tar.TypeSymlink || h.Typeflag == tar.TypeLink {
-			target := normalizeMember(filepath.Join(filepath.Dir(name), h.Linkname))
-			resolve[name] = target
-			links[name] = target
-		}
 		if name == want {
 			if h.Typeflag == tar.TypeSymlink || h.Typeflag == tar.TypeLink {
 				continue // the target's bytes are what matter
@@ -92,10 +86,51 @@ func selectMember(members []tar.Header, member string, links map[string]string) 
 	}
 }
 
-// errNoMember marks "this archive does not hold the wanted name", so the
-// symlink-redirect path can retry a target and only the last attempt is
-// reported.
+// errNoMember marks "this archive does not hold the wanted name".
 var errNoMember = errors.New("no such member")
+
+// maxLinkHops bounds link resolution so a pathological chain cannot spin
+// forever even without a cycle.
+const maxLinkHops = 64
+
+// linkTargets maps every link member to the normalised archive path its bytes
+// come from. A tar hardlink's Linkname is archive-root-relative; a symlink's is
+// relative to the member's own directory.
+func linkTargets(members []tar.Header) map[string]string {
+	links := make(map[string]string, len(members))
+	for i := range members {
+		h := &members[i]
+		name := normalizeMember(h.Name)
+		switch h.Typeflag {
+		case tar.TypeLink:
+			links[name] = normalizeMember(h.Linkname)
+		case tar.TypeSymlink:
+			links[name] = normalizeMember(filepath.Join(filepath.Dir(name), h.Linkname))
+		}
+	}
+	return links
+}
+
+// resolveMember follows archive links iteratively, rejecting cycles and chains
+// longer than maxLinkHops with an error wrapping errNoMember.
+func resolveMember(member string, links map[string]string) (string, error) {
+	cur := normalizeMember(member)
+	seen := map[string]bool{}
+	for hops := 0; ; hops++ {
+		target, ok := links[cur]
+		if !ok {
+			return cur, nil
+		}
+		if seen[cur] {
+			return "", fmt.Errorf("%w: symlink cycle %s -> %s", errNoMember, cur, target)
+		}
+		if hops >= maxLinkHops {
+			return "", fmt.Errorf("%w: symlink chain exceeds %d hops at %s", errNoMember, maxLinkHops, cur)
+		}
+		seen[cur] = true
+		cur = target
+	}
+}
 
 // ExtractMember streams one member of a tar archive (optionally zstd or gzip
 // compressed) into a temp file next to archivePath, and returns that temp path.
@@ -122,27 +157,29 @@ func ExtractMember(archivePath, member string, stdout io.Writer) (string, error)
 		return "", fmt.Errorf("read %s: %w", archivePath, err)
 	}
 
-	links := map[string]string{}
-	hdr, match, err := selectMember(members, member, links)
+	resolved, err := resolveMember(member, linkTargets(members))
 	if err != nil {
-		if target, ok := links[normalizeMember(member)]; ok && target != normalizeMember(member) {
-			out, terr := ExtractMember(archivePath, target, stdout)
-			if terr == nil {
-				fmt.Fprintf(stdout, "%s resolved to %s (symlink in archive)\n", member, target)
-				return out, nil
-			}
-			return "", terr
-		}
+		return "", fmt.Errorf("archive %s has no member %s: %w", archivePath, member, err)
+	}
+	hdr, match, err := selectMember(members, resolved)
+	if err != nil {
 		if errors.Is(err, errNoMember) {
-			return "", fmt.Errorf("archive %s has no member %s: %v", archivePath, member, err)
+			missing := member
+			if resolved != normalizeMember(member) {
+				missing = resolved
+			}
+			return "", fmt.Errorf("archive %s has no member %s: %v", archivePath, missing, err)
 		}
 		return "", fmt.Errorf("archive %s: %w", archivePath, err)
+	}
+	if resolved != normalizeMember(member) {
+		fmt.Fprintf(stdout, "%s resolved to %s (symlink in archive)\n", member, resolved)
 	}
 	if !hdr.FileInfo().Mode().IsRegular() {
 		return "", fmt.Errorf("archive member %s is not a regular file (mode %v)", hdr.Name, hdr.FileInfo().Mode())
 	}
 	chosen := normalizeMember(hdr.Name)
-	if chosen != normalizeMember(member) {
+	if chosen != normalizeMember(resolved) {
 		fmt.Fprintf(stdout, "member %s matched %s (%s)\n", member, chosen, match)
 	}
 
