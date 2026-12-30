@@ -5,9 +5,15 @@
   </picture>
 </p>
 
-# aiboxd
-
-[![Latest release](https://img.shields.io/github/v/tag/VKR-Software-Foundation/aiboxd?sort=semver)](https://github.com/VKR-Software-Foundation/aiboxd/releases)
+<p align="center">
+  <a href="https://github.com/VKR-Software-Foundation/aiboxd/releases"><img alt="Latest release" src="https://img.shields.io/github/v/tag/VKR-Software-Foundation/aiboxd?sort=semver"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-blue"></a>
+  <a href="https://www.npmjs.com/package/ai"><img alt="AI SDK version on npm" src="https://img.shields.io/npm/v/ai?label=ai%20SDK"></a>
+  <a href="https://www.npmjs.com/package/@vercel/sandbox"><img alt="@vercel/sandbox version on npm" src="https://img.shields.io/npm/v/@vercel/sandbox?label=%40vercel%2Fsandbox"></a>
+  <a href="https://go.dev/dl/"><img alt="Go 1.27.5" src="https://img.shields.io/badge/Go-1.27.5-00ADD8"></a>
+  <img alt="Platforms: amd64, arm64" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-lightgrey">
+  <a href="https://github.com/VKR-Software-Foundation/aiboxd/actions/workflows/sdk-drift.yml"><img alt="sdk-drift workflow status" src="https://github.com/VKR-Software-Foundation/aiboxd/actions/workflows/sdk-drift.yml/badge.svg"></a>
+</p>
 
 **The AI SDK's agent sandbox, running a microVM you own.**
 
