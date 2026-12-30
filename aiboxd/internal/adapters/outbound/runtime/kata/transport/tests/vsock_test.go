@@ -323,6 +323,90 @@ type writeFailConn struct {
 
 func (c *writeFailConn) Write([]byte) (int, error) { return 0, c.err }
 
+// cancelOnReadConn cancels the handshake context inside Read before returning
+// an OK reply line, reproducing a cancellation that lands concurrently with the
+// reply arriving.
+type cancelOnReadConn struct {
+	cancel    context.CancelFunc
+	reply     []byte
+	mu        sync.Mutex
+	sent      bool
+	closed    bool
+	closedCh  chan struct{}
+	closeOnce sync.Once
+}
+
+func newCancelOnReadConn(cancel context.CancelFunc) *cancelOnReadConn {
+	return &cancelOnReadConn{
+		cancel:   cancel,
+		reply:    []byte("OK 5300000\n"),
+		closedCh: make(chan struct{}),
+	}
+}
+
+func (c *cancelOnReadConn) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	if !c.sent {
+		c.sent = true
+		reply := c.reply
+		c.mu.Unlock()
+		c.cancel()
+		return copy(p, reply), nil
+	}
+	c.mu.Unlock()
+	<-c.closedCh
+	return 0, io.EOF
+}
+
+func (c *cancelOnReadConn) Write(p []byte) (int, error) { return len(p), nil }
+
+func (c *cancelOnReadConn) Close() error {
+	c.closeOnce.Do(func() { close(c.closedCh) })
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *cancelOnReadConn) wasClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+func (c *cancelOnReadConn) LocalAddr() net.Addr  { return testAddr("local") }
+func (c *cancelOnReadConn) RemoteAddr() net.Addr { return testAddr("remote") }
+
+func (c *cancelOnReadConn) SetDeadline(time.Time) error      { return nil }
+func (c *cancelOnReadConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *cancelOnReadConn) SetWriteDeadline(time.Time) error { return nil }
+
+// TestHandshakeFailsWhenTheContextCancelsDuringTheReply: a cancellation that
+// lands before the OK line is consumed must not return success over a socket
+// the ctx watcher closed (or is about to close).
+func TestHandshakeFailsWhenTheContextCancelsDuringTheReply(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	conn := newCancelOnReadConn(cancel)
+
+	wrap, port, err := transport.Handshake(ctx, conn, testGuestPort)
+	if err == nil {
+		t.Fatal("Handshake returned success although the context was cancelled while reading the reply")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want it to wrap context.Canceled", err)
+	}
+	if !errors.Is(err, transport.ErrHandshake) {
+		t.Fatalf("err = %v, want it to wrap transport.ErrHandshake", err)
+	}
+	if wrap != nil || port != 0 {
+		t.Fatalf("Handshake returned wrap=%v port=%d alongside an error", wrap != nil, port)
+	}
+	if !conn.wasClosed() {
+		t.Fatal("the context watcher did not close the connection")
+	}
+}
+
 // TestNewVsockSendsConnectWithTheGuestPort pins the exact wire bytes. The
 // muxer parses the line as text, so a missing "\n" or a wrong port is not a
 // formatting nit: Firecracker would read the ttrpc framing that follows as part

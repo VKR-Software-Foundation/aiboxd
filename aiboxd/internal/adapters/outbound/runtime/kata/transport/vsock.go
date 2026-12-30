@@ -108,16 +108,33 @@ func Handshake(ctx context.Context, conn net.Conn, guestPort uint32) (func(net.C
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
 	// Closing the conn is what unblocks the read when ctx is cancelled without
-	// a deadline; a parked read would otherwise outlive the caller.
-	stop := make(chan struct{})
-	defer close(stop)
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = conn.Close()
-		case <-stop:
+	// a deadline; a parked read would otherwise outlive the caller. The watcher
+	// is stopped and joined before success is reported, so a cancellation that
+	// races the reply cannot close conn after Handshake returns.
+	closedByCtx := make(chan struct{})
+	stopWatch := context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+		close(closedByCtx)
+	})
+	watchDone := false
+	defer func() {
+		if watchDone {
+			return
+		}
+		if !stopWatch() {
+			<-closedByCtx
 		}
 	}()
+	// stopWatcher reports whether the watcher already closed conn (ctx fired)
+	// before it could be stopped.
+	stopWatcher := func() bool {
+		watchDone = true
+		if stopWatch() {
+			return false
+		}
+		<-closedByCtx
+		return true
+	}
 
 	if _, err := fmt.Fprintf(conn, "CONNECT %d\n", guestPort); err != nil {
 		return nil, 0, HandshakeCtxErr(ctx, fmt.Errorf("write CONNECT %d: %w", guestPort, err))
@@ -155,6 +172,11 @@ func Handshake(ctx context.Context, conn net.Conn, guestPort uint32) (func(net.C
 	}
 	// Deliberately not compared against guestPort: the reply is the host-side
 	// port the muxer allocated, which the demo observed to differ by design.
+
+	if stopWatcher() {
+		return nil, 0, HandshakeCtxErr(ctx, fmt.Errorf("%w: context cancelled during handshake for guest port %d",
+			ErrHandshake, guestPort))
+	}
 
 	if r.Buffered() == 0 {
 		return nil, hostPort, nil
