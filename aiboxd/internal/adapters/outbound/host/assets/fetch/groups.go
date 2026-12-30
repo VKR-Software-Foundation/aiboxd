@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,15 @@ const (
 	httpUserAgent = "aiboxd-assets/" + FirecrackerVersion + "+kata/" + KataVersion
 	httpTimeout   = 10 * time.Minute
 )
+
+// MaxArchiveBytes caps a downloaded archive so a mirror cannot fill the disk
+// before the checksum rejects it. It sits well above the measured
+// 1,046,924,760-byte kata archive. A var rather than a const only so tests can
+// shrink it.
+var MaxArchiveBytes int64 = 2 << 30
+
+// ErrArchiveTooLarge reports a download that exceeds MaxArchiveBytes.
+var ErrArchiveTooLarge = errors.New("archive exceeds download size limit")
 
 // httpClient resolves the HTTP client dependency; nil means a fresh client with
 // the provisioning timeout.
@@ -254,6 +264,10 @@ func (d Deps) fetchToTemp(url, dest string, stdout io.Writer) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("GET %s: status %s", url, resp.Status)
 	}
+	if resp.ContentLength > MaxArchiveBytes {
+		return "", fmt.Errorf("%w: %s declares %d bytes, limit %d",
+			ErrArchiveTooLarge, url, resp.ContentLength, MaxArchiveBytes)
+	}
 
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return "", fmt.Errorf("create %s: %w", filepath.Dir(dest), err)
@@ -264,7 +278,11 @@ func (d Deps) fetchToTemp(url, dest string, stdout io.Writer) (string, error) {
 	}
 	progress := NewProgress(filepath.Base(dest), resp.ContentLength, d.Progress)
 	defer progress.Done()
-	n, err := io.Copy(tmp, progress.Reader(resp.Body))
+	limit := MaxArchiveBytes
+	n, err := io.Copy(tmp, progress.Reader(io.LimitReader(resp.Body, limit+1)))
+	if err == nil && n > limit {
+		err = fmt.Errorf("%w: %s sent more than %d bytes", ErrArchiveTooLarge, url, limit)
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
